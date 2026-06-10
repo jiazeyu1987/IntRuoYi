@@ -18,7 +18,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
@@ -30,7 +33,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
@@ -113,7 +119,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProBatchRecordExecutionMapper executionMapper;
     @Resource
+    private MesProBatchRecordExecutionFieldAuditBatchMapper fieldAuditBatchMapper;
+    @Resource
     private MesProBatchRecordExecutionSignatureMapper executionSignatureMapper;
+    @Resource
+    private MesProBatchRecordApprovalSnapshotMapper approvalSnapshotMapper;
+    @Resource
+    private MesProBatchRecordDomainTraceSnapshotMapper domainTraceSnapshotMapper;
     @Resource
     private MesProTaskMapper taskMapper;
     @Resource
@@ -275,6 +287,16 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 batchSignatureMapper.selectListByBatchExecutionId(batch.getId());
         List<MesProEdhrBatchExecutionArchiveDO> archives =
                 batchArchiveMapper.selectListByBatchExecutionId(batch.getId());
+        List<EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview> executionReviews = tasks.stream()
+                .map(this::toExecutionReview)
+                .filter(Objects::nonNull)
+                .toList();
+        List<EdhrBatchExecutionReviewTimelineRespVO.ApprovalRecord> approvalRecords = executionReviews.stream()
+                .map(EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview::getApprovalSummary)
+                .filter(Objects::nonNull)
+                .filter(summary -> summary.getApprovedRecord() != null)
+                .map(summary -> summary.getApprovedRecord())
+                .toList();
         return new EdhrBatchExecutionReviewTimelineRespVO()
                 .setBatchExecutionId(batch.getId())
                 .setBatchEvents(List.of(new EdhrBatchExecutionReviewTimelineRespVO.BatchEvent()
@@ -286,7 +308,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .setCreateTime(batch.getCreateTime())))
                 .setTaskEvents(tasks.stream().map(this::toTaskEvent).toList())
                 .setSignatureRecords(signatures.stream().map(this::toSignatureRecord).toList())
-                .setArchiveVersions(archives.stream().map(this::toArchiveResp).toList());
+                .setApprovalRecords(approvalRecords)
+                .setArchiveVersions(archives.stream().map(this::toArchiveResp).toList())
+                .setExecutionReviews(executionReviews);
     }
 
     @Override
@@ -617,6 +641,107 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setComment(signature.getComment())
                 .setAggregateHash(signature.getAggregateHash())
                 .setSignedAt(signature.getSignedAt());
+    }
+
+    private EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview toExecutionReview(
+            MesProEdhrBatchExecutionTaskDO task) {
+        if (task.getExecutionId() == null) {
+            return null;
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
+        if (execution == null) {
+            return null;
+        }
+        List<MesProBatchRecordExecutionSignatureDO> executionSignatures =
+                executionSignatureMapper.selectTimelineListByExecutionId(execution.getId());
+        List<MesProBatchRecordExecutionFieldAuditBatchDO> auditBatches =
+                fieldAuditBatchMapper.selectListByExecutionId(execution.getId());
+        MesProBatchRecordApprovalSnapshotDO approvalSnapshot =
+                approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        MesProBatchRecordDomainTraceSnapshotDO domainTraceSnapshot =
+                domainTraceSnapshotMapper.selectLatestByExecutionId(execution.getId());
+        return new EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview()
+                .setTaskId(task.getId())
+                .setRouteProcessSort(task.getRouteProcessSort())
+                .setProcessCode(task.getProcessCode())
+                .setProcessName(task.getProcessName())
+                .setBatchRecordReportId(task.getBatchRecordReportId())
+                .setBatchRecordReportName(task.getBatchRecordReportName())
+                .setExecutionId(execution.getId())
+                .setExecutionCode(execution.getExecutionCode())
+                .setStatus(execution.getStatus())
+                .setSubmittedAt(execution.getSubmittedAt())
+                .setApprovedAt(execution.getApprovedAt())
+                .setFormViewModel(new EdhrBatchExecutionReviewTimelineRespVO.FormViewModel()
+                        .setExecutionSnapshotJson(execution.getExecutionSnapshotJson())
+                        .setCellValuesJson(execution.getCellValuesJson())
+                        .setRemark(execution.getRemark()))
+                .setFieldAuditSummary(toFieldAuditSummary(execution, auditBatches))
+                .setSignatureSummary(toSignatureSummary(executionSignatures))
+                .setApprovalSummary(toApprovalSummary(task, execution, approvalSnapshot, executionSignatures))
+                .setDomainTraceSummary(toDomainTraceSummary(execution, domainTraceSnapshot));
+    }
+
+    private EdhrBatchExecutionReviewTimelineRespVO.FieldAuditSummary toFieldAuditSummary(
+            MesProBatchRecordExecutionDO execution,
+            List<MesProBatchRecordExecutionFieldAuditBatchDO> auditBatches) {
+        return new EdhrBatchExecutionReviewTimelineRespVO.FieldAuditSummary()
+                .setBatchCount(auditBatches.size())
+                .setRevision(execution.getFieldAuditRevision())
+                .setLastBatchId(execution.getFieldAuditLastBatchId())
+                .setHeadHash(execution.getFieldAuditHeadHash());
+    }
+
+    private EdhrBatchExecutionReviewTimelineRespVO.SignatureSummary toSignatureSummary(
+            List<MesProBatchRecordExecutionSignatureDO> signatures) {
+        return new EdhrBatchExecutionReviewTimelineRespVO.SignatureSummary()
+                .setTotalCount(signatures.size())
+                .setFieldChangeCount((int) signatures.stream().filter(signature ->
+                        "FIELD_CHANGE".equals(signature.getActionType())).count())
+                .setFormReviewCount((int) signatures.stream().filter(signature ->
+                        "FORM_REVIEW".equals(signature.getActionType())).count())
+                .setSubmitCount((int) signatures.stream().filter(signature ->
+                        "SUBMIT".equals(signature.getActionType())).count())
+                .setApproveCount((int) signatures.stream().filter(signature ->
+                        "APPROVE".equals(signature.getActionType())).count())
+                .setLastSignedAt(signatures.isEmpty() ? null : signatures.get(signatures.size() - 1).getSignedAt());
+    }
+
+    private EdhrBatchExecutionReviewTimelineRespVO.ApprovalSummary toApprovalSummary(
+            MesProEdhrBatchExecutionTaskDO task,
+            MesProBatchRecordExecutionDO execution,
+            MesProBatchRecordApprovalSnapshotDO approvalSnapshot,
+            List<MesProBatchRecordExecutionSignatureDO> signatures) {
+        EdhrBatchExecutionReviewTimelineRespVO.ApprovalRecord approvedRecord = signatures.stream()
+                .filter(signature -> "APPROVE".equals(signature.getActionType()))
+                .reduce((first, second) -> second)
+                .map(signature -> new EdhrBatchExecutionReviewTimelineRespVO.ApprovalRecord()
+                        .setExecutionId(execution.getId())
+                        .setExecutionCode(execution.getExecutionCode())
+                        .setProcessCode(task.getProcessCode())
+                        .setProcessName(task.getProcessName())
+                        .setActorName(signature.getActorName())
+                        .setComment(signature.getComment())
+                        .setBpmTaskId(signature.getBpmTaskId())
+                        .setBpmTaskName(signature.getBpmTaskName())
+                        .setApprovalResult(signature.getApprovalResult())
+                        .setSignedAt(signature.getSignedAt()))
+                .orElse(null);
+        return new EdhrBatchExecutionReviewTimelineRespVO.ApprovalSummary()
+                .setProcessInstanceId(execution.getProcessInstanceId())
+                .setApprovalSnapshotStatus(approvalSnapshot == null ? null : approvalSnapshot.getApprovalStatus())
+                .setCurrentBpmTaskId(approvalSnapshot == null ? null : approvalSnapshot.getCurrentBpmTaskId())
+                .setApprovedRecord(approvedRecord);
+    }
+
+    private EdhrBatchExecutionReviewTimelineRespVO.DomainTraceSummary toDomainTraceSummary(
+            MesProBatchRecordExecutionDO execution,
+            MesProBatchRecordDomainTraceSnapshotDO snapshot) {
+        return new EdhrBatchExecutionReviewTimelineRespVO.DomainTraceSummary()
+                .setSnapshotId(execution.getDomainTraceSnapshotId())
+                .setStatus(execution.getDomainTraceStatus())
+                .setSnapshotHash(snapshot == null ? null : snapshot.getSnapshotHash())
+                .setVerifiedAt(execution.getDomainTraceVerifiedAt());
     }
 
     private String buildArchiveManifest(MesProEdhrBatchExecutionDO batch) {
