@@ -587,61 +587,116 @@ def test_linux_backup_manifest_blocks_mysql_incremental_request_without_prerequi
     assert "No silent full dump fallback" in exc_info.value.message
 
 
-def test_linux_backup_now_records_binlog_preflight_before_blocking_incremental_success(tmp_path: Path) -> None:
+def test_linux_backup_now_records_binlog_preflight_before_rehearsal_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     module = _load_linux_module()
     config, app_dir, backup_points_root = _base_config(tmp_path)
-    config["environment"] = "test"
-    config["servers"]["production"]["host"] = "172.30.30.58"
-    config["servers"]["test"]["host"] = "172.30.30.58"
-    config["servers"]["test"]["appDir"] = str(app_dir)
-    config["servers"]["test"]["tmpRoot"] = str(tmp_path / "tmp")
+    config["backup"]["dccTenantId"] = 122
     config["backup"]["mysqlBackupMode"] = "binlog-incremental"
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": str(app_dir),
+            "tmpRoot": str(tmp_path / "test-tmp"),
+            "backupPointsRoot": str(backup_points_root),
+        }
+    )
+    config = module.project_target_environment(config, "backup-now", "test")
     _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    monkeypatch.setattr(module, "backup_sequence", lambda: "20260609-010205")
+    monkeypatch.setattr(module, "get_minio_creds", lambda _container_name: ("access", "secret"))
+    monkeypatch.setattr(module, "require_executable", lambda path, _code, _message: path)
     runner = _DccBackupNowRunner()
 
-    with pytest.raises(module.BackupOpsError) as exc_info:
-        module.backup_now(config, runner)
+    result = module.backup_now(config, runner)
 
-    assert exc_info.value.code == "INTBK-6001"
-    preflight_paths = list((tmp_path / "tmp").rglob("mysql/binlog-preflight.json"))
-    assert len(preflight_paths) == 1
-    preflight = json.loads(preflight_paths[0].read_text(encoding="utf-8"))
+    backup_root = Path(result["backupRoot"])
+    preflight = json.loads((backup_root / "mysql" / "binlog-preflight.json").read_text(encoding="utf-8"))
     assert preflight["status"] == "preflight-passed"
     assert preflight["evidence"]["binlogEnabled"] == "1"
     assert preflight["evidence"]["binlogFormat"] == "ROW"
     assert preflight["evidence"]["binlogPosition"] == "mysql-bin.000123:456789"
-    assert "No silent full dump fallback" in exc_info.value.message
+    manifest = json.loads((backup_root / "manifest" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["validation"]["rehearsalStatus"] == "not-run"
 
 
-def test_linux_backup_now_exports_binlog_segment_manifest_before_replay_gate(tmp_path: Path) -> None:
+def test_linux_backup_now_exports_binlog_segment_manifest_before_replay_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     module = _load_linux_module()
     config, app_dir, _backup_points_root = _base_config(tmp_path)
-    config["environment"] = "test"
-    config["servers"]["production"]["host"] = "172.30.30.58"
-    config["servers"]["test"]["host"] = "172.30.30.58"
-    config["servers"]["test"]["appDir"] = str(app_dir)
-    config["servers"]["test"]["tmpRoot"] = str(tmp_path / "tmp")
+    config["backup"]["dccTenantId"] = 122
     config["backup"]["mysqlBackupMode"] = "binlog-incremental"
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": str(app_dir),
+            "tmpRoot": str(tmp_path / "test-tmp"),
+            "backupPointsRoot": str(_backup_points_root),
+        }
+    )
+    config = module.project_target_environment(config, "backup-now", "test")
     _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    monkeypatch.setattr(module, "backup_sequence", lambda: "20260609-010206")
+    monkeypatch.setattr(module, "get_minio_creds", lambda _container_name: ("access", "secret"))
+    monkeypatch.setattr(module, "require_executable", lambda path, _code, _message: path)
     runner = _DccBackupNowRunner()
 
-    with pytest.raises(module.BackupOpsError) as exc_info:
-        module.backup_now(config, runner)
+    result = module.backup_now(config, runner)
 
-    assert exc_info.value.code == "INTBK-6001"
-    segment_paths = list((tmp_path / "tmp").rglob("mysql/binlog-segment-manifest.json"))
-    assert len(segment_paths) == 1
-    segment = json.loads(segment_paths[0].read_text(encoding="utf-8"))
+    backup_root = Path(result["backupRoot"])
+    segment = json.loads((backup_root / "mysql" / "binlog-segment-manifest.json").read_text(encoding="utf-8"))
     assert segment["schemaVersion"] == "mysql-binlog-segment-v1"
     assert segment["status"] == "exported"
     assert segment["replayStatus"] == "not-run"
     assert segment["segments"][0]["binlogFile"] == "mysql-bin.000123"
     assert segment["segments"][0]["startPosition"] == 4
     assert segment["segments"][0]["stopPosition"] == 456789
-    exported = segment_paths[0].parent / "binlog" / "mysql-bin.000123.sql"
+    exported = backup_root / "mysql" / "binlog" / "mysql-bin.000123.sql"
     assert exported.read_text(encoding="utf-8") == "-- binlog segment\n"
     assert segment["segments"][0]["sha256"]
-    assert "restore replay is not implemented" in exc_info.value.message
+    manifest = json.loads((backup_root / "manifest" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["backupStrategy"]["mysqlIncrementalPlan"]["binlog"]["replayStatus"] == "not-run"
+
+
+def test_linux_backup_now_writes_binlog_manifest_and_requires_rehearsal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["backup"]["dccTenantId"] = 122
+    config["backup"]["mysqlBackupMode"] = "binlog-incremental"
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": str(app_dir),
+            "tmpRoot": str(tmp_path / "test-tmp"),
+            "backupPointsRoot": str(backup_points_root),
+        }
+    )
+    config = module.project_target_environment(config, "backup-now", "test")
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    monkeypatch.setattr(module, "backup_sequence", lambda: "20260609-010204")
+    monkeypatch.setattr(module, "get_minio_creds", lambda _container_name: ("access", "secret"))
+    monkeypatch.setattr(module, "require_executable", lambda path, _code, _message: path)
+    runner = _DccBackupNowRunner()
+
+    result = module.backup_now(config, runner)
+
+    backup_root = Path(result["backupRoot"])
+    assert backup_root.parent == backup_points_root
+    manifest = json.loads((backup_root / "manifest" / "manifest.json").read_text(encoding="utf-8"))
+    strategy = manifest["backupStrategy"]
+    assert strategy["mysqlBackupMode"] == "binlog-incremental"
+    assert strategy["mysqlIncrementalPlan"]["binlog"]["status"] == "requires-rehearsal"
+    assert strategy["mysqlIncrementalPlan"]["binlog"]["evidence"]["binlogPosition"] == "mysql-bin.000123:456789"
+    assert strategy["mysqlIncrementalPlan"]["binlog"]["segmentManifestPath"] == "mysql/binlog-segment-manifest.json"
+    assert manifest["validation"]["rehearsalStatus"] == "not-run"
+    assert (backup_root / "mysql" / "binlog-segment-manifest.json").is_file()
 
 
 def test_linux_rehearsal_replays_binlog_segment_and_records_evidence(tmp_path: Path) -> None:

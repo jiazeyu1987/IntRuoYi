@@ -100,22 +100,32 @@ def resolve_mysql_backup_mode(config: dict) -> str:
     return "full-dump-baseline"
 
 
-def assert_mysql_backup_mode_supported(config: dict) -> str:
+def assert_mysql_backup_mode_supported(config: dict, workspace: Optional[Path] = None) -> str:
     mode = resolve_mysql_backup_mode(config)
-    if mode not in {"full-dump-baseline", "full-dump", "logical-full-dump"}:
+    if mode in {"full-dump-baseline", "full-dump", "logical-full-dump"}:
+        return mode
+    if mode.startswith("binlog"):
+        segment_manifest_path = workspace / "mysql" / "binlog-segment-manifest.json" if workspace is not None else None
+        if segment_manifest_path is not None and segment_manifest_path.is_file():
+            return mode
         raise BackupOpsError(
             "INTBK-6001",
             "blocked",
             "MySQL incremental backup requested: "
-            f"mysqlBackupMode={mode}. Current backup flow only supports a full-dump baseline and records "
-            "binlog/xtrabackup as requires-prerequisite. No silent full dump fallback is allowed for an "
-            "incremental MySQL backup request.",
+            f"mysqlBackupMode={mode}. mysql/binlog-segment-manifest.json is required before writing a success "
+            "backup manifest. No silent full dump fallback is allowed for an incremental MySQL backup request.",
         )
-    return mode
+    raise BackupOpsError(
+        "INTBK-6001",
+        "blocked",
+        "MySQL incremental backup requested: "
+        f"mysqlBackupMode={mode}. Current backup flow only supports binlog segment evidence before manifest success. "
+        "No silent full dump fallback is allowed for an incremental MySQL backup request.",
+    )
 
 
-def build_backup_strategy(mysql_backup_mode: str) -> dict:
-    return {
+def build_backup_strategy(mysql_backup_mode: str, workspace: Optional[Path] = None) -> dict:
+    strategy = {
         "mode": "incremental-manifest",
         "mysqlBackupMode": mysql_backup_mode,
         "mysqlBaseline": "full-dump",
@@ -160,6 +170,38 @@ def build_backup_strategy(mysql_backup_mode: str) -> dict:
             "noFallbackRule": "No silent full dump fallback is allowed for an incremental MySQL backup request.",
         },
     }
+    if mysql_backup_mode.startswith("binlog") and workspace is not None:
+        preflight_path = workspace / "mysql" / "binlog-preflight.json"
+        segment_manifest_path = workspace / "mysql" / "binlog-segment-manifest.json"
+        if segment_manifest_path.is_file():
+            segment_manifest = read_json(segment_manifest_path)
+            preflight = read_json(preflight_path) if preflight_path.is_file() else {}
+            evidence = preflight.get("evidence", {}) if isinstance(preflight.get("evidence"), dict) else {}
+            strategy["mysqlIncrementalPlan"]["binlog"] = {
+                "status": "requires-rehearsal",
+                "required": [
+                    "binlog segment exported",
+                    "restore rehearsal replay passed",
+                ],
+                "requiredEvidence": [
+                    "binlogPosition",
+                    "binlogSegmentManifest",
+                    "restoreReplayRehearsal",
+                ],
+                "evidence": {
+                    "binlogEnabled": str(evidence.get("binlogEnabled", "") or ""),
+                    "binlogFormat": str(evidence.get("binlogFormat", "") or ""),
+                    "binlogPosition": str(evidence.get("binlogPosition", "") or ""),
+                    "binlogRetentionWindow": str(evidence.get("binlogRetentionWindow", "") or ""),
+                    "mysqlbinlogExecutable": "verified-by-export",
+                    "restoreReplayRehearsal": "not-run",
+                },
+                "segmentManifestPath": "mysql/binlog-segment-manifest.json",
+                "segmentStatus": str(segment_manifest.get("status", "") or ""),
+                "replayStatus": str(segment_manifest.get("replayStatus", "") or "not-run"),
+                "failFastRule": "Do not allow restore-data until rehearsal replays binlog segments and writes replay evidence.",
+            }
+    return strategy
 
 
 def write_mysql_binlog_preflight(workspace: Path, config: dict, runner: "Runner", mysql_container: str, mysql_password: str) -> dict:
@@ -1728,6 +1770,8 @@ def write_checksums(workspace: Path) -> None:
     lines = []
     for relative in [
         Path("mysql/ruoyi-vue-pro.sql.gz"),
+        Path("mysql/binlog-preflight.json"),
+        Path("mysql/binlog-segment-manifest.json"),
         Path("deploy/docker-compose.yml"),
         Path("deploy/runtime.env"),
         Path("deploy/image-tag.txt"),
@@ -1754,7 +1798,7 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
             "Cannot write success manifest: targetEnvironment=test and targetHost=172.30.30.58 are required; "
             f"current targetEnvironment={target_environment} targetHost={target_host}.",
         )
-    mysql_backup_mode = assert_mysql_backup_mode_supported(config)
+    mysql_backup_mode = assert_mysql_backup_mode_supported(config, workspace)
     checksums_path = workspace / "manifest" / "checksums.txt"
     dcc_manifest_path = workspace / "manifest" / "dcc-backup-manifest.json"
     if not dcc_manifest_path.is_file():
@@ -1811,13 +1855,13 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
             "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
             "checksums": {"path": "manifest/checksums.txt", "sha256": checksums_hash},
         },
-        "backupStrategy": build_backup_strategy(mysql_backup_mode),
+        "backupStrategy": build_backup_strategy(mysql_backup_mode, workspace),
         "validation": {
             "mysqlDumpCreated": True,
             "objectBackupCreated": True,
             "checksumsGenerated": True,
             "syncedToTestServer": True,
-            "rehearsalStatus": "unverified",
+            "rehearsalStatus": "not-run",
             "lastRehearsedAt": None,
         },
         "notes": [],
@@ -2074,13 +2118,6 @@ def backup_now(config: dict, runner: Runner) -> dict:
     if mysql_backup_mode.startswith("binlog"):
         preflight = write_mysql_binlog_preflight(backup_root, config, runner, mysql_container, mysql_password)
         export_mysql_binlog_segment(backup_root, runner, mysql_container, mysql_password, preflight)
-        raise BackupOpsError(
-            "INTBK-6001",
-            "blocked",
-            "MySQL incremental backup requested: "
-            f"mysqlBackupMode={mysql_backup_mode}. Binlog preflight and segment export evidence were written, "
-            "but restore replay is not implemented yet. No silent full dump fallback is allowed.",
-        )
     dump_path = backup_root / "mysql" / f"{db_name}.sql.gz"
     dump_command = "mysqldump --single-transaction --routines --triggers --hex-blob -uroot -p{0} {1} | gzip -c".format(
         shlex.quote(mysql_password),
