@@ -260,10 +260,26 @@ def dcc_event_exists(manifest: dict, restore_point_id: str, file_key: str, event
     return False
 
 
+def is_sha256_manifest_value(value: str) -> bool:
+    return bool(re.match(r"^sha256:[0-9a-fA-F]{64}$", str(value or "")))
+
+
 def validate_dcc_backup_manifest_contract(manifest: dict) -> List[str]:
     errors: List[str] = []
     if manifest.get("targetEnvironment") != "test":
         errors.append("target_environment_invalid")
+    if manifest.get("schemaVersion") != "dcc-backup-manifest-v1":
+        errors.append("schema_version_invalid")
+    if manifest.get("chainStatus") != "COMPLETE":
+        errors.append("chain_status_incomplete")
+    if manifest.get("backupMode") == "incremental":
+        if (
+            not str(manifest.get("baselineBackupId", "") or "").strip()
+            or not str(manifest.get("baselineRestorePointId", "") or "").strip()
+            or not str(manifest.get("previousBackupId", "") or "").strip()
+            or not str(manifest.get("previousRestorePointId", "") or "").strip()
+        ):
+            errors.append("previous_pointer_missing")
 
     if manifest.get("restoreVerified") is True:
         rehearsal = manifest.get("restoreRehearsal")
@@ -274,6 +290,9 @@ def validate_dcc_backup_manifest_contract(manifest: dict) -> List[str]:
     expected_from = ""
     if isinstance(full_baseline, dict):
         expected_from = str(full_baseline.get("restorePointId", "") or "")
+        baseline_checksum = str(full_baseline.get("checksum", "") or "")
+        if not is_sha256_manifest_value(baseline_checksum):
+            errors.append("baseline_checksum_invalid")
     if not expected_from.strip():
         errors.append("full_baseline_missing")
         return errors
@@ -286,6 +305,9 @@ def validate_dcc_backup_manifest_contract(manifest: dict) -> List[str]:
         from_point = str(segment.get("from", "") or "")
         to_point = str(segment.get("to", "") or "")
         checksum = str(segment.get("checksum", "") or "")
+        if not is_sha256_manifest_value(checksum):
+            errors.append("segment_checksum_invalid")
+            return errors
         if from_point != expected_from or not to_point.strip() or not checksum.strip() or to_point in seen_targets:
             errors.append("incremental_chain_broken")
             return errors
@@ -847,6 +869,29 @@ def materialize_restore_objects_from_inventory(backup_root: Path, config: dict, 
     return restore_root
 
 
+def assert_restore_object_inventory_ready(backup_root: Path, config: dict, backup_points_root: Path) -> None:
+    inventory_path = backup_root / "objects" / "manifest-object-inventory.json"
+    if not inventory_path.is_file():
+        raise BackupOpsError("INTBK-4002", "blocked", f"Object inventory is missing: {inventory_path}")
+    inventory = read_json(inventory_path)
+    object_store_root = backup_points_root / "object-store"
+    for item in as_manifest_list(inventory.get("objects")):
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status", "") or "active")
+        if status in {"deleted", "tombstone", "invalidated"}:
+            continue
+        object_path = normalize_dcc_object_path(str(item.get("path", "") or ""))
+        repository_path = normalize_dcc_object_path(str(item.get("repositoryPath", "") or ""))
+        if not object_path:
+            raise BackupOpsError("INTBK-4002", "blocked", "Object inventory contains an empty restore path.")
+        if not repository_path:
+            raise BackupOpsError("INTBK-4002", "blocked", f"Object inventory is missing repositoryPath for object: {object_path}")
+        source_path = object_store_root / Path(repository_path)
+        if not source_path.is_file():
+            raise BackupOpsError("INTBK-4002", "blocked", f"Object store file is missing: {source_path}")
+
+
 def write_object_inventory_from_minio_metadata(workspace: Path, config: dict, metadata_output: str, runner: Optional["Runner"] = None) -> dict:
     bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
     objects = parse_minio_object_metadata(metadata_output)
@@ -1374,6 +1419,7 @@ def write_dcc_backup_manifest(workspace: Path, backup_id: str, config: dict, sna
     segment_checksum = sha256_text(backup_id + "|" + canonical_json(database_records) + "|" + canonical_json(inventory_objects))
     if previous_manifest:
         full_baseline = previous_manifest.get("fullBaseline")
+        baseline_restore_point_id = str((full_baseline or {}).get("restorePointId", "") or "")
         incremental_chain = as_manifest_list(previous_manifest.get("incrementalChain")) + [
             {
                 "from": previous_point,
@@ -1393,6 +1439,7 @@ def write_dcc_backup_manifest(workspace: Path, backup_id: str, config: dict, sna
             "checksum": segment_checksum,
             "schemaVersion": str(snapshot.get("schemaVersionTag", "") or ""),
         }
+        baseline_restore_point_id = backup_id
         incremental_chain = []
         restore_points = []
         object_inventories = []
@@ -1413,10 +1460,16 @@ def write_dcc_backup_manifest(workspace: Path, backup_id: str, config: dict, sna
         "schemaVersion": "dcc-backup-manifest-v1",
         "backupId": backup_id,
         "targetEnvironment": target_environment,
-        "targetHost": target_host,
-        "status": "success",
-        "restoreVerified": False,
-        "restoreRehearsal": {"status": "not-run"},
+            "targetHost": target_host,
+            "status": "success",
+            "chainStatus": "COMPLETE",
+            "backupMode": "incremental" if previous_manifest else "full",
+            "baselineBackupId": baseline_restore_point_id,
+            "baselineRestorePointId": baseline_restore_point_id,
+            "previousBackupId": previous_point if previous_manifest else "",
+            "previousRestorePointId": previous_point if previous_manifest else "",
+            "restoreVerified": False,
+            "restoreRehearsal": {"status": "not-run"},
         "fullBaseline": full_baseline,
         "incrementalChain": incremental_chain,
         "restorePoints": restore_points,
@@ -1869,6 +1922,7 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
     assert_restore_manifest_backup_strategy(manifest)
     assert_restore_dcc_manifest_scope(recovery_set, backup_root)
     assert_restore_recovery_set_scope(recovery_set, current_image_tag)
+    assert_restore_object_inventory_ready(backup_root, config, backup_points_root)
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
     dump_path = backup_root / "mysql" / f"{db_name}.sql.gz"
