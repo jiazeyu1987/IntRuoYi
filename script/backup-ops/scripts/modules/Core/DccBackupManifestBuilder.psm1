@@ -401,6 +401,72 @@ function New-DccBuilderEvents {
     return @($events)
 }
 
+function New-DccBuilderChangeSummary {
+    param(
+        [Parameter(Mandatory = $true)]$CurrentRecordMap,
+        [Parameter(Mandatory = $true)]$CurrentObjectMap,
+        [Parameter(Mandatory = $true)]$PreviousObjectMap,
+        [Parameter(Mandatory = $true)]$CurrentEvents
+    )
+
+    $addedRecords = New-Object System.Collections.Generic.HashSet[string]
+    $changedRecords = New-Object System.Collections.Generic.HashSet[string]
+    $deletedRecords = New-Object System.Collections.Generic.HashSet[string]
+    $invalidatedRecords = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($event in (ConvertTo-DccBuilderArray -Value $CurrentEvents)) {
+        $fileKey = Get-DccBuilderString (Get-DccBuilderProperty -Object $event -Name 'fileKey')
+        $eventType = Get-DccBuilderString (Get-DccBuilderProperty -Object $event -Name 'eventType')
+        if ([string]::IsNullOrWhiteSpace($fileKey)) {
+            continue
+        }
+        if ($eventType -eq 'add') {
+            [void]$addedRecords.Add($fileKey)
+        } elseif ($eventType -eq 'delete') {
+            [void]$deletedRecords.Add($fileKey)
+        } elseif ($eventType -in @('modify', 'permission_change', 'archive')) {
+            [void]$changedRecords.Add($fileKey)
+        } elseif ($eventType -eq 'void') {
+            [void]$invalidatedRecords.Add($fileKey)
+        }
+    }
+
+    $addedObjects = 0
+    $changedObjects = 0
+    $reusedObjects = 0
+    $tombstoneObjects = 0
+    foreach ($fileKey in @($CurrentObjectMap.Keys)) {
+        $currentObject = $CurrentObjectMap[$fileKey]
+        $currentState = Get-DccRecordState -Record $currentObject
+        if ($currentState -eq 'deleted') {
+            $tombstoneObjects++
+            continue
+        }
+        $previousObject = if ($PreviousObjectMap.ContainsKey($fileKey)) { $PreviousObjectMap[$fileKey] } else { $null }
+        if ($null -eq $previousObject) {
+            $addedObjects++
+            continue
+        }
+        $currentHash = Get-DccBuilderString (Get-DccBuilderProperty -Object $currentObject -Name 'contentHash')
+        $previousHash = Get-DccBuilderString (Get-DccBuilderProperty -Object $previousObject -Name 'contentHash')
+        if ($currentHash -eq $previousHash) {
+            $reusedObjects++
+        } else {
+            $changedObjects++
+        }
+    }
+
+    return [pscustomobject]([ordered]@{
+        addedRecords = $addedRecords.Count
+        changedRecords = $changedRecords.Count
+        deletedRecords = $deletedRecords.Count
+        invalidatedRecords = $invalidatedRecords.Count
+        addedObjects = $addedObjects
+        changedObjects = $changedObjects
+        reusedObjects = $reusedObjects
+        tombstoneObjects = $tombstoneObjects
+    })
+}
+
 function New-DccBuilderBlockedSummary {
     param(
         [Parameter(Mandatory = $true)]$Errors,
@@ -585,6 +651,11 @@ function Invoke-DccBackupManifestBuild {
             -PreviousRecordMap $previousRecords `
             -PreviousObjectMap $previousObjects `
             -RestorePointId $RestorePointId)
+    $changeSummary = New-DccBuilderChangeSummary `
+        -CurrentRecordMap $current.RecordMap `
+        -CurrentObjectMap $current.ObjectMap `
+        -PreviousObjectMap $previousObjects `
+        -CurrentEvents $currentEvents
 
     if ($errors.Count -gt 0) {
         $blocked = New-DccBuilderBlockedPayload -BackupId $BackupId -RestorePointId $RestorePointId -Errors $errors -Snapshot $snapshot -ObjectInventory $objectInventory
@@ -595,21 +666,36 @@ function Invoke-DccBackupManifestBuild {
     $segmentChecksum = ConvertTo-DccBuilderSha256 -Value (
         ($BackupId + '|' + $RestorePointId + '|' + (($current.DatabaseRecords | ConvertTo-Json -Depth 20) -join '') + '|' + (($current.InventoryObjects | ConvertTo-Json -Depth 20) -join ''))
     )
+    $previousBackupId = ''
+    $baselineBackupId = ''
+    if ($null -ne $previousManifest) {
+        $previousBackupId = Get-DccBuilderString (Get-DccBuilderProperty -Object $previousManifest -Name 'backupId')
+        $baselineBackupId = Get-DccBuilderString (Get-DccBuilderProperty -Object $previousManifest -Name 'baselineBackupId')
+        if ([string]::IsNullOrWhiteSpace($baselineBackupId)) {
+            $baselineBackupId = Get-DccBuilderString (Get-DccBuilderProperty -Object $previousManifest -Name 'backupId')
+        }
+    }
+
     if ($null -eq $fullBaseline) {
         $fullBaseline = [pscustomobject]([ordered]@{
+            backupId = $BackupId
             restorePointId = $RestorePointId
             checksum = $segmentChecksum
             schemaVersion = Get-DccBuilderString (Get-DccBuilderProperty -Object $snapshot -Name 'schemaVersionTag')
         })
+        $baselineBackupId = $BackupId
     } else {
         $incrementalChain += [pscustomobject]([ordered]@{
             from = $previousPoint
             to = $RestorePointId
+            backupId = $BackupId
+            previousBackupId = $previousBackupId
             checksum = $segmentChecksum
             schemaFrom = Get-DccBuilderString (Get-DccBuilderProperty -Object $fullBaseline -Name 'schemaVersion')
             schemaTo = Get-DccBuilderString (Get-DccBuilderProperty -Object $snapshot -Name 'schemaVersionTag')
         })
     }
+    $backupMode = if ([string]::IsNullOrWhiteSpace($previousBackupId)) { 'baseline' } else { 'incremental' }
 
     $restorePoints += [pscustomobject]([ordered]@{
         id = $RestorePointId
@@ -628,6 +714,13 @@ function Invoke-DccBackupManifestBuild {
     $manifest = [pscustomobject]([ordered]@{
         schemaVersion = 'dcc-backup-manifest-v1'
         backupId = $BackupId
+        backupMode = $backupMode
+        baselineBackupId = $baselineBackupId
+        baselineRestorePointId = Get-DccBuilderString (Get-DccBuilderProperty -Object $fullBaseline -Name 'restorePointId')
+        previousBackupId = if ([string]::IsNullOrWhiteSpace($previousBackupId)) { $null } else { $previousBackupId }
+        previousRestorePointId = if ([string]::IsNullOrWhiteSpace($previousPoint)) { $null } else { $previousPoint }
+        chainStatus = 'COMPLETE'
+        changeSummary = $changeSummary
         targetEnvironment = $TargetEnvironment
         targetHost = $TargetHost
         status = 'success'

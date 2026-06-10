@@ -272,6 +272,22 @@ def test_builds_full_baseline_dcc_manifest(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert manifest["status"] == "success"
+    assert manifest["backupMode"] == "baseline"
+    assert manifest["baselineBackupId"] == "20260609-000001"
+    assert manifest["baselineRestorePointId"] == "B1"
+    assert manifest["previousBackupId"] is None
+    assert manifest["previousRestorePointId"] is None
+    assert manifest["chainStatus"] == "COMPLETE"
+    assert manifest["changeSummary"] == {
+        "addedRecords": 1,
+        "changedRecords": 0,
+        "deletedRecords": 0,
+        "invalidatedRecords": 0,
+        "addedObjects": 1,
+        "changedObjects": 0,
+        "reusedObjects": 0,
+        "tombstoneObjects": 0,
+    }
     assert manifest["targetEnvironment"] == "test"
     assert manifest["targetHost"] == "172.30.30.58"
     assert manifest["fullBaseline"]["restorePointId"] == "B1"
@@ -333,6 +349,22 @@ def test_incremental_builder_detects_modify_delete_and_permission_events(tmp_pat
     )
 
     assert result.returncode == 0, result.stderr + result.stdout
+    assert manifest["backupMode"] == "incremental"
+    assert manifest["baselineBackupId"] == "20260609-000001"
+    assert manifest["baselineRestorePointId"] == "B1"
+    assert manifest["previousBackupId"] == "20260609-000001"
+    assert manifest["previousRestorePointId"] == "B1"
+    assert manifest["chainStatus"] == "COMPLETE"
+    assert manifest["changeSummary"] == {
+        "addedRecords": 1,
+        "changedRecords": 2,
+        "deletedRecords": 1,
+        "invalidatedRecords": 0,
+        "addedObjects": 1,
+        "changedObjects": 1,
+        "reusedObjects": 1,
+        "tombstoneObjects": 1,
+    }
     assert manifest["fullBaseline"]["restorePointId"] == "B1"
     assert manifest["incrementalChain"][-1]["from"] == "B1"
     assert manifest["incrementalChain"][-1]["to"] == "B2"
