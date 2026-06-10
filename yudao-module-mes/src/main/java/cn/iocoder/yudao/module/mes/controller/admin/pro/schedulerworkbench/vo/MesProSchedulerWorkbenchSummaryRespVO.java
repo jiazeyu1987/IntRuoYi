@@ -19,10 +19,15 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
     private BigDecimal todayPlannedCapacity;
     private Long todayFeedbackCount;
     private BigDecimal todayFeedbackQuantity;
+    private BigDecimal reportedDeviationQuantity;
+    private String reportedDeviationText;
+    private BigDecimal todayAvailableCapacity;
     private Long repairingMachineryCount;
     private Long resourceUnconfiguredCount;
     private Long blockingIssueCount;
     private Long materialShortageCount;
+    private String nightlyReplanText;
+    private String todayActionSuggestion;
 
     private List<Step> steps;
     private List<Bottleneck> bottlenecks;
