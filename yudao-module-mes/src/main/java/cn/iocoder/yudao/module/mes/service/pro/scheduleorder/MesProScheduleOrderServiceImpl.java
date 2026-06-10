@@ -135,7 +135,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                      MesProRouteDO route,
                                                      List<MesProRouteProcessDO> routeProcesses) {
         return MesProScheduleOrderDO.builder()
-                .code(nextCode())
+                .code(nextCode(workOrder.getCode()))
                 .workOrderId(workOrder.getId())
                 .erpWorkOrderCode(workOrder.getCode())
                 .productId(workOrder.getProductId())
@@ -174,8 +174,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .build();
     }
 
-    private String nextCode() {
-        String prefix = "SCH-" + LocalDate.now().format(CODE_DATE_FORMATTER) + "-";
+    private String nextCode(String workOrderCode) {
+        String normalizedWorkOrderCode = workOrderCode.trim().replaceAll("\\s+", "");
+        String prefix = "SCH-" + normalizedWorkOrderCode + "-" + LocalDate.now().format(CODE_DATE_FORMATTER) + "-";
         String maxCode = scheduleOrderMapper.selectMaxCodeByPrefix(prefix);
         int nextSerial = 1;
         if (maxCode != null) {

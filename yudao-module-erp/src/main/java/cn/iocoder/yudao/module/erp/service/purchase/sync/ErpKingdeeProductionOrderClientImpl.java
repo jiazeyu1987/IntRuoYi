@@ -51,12 +51,30 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FStatus",
             "FUnitId.FNumber",
             "FUnitId.FName");
+    private static final String KINGDEE_FINISHED_STATUS = "5";
     private static final int PAGE_LIMIT = 1000;
 
     private final RestTemplate restTemplate;
 
     @Override
     public List<ErpKingdeeProductionOrder> fetchProductionOrders(ErpKingdeeProperties properties) {
+        return fetchProductionOrders(properties, null, null, false);
+    }
+
+    @Override
+    public List<ErpKingdeeProductionOrder> fetchUnfinishedProductionOrders(ErpKingdeeProperties properties,
+                                                                           LocalDate fromDate,
+                                                                           LocalDate toDate) {
+        if (fromDate == null || toDate == null || fromDate.isAfter(toDate)) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO sync date range is invalid");
+        }
+        return fetchProductionOrders(properties, fromDate, toDate, true);
+    }
+
+    private List<ErpKingdeeProductionOrder> fetchProductionOrders(ErpKingdeeProperties properties,
+                                                                  LocalDate fromDate,
+                                                                  LocalDate toDate,
+                                                                  boolean unfinishedOnly) {
         properties.validateProductionOrderSyncConfig();
         String cookieHeader = login(properties);
         int startRow = 0;
@@ -64,7 +82,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         List<ErpKingdeeProductionOrder> orders = new ArrayList<>();
         while (remaining > 0) {
             int pageLimit = Math.min(PAGE_LIMIT, remaining);
-            JsonNode rows = executeBillQuery(properties, cookieHeader, startRow, pageLimit);
+            JsonNode rows = executeBillQuery(properties, cookieHeader, startRow, pageLimit,
+                    fromDate, toDate, unfinishedOnly);
             if (!rows.isArray()) {
                 throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
             }
@@ -109,8 +128,11 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     private JsonNode executeBillQuery(ErpKingdeeProperties properties,
                                       String cookieHeader,
                                       int startRow,
-                                      int limit) {
-        String filterString = "(FBillNo <> '') and (FMaterialId.FNumber <> '') and (FDocumentStatus <> 'Z')";
+                                      int limit,
+                                      LocalDate fromDate,
+                                      LocalDate toDate,
+                                      boolean unfinishedOnly) {
+        String filterString = buildFilterString(fromDate, toDate, unfinishedOnly);
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", ErpKingdeeProductionOrder.FORM_ID);
         query.put("FieldKeys", FIELD_KEYS);
@@ -130,6 +152,23 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
         }
         return responseJson;
+    }
+
+    private String buildFilterString(LocalDate fromDate, LocalDate toDate, boolean unfinishedOnly) {
+        List<String> filters = new ArrayList<>();
+        filters.add("(FBillNo <> '')");
+        filters.add("(FMaterialId.FNumber <> '')");
+        filters.add("(FDocumentStatus <> 'Z')");
+        if (fromDate != null) {
+            filters.add("(FPlanFinishDate >= '" + fromDate + "')");
+        }
+        if (toDate != null) {
+            filters.add("(FPlanFinishDate <= '" + toDate + "')");
+        }
+        if (unfinishedOnly) {
+            filters.add("(FStatus <> '" + KINGDEE_FINISHED_STATUS + "')");
+        }
+        return String.join(" and ", filters);
     }
 
     private ErpKingdeeProductionOrder buildOrder(JsonNode row) {

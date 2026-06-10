@@ -199,3 +199,26 @@ WHERE r.`deleted` = b'0'
       AND rm.`tenant_id` = r.`tenant_id`
       AND rm.`deleted` = b'0'
   );
+
+INSERT INTO `infra_job` (`id`, `name`, `status`, `handler_name`, `handler_param`, `cron_expression`, `retry_count`, `retry_interval`, `monitor_timeout`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 5600, '每天凌晨 2 点同步 ERP 生产工单', 1, 'kingdeeProductionOrderSyncJob', '', '0 0 2 * * ?', 3, 60, 0, '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `infra_job`
+  WHERE (`id` = 5600 OR `handler_name` = 'kingdeeProductionOrderSyncJob')
+    AND `deleted` = b'0'
+);
+
+UPDATE `infra_job`
+SET `name` = '每天凌晨 2 点同步 ERP 生产工单',
+    `status` = 1,
+    `handler_name` = 'kingdeeProductionOrderSyncJob',
+    `handler_param` = '',
+    `cron_expression` = '0 0 2 * * ?',
+    `retry_count` = 3,
+    `retry_interval` = 60,
+    `monitor_timeout` = 0,
+    `updater` = '1',
+    `update_time` = NOW(),
+    `deleted` = b'0'
+WHERE `id` = 5600
+   OR `handler_name` = 'kingdeeProductionOrderSyncJob';

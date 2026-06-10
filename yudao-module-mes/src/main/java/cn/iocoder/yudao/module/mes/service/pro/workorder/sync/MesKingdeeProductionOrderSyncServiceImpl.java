@@ -35,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -69,7 +70,9 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     public MesKingdeeProductionOrderSyncResult syncWorkOrders() {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
-        List<ErpKingdeeProductionOrder> productionOrders = productionOrderClient.fetchProductionOrders(kingdeeProperties);
+        LocalDate today = LocalDate.now();
+        List<ErpKingdeeProductionOrder> productionOrders = productionOrderClient.fetchUnfinishedProductionOrders(
+                kingdeeProperties, today.minusYears(1), today);
         MesKingdeeProductionOrderSyncResult result = new MesKingdeeProductionOrderSyncResult();
         Set<String> processedWorkOrderCodes = new LinkedHashSet<>();
         for (ErpKingdeeProductionOrder productionOrder : productionOrders) {
