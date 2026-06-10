@@ -252,6 +252,7 @@ def _write_restore_backup(
     include_checksums: bool = True,
     include_backup_strategy: bool = True,
     include_dcc_manifest: bool = True,
+    backup_strategy: dict | None = None,
     rehearsal_status: str | None = "PASSED",
     last_rehearsed_at: str | None = "2026-06-09T06:20:00+08:00",
 ) -> None:
@@ -277,7 +278,9 @@ def _write_restore_backup(
         recovery_set["dcc"] = {"manifestPath": "manifest/dcc-backup-manifest.json"}
         _write_dcc_backup_manifest(backup_root / "manifest", backup_id=backup_id)
     manifest = {"schemaVersion": "v2", "status": "success", "recoverySet": recovery_set}
-    if include_backup_strategy:
+    if backup_strategy is not None:
+        manifest["backupStrategy"] = backup_strategy
+    elif include_backup_strategy:
         manifest["backupStrategy"] = {
             "mode": "incremental-manifest",
             "mysqlBackupMode": "full-dump-baseline",
@@ -575,6 +578,44 @@ def test_linux_backup_manifest_blocks_mysql_incremental_request_without_prerequi
     assert exc_info.value.status == "blocked"
     assert "mysqlBackupMode=binlog-incremental" in exc_info.value.message
     assert "No silent full dump fallback" in exc_info.value.message
+
+
+def test_linux_restore_data_blocks_mysql_incremental_without_replay_evidence_before_actions(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_id = "20260526-220000"
+    backup_root = backup_points_root / backup_id
+    _write_restore_backup(
+        backup_root,
+        backup_id=backup_id,
+        image_tag="release-current",
+        backup_strategy={
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "binlog-incremental",
+            "mysqlBaseline": "full-dump",
+            "mysqlIncrementalPlan": {
+                "binlog": {
+                    "status": "requires-prerequisite",
+                    "requiredEvidence": ["binlogPosition", "restoreReplayRehearsal"],
+                },
+                "xtrabackup": {"status": "not-used"},
+                "noFallbackRule": "No silent full dump fallback is allowed for an incremental MySQL backup request.",
+            },
+        },
+    )
+    runner = _NoHighRiskRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, backup_id)
+
+    assert exc_info.value.code == "INTBK-3002"
+    assert exc_info.value.status == "blocked"
+    assert "mysqlBackupMode=binlog-incremental" in exc_info.value.message
+    assert "restoreReplayRehearsal" in exc_info.value.message
+    assert runner.calls == []
+    assert not (tmp_path / "tmp" / backup_id / "pre-restore").exists()
 
 
 def test_linux_backup_manifest_blocks_success_without_dcc_manifest(tmp_path: Path) -> None:
