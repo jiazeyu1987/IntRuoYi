@@ -27,3 +27,13 @@ SQL RED: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` 
 SQL GREEN: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` -> PASS, `infra_job.id=5601` 使用 `handler_name=mesProNightlyReplanJob`，`cron_expression=0 30 2 * * ?`。
 
 E2E: `node tests/e2e/mes-pro-scheduler-workbench-real-flow.e2e.js` with `MES_SCHEDULER_WORKBENCH_E2E_BASE_URL=http://127.0.0.1:8094` and test tenant `测试租户/aoteman` -> PASS，真实登录后打开工作台，验证快捷入口、夜间自动重排、瓶颈建议、报工偏差、今日可用产能，并点击 7 个主要入口到达真实页面。
+
+MERGE REGRESSION: backend `int_main` -> PASS, `mvn -pl yudao-module-mes -am "-Dtest=MesProNightlyReplanServiceImplTest,MesProSchedulerWorkbenchServiceImplTest,MesProAutoScheduleServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test`，23 passed。
+
+MERGE REGRESSION: SQL `int_main` -> PASS, `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py`，5 passed。
+
+MERGE REGRESSION: frontend `int_main` -> PASS, `node tests/e2e/mes-pro-scheduler-workbench-static.spec.js`。
+
+MERGE REGRESSION: frontend typecheck `int_main` -> PASS, `pnpm ts:check` with `NODE_OPTIONS=--max-old-space-size=8192`。
+
+MERGE E2E: `node tests/e2e/mes-pro-scheduler-workbench-real-flow.e2e.js` with `MES_SCHEDULER_WORKBENCH_E2E_BASE_URL=http://127.0.0.1:8081` and test tenant `测试租户/aoteman` -> PASS，合并后主入口真实工作台与 7 个主要导航入口可用。
