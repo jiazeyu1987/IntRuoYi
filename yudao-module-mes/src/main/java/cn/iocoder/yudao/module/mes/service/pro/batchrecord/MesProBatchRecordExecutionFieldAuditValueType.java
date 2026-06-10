@@ -7,6 +7,7 @@ public enum MesProBatchRecordExecutionFieldAuditValueType {
     BOOLEAN,
     DATE,
     DATETIME,
+    SIGNATURE,
     JSON,
     NULL
 }

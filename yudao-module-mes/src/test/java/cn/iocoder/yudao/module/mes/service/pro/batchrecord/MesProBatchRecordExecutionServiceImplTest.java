@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
@@ -81,6 +82,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
@@ -88,6 +90,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -1245,6 +1248,39 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreateByContext_unreviewedFillableCellRule_mustFailFastWithoutCreatingExecution() throws Exception {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-unreviewed-cell-rule")
+                .remark("default binding")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        reportMapper.insert(report("report-unreviewed-cell-rule"));
+        when(jimuReportGateway.getReportJson("report-unreviewed-cell-rule"))
+                .thenReturn(sampleEditableReportJsonWithoutRules());
+
+        Class<?> reqClass = requireClass(
+                "cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO");
+        Method openMethod = requireMethod(MesProBatchRecordExecutionService.class, "openOrCreateByContext", reqClass);
+        Object reqVO = reqClass.getDeclaredConstructor().newInstance();
+        setValue(reqVO, "setWorkOrderId", Long.class, workOrder.getId());
+        setValue(reqVO, "setRouteProcessId", Long.class, routeProcess.getId());
+        setValue(reqVO, "setBatchCode", String.class, "BATCH-RULE-MISSING");
+
+        InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
+                () -> openMethod.invoke(executionService, reqVO));
+        assertTrue(thrown.getCause() instanceof ServiceException);
+        ServiceException serviceException = (ServiceException) thrown.getCause();
+        assertEquals(PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED.getCode(), serviceException.getCode());
+        assertTrue(serviceException.getMessage().contains("第 1 行第 2 列"));
+        assertTrue(serviceException.getMessage().contains("第 1 行第 4 列"));
+        assertEquals(0L, executionMapper.selectCount());
+    }
+
+    @Test
     void openOrCreateByContext_shouldNormalizeExecutionSnapshotJsonStructure() throws Exception {
         MesProWorkOrderDO workOrder = insertWorkOrder();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
@@ -1289,8 +1325,51 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(true, fields.getJSONObject(0).getBooleanValue("required"));
         assertEquals("OP-001", fields.getJSONObject(0).getString("defaultValue"));
         assertEquals("OP-001", fields.getJSONObject(0).getString("value"));
+        assertEquals("STRING", fields.getJSONObject(0).getString("valueType"));
+        assertEquals("文本", fields.getJSONObject(0).getJSONObject("edhrCellRule").getString("label"));
         assertEquals("备注", fields.getJSONObject(1).getString("label"));
         assertEquals("input-textarea", fields.getJSONObject(1).getString("component"));
+        assertEquals("STRING", fields.getJSONObject(1).getString("valueType"));
+    }
+
+    @Test
+    void openOrCreateByContext_freezesReviewedNumberAndDateCellRulesIntoExecutionSnapshot() throws Exception {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-reviewed-cell-rule")
+                .remark("default binding")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        MesProBatchRecordReportDO report = report("report-reviewed-cell-rule");
+        report.setReportCode("EBR-RULE-FREEZE");
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("report-reviewed-cell-rule"))
+                .thenReturn(sampleEditableReportJsonWithReviewedNumberAndDateRules());
+
+        Class<?> reqClass = requireClass(
+                "cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO");
+        Method openMethod = requireMethod(MesProBatchRecordExecutionService.class, "openOrCreateByContext", reqClass);
+        Object reqVO = reqClass.getDeclaredConstructor().newInstance();
+        setValue(reqVO, "setWorkOrderId", Long.class, workOrder.getId());
+        setValue(reqVO, "setRouteProcessId", Long.class, routeProcess.getId());
+        setValue(reqVO, "setBatchCode", String.class, "BATCH-RULE-FROZEN");
+
+        Object openResp = openMethod.invoke(executionService, reqVO);
+
+        Long executionId = (Long) invokeGetter(openResp, "getId");
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(executionId);
+        JSONObject snapshot = JSON.parseObject(execution.getExecutionSnapshotJson());
+        JSONArray fields = snapshot.getJSONArray("fields");
+        assertEquals("NUMBER", fields.getJSONObject(0).getString("valueType"));
+        assertEquals("input-number", fields.getJSONObject(0).getString("component"));
+        assertEquals("g", fields.getJSONObject(0).getString("unit"));
+        assertEquals(100, fields.getJSONObject(0).getJSONObject("constraints").getIntValue("max"));
+        assertEquals("DATE", fields.getJSONObject(1).getString("valueType"));
+        assertEquals("date", fields.getJSONObject(1).getString("component"));
+        assertTrue(execution.getExecutionSnapshotJson().contains("\"edhrCellRule\""));
     }
 
     @Test
@@ -1489,6 +1568,30 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("ROUTE-01", page.getList().get(0).getRouteCode());
         assertEquals(Boolean.TRUE, page.getList().get(0).getBindingResolved());
         assertEquals(Boolean.TRUE, page.getList().get(0).getCanOpen());
+    }
+
+    @Test
+    void getExecution_shouldExposeTypedCellValueProjection() {
+        String cellValuesJson = "[{\"rowIndex\":4,\"columnIndex\":5,\"valueType\":\"NUMBER\","
+                + "\"value\":37.5,\"valueDisplay\":\"37.5\",\"valueHash\":\"hash-number\",\"unit\":\"kg\"}]";
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-TYPED-CELL-001", "BATCH-TYPED-CELL");
+        executionMapper.updateById(MesProBatchRecordExecutionDO.builder()
+                .id(execution.getId())
+                .cellValuesJson(cellValuesJson)
+                .cellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson))
+                .build());
+
+        MesProBatchRecordExecutionRespVO detail = executionService.getBatchRecordExecution(execution.getId());
+
+        assertEquals(1, detail.getCellValues().size());
+        MesProBatchRecordExecutionCellValueVO cellValue = detail.getCellValues().get(0);
+        assertEquals(4, cellValue.getRowIndex());
+        assertEquals(5, cellValue.getColumnIndex());
+        assertEquals("NUMBER", cellValue.getValueType());
+        assertEquals("37.5", cellValue.getValue().toString());
+        assertEquals("37.5", cellValue.getValueDisplay());
+        assertEquals("hash-number", cellValue.getValueHash());
+        assertEquals("kg", cellValue.getUnit());
     }
 
     private MesProBatchRecordExecutionDO insertExecution(int status, String executionCode, String batchCode) {
@@ -1757,6 +1860,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     private String sampleEditableReportJson() {
+        return sampleEditableReportJsonWithReviewedStringRules();
+    }
+
+    private String sampleEditableReportJsonWithoutRules() {
         return """
                 {
                   "name":"snapshot-demo",
@@ -1786,6 +1893,65 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 """;
     }
 
+    private String sampleEditableReportJsonWithReviewedStringRules() {
+        return """
+                {
+                  "name":"snapshot-demo",
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"操作员"},
+                        "1":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c1","component":"Input","componentFlag":"input-text","required":true,"label":"","labelText":"","defaultValue":"OP-001","value":"OP-001"},"edhrCellRule":{"rowIndex":0,"columnIndex":1,"valueType":"STRING","componentFlag":"input-text","required":true,"label":"文本","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}},
+                        "2":{"text":"备注"},
+                        "3":{"text":"","fillForm":{"field":"ebr_snapshot_r0_c3","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""},"edhrCellRule":{"rowIndex":0,"columnIndex":3,"valueType":"STRING","componentFlag":"input-textarea","required":false,"label":"备注","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}}
+                      },
+                      "height":24
+                    }
+                  },
+                  "cols":{
+                    "0":{"width":100},
+                    "1":{"width":120},
+                    "2":{"width":100},
+                    "3":{"width":180},
+                    "len":4
+                  },
+                  "merges":[],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":180,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":500
+                }
+                """;
+    }
+
+    private String sampleEditableReportJsonWithReviewedNumberAndDateRules() {
+        return """
+                {
+                  "name":"snapshot-rule-demo",
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"重量（g）"},
+                        "1":{"text":"","fillForm":{"field":"ebr_rule_r0_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""},"edhrCellRule":{"rowIndex":0,"columnIndex":1,"valueType":"NUMBER","componentFlag":"input-number","required":true,"label":"重量","constraints":{"min":0,"max":100,"scale":2},"unit":"g","source":"MANUAL","confidence":1.0,"reviewed":true}}
+                      },
+                      "height":24
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"生产日期"},
+                        "1":{"text":"","fillForm":{"field":"ebr_rule_r1_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""},"edhrCellRule":{"rowIndex":1,"columnIndex":1,"valueType":"DATE","componentFlag":"date","required":true,"label":"生产日期","constraints":{"format":"yyyy-MM-dd"},"source":"MANUAL","confidence":1.0,"reviewed":true}}
+                      },
+                      "height":24
+                    }
+                  },
+                  "cols":{"0":{"width":100},"1":{"width":160},"len":2},
+                  "merges":[],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":260
+                }
+                """;
+    }
+
     private String sampleEditableReportJsonWithLenKeys() {
         return """
                 {
@@ -1794,7 +1960,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     "0":{
                       "cells":{
                         "0":{"text":"操作员"},
-                        "1":{"text":"","fillForm":{"field":"ebr_len_r0_c1","component":"Input","componentFlag":"input-text","required":true,"label":"","labelText":""}},
+                        "1":{"text":"","fillForm":{"field":"ebr_len_r0_c1","component":"Input","componentFlag":"input-text","required":true,"label":"","labelText":""},"edhrCellRule":{"rowIndex":0,"columnIndex":1,"valueType":"STRING","componentFlag":"input-text","required":true,"label":"操作员","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}},
                         "len":2
                       },
                       "height":24
@@ -1802,7 +1968,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     "1":{
                       "cells":{
                         "0":{"text":"备注"},
-                        "1":{"text":"","fillForm":{"field":"ebr_len_r1_c1","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""}},
+                        "1":{"text":"","fillForm":{"field":"ebr_len_r1_c1","component":"Input","componentFlag":"input-textarea","required":false,"label":"","labelText":""},"edhrCellRule":{"rowIndex":1,"columnIndex":1,"valueType":"STRING","componentFlag":"input-textarea","required":false,"label":"备注","constraints":{},"source":"MANUAL","confidence":1.0,"reviewed":true}},
                         "len":2
                       },
                       "height":24

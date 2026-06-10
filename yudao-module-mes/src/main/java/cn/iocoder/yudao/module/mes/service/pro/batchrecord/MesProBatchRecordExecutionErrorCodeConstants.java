@@ -68,4 +68,10 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_241, "字段值类型不受支持");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_CATEGORY_INVALID =
             new ErrorCode(1_040_750_242, "字段变更原因分类不受支持");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED =
+            new ErrorCode(1_040_750_243, "批记录模板存在未确认填写规则的可填单元格：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_CELL_RULE_INVALID =
+            new ErrorCode(1_040_750_244, "批记录模板填写规则无效：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION =
+            new ErrorCode(1_040_750_245, "字段值不符合模板填写规则：{}");
 }

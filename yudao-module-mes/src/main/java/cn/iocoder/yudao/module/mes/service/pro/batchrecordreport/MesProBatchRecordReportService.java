@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
@@ -24,6 +26,10 @@ public interface MesProBatchRecordReportService {
     BatchRecordReportSignatureCellMarkersRespVO getSignatureCellMarkers(String reportId);
 
     BatchRecordReportSignatureCellMarkersRespVO saveSignatureCellMarkers(BatchRecordReportSignatureCellMarkersReqVO reqVO);
+
+    BatchRecordReportCellRulesRespVO getCellRules(String reportId);
+
+    BatchRecordReportCellRulesRespVO saveCellRules(BatchRecordReportCellRulesReqVO reqVO);
 
     void renameGeneratedReport(String reportId, String reportName);
 

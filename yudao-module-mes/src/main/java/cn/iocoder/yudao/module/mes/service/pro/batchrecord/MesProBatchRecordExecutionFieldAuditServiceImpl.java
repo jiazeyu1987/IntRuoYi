@@ -29,6 +29,7 @@ import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.DecimalNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
@@ -46,7 +47,10 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -59,6 +63,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID;
@@ -71,6 +76,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_BIND_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
@@ -80,6 +86,9 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
 
     private static final int EXECUTION_STATUS_DRAFT = 0;
     private static final String ACTION_FIELD_CHANGE = "FIELD_CHANGE";
+    private static final DateTimeFormatter DEFAULT_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter DEFAULT_DATETIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Set<String> REASON_CATEGORIES = Set.of(
             "CORRECTION",
             "PROCESS_OBSERVATION",
@@ -746,7 +755,11 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 }
                 result.put(fieldKey(fieldPath, fieldKey, rowIndex, columnIndex),
                         new SnapshotField(fieldPath, fieldKey, StrUtil.blankToDefault(text(field, "label"), fieldKey),
-                                rowIndex, columnIndex, text(field, "component"), snapshotDefaultValue(field)));
+                                rowIndex, columnIndex, text(field, "component"), snapshotDefaultValue(field),
+                                snapshotValueType(field), booleanValue(field, "required"),
+                                field.path("constraints").isObject() ? field.path("constraints").deepCopy()
+                                        : JsonNodeFactory.instance.objectNode(),
+                                text(field, "unit")));
             }
             return result;
         } catch (JsonProcessingException e) {
@@ -763,6 +776,18 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         return value == null || value.isMissingNode() ? NullNode.instance : value.deepCopy();
     }
 
+    private MesProBatchRecordExecutionFieldAuditValueType snapshotValueType(JsonNode field) {
+        String valueType = text(field, "valueType");
+        if (StrUtil.isBlank(valueType)) {
+            return null;
+        }
+        try {
+            return MesProBatchRecordExecutionFieldAuditValueType.valueOf(valueType);
+        } catch (IllegalArgumentException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+    }
+
     private List<ResolvedChange> resolveChanges(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command,
                                                 Map<String, SnapshotField> fields,
                                                 Map<String, ObjectNode> currentCells) {
@@ -776,21 +801,125 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
             }
             ObjectNode cell = currentCells.get(cellKey(change.getRowIndex(), change.getColumnIndex()));
+            validateSnapshotValueType(change, field);
             JsonNode oldNode = oldValueNode(cell == null ? field.defaultValue() : cell.get("value"),
                     change.getValueType());
             String oldValueJson = canonicalizeOldValue(change.getValueType(), oldNode);
             String oldValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue(oldValueJson);
             validateExpectedOld(change, oldValueJson, oldValueHash);
             String newValueJson = canonicalizeNewValue(change.getValueType(), change.getNewValueJson());
+            validateSnapshotConstraints(change, field,
+                    MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(change.getNewValueJson()));
             String newValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue(newValueJson);
             if (Objects.equals(oldValueJson, newValueJson)) {
                 continue;
             }
             result.add(new ResolvedChange(change, field, command.getReasonCategory(), command.getReasonText(),
-                    oldValueJson, displayValue(oldNode), oldValueHash,
+                    oldValueJson, oldValueDisplay(cell, oldNode), oldValueHash,
                     newValueJson, StrUtil.trim(change.getNewValueDisplay()), newValueHash));
         }
         return result;
+    }
+
+    private void validateSnapshotValueType(MesProBatchRecordExecutionFieldAuditChange change, SnapshotField field) {
+        if (field.valueType() == null) {
+            return;
+        }
+        if (change.getValueType() != field.valueType()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+    }
+
+    private void validateSnapshotConstraints(MesProBatchRecordExecutionFieldAuditChange change,
+                                             SnapshotField field,
+                                             JsonNode newValueNode) {
+        if (field.valueType() == null) {
+            return;
+        }
+        if (field.required() && isBlankValue(newValueNode)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 为必填项");
+        }
+        switch (field.valueType()) {
+            case NUMBER -> validateNumberConstraints(field, newValueNode);
+            case STRING -> validateStringConstraints(field, newValueNode);
+            case DATE -> validateDateConstraint(field, newValueNode);
+            case DATETIME -> validateDatetimeConstraint(field, newValueNode);
+            case BOOLEAN -> {
+                if (!newValueNode.isBoolean()) {
+                    throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+                }
+            }
+            default -> throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+    }
+
+    private void validateNumberConstraints(SnapshotField field, JsonNode valueNode) {
+        if (!valueNode.isNumber()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+        BigDecimal value = MesProBatchRecordExecutionFieldAuditHasher.normalizeNumber(valueNode.decimalValue());
+        BigDecimal min = decimalConstraint(field.constraints(), "min");
+        if (min != null && value.compareTo(min) < 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 小于最小值 " + min.toPlainString());
+        }
+        BigDecimal max = decimalConstraint(field.constraints(), "max");
+        if (max != null && value.compareTo(max) > 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 大于最大值 " + max.toPlainString());
+        }
+        Integer scale = integerConstraint(field.constraints(), "scale");
+        if (scale != null && Math.max(value.scale(), 0) > scale) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 小数位超过 " + scale);
+        }
+        Integer precision = integerConstraint(field.constraints(), "precision");
+        if (precision != null && value.precision() > precision) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 总位数超过 " + precision);
+        }
+    }
+
+    private void validateStringConstraints(SnapshotField field, JsonNode valueNode) {
+        if (!valueNode.isTextual()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+        int length = valueNode.textValue().length();
+        Integer minLength = integerConstraint(field.constraints(), "minLength");
+        if (minLength != null && length < minLength) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 长度小于 " + minLength);
+        }
+        Integer maxLength = integerConstraint(field.constraints(), "maxLength");
+        if (maxLength != null && length > maxLength) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 长度超过 " + maxLength);
+        }
+    }
+
+    private void validateDateConstraint(SnapshotField field, JsonNode valueNode) {
+        if (!valueNode.isTextual()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+        try {
+            LocalDate.parse(valueNode.textValue(), dateFormatter(field, DEFAULT_DATE_FORMATTER));
+        } catch (DateTimeParseException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 日期格式不符合规则");
+        }
+    }
+
+    private void validateDatetimeConstraint(SnapshotField field, JsonNode valueNode) {
+        if (!valueNode.isTextual()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+        }
+        try {
+            LocalDateTime.parse(valueNode.textValue(), dateFormatter(field, DEFAULT_DATETIME_FORMATTER));
+        } catch (DateTimeParseException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    field.label() + " 日期时间格式不符合规则");
+        }
     }
 
     private void validateExpectedOld(MesProBatchRecordExecutionFieldAuditChange change,
@@ -798,15 +927,30 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                                      String oldValueHash) {
         if (StrUtil.isNotBlank(change.getExpectedOldValueHash())
                 && !Objects.equals(change.getExpectedOldValueHash(), oldValueHash)) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH);
+            throwOldValueMismatch(change, "expectedHash=" + trimForMessage(change.getExpectedOldValueHash())
+                    + ", currentHash=" + trimForMessage(oldValueHash));
         }
         if (change.getExpectedOldValueJson() != null) {
             String expected = canonicalizeOldValue(change.getValueType(),
                     MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(change.getExpectedOldValueJson()));
             if (!Objects.equals(expected, oldValueJson)) {
-                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH);
+                throwOldValueMismatch(change, "expected=" + trimForMessage(expected)
+                        + ", current=" + trimForMessage(oldValueJson));
             }
         }
+    }
+
+    private void throwOldValueMismatch(MesProBatchRecordExecutionFieldAuditChange change, String detail) {
+        throw exception0(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH.getCode(),
+                "字段旧值与当前记录不一致：rowIndex={}, columnIndex={}, valueType={}, {}",
+                change.getRowIndex(), change.getColumnIndex(), change.getValueType(), detail);
+    }
+
+    private String trimForMessage(String value) {
+        if (value == null || value.length() <= 80) {
+            return value;
+        }
+        return value.substring(0, 80) + "...";
     }
 
     private String canonicalizeNewValue(MesProBatchRecordExecutionFieldAuditValueType valueType, Object value) {
@@ -839,6 +983,14 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             return value;
         }
         String text = value.textValue();
+        if (StrUtil.isBlank(text)
+                && valueType != MesProBatchRecordExecutionFieldAuditValueType.STRING
+                && valueType != MesProBatchRecordExecutionFieldAuditValueType.NULL) {
+            if (valueType == MesProBatchRecordExecutionFieldAuditValueType.BOOLEAN) {
+                return BooleanNode.FALSE;
+            }
+            return NullNode.instance;
+        }
         if (valueType == MesProBatchRecordExecutionFieldAuditValueType.NUMBER) {
             return DecimalNode.valueOf(MesProBatchRecordExecutionFieldAuditHasher.normalizeNumber(new BigDecimal(text)));
         }
@@ -873,6 +1025,17 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             }
             if (change.change().getValueType() == MesProBatchRecordExecutionFieldAuditValueType.NULL) {
                 cell.set("value", NullNode.instance);
+            } else if (change.field().valueType() != null) {
+                cell.put("valueType", change.field().valueType().name());
+                cell.set("value", MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(
+                        change.change().getNewValueJson()));
+                cell.put("valueDisplay", change.newValueDisplay());
+                cell.put("valueHash", change.newValueHash());
+                if (StrUtil.isNotBlank(change.field().unit())) {
+                    cell.put("unit", change.field().unit());
+                } else {
+                    cell.remove("unit");
+                }
             } else {
                 cell.put("value", change.newValueDisplay());
             }
@@ -1110,6 +1273,55 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         return MesProBatchRecordExecutionFieldAuditHasher.canonicalize(node);
     }
 
+    private String oldValueDisplay(ObjectNode cell, JsonNode node) {
+        if (cell != null && cell.get("valueDisplay") != null && !cell.get("valueDisplay").isNull()) {
+            return cell.get("valueDisplay").asText();
+        }
+        return displayValue(node);
+    }
+
+    private boolean booleanValue(JsonNode node, String fieldName) {
+        JsonNode child = node.get(fieldName);
+        return child != null && child.isBoolean() && child.booleanValue();
+    }
+
+    private boolean isBlankValue(JsonNode node) {
+        return node == null || node.isNull() || node.isMissingNode()
+                || (node.isTextual() && StrUtil.isBlank(node.textValue()));
+    }
+
+    private BigDecimal decimalConstraint(JsonNode constraints, String key) {
+        JsonNode value = constraints == null ? null : constraints.get(key);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isNumber()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    key + " 必须为数字");
+        }
+        return MesProBatchRecordExecutionFieldAuditHasher.normalizeNumber(value.decimalValue());
+    }
+
+    private Integer integerConstraint(JsonNode constraints, String key) {
+        JsonNode value = constraints == null ? null : constraints.get(key);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.canConvertToInt() || value.asInt() < 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                    key + " 必须为非负整数");
+        }
+        return value.asInt();
+    }
+
+    private DateTimeFormatter dateFormatter(SnapshotField field, DateTimeFormatter defaultFormatter) {
+        JsonNode format = field.constraints() == null ? null : field.constraints().get("format");
+        if (format == null || !format.isTextual() || StrUtil.isBlank(format.textValue())) {
+            return defaultFormatter;
+        }
+        return DateTimeFormatter.ofPattern(format.textValue());
+    }
+
     private static String changeKey(MesProBatchRecordExecutionFieldAuditChange change) {
         return fieldKey(change.getFieldPath(), change.getFieldKey(), change.getRowIndex(), change.getColumnIndex());
     }
@@ -1138,7 +1350,11 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     }
 
     private record SnapshotField(String fieldPath, String fieldKey, String label, Integer rowIndex,
-                                 Integer columnIndex, String component, JsonNode defaultValue) {
+                                 Integer columnIndex, String component, JsonNode defaultValue,
+                                 MesProBatchRecordExecutionFieldAuditValueType valueType,
+                                 boolean required,
+                                 JsonNode constraints,
+                                 String unit) {
     }
 
     private record ResolvedChange(MesProBatchRecordExecutionFieldAuditChange change,

@@ -29,4 +29,6 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_JSON_INVALID = new ErrorCode(1_040_509_022, "电子批记录报表 JSON 无效：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_ACTION_INVALID = new ErrorCode(1_040_509_023, "电子批记录签名动作无效：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_MISSING = new ErrorCode(1_040_509_024, "电子批记录签名单元格不存在：第 {} 行第 {} 列");
+    ErrorCode PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID = new ErrorCode(1_040_509_025, "电子批记录单元格规则无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_CELL_RULE_CELL_MISSING = new ErrorCode(1_040_509_026, "电子批记录单元格规则对应单元格不存在：第 {} 行第 {} 列");
 }

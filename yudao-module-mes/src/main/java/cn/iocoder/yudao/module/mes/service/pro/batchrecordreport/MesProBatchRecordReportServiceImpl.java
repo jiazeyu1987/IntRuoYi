@@ -6,6 +6,9 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkerVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
@@ -188,6 +191,38 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         jimuReportGateway.updateReportJson(reqVO.getReportId(), root.toJSONString());
         return toSignatureCellMarkersRespVO(reqVO.getReportId(), root);
+    }
+
+    @Override
+    public BatchRecordReportCellRulesRespVO getCellRules(String reportId) {
+        requireMetadata(reportId);
+        JSONObject root = parseReportJson(reportId);
+        return toCellRulesRespVO(reportId, root);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BatchRecordReportCellRulesRespVO saveCellRules(BatchRecordReportCellRulesReqVO reqVO) {
+        requireMetadata(reqVO.getReportId());
+        JSONObject root = parseReportJson(reqVO.getReportId());
+        clearCellRules(root);
+        for (BatchRecordReportCellRuleVO rule : reqVO.getRules()) {
+            JSONObject cell = MesProBatchRecordCellRuleSupport.requireCell(root, rule.getRowIndex(), rule.getColumnIndex());
+            if (cell == null) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_CELL_MISSING,
+                        rule.getRowIndex(), rule.getColumnIndex());
+            }
+            try {
+                MesProBatchRecordCellRuleSupport.validateRule(rule, cell);
+            } catch (IllegalArgumentException ex) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID,
+                        ex.getMessage());
+            }
+            cell.put(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY,
+                    MesProBatchRecordCellRuleSupport.toRuleJson(rule));
+        }
+        jimuReportGateway.updateReportJson(reqVO.getReportId(), root.toJSONString());
+        return toCellRulesRespVO(reqVO.getReportId(), root);
     }
 
     @Override
@@ -494,6 +529,19 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .setMarkers(extractSignatureMarkers(root));
     }
 
+    private BatchRecordReportCellRulesRespVO toCellRulesRespVO(String reportId, JSONObject root) {
+        JSONObject layout = new JSONObject(true);
+        layout.put("rows", root.getJSONObject("rows"));
+        layout.put("cols", root.getJSONObject("cols"));
+        layout.put("merges", root.getJSONArray("merges"));
+        return new BatchRecordReportCellRulesRespVO()
+                .setReportId(reportId)
+                .setSheetLayoutJson(layout.toJSONString())
+                .setRules(MesProBatchRecordCellRuleSupport.extractReviewedRules(root))
+                .setSuggestions(MesProBatchRecordCellRuleSupport.buildSuggestions(root))
+                .setUnreviewedFillableCellCount(MesProBatchRecordCellRuleSupport.countUnreviewedFillableCells(root));
+    }
+
     private List<BatchRecordReportSignatureCellMarkerVO> extractSignatureMarkers(JSONObject root) {
         List<BatchRecordReportSignatureCellMarkerVO> markers = new ArrayList<>();
         JSONObject rows = root.getJSONObject("rows");
@@ -536,6 +584,23 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 JSONObject cell = cells.getJSONObject(columnKey);
                 if (cell != null) {
                     cell.remove("edhrSignature");
+                }
+            }
+        }
+    }
+
+    private void clearCellRules(JSONObject root) {
+        JSONObject rows = root.getJSONObject("rows");
+        for (String rowKey : rows.keySet()) {
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String columnKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(columnKey);
+                if (cell != null) {
+                    cell.remove(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
                 }
             }
         }
