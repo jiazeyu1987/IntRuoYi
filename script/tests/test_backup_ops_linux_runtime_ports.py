@@ -387,6 +387,10 @@ def test_linux_backup_now_generates_dcc_restore_candidate_contract(
     assert object_inventory["mode"] == "incremental-manifest"
     assert object_inventory["bucket"] == "yudao"
     assert object_inventory["objects"][0]["path"] == "dcc/original/codex-linux-dcc.docx"
+    assert object_inventory["objects"][0]["repositoryKey"].startswith("sha256:")
+    assert object_inventory["objects"][0]["repositoryPath"].startswith("sha256/")
+    assert (backup_points_root / "object-store" / object_inventory["objects"][0]["repositoryPath"]).is_file()
+    assert not (backup_root / "objects" / "yudao").exists()
     assert snapshot["targetEnvironment"] == "test"
     assert snapshot["targetHost"] == "172.30.30.58"
     assert snapshot["controlledFiles"][0]["fileKey"] == "controlled-file:2054545668044049608"
@@ -867,6 +871,48 @@ def test_linux_restore_data_requires_recovery_scope_before_actions(
     assert expected_message in exc_info.value.message
     assert runner.calls == []
     assert not (tmp_path / "tmp" / backup_id / "pre-restore").exists()
+
+
+def test_linux_restore_data_requires_object_repository_path_before_object_restore(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_id = "20260526-220000"
+    backup_root = backup_points_root / backup_id
+    _write_restore_backup(
+        backup_root,
+        backup_id=backup_id,
+        image_tag="release-current",
+    )
+    (backup_root / "objects" / "manifest-object-inventory.json").write_text(
+        json.dumps(
+            {
+                "mode": "incremental-manifest",
+                "bucket": "yudao",
+                "objects": [
+                    {
+                        "path": "dcc/original/codex-linux-dcc.docx",
+                        "sha256": "sha256:" + "a" * 64,
+                        "repositoryKey": "sha256:" + "a" * 64,
+                        "status": "active",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(module, "get_minio_creds", lambda _container_name: ("access", "secret"))
+    runner = _NoopRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, backup_id)
+
+    assert exc_info.value.status == "blocked"
+    assert "repositoryPath" in exc_info.value.message
 
 
 def test_linux_restore_data_use_case_forbids_non_test_environment_before_actions(tmp_path: Path) -> None:

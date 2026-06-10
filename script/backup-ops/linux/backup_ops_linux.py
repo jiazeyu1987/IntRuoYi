@@ -489,6 +489,17 @@ def sha256_file(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def repository_path_from_sha256(repository_key: str) -> str:
+    value = str(repository_key or "").strip()
+    if not value.startswith("sha256:"):
+        raise BackupOpsError("INTBK-4001", "blocked", f"Unsupported object repository key: {value}")
+    digest = value.split(":", 1)[1]
+    if len(digest) != 64 or any(ch not in "0123456789abcdefABCDEF" for ch in digest):
+        raise BackupOpsError("INTBK-4001", "blocked", f"Invalid sha256 object repository key: {value}")
+    digest = digest.lower()
+    return "sha256/{0}/{1}".format(digest[:2], digest)
+
+
 def canonical_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -547,6 +558,7 @@ def write_object_inventory(workspace: Path, config: dict, runner: Optional["Runn
                     "path": relative,
                     "sha256": digest,
                     "repositoryKey": digest,
+                    "repositoryPath": repository_path_from_sha256(digest),
                     "size": stat.st_size,
                     "lastModified": datetime.fromtimestamp(stat.st_mtime).isoformat(),
                     "status": "active",
@@ -588,6 +600,90 @@ def write_object_inventory(workspace: Path, config: dict, runner: Optional["Runn
     output_path = workspace / "objects" / "manifest-object-inventory.json"
     output_path.write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return inventory
+
+
+def publish_object_inventory_to_store(workspace: Path, config: dict, inventory: dict) -> dict:
+    bucket = str(inventory.get("bucket") or get_required(config, ["backup", "objectBucket"], "backup.objectBucket"))
+    bucket_root = workspace / "objects" / bucket
+    if not bucket_root.is_dir():
+        raise BackupOpsError("INTBK-4001", "blocked", f"Object bucket snapshot directory is missing: {bucket_root}")
+    backup_points_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
+    object_store_root = backup_points_root / "object-store"
+    ensure_dir(object_store_root)
+    added_count = 0
+    reused_count = 0
+    published_objects = []
+    for item in as_manifest_list(inventory.get("objects")):
+        if not isinstance(item, dict):
+            continue
+        object_path = normalize_dcc_object_path(str(item.get("path", "") or ""))
+        if not object_path:
+            raise BackupOpsError("INTBK-4001", "blocked", "Object inventory contains an empty object path.")
+        source_path = bucket_root / object_path
+        if not source_path.is_file():
+            raise BackupOpsError("INTBK-4001", "blocked", f"Object inventory source is missing: {source_path}")
+        digest = sha256_file(source_path)
+        repository_path = repository_path_from_sha256(digest)
+        target_path = object_store_root / Path(repository_path)
+        ensure_dir(target_path.parent)
+        if target_path.exists():
+            reused_count += 1
+        else:
+            shutil.copy2(str(source_path), str(target_path))
+            added_count += 1
+        next_item = dict(item)
+        next_item["path"] = object_path
+        next_item["sha256"] = digest
+        next_item["repositoryKey"] = digest
+        next_item["repositoryPath"] = repository_path
+        next_item["status"] = str(next_item.get("status", "") or "active")
+        published_objects.append(next_item)
+    if not published_objects:
+        raise BackupOpsError("INTBK-4001", "blocked", f"Object bucket snapshot is empty for bucket {bucket}; cannot publish object inventory.")
+    inventory["objectStoreRoot"] = str(object_store_root)
+    inventory["stats"] = {
+        "addedCount": added_count,
+        "modifiedCount": 0,
+        "deletedCount": 0,
+        "reusedCount": reused_count,
+    }
+    inventory["objects"] = published_objects
+    output_path = workspace / "objects" / "manifest-object-inventory.json"
+    output_path.write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    shutil.rmtree(bucket_root)
+    return inventory
+
+
+def materialize_restore_objects_from_inventory(backup_root: Path, config: dict, backup_points_root: Path) -> Path:
+    inventory_path = backup_root / "objects" / "manifest-object-inventory.json"
+    if not inventory_path.is_file():
+        raise BackupOpsError("INTBK-4002", "blocked", f"Object inventory is missing: {inventory_path}")
+    inventory = read_json(inventory_path)
+    bucket = str(inventory.get("bucket") or get_required(config, ["backup", "objectBucket"], "backup.objectBucket"))
+    restore_root = backup_root / "objects" / "_restore-materialized" / bucket
+    if restore_root.exists():
+        shutil.rmtree(restore_root)
+    ensure_dir(restore_root)
+    object_store_root = backup_points_root / "object-store"
+    for item in as_manifest_list(inventory.get("objects")):
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status", "") or "active")
+        if status in {"deleted", "tombstone", "invalidated"}:
+            continue
+        object_path = normalize_dcc_object_path(str(item.get("path", "") or ""))
+        repository_path = normalize_dcc_object_path(str(item.get("repositoryPath", "") or ""))
+        if not object_path:
+            raise BackupOpsError("INTBK-4002", "blocked", "Object inventory contains an empty restore path.")
+        if not repository_path:
+            raise BackupOpsError("INTBK-4002", "blocked", f"Object inventory is missing repositoryPath for object: {object_path}")
+        source_path = object_store_root / Path(repository_path)
+        if not source_path.is_file():
+            raise BackupOpsError("INTBK-4002", "blocked", f"Object store file is missing: {source_path}")
+        target_path = restore_root / object_path
+        ensure_dir(target_path.parent)
+        shutil.copy2(str(source_path), str(target_path))
+    return restore_root
 
 
 def write_object_inventory_from_minio_metadata(workspace: Path, config: dict, metadata_output: str, runner: Optional["Runner"] = None) -> dict:
@@ -1582,6 +1678,7 @@ def backup_now(config: dict, runner: Runner) -> dict:
         "Object bucket metadata scan failed.",
     )
     object_inventory = write_object_inventory_from_minio_metadata(backup_root, config, metadata_output, runner)
+    object_inventory = publish_object_inventory_to_store(backup_root, config, object_inventory)
 
     write_dcc_backup_contract(backup_root, backup_id, config, runner, mysql_password, object_inventory)
     write_checksums(backup_root)
@@ -1673,8 +1770,8 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
     minio_client_image = get_required(config, ["tools", "minioClientImage"], "tools.minioClientImage")
     minio_container = get_required(config, ["containers", "minio"], "containers.minio")
     access_key, secret_key = get_minio_creds(minio_container)
-    objects_source = backup_root / "objects" / bucket
-    restore_command = "mc alias set dst http://127.0.0.1:9000 {0} {1} && mc mb --ignore-existing dst/{2} && mc mirror --overwrite /restore dst/{2}".format(
+    objects_source = materialize_restore_objects_from_inventory(backup_root, config, backup_points_root)
+    restore_command = "mc alias set dst http://127.0.0.1:9000 {0} {1} && mc mb --ignore-existing dst/{2} && mc mirror --overwrite --remove /restore dst/{2}".format(
         shlex.quote(access_key),
         shlex.quote(secret_key),
         shlex.quote(bucket),
