@@ -35,6 +35,20 @@ def test_linux_runtime_rehearsal_uses_isolated_runtime_and_validation_settings()
     assert "fileDownloadSample" in code_text or "sampleFilePath" in code_text
 
 
+def test_linux_runtime_rehearsal_config_matches_allowed_runtime_root() -> None:
+    config_files = [
+        _backup_root() / "config" / "backup-ops.config.json",
+        _backup_root() / "config" / "backup-ops.config.example.json",
+        _backup_root() / "config" / "backup-ops.linux-local.example.json",
+    ]
+
+    for config_file in config_files:
+        config = json.loads(config_file.read_text(encoding="utf-8"))
+        rehearsal_root = config["servers"]["test"]["rehearsalRoot"]
+
+        assert rehearsal_root.startswith("/backup/int-ruoyi/rehearsal/"), config_file
+
+
 def test_linux_runtime_rehearsal_writes_manifest_evidence_after_success(tmp_path: Path) -> None:
     module = _load_linux_module()
     backup_id = "20260526-203000"
