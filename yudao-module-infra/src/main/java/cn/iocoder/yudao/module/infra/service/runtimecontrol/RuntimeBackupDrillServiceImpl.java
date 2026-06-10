@@ -14,7 +14,9 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID;
@@ -66,12 +68,14 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         String manifestPath = backupRepository.childPath(backupPointDir, "manifest", "manifest.json");
         String checksumPath = backupRepository.childPath(backupPointDir, "manifest", "checksums.txt");
         String rehearsalReportPath = backupRepository.childPath(backupPointDir, "manifest", "rehearsal-report.json");
+        String dccManifestPath = backupRepository.childPath(backupPointDir, "manifest", "dcc-backup-manifest.json");
         String snapshotPath = backupRepository.childPath(backupPointDir, "manifest", "现场快照.md");
         List<String> reasons = new ArrayList<>();
 
         JsonNode manifest = readManifest(backupId, manifestPath, reasons);
         validateChecksum(checksumPath, reasons);
         LocalDateTime lastVerifiedAt = readOptionalRehearsalVerifiedAt(rehearsalReportPath);
+        String rehearsalStatus = readOptionalRehearsalStatus(rehearsalReportPath);
 
         RuntimeControlBackupPointRespVO backupPoint = new RuntimeControlBackupPointRespVO();
         backupPoint.setBackupId(backupId);
@@ -80,7 +84,9 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         backupPoint.setRehearsalReportPath(rehearsalReportPath);
         backupPoint.setSnapshotPath(snapshotPath);
         backupPoint.setLastVerifiedAt(lastVerifiedAt);
+        backupPoint.setRehearsalStatus(rehearsalStatus);
         populateManifestSummary(backupPoint, manifest);
+        populateDccManifestSummary(backupPoint, dccManifestPath, reasons);
         backupPoint.setUnrecoverableReasons(reasons);
         backupPoint.setRecoverabilityStatus(reasons.isEmpty() ? STATUS_RECOVERABLE : STATUS_UNRECOVERABLE);
         return backupPoint;
@@ -130,6 +136,32 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         backupPoint.setObjectReusedCount(integer(objectDeltaStats, "reusedCount"));
     }
 
+    private void populateDccManifestSummary(RuntimeControlBackupPointRespVO backupPoint, String dccManifestPath,
+                                            List<String> reasons) {
+        if (!backupRepository.isRegularFile(dccManifestPath)) {
+            reasons.add("DCC backup manifest 缺失");
+            return;
+        }
+        try {
+            JsonNode dccManifest = objectMapper.readTree(backupRepository.readText(dccManifestPath));
+            String backupMode = text(dccManifest, "backupMode");
+            String chainStatus = text(dccManifest, "chainStatus");
+            backupPoint.setDccBackupMode(backupMode);
+            backupPoint.setDccChainStatus(chainStatus);
+            backupPoint.setDccChangeSummary(stringMap(dccManifest.at("/changeSummary")));
+            if (StrUtil.isBlank(backupMode)) {
+                reasons.add("DCC backup manifest 缺少 backupMode");
+            }
+            if (!"COMPLETE".equals(chainStatus)) {
+                reasons.add("DCC backup manifest chainStatus 不是 COMPLETE");
+            }
+        } catch (ServiceException ex) {
+            reasons.add("DCC backup manifest 读取失败：" + ex.getMessage());
+        } catch (IOException ex) {
+            reasons.add("DCC backup manifest 解析失败：" + ex.getMessage());
+        }
+    }
+
     private void validateChecksum(String checksumPath, List<String> reasons) {
         if (!backupRepository.isRegularFile(checksumPath)) {
             reasons.add("checksum 清单缺失");
@@ -154,6 +186,19 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
         } catch (ServiceException | IOException ex) {
             log.warn("Optional restore rehearsal report could not be read: {}", rehearsalReportPath, ex);
             return null;
+        }
+    }
+
+    private String readOptionalRehearsalStatus(String rehearsalReportPath) {
+        if (!backupRepository.isRegularFile(rehearsalReportPath)) {
+            return "not-run";
+        }
+        try {
+            JsonNode report = objectMapper.readTree(backupRepository.readText(rehearsalReportPath));
+            return StrUtil.blankToDefault(text(report, "status"), "unknown");
+        } catch (ServiceException | IOException ex) {
+            log.warn("Optional restore rehearsal report status could not be read: {}", rehearsalReportPath, ex);
+            return "unreadable";
         }
     }
 
@@ -188,5 +233,14 @@ public class RuntimeBackupDrillServiceImpl implements RuntimeBackupDrillService 
     private Integer integer(JsonNode node, String fieldName) {
         JsonNode field = node == null ? null : node.get(fieldName);
         return field == null || field.isNull() || !field.canConvertToInt() ? null : field.asInt();
+    }
+
+    private Map<String, String> stringMap(JsonNode node) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (node == null || node.isMissingNode() || !node.isObject()) {
+            return result;
+        }
+        node.fields().forEachRemaining(entry -> result.put(entry.getKey(), entry.getValue().asText()));
+        return result;
     }
 }

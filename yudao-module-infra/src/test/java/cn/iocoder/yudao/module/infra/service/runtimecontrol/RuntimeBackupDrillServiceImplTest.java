@@ -96,6 +96,13 @@ class RuntimeBackupDrillServiceImplTest {
         assertEquals(2, backupPoint.getObjectModifiedCount());
         assertEquals(3, backupPoint.getObjectDeletedCount());
         assertEquals(4, backupPoint.getObjectReusedCount());
+        assertEquals("incremental", backupPoint.getDccBackupMode());
+        assertEquals("COMPLETE", backupPoint.getDccChainStatus());
+        assertEquals("1", backupPoint.getDccChangeSummary().get("addedRecords"));
+        assertEquals("2", backupPoint.getDccChangeSummary().get("changedRecords"));
+        assertEquals("3", backupPoint.getDccChangeSummary().get("deletedRecords"));
+        assertEquals("4", backupPoint.getDccChangeSummary().get("invalidatedRecords"));
+        assertEquals("PASSED", backupPoint.getRehearsalStatus());
         assertNotNull(backupPoint.getLastVerifiedAt());
         assertTrue(backupPoint.getUnrecoverableReasons().isEmpty());
     }
@@ -158,6 +165,10 @@ class RuntimeBackupDrillServiceImplTest {
             Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                     """
                             {"backupId":"%s","targetEnvironment":"test","targetHost":"172.30.30.58","deploy":{"imageTag":"20260526_010203"},"backupStrategy":{"mode":"incremental-manifest"},"retentionPolicy":{"keepLast":5,"keepDays":30,"maxNasUsedPercent":90},"objectDeltaStats":{"addedCount":1,"modifiedCount":2,"deletedCount":3,"reusedCount":4}}
+                            """.formatted(backupId), StandardCharsets.UTF_8);
+            Files.writeString(root.resolve("manifest").resolve("dcc-backup-manifest.json"),
+                    """
+                            {"schemaVersion":"dcc-backup-manifest-v1","backupId":"%s","targetEnvironment":"test","backupMode":"incremental","chainStatus":"COMPLETE","changeSummary":{"addedRecords":1,"changedRecords":2,"deletedRecords":3,"invalidatedRecords":4,"addedObjects":5,"changedObjects":6,"reusedObjects":7,"tombstoneObjects":8}}
                             """.formatted(backupId), StandardCharsets.UTF_8);
         }
         if (checksum) {
