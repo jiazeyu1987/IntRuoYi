@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
@@ -102,6 +104,22 @@ public class MesProBatchRecordReportController {
     public CommonResult<BatchRecordReportSignatureCellMarkersRespVO> saveSignatureCellMarkers(
             @Valid @RequestBody BatchRecordReportSignatureCellMarkersReqVO reqVO) {
         return success(batchRecordReportService.saveSignatureCellMarkers(reqVO));
+    }
+
+    @GetMapping("/cell-rules")
+    @Operation(summary = "获取电子批记录报表单元格填写规则")
+    @Parameter(name = "reportId", description = "积木报表 ID", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:query')")
+    public CommonResult<BatchRecordReportCellRulesRespVO> getCellRules(@RequestParam("reportId") String reportId) {
+        return success(batchRecordReportService.getCellRules(reportId));
+    }
+
+    @PutMapping("/cell-rules")
+    @Operation(summary = "保存电子批记录报表单元格填写规则")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:update')")
+    public CommonResult<BatchRecordReportCellRulesRespVO> saveCellRules(
+            @Valid @RequestBody BatchRecordReportCellRulesReqVO reqVO) {
+        return success(batchRecordReportService.saveCellRules(reqVO));
     }
 
     @PutMapping("/rename")

@@ -183,6 +183,12 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
                 }
                 yield node;
             }
+            case SIGNATURE -> {
+                if (node == null || node.isMissingNode() || node.isNull()) {
+                    throw new IllegalArgumentException("SIGNATURE field audit value must be an explicit JSON value");
+                }
+                yield node;
+            }
             case NULL -> {
                 if (node != null && !node.isNull()) {
                     throw new IllegalArgumentException("NULL field audit value must be JSON null");

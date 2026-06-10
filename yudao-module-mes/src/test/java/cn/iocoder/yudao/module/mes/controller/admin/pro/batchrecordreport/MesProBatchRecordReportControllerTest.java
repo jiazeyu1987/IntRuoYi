@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRenameReqVO;
@@ -170,5 +172,29 @@ class MesProBatchRecordReportControllerTest {
         assertArrayEquals(new String[]{"/signature-cell-markers"}, saveMarkers.getAnnotation(PutMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-batch-record-template:update')",
                 saveMarkers.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void contractMappings_exposeCellRuleEndpointsWithTemplatePermissions() throws Exception {
+        when(reportService.getCellRules("report-typed"))
+                .thenReturn(new BatchRecordReportCellRulesRespVO().setReportId("report-typed"));
+
+        CommonResult<BatchRecordReportCellRulesRespVO> result = controller.getCellRules("report-typed");
+
+        assertTrue(result.isSuccess());
+        assertEquals("report-typed", result.getData().getReportId());
+        verify(reportService).getCellRules("report-typed");
+
+        Method getRules = MesProBatchRecordReportController.class.getDeclaredMethod("getCellRules", String.class);
+        assertArrayEquals(new String[]{"/cell-rules"}, getRules.getAnnotation(GetMapping.class).value());
+        assertEquals("reportId", getRules.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:query')",
+                getRules.getAnnotation(PreAuthorize.class).value());
+
+        Method saveRules = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "saveCellRules", BatchRecordReportCellRulesReqVO.class);
+        assertArrayEquals(new String[]{"/cell-rules"}, saveRules.getAnnotation(PutMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:update')",
+                saveRules.getAnnotation(PreAuthorize.class).value());
     }
 }

@@ -4,6 +4,9 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
@@ -22,8 +25,10 @@ import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -33,10 +38,12 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -447,9 +454,116 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertTrue(pageResult.getList().isEmpty());
     }
 
+    @Test
+    void getAndSaveCellRules_suggestsAndPersistsReviewedTypedMetadata() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                41L, "sample-cell-rules", 1, "cell-rule-report-1", "EBR_RULE_T01", "规则表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        AtomicReference<String> reportJson = new AtomicReference<>(sampleCellRuleReportJson());
+        when(jimuReportGateway.getReportJson("cell-rule-report-1")).thenAnswer(invocation -> reportJson.get());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            reportJson.set(invocation.getArgument(1));
+            return null;
+        }).when(jimuReportGateway).updateReportJson(eq("cell-rule-report-1"), any());
+
+        BatchRecordReportCellRulesRespVO initial = reportService.getCellRules("cell-rule-report-1");
+
+        assertEquals("cell-rule-report-1", initial.getReportId());
+        assertEquals(2, initial.getSuggestions().size());
+        assertEquals(2, initial.getUnreviewedFillableCellCount());
+        assertEquals("NUMBER", initial.getSuggestions().get(0).getValueType());
+        assertEquals("g", initial.getSuggestions().get(0).getUnit());
+        assertEquals("DATE", initial.getSuggestions().get(1).getValueType());
+
+        BatchRecordReportCellRulesRespVO saved = reportService.saveCellRules(new BatchRecordReportCellRulesReqVO()
+                .setReportId("cell-rule-report-1")
+                .setRules(List.of(
+                        new BatchRecordReportCellRuleVO()
+                                .setRowIndex(0)
+                                .setColumnIndex(1)
+                                .setValueType("NUMBER")
+                                .setComponentFlag("input-number")
+                                .setRequired(true)
+                                .setLabel("重量")
+                                .setConstraints(Map.of("min", 0, "max", 100, "scale", 2))
+                                .setUnit("g")
+                                .setSource("MANUAL")
+                                .setConfidence(1.0)
+                                .setReviewed(true),
+                        new BatchRecordReportCellRuleVO()
+                                .setRowIndex(1)
+                                .setColumnIndex(1)
+                                .setValueType("DATE")
+                                .setComponentFlag("date")
+                                .setRequired(true)
+                                .setLabel("生产日期")
+                                .setConstraints(Map.of("format", "yyyy-MM-dd"))
+                                .setSource("MANUAL")
+                                .setConfidence(1.0)
+                                .setReviewed(true))));
+
+        assertEquals(0, saved.getUnreviewedFillableCellCount());
+        assertEquals(2, saved.getRules().size());
+        assertTrue(reportJson.get().contains("\"edhrCellRule\""));
+        assertTrue(reportJson.get().contains("\"valueType\":\"NUMBER\""));
+        assertTrue(reportJson.get().contains("\"unit\":\"g\""));
+    }
+
+    @Test
+    void saveCellRules_rejectsInvalidCellRuleWithoutUpdatingJson() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                42L, "sample-cell-rules-invalid", 1, "cell-rule-report-invalid", "EBR_RULE_T02", "规则表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("cell-rule-report-invalid")).thenReturn(sampleCellRuleReportJson());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.saveCellRules(new BatchRecordReportCellRulesReqVO()
+                        .setReportId("cell-rule-report-invalid")
+                        .setRules(List.of(new BatchRecordReportCellRuleVO()
+                                .setRowIndex(0)
+                                .setColumnIndex(1)
+                                .setValueType("MONEY")
+                                .setComponentFlag("input-number")
+                                .setRequired(true)
+                                .setReviewed(true)))));
+        assertEquals(PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("unsupported valueType MONEY"));
+
+        verify(jimuReportGateway, org.mockito.Mockito.never()).updateReportJson(eq("cell-rule-report-invalid"), any());
+    }
+
     private int rawCount(String sql, Object value) {
         return new org.springframework.jdbc.core.JdbcTemplate(dataSource)
                 .queryForObject(sql, Integer.class, value);
+    }
+
+    private String sampleCellRuleReportJson() {
+        return """
+                {
+                  "name":"cell-rule-demo",
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"重量（g）"},
+                        "1":{"text":"","fillForm":{"field":"ebr_rule_r0_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}
+                      },
+                      "height":24
+                    },
+                    "1":{
+                      "cells":{
+                        "0":{"text":"生产日期"},
+                        "1":{"text":"","fillForm":{"field":"ebr_rule_r1_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}
+                      },
+                      "height":24
+                    }
+                  },
+                  "cols":{"0":{"width":100},"1":{"width":160},"len":2},
+                  "merges":[],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":260
+                }
+                """;
     }
 
 }

@@ -1,0 +1,407 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
+import com.alibaba.fastjson.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class MesProBatchRecordCellRuleSupport {
+
+    public static final String CELL_RULE_KEY = "edhrCellRule";
+    public static final String SIGNATURE_KEY = "edhrSignature";
+
+    private static final Set<String> SUPPORTED_VALUE_TYPES = Set.of(
+            "STRING", "NUMBER", "DATE", "DATETIME", "BOOLEAN", "SIGNATURE");
+    private static final Set<String> SIGNATURE_ACTION_TYPES = Set.of("FORM_REVIEW", "SUBMIT", "APPROVE");
+    private static final Pattern UNIT_PATTERN = Pattern.compile("[（(]([A-Za-z%℃°μΩ/\\u4e00-\\u9fa5]{1,12})[）)]");
+    private static final List<String> KNOWN_UNITS = List.of(
+            "℃", "°C", "kg", "g", "mg", "μg", "L", "mL", "ml", "mm", "cm", "m",
+            "pcs", "支", "个", "件", "min", "h", "s", "%", "MPa", "kPa", "V", "A");
+
+    private MesProBatchRecordCellRuleSupport() {
+    }
+
+    public static boolean isSupportedValueType(String valueType) {
+        return SUPPORTED_VALUE_TYPES.contains(normalizeValueType(valueType));
+    }
+
+    public static String normalizeValueType(String valueType) {
+        return StrUtil.blankToDefault(valueType, "").trim().toUpperCase(Locale.ROOT);
+    }
+
+    public static String defaultComponentFlag(String valueType, String existingComponentFlag) {
+        return switch (normalizeValueType(valueType)) {
+            case "NUMBER" -> "input-number";
+            case "DATE" -> "date";
+            case "DATETIME" -> "datetime";
+            case "BOOLEAN" -> "checkbox";
+            case "SIGNATURE" -> "signature";
+            default -> StrUtil.blankToDefault(existingComponentFlag, "input-text");
+        };
+    }
+
+    public static boolean isFillableCell(JSONObject cell) {
+        JSONObject fillForm = cell == null ? null : cell.getJSONObject("fillForm");
+        return fillForm != null && StrUtil.isNotBlank(fillForm.getString("field"));
+    }
+
+    public static boolean isReviewedRule(JSONObject cellRule) {
+        return cellRule != null
+                && Boolean.TRUE.equals(cellRule.getBoolean("reviewed"))
+                && isSupportedValueType(cellRule.getString("valueType"));
+    }
+
+    public static boolean hasValidSignatureMarker(JSONObject cell) {
+        JSONObject signature = cell == null ? null : cell.getJSONObject(SIGNATURE_KEY);
+        return signature != null
+                && Boolean.TRUE.equals(signature.getBoolean("enabled"))
+                && SIGNATURE_ACTION_TYPES.contains(signature.getString("actionType"));
+    }
+
+    public static List<BatchRecordReportCellRuleVO> extractReviewedRules(JSONObject root) {
+        List<BatchRecordReportCellRuleVO> rules = new ArrayList<>();
+        forEachCell(root, (rowIndex, columnIndex, cell) -> {
+            JSONObject rule = cell.getJSONObject(CELL_RULE_KEY);
+            if (isReviewedRule(rule)) {
+                rules.add(toRuleVO(rowIndex, columnIndex, rule));
+            }
+        });
+        rules.sort(ruleComparator());
+        return rules;
+    }
+
+    public static List<BatchRecordReportCellRuleVO> buildSuggestions(JSONObject root) {
+        List<BatchRecordReportCellRuleVO> suggestions = new ArrayList<>();
+        JSONObject rows = root.getJSONObject("rows");
+        forEachCell(root, (rowIndex, columnIndex, cell) -> {
+            if (!isFillableCell(cell)) {
+                return;
+            }
+            JSONObject existing = cell.getJSONObject(CELL_RULE_KEY);
+            if (isReviewedRule(existing)) {
+                suggestions.add(toRuleVO(rowIndex, columnIndex, existing));
+                return;
+            }
+            suggestions.add(suggestRule(rows, rowIndex, columnIndex, cell));
+        });
+        suggestions.sort(ruleComparator());
+        return suggestions;
+    }
+
+    public static int countUnreviewedFillableCells(JSONObject root) {
+        Counter counter = new Counter();
+        forEachCell(root, (rowIndex, columnIndex, cell) -> {
+            if (!isFillableCell(cell)) {
+                return;
+            }
+            if (hasValidSignatureMarker(cell)) {
+                return;
+            }
+            if (!isReviewedRule(cell.getJSONObject(CELL_RULE_KEY))) {
+                counter.value++;
+            }
+        });
+        return counter.value;
+    }
+
+    public static JSONObject toRuleJson(BatchRecordReportCellRuleVO rule) {
+        JSONObject json = new JSONObject(true);
+        String valueType = normalizeValueType(rule.getValueType());
+        json.put("rowIndex", rule.getRowIndex());
+        json.put("columnIndex", rule.getColumnIndex());
+        json.put("valueType", valueType);
+        json.put("componentFlag", defaultComponentFlag(valueType, rule.getComponentFlag()));
+        json.put("required", Boolean.TRUE.equals(rule.getRequired()));
+        json.put("label", StrUtil.trim(rule.getLabel()));
+        json.put("constraints", mapToJson(rule.getConstraints()));
+        if (StrUtil.isNotBlank(rule.getUnit())) {
+            json.put("unit", StrUtil.trim(rule.getUnit()));
+        }
+        json.put("source", StrUtil.blankToDefault(rule.getSource(), "MANUAL"));
+        json.put("confidence", rule.getConfidence() == null ? 1.0 : rule.getConfidence());
+        json.put("reviewed", Boolean.TRUE.equals(rule.getReviewed()));
+        return json;
+    }
+
+    public static BatchRecordReportCellRuleVO toRuleVO(Integer rowIndex, Integer columnIndex, JSONObject rule) {
+        Map<String, Object> constraints = new LinkedHashMap<>();
+        JSONObject constraintJson = rule.getJSONObject("constraints");
+        if (constraintJson != null) {
+            constraints.putAll(constraintJson);
+        }
+        return new BatchRecordReportCellRuleVO()
+                .setRowIndex(rule.getInteger("rowIndex") == null ? rowIndex : rule.getInteger("rowIndex"))
+                .setColumnIndex(rule.getInteger("columnIndex") == null ? columnIndex : rule.getInteger("columnIndex"))
+                .setValueType(normalizeValueType(rule.getString("valueType")))
+                .setComponentFlag(rule.getString("componentFlag"))
+                .setRequired(rule.getBoolean("required"))
+                .setLabel(rule.getString("label"))
+                .setConstraints(constraints)
+                .setUnit(rule.getString("unit"))
+                .setSource(rule.getString("source"))
+                .setConfidence(rule.getDouble("confidence"))
+                .setReviewed(rule.getBoolean("reviewed"));
+    }
+
+    public static JSONObject requireCell(JSONObject root, Integer rowIndex, Integer columnIndex) {
+        JSONObject rows = root.getJSONObject("rows");
+        JSONObject row = rows == null ? null : rows.getJSONObject(String.valueOf(rowIndex));
+        JSONObject cells = row == null ? null : row.getJSONObject("cells");
+        return cells == null ? null : cells.getJSONObject(String.valueOf(columnIndex));
+    }
+
+    public static void validateRule(BatchRecordReportCellRuleVO rule, JSONObject cell) {
+        if (rule == null || rule.getRowIndex() == null || rule.getColumnIndex() == null
+                || rule.getRowIndex() < 0 || rule.getColumnIndex() < 0) {
+            throw new IllegalArgumentException("rowIndex/columnIndex must be non-negative");
+        }
+        String valueType = normalizeValueType(rule.getValueType());
+        if (!SUPPORTED_VALUE_TYPES.contains(valueType)) {
+            throw new IllegalArgumentException("unsupported valueType " + rule.getValueType());
+        }
+        if ("SIGNATURE".equals(valueType) && !hasValidSignatureMarker(cell)) {
+            throw new IllegalArgumentException("SIGNATURE rule requires enabled edhrSignature marker");
+        }
+        if (!"SIGNATURE".equals(valueType) && !isFillableCell(cell)) {
+            throw new IllegalArgumentException("non-signature rule requires fillForm field");
+        }
+        validateConstraints(valueType, rule.getConstraints());
+        if (rule.getConfidence() != null && (rule.getConfidence() < 0 || rule.getConfidence() > 1)) {
+            throw new IllegalArgumentException("confidence must be between 0 and 1");
+        }
+    }
+
+    public static List<String> unreviewedFillableCoordinates(JSONObject root) {
+        List<String> coordinates = new ArrayList<>();
+        forEachCell(root, (rowIndex, columnIndex, cell) -> {
+            if (!isFillableCell(cell) || hasValidSignatureMarker(cell)) {
+                return;
+            }
+            if (!isReviewedRule(cell.getJSONObject(CELL_RULE_KEY))) {
+                coordinates.add("第 " + (rowIndex + 1) + " 行第 " + (columnIndex + 1) + " 列");
+            }
+        });
+        return coordinates;
+    }
+
+    public static void forEachCell(JSONObject root, CellConsumer consumer) {
+        JSONObject rows = root == null ? null : root.getJSONObject("rows");
+        if (rows == null) {
+            return;
+        }
+        numericKeys(rows).forEach(rowIndex -> {
+            JSONObject row = rows.getJSONObject(String.valueOf(rowIndex));
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null) {
+                return;
+            }
+            numericKeys(cells).forEach(columnIndex -> {
+                JSONObject cell = cells.getJSONObject(String.valueOf(columnIndex));
+                if (cell != null) {
+                    consumer.accept(rowIndex, columnIndex, cell);
+                }
+            });
+        });
+    }
+
+    private static BatchRecordReportCellRuleVO suggestRule(JSONObject rows, Integer rowIndex, Integer columnIndex,
+                                                           JSONObject cell) {
+        JSONObject fillForm = cell.getJSONObject("fillForm");
+        String existingComponent = fillForm == null ? null : fillForm.getString("componentFlag");
+        String label = resolveNeighborLabel(rows, rowIndex, columnIndex);
+        if (hasValidSignatureMarker(cell)) {
+            return baseSuggestion(rowIndex, columnIndex, "SIGNATURE", "signature", label, null, 0.99, true);
+        }
+        String compactLabel = compact(label);
+        String unit = resolveUnit(label);
+        if (containsAny(compactLabel, "□", "☑", "☐", "是否", "确认", "合格")) {
+            return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox", label, null, 0.86, false);
+        }
+        if (containsAny(compactLabel, "日期", "年月日")) {
+            return baseSuggestion(rowIndex, columnIndex, "DATE", "date", label, null, 0.9, false);
+        }
+        if (containsAny(compactLabel, "签名", "签字")) {
+            return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
+                    label, null, 0.45, false);
+        }
+        if (containsAny(compactLabel, "时间点", "时刻")) {
+            return baseSuggestion(rowIndex, columnIndex, "DATETIME", "datetime", label, null, 0.82, false);
+        }
+        if (unit != null || containsAny(compactLabel, "数量", "重量", "温度", "压力", "体积", "长度", "宽度",
+                "高度", "厚度", "速度", "电压", "电流", "批量", "含量", "浓度", "转速", "扭矩")) {
+            return baseSuggestion(rowIndex, columnIndex, "NUMBER", "input-number", label, unit, 0.84, false);
+        }
+        return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
+                label, null, 0.4, false);
+    }
+
+    private static BatchRecordReportCellRuleVO baseSuggestion(Integer rowIndex, Integer columnIndex, String valueType,
+                                                              String componentFlag, String label, String unit,
+                                                              double confidence, boolean reviewed) {
+        return new BatchRecordReportCellRuleVO()
+                .setRowIndex(rowIndex)
+                .setColumnIndex(columnIndex)
+                .setValueType(valueType)
+                .setComponentFlag(componentFlag)
+                .setRequired(false)
+                .setLabel(StrUtil.blankToDefault(StrUtil.trim(label), "第 " + (rowIndex + 1) + " 行第 "
+                        + (columnIndex + 1) + " 列"))
+                .setConstraints(Map.of())
+                .setUnit(unit)
+                .setSource("AUTO")
+                .setConfidence(confidence)
+                .setReviewed(reviewed);
+    }
+
+    private static String resolveNeighborLabel(JSONObject rows, Integer rowIndex, Integer columnIndex) {
+        JSONObject row = rows == null ? null : rows.getJSONObject(String.valueOf(rowIndex));
+        JSONObject cells = row == null ? null : row.getJSONObject("cells");
+        if (cells != null) {
+            for (int cursor = columnIndex - 1; cursor >= 0; cursor--) {
+                JSONObject leftCell = cells.getJSONObject(String.valueOf(cursor));
+                String text = cellText(leftCell);
+                if (StrUtil.isNotBlank(text)) {
+                    return text;
+                }
+            }
+        }
+        for (int cursor = rowIndex - 1; cursor >= 0; cursor--) {
+            JSONObject upperRow = rows == null ? null : rows.getJSONObject(String.valueOf(cursor));
+            JSONObject upperCells = upperRow == null ? null : upperRow.getJSONObject("cells");
+            JSONObject upperCell = upperCells == null ? null : upperCells.getJSONObject(String.valueOf(columnIndex));
+            String text = cellText(upperCell);
+            if (StrUtil.isNotBlank(text)) {
+                return text;
+            }
+        }
+        return "";
+    }
+
+    private static String cellText(JSONObject cell) {
+        if (cell == null) {
+            return "";
+        }
+        return firstNonBlank(cell.getString("text"), cell.getString("value"));
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (StrUtil.isNotBlank(value)) {
+                return StrUtil.trim(value);
+            }
+        }
+        return "";
+    }
+
+    private static String resolveUnit(String label) {
+        if (StrUtil.isBlank(label)) {
+            return null;
+        }
+        Matcher matcher = UNIT_PATTERN.matcher(label);
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+        String compact = compact(label);
+        for (String unit : KNOWN_UNITS) {
+            if (compact.contains(unit.toLowerCase(Locale.ROOT))) {
+                return unit;
+            }
+        }
+        return null;
+    }
+
+    private static void validateConstraints(String valueType, Map<String, Object> constraints) {
+        if (constraints == null || constraints.isEmpty()) {
+            return;
+        }
+        if ("NUMBER".equals(valueType)) {
+            validateNumberConstraint(constraints, "min");
+            validateNumberConstraint(constraints, "max");
+            validateIntegerConstraint(constraints, "scale");
+            validateIntegerConstraint(constraints, "precision");
+            return;
+        }
+        if ("STRING".equals(valueType)) {
+            validateIntegerConstraint(constraints, "minLength");
+            validateIntegerConstraint(constraints, "maxLength");
+            return;
+        }
+        if ("DATE".equals(valueType) || "DATETIME".equals(valueType)) {
+            return;
+        }
+        if (!constraints.isEmpty()) {
+            throw new IllegalArgumentException(valueType + " constraints are not supported");
+        }
+    }
+
+    private static void validateNumberConstraint(Map<String, Object> constraints, String key) {
+        Object value = constraints.get(key);
+        if (value != null && !(value instanceof Number)) {
+            throw new IllegalArgumentException(key + " must be numeric");
+        }
+    }
+
+    private static void validateIntegerConstraint(Map<String, Object> constraints, String key) {
+        Object value = constraints.get(key);
+        if (value == null) {
+            return;
+        }
+        if (!(value instanceof Number) || ((Number) value).intValue() < 0) {
+            throw new IllegalArgumentException(key + " must be non-negative integer");
+        }
+    }
+
+    private static JSONObject mapToJson(Map<String, Object> map) {
+        JSONObject json = new JSONObject(true);
+        if (map != null) {
+            json.putAll(map);
+        }
+        return json;
+    }
+
+    private static List<Integer> numericKeys(JSONObject object) {
+        return object.keySet().stream()
+                .filter(StrUtil::isNumeric)
+                .map(Integer::valueOf)
+                .sorted()
+                .toList();
+    }
+
+    private static Comparator<BatchRecordReportCellRuleVO> ruleComparator() {
+        return Comparator.comparing(BatchRecordReportCellRuleVO::getRowIndex)
+                .thenComparing(BatchRecordReportCellRuleVO::getColumnIndex);
+    }
+
+    private static String compact(String text) {
+        return StrUtil.blankToDefault(text, "")
+                .replace(" ", "")
+                .replace("\n", "")
+                .trim()
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean containsAny(String text, String... patterns) {
+        return java.util.Arrays.stream(patterns)
+                .filter(Objects::nonNull)
+                .anyMatch(pattern -> text.contains(pattern.toLowerCase(Locale.ROOT)));
+    }
+
+    @FunctionalInterface
+    public interface CellConsumer {
+        void accept(Integer rowIndex, Integer columnIndex, JSONObject cell);
+    }
+
+    private static final class Counter {
+        private int value;
+    }
+}

@@ -62,6 +62,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -95,6 +96,8 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CELL_RULE_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID;
@@ -1250,6 +1253,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE);
         }
         JSONObject root = JSON.parseObject(reportJson);
+        validateConfirmedCellRules(root);
         JSONObject snapshot = new JSONObject(true);
         snapshot.put("snapshotVersion", SNAPSHOT_VERSION);
         snapshot.put("source", buildSnapshotSource(report));
@@ -1419,21 +1423,53 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 if (fillForm == null || StrUtil.isBlank(fillForm.getString("field"))) {
                     continue;
                 }
+                JSONObject cellRule = cell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+                if (cellRule == null && MesProBatchRecordCellRuleSupport.hasValidSignatureMarker(cell)) {
+                    continue;
+                }
                 JSONObject field = new JSONObject(true);
                 field.put("fieldPath", buildSnapshotFieldPath(rowIndex, columnIndex, fillForm.getString("field")));
                 field.put("fieldKey", fillForm.getString("field"));
                 field.put("label", resolveFieldLabel(rows, rowIndex, columnIndex, cell, fillForm));
                 field.put("rowIndex", rowIndex);
                 field.put("columnIndex", columnIndex);
-                field.put("component", StrUtil.blankToDefault(fillForm.getString("componentFlag"),
-                        StrUtil.blankToDefault(fillForm.getString("component"), "input-text")));
-                field.put("required", fillForm.getBooleanValue("required"));
+                String valueType = cellRule.getString("valueType");
+                field.put("valueType", valueType);
+                field.put("component", MesProBatchRecordCellRuleSupport.defaultComponentFlag(valueType,
+                        StrUtil.blankToDefault(cellRule.getString("componentFlag"),
+                                StrUtil.blankToDefault(fillForm.getString("componentFlag"),
+                                        StrUtil.blankToDefault(fillForm.getString("component"), "input-text")))));
+                field.put("required", Boolean.TRUE.equals(cellRule.getBoolean("required")));
+                field.put("constraints", cellRule.getJSONObject("constraints") == null
+                        ? new JSONObject(true) : cellRule.getJSONObject("constraints"));
+                putIfPresent(field, "unit", cellRule.getString("unit"));
+                field.put(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY, cellRule);
                 putIfPresent(field, "defaultValue", fillForm.get("defaultValue"));
                 putIfPresent(field, "value", fillForm.get("value"));
                 fields.add(field);
             }
         }
         return fields;
+    }
+
+    private void validateConfirmedCellRules(JSONObject root) {
+        List<String> unreviewedCoordinates = MesProBatchRecordCellRuleSupport.unreviewedFillableCoordinates(root);
+        if (!unreviewedCoordinates.isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED,
+                    String.join("、", unreviewedCoordinates));
+        }
+        try {
+            MesProBatchRecordCellRuleSupport.forEachCell(root, (rowIndex, columnIndex, cell) -> {
+                JSONObject rule = cell.getJSONObject(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+                if (rule == null) {
+                    return;
+                }
+                MesProBatchRecordCellRuleSupport.validateRule(
+                        MesProBatchRecordCellRuleSupport.toRuleVO(rowIndex, columnIndex, rule), cell);
+            });
+        } catch (IllegalArgumentException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CELL_RULE_INVALID, ex.getMessage());
+        }
     }
 
     private void putIfPresent(JSONObject target, String key, Object value) {

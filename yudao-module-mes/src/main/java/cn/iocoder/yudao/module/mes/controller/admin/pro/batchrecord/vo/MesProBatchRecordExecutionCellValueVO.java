@@ -15,5 +15,13 @@ public class MesProBatchRecordExecutionCellValueVO {
     private Integer columnIndex;
 
     @NotNull(message = "value 不能为空")
-    private String value;
+    private Object value;
+
+    private String valueType;
+
+    private String valueDisplay;
+
+    private String valueHash;
+
+    private String unit;
 }

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
@@ -28,6 +29,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -163,6 +165,140 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void saveChanges_validatesSnapshotRuleAndPersistsTypedProjectionWithUnitAndValueHash() throws Exception {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "valueType", "NUMBER",
+                "value", new BigDecimal("36.6"),
+                "valueDisplay", "36.6",
+                "valueHash", MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                        MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")),
+                "unit", "℃"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionWithCellRule(beforeJson,
+                "NUMBER", Map.of("min", 0, "max", 100, "scale", 1), "℃", true);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        mockFieldChangeSignature();
+
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(
+                saveCommand(execution, beforeHash, "idem-rule-number-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6"))));
+
+        JsonNode savedCell = JsonUtils.getObjectMapper()
+                .readTree(executionMapper.selectById(execution.getId()).getCellValuesJson())
+                .get(0);
+        assertEquals("NUMBER", savedCell.get("valueType").asText());
+        assertEquals("37.5", savedCell.get("value").decimalValue().stripTrailingZeros().toPlainString());
+        assertEquals("37.5", savedCell.get("valueDisplay").asText());
+        assertEquals(MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("37.5")),
+                savedCell.get("valueHash").asText());
+        assertEquals("℃", savedCell.get("unit").asText());
+        assertEquals(1, result.getChangedFieldCount());
+    }
+
+    @Test
+    void saveChanges_toleratesSignatureSnapshotFieldsWhenSavingTypedCells() throws Exception {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "valueType", "NUMBER",
+                "value", new BigDecimal("36.6"),
+                "valueDisplay", "36.6",
+                "valueHash", MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                        MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")),
+                "unit", "℃"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionWithCellRuleAndSignature(beforeJson);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        mockFieldChangeSignature();
+
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(
+                saveCommand(execution, beforeHash, "idem-signature-snapshot-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6"))));
+
+        JsonNode savedCell = JsonUtils.getObjectMapper()
+                .readTree(executionMapper.selectById(execution.getId()).getCellValuesJson())
+                .get(0);
+        assertEquals("NUMBER", savedCell.get("valueType").asText());
+        assertEquals("37.5", savedCell.get("valueDisplay").asText());
+        assertEquals(1, result.getChangedFieldCount());
+    }
+
+    @Test
+    void saveChanges_normalizesEmptyBooleanBaselineBeforeTypedSave() {
+        MesProBatchRecordExecutionDO booleanExecution = insertDraftExecutionWithTypedSnapshotDefault(
+                "[]", "BOOLEAN", "checkbox", "");
+        String booleanBeforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]");
+        mockFieldChangeSignature();
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand booleanCommand =
+                saveCommand(booleanExecution, booleanBeforeHash, "idem-empty-boolean-001",
+                        false, MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.BOOLEAN, false));
+        booleanCommand.getChanges().get(0)
+                .setValueType(MesProBatchRecordExecutionFieldAuditValueType.BOOLEAN)
+                .setNewValueJson(true)
+                .setNewValueDisplay("true");
+
+        MesProBatchRecordExecutionFieldAuditSaveResult booleanResult =
+                fieldAuditService.saveChanges(booleanCommand);
+
+        assertEquals(1, booleanResult.getChangedFieldCount());
+    }
+
+    @Test
+    void saveChanges_normalizesEmptyDateBaselineBeforeTypedSave() {
+        MesProBatchRecordExecutionDO dateExecution = insertDraftExecutionWithTypedSnapshotDefault(
+                "[]", "DATE", "date", "");
+        String dateBeforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]");
+        mockFieldChangeSignature();
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand dateCommand =
+                saveCommand(dateExecution, dateBeforeHash, "idem-empty-date-001",
+                        null, MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue("null"));
+        dateCommand.getChanges().get(0)
+                .setValueType(MesProBatchRecordExecutionFieldAuditValueType.DATE)
+                .setNewValueJson("2026-06-10")
+                .setNewValueDisplay("2026-06-10");
+
+        MesProBatchRecordExecutionFieldAuditSaveResult dateResult =
+                fieldAuditService.saveChanges(dateCommand);
+
+        assertEquals(1, dateResult.getChangedFieldCount());
+    }
+
+    @Test
+    void saveChanges_rejectsValueTypeMismatchOrConstraintViolationBeforeSignature() {
+        MesProBatchRecordExecutionDO numberExecution = insertDraftExecutionWithCellRule("[]",
+                "NUMBER", Map.of("min", 0, "max", 100, "scale", 1), "℃", true);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]");
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand mismatch =
+                saveCommand(numberExecution, beforeHash, "idem-rule-mismatch", null, null);
+        mismatch.getChanges().get(0)
+                .setValueType(MesProBatchRecordExecutionFieldAuditValueType.STRING)
+                .setNewValueJson("37.5")
+                .setNewValueDisplay("37.5");
+
+        assertServiceException(() -> fieldAuditService.saveChanges(mismatch),
+                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
+
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand outOfRange =
+                saveCommand(numberExecution, beforeHash, "idem-rule-out-of-range", null, null);
+        outOfRange.getChanges().get(0)
+                .setNewValueJson(new BigDecimal("101.0"))
+                .setNewValueDisplay("101.0");
+
+        ServiceException outOfRangeException = assertThrows(ServiceException.class,
+                () -> fieldAuditService.saveChanges(outOfRange));
+        assertEquals(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION.getCode(),
+                outOfRangeException.getCode());
+        assertTrue(outOfRangeException.getMessage().contains("大于最大值 100"));
+        verify(signatureService, never()).recordFieldChangeSignature(any());
+    }
+
+    @Test
     void saveChanges_usesSnapshotDefaultWhenCellValueIsMissing() {
         MesProBatchRecordExecutionDO execution = insertDraftExecutionWithSnapshotDefault("[]", "");
         String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]");
@@ -206,9 +342,13 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionDO execution = insertDraftExecution(beforeJson);
         String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
 
-        assertServiceException(() -> fieldAuditService.saveChanges(
-                        saveCommand(execution, beforeHash, "idem-002", new BigDecimal("35.0"), null)),
-                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH);
+        ServiceException mismatch = assertThrows(ServiceException.class, () -> fieldAuditService.saveChanges(
+                saveCommand(execution, beforeHash, "idem-002", new BigDecimal("35.0"), null)));
+        assertEquals(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH.getCode(), mismatch.getCode());
+        assertTrue(mismatch.getMessage().contains("rowIndex=1"));
+        assertTrue(mismatch.getMessage().contains("columnIndex=2"));
+        assertTrue(mismatch.getMessage().contains("expected=35"));
+        assertTrue(mismatch.getMessage().contains("current=36.6"));
 
         MesProBatchRecordExecutionDO unchanged = executionMapper.selectById(execution.getId());
         assertEquals(beforeJson, unchanged.getCellValuesJson());
@@ -395,6 +535,146 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                                 "rowIndex", 1,
                                 "columnIndex", 2,
                                 "component", "input-text",
+                                "defaultValue", defaultValue,
+                                "value", defaultValue
+                        ))
+                )))
+                .cellValuesJson(cellValuesJson)
+                .cellValuesHash(cellValuesHash)
+                .fieldAuditRevision(0L)
+                .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
+                .build();
+        executionMapper.insert(execution);
+        return execution;
+    }
+
+    private MesProBatchRecordExecutionDO insertDraftExecutionWithCellRule(
+            String cellValuesJson, String valueType, Map<String, Object> constraints, String unit, boolean required) {
+        String cellValuesHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson);
+        Map<String, Object> edhrCellRule = new java.util.LinkedHashMap<>();
+        edhrCellRule.put("rowIndex", 1);
+        edhrCellRule.put("columnIndex", 2);
+        edhrCellRule.put("valueType", valueType);
+        edhrCellRule.put("componentFlag", "input-number");
+        edhrCellRule.put("required", required);
+        edhrCellRule.put("constraints", constraints);
+        edhrCellRule.put("unit", unit);
+        edhrCellRule.put("reviewed", true);
+        Map<String, Object> field = new java.util.LinkedHashMap<>();
+        field.put("fieldPath", FIELD_PATH);
+        field.put("fieldKey", "temperature");
+        field.put("label", "Temperature");
+        field.put("rowIndex", 1);
+        field.put("columnIndex", 2);
+        field.put("component", "input-number");
+        field.put("valueType", valueType);
+        field.put("required", required);
+        field.put("constraints", constraints);
+        field.put("unit", unit);
+        field.put("edhrCellRule", edhrCellRule);
+        MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
+                .executionCode("BRE-FIELD-AUDIT-RULE")
+                .workOrderId(1001L)
+                .workOrderCode("WO-FIELD-AUDIT")
+                .batchCode("BATCH-FIELD-AUDIT")
+                .status(0)
+                .sheetLayoutJson("{}")
+                .metaJson("{}")
+                .executionSnapshotJson(JsonUtils.toJsonString(Map.of(
+                        "fields", List.of(field)
+                )))
+                .cellValuesJson(cellValuesJson)
+                .cellValuesHash(cellValuesHash)
+                .fieldAuditRevision(0L)
+                .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
+                .build();
+        executionMapper.insert(execution);
+        return execution;
+    }
+
+    private MesProBatchRecordExecutionDO insertDraftExecutionWithCellRuleAndSignature(String cellValuesJson) {
+        String cellValuesHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson);
+        Map<String, Object> numberRule = new java.util.LinkedHashMap<>();
+        numberRule.put("rowIndex", 1);
+        numberRule.put("columnIndex", 2);
+        numberRule.put("valueType", "NUMBER");
+        numberRule.put("componentFlag", "input-number");
+        numberRule.put("required", true);
+        numberRule.put("constraints", Map.of("min", 0, "max", 100, "scale", 1));
+        numberRule.put("unit", "℃");
+        numberRule.put("reviewed", true);
+        Map<String, Object> numberField = new java.util.LinkedHashMap<>();
+        numberField.put("fieldPath", FIELD_PATH);
+        numberField.put("fieldKey", "temperature");
+        numberField.put("label", "Temperature");
+        numberField.put("rowIndex", 1);
+        numberField.put("columnIndex", 2);
+        numberField.put("component", "input-number");
+        numberField.put("valueType", "NUMBER");
+        numberField.put("required", true);
+        numberField.put("constraints", Map.of("min", 0, "max", 100, "scale", 1));
+        numberField.put("unit", "℃");
+        numberField.put("edhrCellRule", numberRule);
+
+        Map<String, Object> signatureRule = new java.util.LinkedHashMap<>();
+        signatureRule.put("rowIndex", 9);
+        signatureRule.put("columnIndex", 1);
+        signatureRule.put("valueType", "SIGNATURE");
+        signatureRule.put("componentFlag", "signature");
+        signatureRule.put("required", true);
+        signatureRule.put("constraints", Map.of());
+        signatureRule.put("reviewed", true);
+        Map<String, Object> signatureField = new java.util.LinkedHashMap<>();
+        signatureField.put("fieldPath", "sheet[0].rows[9].cells[1].qaSignature");
+        signatureField.put("fieldKey", "qaSignature");
+        signatureField.put("label", "QA 签名");
+        signatureField.put("rowIndex", 9);
+        signatureField.put("columnIndex", 1);
+        signatureField.put("component", "signature");
+        signatureField.put("valueType", "SIGNATURE");
+        signatureField.put("required", true);
+        signatureField.put("edhrCellRule", signatureRule);
+
+        MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
+                .executionCode("BRE-FIELD-AUDIT-SIGNATURE-SNAPSHOT")
+                .workOrderId(1001L)
+                .workOrderCode("WO-FIELD-AUDIT")
+                .batchCode("BATCH-FIELD-AUDIT")
+                .status(0)
+                .sheetLayoutJson("{}")
+                .metaJson("{}")
+                .executionSnapshotJson(JsonUtils.toJsonString(Map.of(
+                        "fields", List.of(numberField, signatureField)
+                )))
+                .cellValuesJson(cellValuesJson)
+                .cellValuesHash(cellValuesHash)
+                .fieldAuditRevision(0L)
+                .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
+                .build();
+        executionMapper.insert(execution);
+        return execution;
+    }
+
+    private MesProBatchRecordExecutionDO insertDraftExecutionWithTypedSnapshotDefault(
+            String cellValuesJson, String valueType, String component, String defaultValue) {
+        String cellValuesHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson);
+        MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
+                .executionCode("BRE-FIELD-AUDIT-TYPED-EMPTY-" + valueType)
+                .workOrderId(1001L)
+                .workOrderCode("WO-FIELD-AUDIT")
+                .batchCode("BATCH-FIELD-AUDIT")
+                .status(0)
+                .sheetLayoutJson("{}")
+                .metaJson("{}")
+                .executionSnapshotJson(JsonUtils.toJsonString(Map.of(
+                        "fields", List.of(Map.of(
+                                "fieldPath", FIELD_PATH,
+                                "fieldKey", "temperature",
+                                "label", "Temperature",
+                                "rowIndex", 1,
+                                "columnIndex", 2,
+                                "component", component,
+                                "valueType", valueType,
                                 "defaultValue", defaultValue,
                                 "value", defaultValue
                         ))
