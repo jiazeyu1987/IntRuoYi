@@ -23,8 +23,15 @@ def _hash(label: str) -> str:
 
 def _valid_manifest() -> dict[str, object]:
     return {
+        "schemaVersion": "dcc-backup-manifest-v1",
         "backupId": "dcc-chain-20260609",
         "targetEnvironment": "test",
+        "backupMode": "incremental",
+        "baselineBackupId": "backup-B1",
+        "baselineRestorePointId": "B1",
+        "previousBackupId": "backup-B4",
+        "previousRestorePointId": "B4",
+        "chainStatus": "COMPLETE",
         "restoreVerified": False,
         "restoreRehearsal": {"status": "not-run"},
         "fullBaseline": {"restorePointId": "B1", "checksum": _hash("b1")},
@@ -206,6 +213,36 @@ def test_missing_increment_segment_blocks_chain(tmp_path: Path) -> None:
 
     assert result.returncode == 2, result.stderr + result.stdout
     _assert_code(payload, "incremental_chain_broken")
+
+
+def test_restore_preflight_requires_schema_chain_status_and_previous_pointer(tmp_path: Path) -> None:
+    missing_schema_manifest = _valid_manifest()
+    del missing_schema_manifest["schemaVersion"]
+    payload, result = _run_validator(tmp_path, missing_schema_manifest)
+    assert result.returncode == 2, result.stderr + result.stdout
+    _assert_code(payload, "schema_version_invalid")
+
+    incomplete_chain_manifest = _valid_manifest()
+    incomplete_chain_manifest["chainStatus"] = "INCOMPLETE"
+    payload, result = _run_validator(tmp_path, incomplete_chain_manifest)
+    assert result.returncode == 2, result.stderr + result.stdout
+    _assert_code(payload, "chain_status_incomplete")
+
+    missing_previous_manifest = _valid_manifest()
+    missing_previous_manifest["previousBackupId"] = ""
+    payload, result = _run_validator(tmp_path, missing_previous_manifest)
+    assert result.returncode == 2, result.stderr + result.stdout
+    _assert_code(payload, "previous_pointer_missing")
+
+
+def test_restore_preflight_blocks_invalid_segment_checksum(tmp_path: Path) -> None:
+    manifest = _valid_manifest()
+    manifest["incrementalChain"][1]["checksum"] = "sha256:not-a-valid-segment-checksum"
+
+    payload, result = _run_validator(tmp_path, manifest)
+
+    assert result.returncode == 2, result.stderr + result.stdout
+    _assert_code(payload, "segment_checksum_invalid")
 
 
 def test_active_object_missing_or_hash_mismatch_blocks_chain(tmp_path: Path) -> None:
