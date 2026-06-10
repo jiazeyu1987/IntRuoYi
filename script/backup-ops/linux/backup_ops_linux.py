@@ -263,6 +263,53 @@ def export_mysql_binlog_segment(workspace: Path, runner: "Runner", mysql_contain
     return segment
 
 
+def replay_mysql_binlog_segments(backup_root: Path, runner: "Runner", mysql_container: str, mysql_password: str, db_name: str) -> dict:
+    manifest_path = backup_root / "mysql" / "binlog-segment-manifest.json"
+    if not manifest_path.is_file():
+        return {"status": "not-applicable", "segments": []}
+    manifest = read_json(manifest_path)
+    if manifest.get("schemaVersion") != "mysql-binlog-segment-v1":
+        raise BackupOpsError("INTBK-7001", "blocked", "MySQL binlog segment manifest schemaVersion is invalid.")
+    replayed_segments = []
+    for segment in as_manifest_list(manifest.get("segments")):
+        if not isinstance(segment, dict):
+            raise BackupOpsError("INTBK-7001", "blocked", "MySQL binlog segment manifest contains an invalid segment.")
+        relative_path = normalize_dcc_object_path(str(segment.get("path", "") or ""))
+        if not relative_path:
+            raise BackupOpsError("INTBK-7001", "blocked", "MySQL binlog segment path is missing.")
+        segment_path = backup_root / Path(relative_path)
+        if not segment_path.is_file():
+            raise BackupOpsError("INTBK-7001", "blocked", f"MySQL binlog segment file is missing: {relative_path}")
+        expected_sha = str(segment.get("sha256", "") or "")
+        actual_sha = sha256_file(segment_path)
+        if expected_sha and expected_sha != actual_sha:
+            raise BackupOpsError("INTBK-7001", "blocked", f"MySQL binlog segment checksum mismatch: {relative_path}")
+        runner.run(
+            "cat {0} | docker exec -i {1} mysql -uroot -p{2} {3}".format(
+                shlex.quote(str(segment_path)),
+                shlex.quote(mysql_container),
+                shlex.quote(mysql_password),
+                shlex.quote(db_name),
+            ),
+            "INTBK-7001",
+            "Failed to replay MySQL binlog segment.",
+        )
+        replayed_at = datetime.now().isoformat()
+        segment["replayStatus"] = "passed"
+        segment["replayedAt"] = replayed_at
+        replayed_segments.append(
+            {
+                "path": relative_path,
+                "sha256": actual_sha,
+                "replayedAt": replayed_at,
+            }
+        )
+    manifest["replayStatus"] = "passed"
+    manifest["replayedAt"] = datetime.now().isoformat()
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"status": "passed", "segments": replayed_segments}
+
+
 def read_env_lines(env_path: Path) -> list:
     return env_path.read_text(encoding="utf-8").splitlines()
 
@@ -2352,6 +2399,7 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
         "INTBK-7001",
         "Failed to import rehearsal database.",
     )
+    binlog_replay = replay_mysql_binlog_segments(backup_root, runner, rehearsal_mysql, mysql_password, db_name)
 
     access_key, secret_key = get_minio_creds(minio_container)
     objects_source = backup_root / "objects" / bucket
@@ -2434,6 +2482,7 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
         "frontendHttp200": "pass",
         "loginReachable": "pass",
         "fileDownloadSample": "pass",
+        "mysqlBinlogReplay": binlog_replay["status"],
     }
     write_rehearsal_evidence(backup_root, backup_id, "PASSED", verified_at, checks)
 
