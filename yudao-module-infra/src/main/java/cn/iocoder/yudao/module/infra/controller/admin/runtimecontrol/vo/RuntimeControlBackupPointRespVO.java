@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Schema(description = "管理后台 - 运行控制台备份点 Response VO")
 @Data
@@ -57,6 +58,18 @@ public class RuntimeControlBackupPointRespVO {
 
     @Schema(description = "可恢复状态：RECOVERABLE/UNRECOVERABLE")
     private String recoverabilityStatus;
+
+    @Schema(description = "DCC 备份模式：baseline/incremental")
+    private String dccBackupMode;
+
+    @Schema(description = "DCC 增量链状态")
+    private String dccChainStatus;
+
+    @Schema(description = "DCC 当前段增删改作废统计")
+    private Map<String, String> dccChangeSummary;
+
+    @Schema(description = "恢复演练状态")
+    private String rehearsalStatus;
 
     @Schema(description = "不可恢复原因")
     private List<String> unrecoverableReasons;
