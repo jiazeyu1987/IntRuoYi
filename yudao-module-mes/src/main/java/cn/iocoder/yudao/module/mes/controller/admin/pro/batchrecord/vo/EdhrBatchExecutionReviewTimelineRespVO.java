@@ -161,6 +161,10 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
     @Accessors(chain = true)
     public static class FormViewModel {
 
+        private String sheetLayoutJson;
+
+        private String metaJson;
+
         private String executionSnapshotJson;
 
         private String cellValuesJson;
