@@ -18,7 +18,7 @@
       "backupRoot": "/mnt/nas/Backup/BackupPackage",
       "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "minioContainer": "ragflow_compose-minio-1",
-      "rehearsalRoot": "/opt/intruoyi/runtime/data/backup-ops/rehearsal/runtime",
+      "rehearsalRoot": "/backup/int-ruoyi/rehearsal/runtime",
       "rehearsalBackendPort": 48082,
       "rehearsalFrontendPort": 18081
     },
