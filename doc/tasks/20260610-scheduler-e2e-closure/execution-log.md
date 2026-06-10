@@ -17,4 +17,8 @@ BDD: 目标 7 测试租户排产闭环回归 -> Given 测试租户存在 ERP 同
 - GREEN: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` -> PASS，5 个测试通过。
 - GREEN: `node tests/e2e/mes-pro-schedule-order-pool-static.spec.js; node tests/e2e/mes-pro-scheduler-workbench-static.spec.js` -> PASS。
 - GREEN: `node tests/e2e/mes-scheduler-target7-closed-loop-real-flow.e2e.js` on `http://127.0.0.1:8095` with `测试租户/aoteman` -> PASS；样本 `CODexERP20260610E`，排产单 `12`，路线版本 `ROUTE-ROUTE-XLSX-00001-20260610-0003`，工序快照 `24` 条，已归属导入记录 `135`，今日可用产能 `586711.950243`，瓶颈项 `10`。
-- REGRESSION: 待执行。
+- RED: `node tests/e2e/mes-scheduler-target7-closed-loop-real-flow.e2e.js` on merged `int_main` `http://127.0.0.1:8081` -> FAIL，登录页没有显式租户输入时脚本仍尝试处理租户下拉，导致登录请求未触发。
+- REGRESSION: `mvn -pl yudao-module-mes -am "-Dtest=MesKingdeeProductionOrderSyncServiceImplTest,MesProScheduleOrderServiceImplTest,MesProNightlyReplanServiceImplTest,MesProSchedulerWorkbenchServiceImplTest,MesProAutoScheduleServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` on merged `int_main` -> PASS，33 个测试通过。
+- REGRESSION: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` on merged `int_main` -> PASS，5 个测试通过。
+- REGRESSION: `node tests/e2e/mes-pro-schedule-order-pool-static.spec.js; node tests/e2e/mes-pro-scheduler-workbench-static.spec.js` on merged `int_main` -> PASS。
+- REGRESSION: `node tests/e2e/mes-scheduler-target7-closed-loop-real-flow.e2e.js` on merged `int_main` `http://127.0.0.1:8081` with `测试租户/aoteman` -> PASS；样本 `CODexERP20260610E`，排产单 `12`，路线版本 `ROUTE-ROUTE-XLSX-00001-20260610-0003`，工序快照 `24` 条，已归属导入记录 `135`，今日可用产能 `586711.950243`，瓶颈项 `10`。
