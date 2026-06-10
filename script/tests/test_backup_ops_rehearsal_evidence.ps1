@@ -222,6 +222,7 @@ try {
     Write-Host 'BDD: 正式 rehearsal 成功写回 manifest 证据 -> Given 有备份点 When 演练成功 Then manifest 目录存在 PASSED JSON 与现场快照'
     $success = Invoke-RehearsalUseCase -Config (New-TestConfig) -SelectedBackupId 'backup-20260526-010000' -OperatorName 'worker-a'
     Assert-True -Condition ($success.status -eq 'success') -Message 'Expected successful rehearsal result.'
+    Assert-True -Condition (@($script:VerificationStates | Where-Object { $_.BackupId -eq 'backup-20260526-010000' -and $_.Status -eq 'PASSED' }).Count -eq 1) -Message 'Expected successful rehearsal to mark manifest rehearsalStatus as PASSED.'
     $jsonUpload = $script:SentFiles | Where-Object { $_.RemotePath -eq '/backup/int-ruoyi/points/backup-20260526-010000/manifest/rehearsal-report.json' } | Select-Object -First 1
     $snapshotUpload = $script:SentFiles | Where-Object { $_.RemotePath -eq '/backup/int-ruoyi/points/backup-20260526-010000/manifest/现场快照.md' } | Select-Object -First 1
     Assert-True -Condition ($null -ne $jsonUpload) -Message 'Expected rehearsal-report.json upload.'

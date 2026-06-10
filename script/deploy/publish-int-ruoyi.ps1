@@ -90,6 +90,60 @@ function Info([string]$Message) {
     Write-Host "[INFO] $Message"
 }
 
+function Write-Utf8LfNoBomFile {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [Parameter(Mandatory = $true)]
+        [string]$Content
+    )
+
+    $normalized = ($Content -replace "`r`n", "`n" -replace "`r", "`n")
+    [System.IO.File]::WriteAllText($Path, $normalized, [System.Text.UTF8Encoding]::new($false))
+}
+
+function New-ReleaseDockerBuildContext {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ContextRoot,
+        [Parameter(Mandatory = $true)]
+        [string]$BackendRepoRoot,
+        [Parameter(Mandatory = $true)]
+        [string]$FrontendRepoRoot,
+        [Parameter(Mandatory = $true)]
+        [bool]$IncludeBackend,
+        [Parameter(Mandatory = $true)]
+        [bool]$IncludeFrontend,
+        [Parameter(Mandatory = $true)]
+        [string]$BackendJarPath
+    )
+
+    if (Test-Path -LiteralPath $ContextRoot) {
+        Remove-Item -LiteralPath $ContextRoot -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $ContextRoot | Out-Null
+
+    if ($IncludeBackend) {
+        $backendJarTargetDir = Join-Path $ContextRoot 'ruoyi-vue-pro\yudao-server\target'
+        New-Item -ItemType Directory -Force -Path $backendJarTargetDir | Out-Null
+        Copy-Item -LiteralPath $BackendJarPath -Destination (Join-Path $backendJarTargetDir 'yudao-server.jar') -Force
+    }
+
+    if ($IncludeFrontend) {
+        $nginxTargetDir = Join-Path $ContextRoot 'ruoyi-vue-pro\script\deploy\int-ruoyi-test'
+        New-Item -ItemType Directory -Force -Path $nginxTargetDir | Out-Null
+        Copy-Item -LiteralPath (Join-Path $BackendRepoRoot 'script\deploy\int-ruoyi-test\nginx.conf') -Destination (Join-Path $nginxTargetDir 'nginx.conf') -Force
+
+        $frontendDistSource = Join-Path $FrontendRepoRoot 'dist-intruoyi-test'
+        if (-not (Test-Path -LiteralPath $frontendDistSource -PathType Container)) {
+            Fail "Frontend build output missing for Docker build context: $frontendDistSource"
+        }
+        $frontendRepoTarget = Join-Path $ContextRoot 'yudao-ui-admin-vue3'
+        New-Item -ItemType Directory -Force -Path $frontendRepoTarget | Out-Null
+        Copy-Item -LiteralPath $frontendDistSource -Destination $frontendRepoTarget -Recurse -Force
+    }
+}
+
 function Resolve-LocalCacheRoot([string]$ConfiguredRoot) {
     $defaultLocalCacheRoot = 'E:\Int\CacheData\IntRuoyi'
     $effectiveRoot = if ([string]::IsNullOrWhiteSpace($ConfiguredRoot)) {
@@ -1272,10 +1326,7 @@ function Write-ReleaseRuntimeEnvPackage {
         $targetEnvironment = [System.IO.Path]::GetFileNameWithoutExtension($targetRuntimeEnvFileName)
         $targetServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment $targetEnvironment -Value $target.Host -ArgumentName $target.ArgumentName
         $content = New-ReleaseRuntimeEnvContent -TargetEnvironment $targetEnvironment -TargetServerHost $targetServerHost
-        [System.IO.File]::WriteAllText(
-            (Join-Path $runtimeEnvDir $targetRuntimeEnvFileName),
-            $content,
-            [System.Text.UTF8Encoding]::new($false))
+        Write-Utf8LfNoBomFile -Path (Join-Path $runtimeEnvDir $targetRuntimeEnvFileName) -Content $content
     }
 }
 
@@ -2630,11 +2681,527 @@ function Write-NasReleaseDeploymentHistory {
     }
 }
 
+function ConvertTo-ReleaseStringSha256Digest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Value
+    )
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Value)
+        $hashBytes = $sha.ComputeHash($bytes)
+        $hex = -join ($hashBytes | ForEach-Object { $_.ToString('x2') })
+        return "sha256:$hex"
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function ConvertTo-ReleaseFileSha256Digest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        Fail "Manifest v1 file hash input missing: $Path"
+    }
+    return 'sha256:' + (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
+}
+
+function ConvertTo-ReleaseManifestSha256Digest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$HashValue
+    )
+    $value = $HashValue.Trim().ToLowerInvariant()
+    if ($value -match '^sha256:[a-f0-9]{64}$') {
+        return $value
+    }
+    if ($value -match '^[a-f0-9]{64}$') {
+        return "sha256:$value"
+    }
+    Fail "Manifest v1 sha256 value is invalid: $HashValue"
+}
+
+function Get-ReleasePackageRelativePath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FullPath
+    )
+    return $FullPath.Substring($releaseDir.Length).TrimStart('\', '/').Replace('\', '/')
+}
+
+function Get-ReleaseGitValue {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepoPath,
+        [Parameter(Mandatory = $true)]
+        [string[]]$Arguments,
+        [Parameter(Mandatory = $true)]
+        [string]$Purpose
+    )
+    $value = & git -C $RepoPath @Arguments 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Fail "Manifest v1 requires git metadata for ${Purpose}: $RepoPath"
+    }
+    return ([string]$value).Trim()
+}
+
+function New-ReleaseSourceRepoEntry {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Name,
+        [Parameter(Mandatory = $true)]
+        [string]$PathRole,
+        [Parameter(Mandatory = $true)]
+        [string]$RepoPath
+    )
+    $commit = Get-ReleaseGitValue -RepoPath $RepoPath -Arguments @('rev-parse', 'HEAD') -Purpose "$Name commit"
+    $branch = Get-ReleaseGitValue -RepoPath $RepoPath -Arguments @('rev-parse', '--abbrev-ref', 'HEAD') -Purpose "$Name branch"
+    $statusText = & git -C $RepoPath status --short
+    if ($LASTEXITCODE -ne 0) {
+        Fail "Manifest v1 requires git status for $Name`: $RepoPath"
+    }
+    $dirty = -not [string]::IsNullOrWhiteSpace(($statusText -join "`n"))
+    $dirtySummaryHash = if ($dirty) {
+        ConvertTo-ReleaseStringSha256Digest -Value (($statusText | Sort-Object) -join "`n")
+    } else {
+        $null
+    }
+
+    return [ordered]@{
+        name = $Name
+        pathRole = $PathRole
+        commit = $commit
+        branch = $branch
+        dirty = [bool]$dirty
+        dirtySummaryHash = $dirtySummaryHash
+    }
+}
+
+function New-ReleaseSourceRepoManifestEntries {
+    $entries = @()
+    if ($publishBackend) {
+        $entries += New-ReleaseSourceRepoEntry -Name 'ruoyi-vue-pro' -PathRole 'backend' -RepoPath $backendRepo
+    }
+    if ($publishFrontend) {
+        $entries += New-ReleaseSourceRepoEntry -Name 'yudao-ui-admin-vue3' -PathRole 'admin-frontend' -RepoPath $frontendDir
+    }
+    if ($publishWebsite) {
+        $entries += New-ReleaseSourceRepoEntry -Name 'Website' -PathRole 'website' -RepoPath $websiteRepo
+    }
+    return @($entries)
+}
+
+function Get-ReleaseDependencyHash {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ModuleName
+    )
+    switch ($ModuleName) {
+        'backend' { return ConvertTo-ReleaseFileSha256Digest -Path (Join-Path $backendRepo 'pom.xml') }
+        'admin-frontend' { return ConvertTo-ReleaseFileSha256Digest -Path (Join-Path $frontendDir 'pnpm-lock.yaml') }
+        'website' { return ConvertTo-ReleaseFileSha256Digest -Path (Join-Path $websiteRepo 'package-lock.json') }
+        'onlyoffice' { return ConvertTo-ReleaseStringSha256Digest -Value "image:$onlyOfficeImage" }
+        'database-contract' { return ConvertTo-ReleaseStringSha256Digest -Value 'database-contract:required-sql' }
+        'required-sql' { return ConvertTo-ReleaseStringSha256Digest -Value 'required-sql:package-files' }
+        'runtime-env' { return ConvertTo-ReleaseStringSha256Digest -Value 'runtime-env:compose-env' }
+        'packaging-manifest' { return ConvertTo-ReleaseStringSha256Digest -Value 'packaging-manifest:v1' }
+        default { Fail "Unknown manifest v1 build module dependency hash: $ModuleName" }
+    }
+}
+
+function New-ReleaseRequiredSqlManifestEntries {
+    $entries = @()
+    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+        $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
+        $packageSqlPath = Join-Path $requiredSqlLocalDir $fileName
+        if (-not (Test-Path -LiteralPath $packageSqlPath -PathType Leaf)) {
+            Fail "Manifest v1 required SQL missing from package: $packageSqlPath"
+        }
+        $entries += [ordered]@{
+            id = [System.IO.Path]::GetFileNameWithoutExtension($fileName)
+            file = "required-sql/$fileName"
+            sourcePath = $relativePath
+            sha256 = ConvertTo-ReleaseFileSha256Digest -Path $packageSqlPath
+            requiredPreconditions = @(
+                [ordered]@{
+                    type = 'schema-preflight-pass'
+                    required = $true
+                    resolution = 'Run schema preflight and apply the missing prerequisite migration before executing required SQL.'
+                }
+            )
+        }
+    }
+    return @($entries)
+}
+
+function New-ReleaseMigrationPlanEntries {
+    param(
+        [Parameter(Mandatory = $true)]
+        [array]$RequiredSqlEntries
+    )
+    $entries = @()
+    foreach ($requiredSql in @($RequiredSqlEntries)) {
+        $entries += [ordered]@{
+            id = [string]$requiredSql.id
+            direction = 'forward'
+            destructive = $false
+            file = [string]$requiredSql.file
+            sha256 = [string]$requiredSql.sha256
+            requiredPreflight = $true
+        }
+    }
+    return @($entries)
+}
+
+function Get-ReleaseSchemaDigest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [array]$RequiredSqlEntries
+    )
+    $schemaContract = [ordered]@{
+        requiredSql = @($RequiredSqlEntries)
+        publishScope = if ($SkipDatabaseSync -and $SkipMinioSync) { 'code-only' } else { 'with-data' }
+    } | ConvertTo-Json -Depth 8 -Compress
+    return ConvertTo-ReleaseStringSha256Digest -Value $schemaContract
+}
+
+function Get-ReleaseComponentManifestNames {
+    $components = @()
+    if ($publishBackend) {
+        $components += @('backend', 'database-contract', 'required-sql', 'runtime-env')
+    }
+    if ($publishFrontend) {
+        $components += 'admin-frontend'
+    }
+    if ($publishWebsite) {
+        $components += 'website'
+    }
+    if ($publishBackend -and $IncludeOnlyOffice) {
+        $components += 'onlyoffice'
+    }
+    $components += 'packaging-manifest'
+    return @($components | Select-Object -Unique)
+}
+
+function Get-ReleaseModuleSourceHash {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ModuleName,
+        [Parameter(Mandatory = $true)]
+        [array]$SourceRepos
+    )
+    $repo = $null
+    switch ($ModuleName) {
+        'backend' { $repo = @($SourceRepos | Where-Object { $_.pathRole -eq 'backend' }) | Select-Object -First 1 }
+        'admin-frontend' { $repo = @($SourceRepos | Where-Object { $_.pathRole -eq 'admin-frontend' }) | Select-Object -First 1 }
+        'website' { $repo = @($SourceRepos | Where-Object { $_.pathRole -eq 'website' }) | Select-Object -First 1 }
+    }
+    if ($null -ne $repo) {
+        return ConvertTo-ReleaseStringSha256Digest -Value (($repo | ConvertTo-Json -Depth 4 -Compress))
+    }
+    return ConvertTo-ReleaseStringSha256Digest -Value "module:$ModuleName"
+}
+
+function Get-ReleaseComponentArtifactHash {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$ModuleName,
+        [Parameter(Mandatory = $true)]
+        [array]$LegacyArtifacts,
+        [Parameter(Mandatory = $true)]
+        [string]$SchemaDigest
+    )
+    $matchingArtifacts = @()
+    switch ($ModuleName) {
+        'backend' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { $_.path -like 'intruoyi-images_*' }) }
+        'admin-frontend' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { $_.path -like 'intruoyi-images_*' }) }
+        'onlyoffice' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { $_.path -like 'intruoyi-images_*' }) }
+        'website' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { ([string]$_.path).StartsWith('website/') }) }
+        'database-contract' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { ([string]$_.path).StartsWith('manifest/') -or ([string]$_.path).EndsWith('.sql') }) }
+        'required-sql' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { ([string]$_.path).StartsWith('required-sql/') }) }
+        'runtime-env' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { $_.path -in @('.env', 'docker-compose.yml') }) }
+        'packaging-manifest' { $matchingArtifacts = @($LegacyArtifacts | Where-Object { ([string]$_.path).StartsWith('resources/') }) }
+        default { Fail "Unknown manifest v1 build module artifact hash: $ModuleName" }
+    }
+    if ($matchingArtifacts.Count -eq 0) {
+        if ($ModuleName -in @('database-contract', 'required-sql')) {
+            return $SchemaDigest
+        }
+        return ConvertTo-ReleaseStringSha256Digest -Value "module:$ModuleName:no-package-file"
+    }
+    $hashInput = ($matchingArtifacts | Sort-Object path | ForEach-Object {
+        "$($_.path)=$(ConvertTo-ReleaseManifestSha256Digest -HashValue ([string]$_.sha256))"
+    }) -join "`n"
+    return ConvertTo-ReleaseStringSha256Digest -Value $hashInput
+}
+
+function New-ReleaseBuildModuleManifestEntries {
+    param(
+        [Parameter(Mandatory = $true)]
+        [array]$Components,
+        [Parameter(Mandatory = $true)]
+        [array]$LegacyArtifacts,
+        [Parameter(Mandatory = $true)]
+        [array]$SourceRepos,
+        [Parameter(Mandatory = $true)]
+        [string]$SchemaDigest
+    )
+    $entries = @()
+    $buildParameterHash = ConvertTo-ReleaseStringSha256Digest -Value (@{
+        mode = $Mode
+        component = $Component
+        publishTargetName = $PublishTargetName
+        includeOnlyOffice = [bool]$IncludeOnlyOffice
+        includeShowroomBuildPackage = [bool]$publishWebsite
+        skipDatabaseSync = [bool]$SkipDatabaseSync
+        skipMinioSync = [bool]$SkipMinioSync
+    } | ConvertTo-Json -Depth 4 -Compress)
+
+    foreach ($componentName in @($Components)) {
+        $entries += [ordered]@{
+            moduleName = $componentName
+            buildAction = 'rebuilt'
+            sourceHash = Get-ReleaseModuleSourceHash -ModuleName $componentName -SourceRepos $SourceRepos
+            dependencyHash = Get-ReleaseDependencyHash -ModuleName $componentName
+            buildParameterHash = $buildParameterHash
+            contractHash = $SchemaDigest
+            artifactHash = Get-ReleaseComponentArtifactHash -ModuleName $componentName -LegacyArtifacts $LegacyArtifacts -SchemaDigest $SchemaDigest
+        }
+    }
+    return @($entries)
+}
+
+function Get-ReleaseBuildModuleByName {
+    param(
+        [Parameter(Mandatory = $true)]
+        [array]$BuildModules,
+        [Parameter(Mandatory = $true)]
+        [string]$ModuleName
+    )
+    $module = @($BuildModules | Where-Object { $_.moduleName -eq $ModuleName }) | Select-Object -First 1
+    if ($null -ne $module) {
+        return $module
+    }
+    return @($BuildModules | Where-Object { $_.moduleName -eq 'packaging-manifest' }) | Select-Object -First 1
+}
+
+function Resolve-ReleaseArtifactComponentName {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RelativePath
+    )
+    if ($RelativePath.StartsWith('website/')) { return 'website' }
+    if ($RelativePath.StartsWith('required-sql/')) { return 'required-sql' }
+    if ($RelativePath.StartsWith('manifest/') -or $RelativePath.EndsWith('.sql')) { return 'database-contract' }
+    if ($RelativePath -in @('.env', 'docker-compose.yml')) { return 'runtime-env' }
+    if ($RelativePath.StartsWith('resources/')) { return 'packaging-manifest' }
+    if ($RelativePath.StartsWith('intruoyi-images_')) {
+        if ($publishBackend) {
+            return 'backend'
+        }
+        return 'admin-frontend'
+    }
+    return 'packaging-manifest'
+}
+
+function New-ReleaseArtifactManifestEntries {
+    param(
+        [Parameter(Mandatory = $true)]
+        [array]$LegacyArtifacts,
+        [Parameter(Mandatory = $true)]
+        [array]$BuildModules
+    )
+    $entries = @()
+    foreach ($artifact in @($LegacyArtifacts)) {
+        $relativePath = [string]$artifact.path
+        $componentName = Resolve-ReleaseArtifactComponentName -RelativePath $relativePath
+        $module = Get-ReleaseBuildModuleByName -BuildModules $BuildModules -ModuleName $componentName
+        $digest = ConvertTo-ReleaseManifestSha256Digest -HashValue ([string]$artifact.sha256)
+        $artifactId = (($relativePath -replace '[^A-Za-z0-9_.-]', '-') -replace '-+', '-').Trim('-')
+        if ([string]::IsNullOrWhiteSpace($artifactId)) {
+            $artifactId = 'package-artifact'
+        }
+        $entries += [ordered]@{
+            artifactId = $artifactId
+            componentName = $componentName
+            artifactType = 'release-package-file'
+            path = $relativePath
+            includedInPackage = $true
+            artifactCacheUri = $null
+            sha256 = $digest
+            artifactHash = $digest
+            size = [int64]$artifact.bytes
+            digest = $digest
+            buildCacheKey = "$componentName`:$($module.sourceHash)`:$($module.dependencyHash)`:$($module.buildParameterHash)`:$($module.contractHash)"
+            sourceHash = [string]$module.sourceHash
+            dependencyHash = [string]$module.dependencyHash
+            buildParameterHash = [string]$module.buildParameterHash
+            contractHash = [string]$module.contractHash
+            dependencyClosureHash = [string]$module.dependencyHash
+            buildToolchainHash = ConvertTo-ReleaseStringSha256Digest -Value "toolchain:$componentName"
+        }
+    }
+    return @($entries)
+}
+
+function Write-ReleaseResourceReferenceManifest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag
+    )
+    $resourcesDir = Join-Path $releaseDir 'resources'
+    New-Item -ItemType Directory -Force -Path $resourcesDir | Out-Null
+    $dccObjectInventoryPath = Join-Path $releaseDir 'manifest\dcc-object-inventory.json'
+    $resourceReference = [ordered]@{
+        schemaVersion = '1.0'
+        releaseTag = $PackageTag
+        generatedAt = (Get-Date).ToUniversalTime().ToString('o')
+        resourcePayloadMode = 'reference-check-only'
+        dccObjectInventory = if (Test-Path -LiteralPath $dccObjectInventoryPath -PathType Leaf) {
+            [ordered]@{
+                path = 'manifest/dcc-object-inventory.json'
+                sha256 = ConvertTo-ReleaseFileSha256Digest -Path $dccObjectInventoryPath
+            }
+        } else {
+            $null
+        }
+    } | ConvertTo-Json -Depth 6
+    [System.IO.File]::WriteAllText((Join-Path $resourcesDir 'resource-reference-manifest.json'), $resourceReference, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Write-ReleaseManifestV1 {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$PackageTag,
+        [Parameter(Mandatory = $true)]
+        [array]$LegacyArtifacts
+    )
+
+    if ($publishBackend) {
+        $requiredSqlEntries = New-ReleaseRequiredSqlManifestEntries
+        $schemaDigest = Get-ReleaseSchemaDigest -RequiredSqlEntries $requiredSqlEntries
+        $schemaVersion = 'schema-digest-' + $schemaDigest.Substring('sha256:'.Length, 16)
+        $migrationPlan = New-ReleaseMigrationPlanEntries -RequiredSqlEntries $requiredSqlEntries
+    } else {
+        $requiredSqlEntries = @()
+        $schemaDigest = ConvertTo-ReleaseStringSha256Digest -Value 'schema:not-included'
+        $schemaVersion = 'not-included'
+        $migrationPlan = @()
+    }
+    $components = Get-ReleaseComponentManifestNames
+    $sourceRepos = New-ReleaseSourceRepoManifestEntries
+    $buildModules = New-ReleaseBuildModuleManifestEntries -Components $components -LegacyArtifacts $LegacyArtifacts -SourceRepos $sourceRepos -SchemaDigest $schemaDigest
+    $artifacts = New-ReleaseArtifactManifestEntries -LegacyArtifacts $LegacyArtifacts -BuildModules $buildModules
+    $packageType = if ($SkipDatabaseSync -and $SkipMinioSync) { 'full-release' } else { 'data-release' }
+    $publishScopeValue = if ($SkipDatabaseSync -and $SkipMinioSync) { 'code-only' } else { 'with-data' }
+
+    $manifestV1 = [ordered]@{
+        manifestVersion = '1.0'
+        packageId = $packageDirectoryName
+        releaseTag = $PackageTag
+        packageType = $packageType
+        createdAt = (Get-Date).ToUniversalTime().ToString('o')
+        createdBy = $OperatorName
+        sourceRepos = $sourceRepos
+        changeSet = [ordered]@{
+            summary = "Release package $packageDirectoryName"
+            component = $Component
+            includeShowroomBuildPackage = [bool]$publishWebsite
+            includeOnlyOffice = [bool]$IncludeOnlyOffice
+        }
+        publishScope = $publishScopeValue
+        components = $components
+        artifacts = $artifacts
+        database = [ordered]@{
+            schemaMigrations = $migrationPlan
+            requiredDataSets = $requiredSqlEntries
+        }
+        schemaVersion = $schemaVersion
+        schemaDigest = $schemaDigest
+        migrationPlan = $migrationPlan
+        requiredSql = $requiredSqlEntries
+        buildModules = $buildModules
+        compatibilityMatrix = @(
+            [ordered]@{
+                frontendVersion = if ($publishFrontend) { ((@($sourceRepos | Where-Object { $_.pathRole -eq 'admin-frontend' }) | Select-Object -First 1).commit) } else { 'not-included' }
+                backendVersion = if ($publishBackend) { ((@($sourceRepos | Where-Object { $_.pathRole -eq 'backend' }) | Select-Object -First 1).commit) } else { 'not-included' }
+                websiteVersion = if ($publishWebsite) { ((@($sourceRepos | Where-Object { $_.pathRole -eq 'website' }) | Select-Object -First 1).commit) } else { 'not-included' }
+                schemaVersion = $schemaVersion
+                allowed = $true
+                evidenceOperationId = "manifest-$packageDirectoryName"
+            }
+        )
+        operationEvidencePolicy = [ordered]@{
+            requiredOperationTypes = @('manifest-validation', 'schema-preflight', 'artifact-hash-check', 'health-check')
+            failOnMissingOperationEvidence = $true
+            failOnIntermediateFailure = $true
+        }
+        resources = [ordered]@{
+            resourcePayloadMode = 'reference-check-only'
+            resourceReferenceManifest = 'resources/resource-reference-manifest.json'
+            resourceSnapshotId = $null
+            resourceDeltaId = $null
+            resourceDeltaPrepared = $false
+            resourceDeltaProofPath = $null
+        }
+        targetRequirements = [ordered]@{
+            environmentCodes = @('test', 'backup')
+            serverConfigSchemaVersion = '1.0'
+            storageProfileIds = @('minio-yudao-default')
+            dockerProfileId = 'intruoyi-docker-compose'
+            requiresDatabaseMigrationPrecheck = [bool]$publishBackend
+            requiresRequiredDataPrecheck = [bool]$publishBackend
+            requiresResourceDeltaProof = $false
+        }
+        buildContract = [ordered]@{
+            mode = 'report-only'
+            intakeReportPath = 'intake/intake-result.json'
+            manifestValidationResultPath = 'manifest-validation-result.json'
+            changesBuildExitCode = $false
+            writesDatabase = $false
+            syncsResources = $false
+        }
+        deployContract = [ordered]@{
+            mode = 'report-only'
+            deployPrecheckResultPath = 'deploy-precheck-result.json'
+            changesDeployExitCode = $false
+            targetConfigSource = 'server-side-runtime-control-config'
+            allowsRemoteMutation = $false
+            allowsRemoteReadOnlyProbe = 'authorized-only'
+        }
+        precheckPlan = [ordered]@{
+            checks = @('manifest', 'artifact-hash', 'schema-preflight', 'required-sql-preconditions')
+        }
+        verifyPlan = [ordered]@{
+            checks = @('manifest', 'runtime-health', 'operation-evidence')
+        }
+        rollbackPlan = [ordered]@{
+            mode = 'manual'
+            requiresCompatibilityEvidence = $true
+            restoresBusinessData = $false
+        }
+        forbiddenFieldsCheck = [ordered]@{
+            status = 'pending-validation'
+            hardcodedIpMatches = @()
+            secretPatternMatches = @()
+            packageExternalPathReferences = @()
+        }
+        manifestChecksum = 'sha256:0000000000000000000000000000000000000000000000000000000000000000'
+    }
+    $manifestWithoutChecksum = $manifestV1 | ConvertTo-Json -Depth 20 -Compress
+    $manifestV1.manifestChecksum = ConvertTo-ReleaseStringSha256Digest -Value $manifestWithoutChecksum
+    $manifestJson = $manifestV1 | ConvertTo-Json -Depth 20
+    [System.IO.File]::WriteAllText((Join-Path $releaseDir 'manifest.json'), $manifestJson, [System.Text.UTF8Encoding]::new($false))
+}
+
 function Write-ReleaseManifest {
     param(
         [Parameter(Mandatory = $true)]
         [string]$PackageTag
     )
+    Write-ReleaseResourceReferenceManifest -PackageTag $PackageTag
     $gitCommit = (& git -C $backendRepo rev-parse HEAD 2>$null)
     if ($LASTEXITCODE -ne 0) {
         $gitCommit = ''
@@ -2676,6 +3243,7 @@ function Write-ReleaseManifest {
     }
     $manifest = $manifest | ConvertTo-Json -Depth 8
     [System.IO.File]::WriteAllText((Join-Path $releaseDir 'release-manifest.json'), $manifest, [System.Text.UTF8Encoding]::new($false))
+    Write-ReleaseManifestV1 -PackageTag $PackageTag -LegacyArtifacts $files
 }
 
 if ($ReleaseTag.Contains('..') -or $ReleaseTag.Contains('/') -or $ReleaseTag.Contains('\')) {
@@ -2706,6 +3274,24 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backendRepo = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $workspaceRoot = (Resolve-Path (Join-Path $backendRepo '..')).Path
 $frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'
+if (-not (Test-Path -LiteralPath $frontendDir)) {
+    $worktreePortMapPath = Join-Path $scriptDir 'worktree-port-map.ps1'
+    if (Test-Path -LiteralPath $worktreePortMapPath) {
+        . $worktreePortMapPath
+        try {
+            $worktreePortContext = Get-IntRuoyiWorktreePortContext -CurrentBackendRepoRoot $backendRepo
+            if (-not [string]::IsNullOrWhiteSpace($worktreePortContext.WorkspaceRoot)) {
+                $workspaceRoot = $worktreePortContext.WorkspaceRoot
+            }
+            if (-not [string]::IsNullOrWhiteSpace($worktreePortContext.FrontendPath)) {
+                $frontendDir = $worktreePortContext.FrontendPath
+            }
+        } catch {
+            # Keep the legacy sibling lookup so the later explicit frontend existence check
+            # still fails with the original actionable message if worktree resolution is unavailable.
+        }
+    }
+}
 $defaultWebsiteRepo = 'D:\ProjectPackage\Website'
 if ([string]::IsNullOrWhiteSpace($WebsiteRepo)) {
     $WebsiteRepo = $defaultWebsiteRepo
@@ -2723,6 +3309,7 @@ $onlyOfficeImage = 'onlyoffice/documentserver:latest'
 $resolvedLocalCacheRoot = Resolve-LocalCacheRoot $LocalCacheRoot
 $localTempRoot = Join-Path $resolvedLocalCacheRoot 'publish-int-ruoyi'
 $releaseDir = Join-Path $localTempRoot $packageDirectoryName
+$dockerBuildContextRoot = Join-Path $releaseDir 'docker-build-context'
 $imageTar = Join-Path $releaseDir "intruoyi-images_$packageDirectoryName.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
 $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
@@ -3112,6 +3699,17 @@ if ($Mode -eq 'build-release') {
 }
 }
 
+if ($publishBackend -or $publishFrontend) {
+    Info 'Preparing Docker build context from current worktree artifacts'
+    New-ReleaseDockerBuildContext `
+        -ContextRoot $dockerBuildContextRoot `
+        -BackendRepoRoot $backendRepo `
+        -FrontendRepoRoot $frontendDir `
+        -IncludeBackend:$publishBackend `
+        -IncludeFrontend:$publishFrontend `
+        -BackendJarPath $backendJar
+}
+
 if ($publishBackend) {
 Info 'Building backend image'
 Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
@@ -3120,7 +3718,7 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     '--build-arg', "BACKEND_RUNTIME_BASE_IMAGE=$($backendRuntimeBaseConfig.Image)",
     '-t', "intruoyi-backend:$packageDirectoryName",
     '-f', $backendDockerfile,
-    $workspaceRoot
+    $dockerBuildContextRoot
 )
 }
 
@@ -3131,7 +3729,7 @@ Invoke-CheckedCommand -FilePath 'docker' -ArgumentList @(
     '--no-cache',
     '-t', "intruoyi-frontend:$packageDirectoryName",
     '-f', $frontendDockerfile,
-    $workspaceRoot
+    $dockerBuildContextRoot
 )
 }
 
@@ -3332,7 +3930,7 @@ RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_DIGEST=$BackendRuntimeBaseDigest
 RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_VERSION=$BackendRuntimeBaseVersion
 "@
 $remoteEnvLocal = Join-Path $releaseDir '.env'
-[System.IO.File]::WriteAllText($remoteEnvLocal, $remoteEnvContent, [System.Text.UTF8Encoding]::new($false))
+Write-Utf8LfNoBomFile -Path $remoteEnvLocal -Content $remoteEnvContent
 
 Info "Copying compose and environment files to the $PublishTargetName server"
 $composeLocal = Join-Path $releaseDir 'docker-compose.yml'

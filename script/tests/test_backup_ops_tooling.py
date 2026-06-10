@@ -102,6 +102,74 @@ def _run_powershell_script(script_text: str) -> subprocess.CompletedProcess[str]
         script_path.unlink(missing_ok=True)
 
 
+def _valid_dcc_backup_manifest(backup_id: str = "20260520-010203") -> dict[str, object]:
+    return {
+        "schemaVersion": "dcc-backup-manifest-v1",
+        "backupId": backup_id,
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "restoreVerified": False,
+        "restoreRehearsal": {"status": "not-run"},
+        "fullBaseline": {"restorePointId": "B1", "checksum": "sha256:" + "1" * 64},
+        "incrementalChain": [],
+        "restorePoints": [
+            {"id": "B1", "databaseRestorePointId": "B1", "objectInventoryRestorePointId": "B1"}
+        ],
+        "objectInventories": [{"restorePointId": "B1", "objects": []}],
+        "databaseRecords": [],
+        "dccEvents": [],
+    }
+
+
+def _invalid_deleted_dcc_backup_manifest(backup_id: str = "20260520-010203") -> dict[str, object]:
+    manifest = _valid_dcc_backup_manifest(backup_id)
+    manifest["incrementalChain"] = [
+        {"from": "B1", "to": "B2", "checksum": "sha256:" + "2" * 64}
+    ]
+    manifest["restorePoints"] = [
+        {"id": "B1", "databaseRestorePointId": "B1", "objectInventoryRestorePointId": "B1"},
+        {"id": "B2", "databaseRestorePointId": "B2", "objectInventoryRestorePointId": "B2"},
+    ]
+    manifest["objectInventories"] = [
+        {"restorePointId": "B1", "objects": []},
+        {
+            "restorePointId": "B2",
+            "objects": [
+                {
+                    "fileKey": "DCC-B",
+                    "state": "deleted",
+                    "contentHash": "sha256:" + "b" * 64,
+                    "storedHash": "sha256:" + "b" * 64,
+                    "present": False,
+                }
+            ],
+        },
+    ]
+    manifest["databaseRecords"] = [
+        {"restorePointId": "B2", "fileKey": "DCC-B", "state": "deleted"}
+    ]
+    manifest["dccEvents"] = []
+    return manifest
+
+
+def _dcc_backup_manifest_json(manifest: dict[str, object] | None = None) -> str:
+    return json.dumps(manifest or _valid_dcc_backup_manifest(), ensure_ascii=False)
+
+
+def _write_dcc_backup_manifest(manifest_dir: Path, backup_id: str = "20260520-010203") -> None:
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    (manifest_dir / "dcc-backup-manifest.json").write_text(
+        json.dumps(
+            _valid_dcc_backup_manifest(backup_id),
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
 def _latest_report_after_run(pattern: str, before: set[Path]) -> Path:
     reports_root = Path(r"D:\IntRuoyi-BackupOps\logs")
     after = set(reports_root.rglob(pattern))
@@ -334,6 +402,7 @@ def test_backup_ops_manifest_declares_complete_recovery_set() -> None:
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        _write_dcc_backup_manifest(manifest)
         (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
@@ -411,9 +480,11 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
     assert recovery_set["mysql"]["dumpPath"] == "mysql/ruoyi-vue-pro.sql.gz"
     assert recovery_set["minio"]["snapshotPath"] == "objects/manifest-object-inventory.json"
     assert recovery_set["businessFiles"]["snapshotPath"] == "objects/manifest-object-inventory.json"
+    assert recovery_set["dcc"]["manifestPath"] == "manifest/dcc-backup-manifest.json"
     assert recovery_set["redis"]["policy"] == "CLEAR_AND_REBUILD"
     assert recovery_set["configuration"]["manifestPath"] == "deploy/runtime.env"
     assert recovery_set["checksums"]["sha256"]
+    assert payload["artifacts"]["dccBackupManifest"] == "manifest/dcc-backup-manifest.json"
     assert payload["backupStrategy"]["mode"] == "incremental-manifest"
     assert payload["backupStrategy"]["mysqlBaseline"] == "full-dump"
     assert payload["backupStrategy"]["mysqlIncrementalPlan"]["binlog"]["status"] == "requires-prerequisite"
@@ -424,6 +495,172 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
     assert payload["retentionPolicy"]["maxNasUsedPercent"] == 90
     assert payload["objectDeltaStats"]["addedCount"] == 1
     assert payload["objects"][0]["repositoryKey"] == "sha-a"
+
+
+def test_backup_ops_manifest_blocks_mysql_incremental_request_without_prerequisites() -> None:
+    root = _backup_root()
+    report_module = root / "scripts" / "modules" / "Infra" / "ReportOps.psm1"
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        backup_root = Path(temp_dir) / "20260520-010203"
+        deploy = backup_root / "deploy"
+        manifest = backup_root / "manifest"
+        mysql = backup_root / "mysql"
+        objects = backup_root / "objects"
+        for directory in (deploy, manifest, mysql, objects):
+            directory.mkdir(parents=True)
+        (deploy / "image-tag.txt").write_text("release-v2\n", encoding="utf-8")
+        (deploy / "runtime.env").write_text(
+            "IMAGE_TAG=release-v2\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n",
+            encoding="utf-8",
+        )
+        (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+        (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+        (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        _write_dcc_backup_manifest(manifest)
+        (objects / "manifest-object-inventory.json").write_text(
+            json.dumps(
+                {
+                    "mode": "incremental-manifest",
+                    "bucket": "yudao",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "objects": [],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        script = f"""
+$ErrorActionPreference = 'Stop'
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{report_module}' -Force -DisableNameChecking
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    environment = 'test'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{ host = '172.30.30.58'; appDir = '/opt/intruoyi/runtime' }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+        mysqlBackupMode = 'binlog-incremental'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260520-010203'
+    BackupRoot = '{backup_root}'
+    ImageTag = 'release-v2'
+    DeployPath = '{deploy}'
+    ManifestPath = '{manifest}'
+    MySqlPath = '{mysql}'
+    ObjectsPath = '{backup_root / "objects"}'
+}}
+$logSession = [pscustomobject]@{{ startedAt = [System.DateTimeOffset]::Now }}
+New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{{
+    mysqlDumpCreated = $true
+    objectBackupCreated = $true
+    checksumsGenerated = $true
+    syncedToTestServer = $true
+}} -OperatorName 'tester' -LogSession $logSession
+"""
+        completed = _run_powershell_script(script)
+
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert "mysqlBackupMode=binlog-incremental" in output
+    assert "No silent full dump fallback" in output
+
+
+def test_backup_ops_manifest_blocks_success_without_dcc_backup_manifest() -> None:
+    root = _backup_root()
+    report_module = root / "scripts" / "modules" / "Infra" / "ReportOps.psm1"
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        backup_root = Path(temp_dir) / "20260520-010203"
+        deploy = backup_root / "deploy"
+        manifest = backup_root / "manifest"
+        mysql = backup_root / "mysql"
+        objects = backup_root / "objects"
+        for directory in (deploy, manifest, mysql, objects):
+            directory.mkdir(parents=True)
+        (deploy / "runtime.env").write_text(
+            "IMAGE_TAG=release-v2\nBACKEND_HOST_PORT=48081\nFRONTEND_HOST_PORT=8081\n",
+            encoding="utf-8",
+        )
+        (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+        (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+        (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        (objects / "manifest-object-inventory.json").write_text(
+            json.dumps(
+                {
+                    "mode": "incremental-manifest",
+                    "bucket": "yudao",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "objects": [],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        script = f"""
+$ErrorActionPreference = 'Stop'
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+Import-Module '{report_module}' -Force -DisableNameChecking
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    environment = 'test'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{ host = '172.30.30.58'; appDir = '/opt/intruoyi/runtime' }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260520-010203'
+    BackupRoot = '{backup_root}'
+    ImageTag = 'release-v2'
+    DeployPath = '{deploy}'
+    ManifestPath = '{manifest}'
+    MySqlPath = '{mysql}'
+    ObjectsPath = '{objects}'
+}}
+$logSession = [pscustomobject]@{{ startedAt = [System.DateTimeOffset]::Now }}
+try {{
+    New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{{
+        mysqlDumpCreated = $true
+        objectBackupCreated = $true
+        checksumsGenerated = $true
+        syncedToTestServer = $true
+    }} -OperatorName 'tester' -LogSession $logSession | Out-Null
+    [pscustomobject]@{{
+        succeeded = $true
+        manifestExists = [System.IO.File]::Exists((Join-Path '{manifest}' 'manifest.json'))
+    }} | ConvertTo-Json -Depth 8
+}} catch {{
+    [pscustomobject]@{{
+        succeeded = $false
+        status = [string]$_.Exception.Data['BackupOpsStatus']
+        code = [string]$_.Exception.Data['BackupOpsCode']
+        message = $_.Exception.Message
+        manifestExists = [System.IO.File]::Exists((Join-Path '{manifest}' 'manifest.json'))
+    }} | ConvertTo-Json -Depth 8
+}}
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    assert payload["succeeded"] is False
+    assert payload["status"] == "blocked"
+    assert payload["code"] == "INTBK-6001"
+    assert "dcc-backup-manifest.json" in payload["message"]
+    assert payload["manifestExists"] is False
 
 
 def test_backup_ops_manifest_accepts_remote_mysql_dump_proof() -> None:
@@ -446,6 +683,7 @@ def test_backup_ops_manifest_accepts_remote_mysql_dump_proof() -> None:
         )
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        _write_dcc_backup_manifest(manifest)
         (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
@@ -537,6 +775,7 @@ def test_backup_ops_manifest_blocks_success_without_test_target_proof() -> None:
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        _write_dcc_backup_manifest(manifest)
         (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
@@ -619,6 +858,7 @@ def test_backup_ops_manifest_accepts_incremental_object_inventory_marker() -> No
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+        _write_dcc_backup_manifest(manifest)
         (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
@@ -1090,6 +1330,11 @@ def test_restore_candidate_scan_accepts_remote_nas_manifest_inventory() -> None:
         "targetHost": "172.30.30.58",
         "status": "success",
         "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
         "recoverySet": {
             "id": "20260606-155715",
             "status": "COMPLETE",
@@ -1097,6 +1342,7 @@ def test_restore_candidate_scan_accepts_remote_nas_manifest_inventory() -> None:
             "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
             "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
             "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
             "redis": {"policy": "CLEAR_AND_REBUILD"},
             "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
             "checksums": {"path": "manifest/checksums.txt", "sha256": "abc"},
@@ -1105,14 +1351,20 @@ def test_restore_candidate_scan_accepts_remote_nas_manifest_inventory() -> None:
             "mysqlDumpCreated": True,
             "objectBackupCreated": True,
             "checksumsGenerated": True,
+            "rehearsalStatus": "PASSED",
+            "lastRehearsedAt": "2026-06-09T06:20:00+08:00",
         },
     }
     manifest_json = json.dumps(manifest, ensure_ascii=False)
+    dcc_manifest_json = _dcc_backup_manifest_json()
     script = f"""
 $ErrorActionPreference = 'Stop'
 $script:commands = @()
 $script:manifestJson = @'
 {manifest_json}
+'@
+$script:dccManifestJson = @'
+{dcc_manifest_json}
 '@
 function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
 function Invoke-BackupSshCommand {{
@@ -1123,7 +1375,7 @@ function Invoke-BackupSshCommand {{
         return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260606-155715' }}
     }}
     if ($command.StartsWith('test -f ')) {{
-        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|objects/manifest-object-inventory\\.json') {{
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|manifest/dcc-backup-manifest\\.json|objects/manifest-object-inventory\\.json') {{
             return [pscustomobject]@{{ output = 'EXISTS' }}
         }}
         throw [System.InvalidOperationException]::new('missing file')
@@ -1139,6 +1391,9 @@ function Invoke-BackupSshCommand {{
     }}
     if ($command -match 'cat .*manifest/manifest\\.json') {{
         return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    if ($command -match 'cat .*manifest/dcc-backup-manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:dccManifestJson }}
     }}
     throw [System.InvalidOperationException]::new("unexpected command: $command")
 }}
@@ -1184,14 +1439,335 @@ $candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $sessio
     assert any("test -f '/mnt/nas/Backup/BackupPackage/20260606-155715/objects/manifest-object-inventory.json'" in command for command in payload["commands"])
 
 
-def test_restore_candidate_scan_skips_manifest_without_test_target_proof() -> None:
+def test_restore_candidate_scan_skips_invalid_dcc_backup_chain() -> None:
     root = _backup_root()
     docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
     manifest = {
         "schemaVersion": "v2",
         "backupId": "20260606-155715",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
         "status": "success",
         "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-155715",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "abc"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "PASSED",
+            "lastRehearsedAt": "2026-06-09T06:20:00+08:00",
+        },
+    }
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    dcc_manifest_json = _dcc_backup_manifest_json(_invalid_deleted_dcc_backup_manifest("20260606-155715"))
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:logs = @()
+$script:manifestJson = @'
+{manifest_json}
+'@
+$script:dccManifestJson = @'
+{dcc_manifest_json}
+'@
+function Write-BackupOpsLog {{
+    param($Session, [string]$Level = 'INFO', [string]$Message)
+    $script:logs += [pscustomobject]@{{ level = $Level; message = $Message }}
+}}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $command = [string]$Request.Command
+    if ($command.StartsWith('find ')) {{
+        return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260606-155715' }}
+    }}
+    if ($command.StartsWith('test -f ')) {{
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|manifest/dcc-backup-manifest\\.json|objects/manifest-object-inventory\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        throw [System.InvalidOperationException]::new('missing file')
+    }}
+    if ($command -match 'cat .*deploy/image-tag\\.txt') {{
+        return [pscustomobject]@{{ output = '20260606_ui_code_only_onlyoffice_A_1138' }}
+    }}
+    if ($command -match 'cat .*manifest/manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    if ($command -match 'cat .*manifest/dcc-backup-manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:dccManifestJson }}
+    }}
+    throw [System.InvalidOperationException]::new("unexpected command: $command")
+}}
+Import-Module '{docker_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $session
+[pscustomobject]@{{
+    candidates = @($candidates)
+    logs = $script:logs
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["candidates"] == []
+    assert any("dcc_delete_event_missing" in item["message"] for item in payload["logs"])
+
+
+def test_restore_candidate_scan_skips_unverified_recovery_set() -> None:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-155715",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-155715",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "abc"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "unverified",
+            "lastRehearsedAt": None,
+        },
+    }
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:logs = @()
+$script:manifestJson = @'
+{manifest_json}
+'@
+function Write-BackupOpsLog {{
+    param($Session, [string]$Level = 'INFO', [string]$Message)
+    $script:logs += [pscustomobject]@{{ level = $Level; message = $Message }}
+}}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $command = [string]$Request.Command
+    if ($command.StartsWith('find ')) {{
+        return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260606-155715' }}
+    }}
+    if ($command.StartsWith('test -f ')) {{
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|manifest/dcc-backup-manifest\\.json|objects/manifest-object-inventory\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        throw [System.InvalidOperationException]::new('missing file')
+    }}
+    if ($command -match 'cat .*deploy/image-tag\\.txt') {{
+        return [pscustomobject]@{{ output = '20260606_ui_code_only_onlyoffice_A_1138' }}
+    }}
+    if ($command -match 'cat .*manifest/manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    if ($command -match 'cat .*manifest/dcc-backup-manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:dccManifestJson }}
+    }}
+    throw [System.InvalidOperationException]::new("unexpected command: $command")
+}}
+$module = Import-Module '{docker_module}' -Force -DisableNameChecking -PassThru
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $session
+[pscustomobject]@{{
+    candidates = @($candidates)
+    logs = $script:logs
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["candidates"] == []
+    assert any("rehearsalStatus" in item["message"] for item in payload["logs"])
+
+
+def test_restore_candidate_scan_skips_manifest_without_backup_strategy() -> None:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-155715",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+        "recoverySet": {
+            "id": "20260606-155715",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "abc"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "PASSED",
+            "lastRehearsedAt": "2026-06-09T06:20:00+08:00",
+        },
+    }
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:logs = @()
+$script:manifestJson = @'
+{manifest_json}
+'@
+function Write-BackupOpsLog {{
+    param($Session, [string]$Level = 'INFO', [string]$Message)
+    $script:logs += [pscustomobject]@{{ level = $Level; message = $Message }}
+}}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $command = [string]$Request.Command
+    if ($command.StartsWith('find ')) {{
+        return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260606-155715' }}
+    }}
+    if ($command.StartsWith('test -f ')) {{
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|manifest/dcc-backup-manifest\\.json|objects/manifest-object-inventory\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        throw [System.InvalidOperationException]::new('missing file')
+    }}
+    if ($command -match 'cat .*deploy/image-tag\\.txt') {{
+        return [pscustomobject]@{{ output = '20260606_ui_code_only_onlyoffice_A_1138' }}
+    }}
+    if ($command -match 'cat .*manifest/manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    if ($command -match 'cat .*manifest/dcc-backup-manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:dccManifestJson }}
+    }}
+    throw [System.InvalidOperationException]::new("unexpected command: $command")
+}}
+$module = Import-Module '{docker_module}' -Force -DisableNameChecking -PassThru
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $session
+[pscustomobject]@{{
+    candidates = @($candidates)
+    logs = $script:logs
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["candidates"] == []
+    assert any("backupStrategy" in item["message"] for item in payload["logs"])
+
+
+def test_restore_candidate_scan_skips_manifest_without_dcc_backup_manifest() -> None:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-155715",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
         "recoverySet": {
             "id": "20260606-155715",
             "status": "COMPLETE",
@@ -1207,14 +1783,123 @@ def test_restore_candidate_scan_skips_manifest_without_test_target_proof() -> No
             "mysqlDumpCreated": True,
             "objectBackupCreated": True,
             "checksumsGenerated": True,
+            "rehearsalStatus": "PASSED",
+            "lastRehearsedAt": "2026-06-09T06:20:00+08:00",
         },
     }
     manifest_json = json.dumps(manifest, ensure_ascii=False)
     script = f"""
 $ErrorActionPreference = 'Stop'
+$script:logs = @()
+$script:manifestJson = @'
+{manifest_json}
+'@
+function Write-BackupOpsLog {{
+    param($Session, [string]$Level = 'INFO', [string]$Message)
+    $script:logs += [pscustomobject]@{{ level = $Level; message = $Message }}
+}}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $command = [string]$Request.Command
+    if ($command.StartsWith('find ')) {{
+        return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260606-155715' }}
+    }}
+    if ($command.StartsWith('test -f ')) {{
+        if ($command -match 'manifest/dcc-backup-manifest\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|objects/manifest-object-inventory\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        throw [System.InvalidOperationException]::new('missing file')
+    }}
+    if ($command -match 'cat .*deploy/image-tag\\.txt') {{
+        return [pscustomobject]@{{ output = '20260606_ui_code_only_onlyoffice_A_1138' }}
+    }}
+    if ($command -match 'cat .*manifest/manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    throw [System.InvalidOperationException]::new("unexpected command: $command")
+}}
+$module = Import-Module '{docker_module}' -Force -DisableNameChecking -PassThru
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $session
+[pscustomobject]@{{
+    candidates = @($candidates)
+    logs = $script:logs
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["candidates"] == []
+    assert any("recoverySet.dcc.manifestPath" in item["message"] for item in payload["logs"])
+
+
+def test_restore_candidate_scan_skips_manifest_without_test_target_proof() -> None:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-155715",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-155715",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1138"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "abc"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "PASSED",
+            "lastRehearsedAt": "2026-06-09T06:20:00+08:00",
+        },
+    }
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    dcc_manifest_json = _dcc_backup_manifest_json()
+    script = f"""
+$ErrorActionPreference = 'Stop'
 $script:commands = @()
 $script:manifestJson = @'
 {manifest_json}
+'@
+$script:dccManifestJson = @'
+{dcc_manifest_json}
 '@
 function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
 function Invoke-BackupSshCommand {{
@@ -1225,7 +1910,7 @@ function Invoke-BackupSshCommand {{
         return [pscustomobject]@{{ output = '/mnt/nas/Backup/BackupPackage/20260606-155715' }}
     }}
     if ($command.StartsWith('test -f ')) {{
-        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|objects/manifest-object-inventory\\.json') {{
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|manifest/dcc-backup-manifest\\.json|objects/manifest-object-inventory\\.json') {{
             return [pscustomobject]@{{ output = 'EXISTS' }}
         }}
         throw [System.InvalidOperationException]::new('missing file')
@@ -1283,6 +1968,11 @@ def test_restore_candidate_scan_limits_remote_probe_to_selected_backup_id() -> N
         "targetHost": "172.30.30.58",
         "status": "success",
         "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
         "recoverySet": {
             "id": "20260606-181538",
             "status": "COMPLETE",
@@ -1290,6 +1980,7 @@ def test_restore_candidate_scan_limits_remote_probe_to_selected_backup_id() -> N
             "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
             "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
             "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
             "redis": {"policy": "CLEAR_AND_REBUILD"},
             "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
             "checksums": {"path": "manifest/checksums.txt", "sha256": "def"},
@@ -1298,14 +1989,20 @@ def test_restore_candidate_scan_limits_remote_probe_to_selected_backup_id() -> N
             "mysqlDumpCreated": True,
             "objectBackupCreated": True,
             "checksumsGenerated": True,
+            "rehearsalStatus": "PASSED",
+            "lastRehearsedAt": "2026-06-09T06:20:00+08:00",
         },
     }
     manifest_json = json.dumps(manifest, ensure_ascii=False)
+    dcc_manifest_json = _dcc_backup_manifest_json()
     script = f"""
 $ErrorActionPreference = 'Stop'
 $script:commands = @()
 $script:manifestJson = @'
 {manifest_json}
+'@
+$script:dccManifestJson = @'
+{dcc_manifest_json}
 '@
 function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
 function Invoke-BackupSshCommand {{
@@ -1319,7 +2016,7 @@ function Invoke-BackupSshCommand {{
         return [pscustomobject]@{{ output = "/mnt/nas/Backup/BackupPackage/20260606-135859`n/mnt/nas/Backup/BackupPackage/20260606-181538" }}
     }}
     if ($command.StartsWith('test -f ')) {{
-        if ($command -match '20260606-181538' -and $command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|objects/manifest-object-inventory\\.json') {{
+        if ($command -match '20260606-181538' -and $command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|manifest/dcc-backup-manifest\\.json|objects/manifest-object-inventory\\.json') {{
             return [pscustomobject]@{{ output = 'EXISTS' }}
         }}
         throw [System.InvalidOperationException]::new('missing file')
@@ -1329,6 +2026,9 @@ function Invoke-BackupSshCommand {{
     }}
     if ($command -match 'cat .*20260606-181538.*/manifest/manifest\\.json') {{
         return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    if ($command -match 'cat .*20260606-181538.*/manifest/dcc-backup-manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:dccManifestJson }}
     }}
     throw [System.InvalidOperationException]::new("unexpected command: $command")
 }}
@@ -1372,6 +2072,300 @@ $candidates = Get-BackupOpsRestoreCandidates -Config $config -LogSession $sessio
     assert candidates[0]["checksumsSha256"] == "def"
     assert not any(command.startswith("find ") for command in payload["commands"])
     assert not any("20260606-135859" in command for command in payload["commands"])
+
+
+def _run_rehearsal_candidate_fixture(
+    manifest: dict,
+    dcc_manifest: dict[str, object] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    backup_id = manifest.get("backupId", "20260606-181538")
+    manifest_json = json.dumps(manifest, ensure_ascii=False)
+    dcc_manifest_json = _dcc_backup_manifest_json(dcc_manifest)
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+$script:manifestJson = @'
+{manifest_json}
+'@
+$script:dccManifestJson = @'
+{dcc_manifest_json}
+'@
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += $Request.Command
+    $command = [string]$Request.Command
+    if ($command.StartsWith('test -f ')) {{
+        if ($command -match 'mysql/ruoyi-vue-pro\\.sql\\.gz|deploy/image-tag\\.txt|manifest/manifest\\.json|manifest/checksums\\.txt|manifest/dcc-backup-manifest\\.json|objects/manifest-object-inventory\\.json') {{
+            return [pscustomobject]@{{ output = 'EXISTS' }}
+        }}
+        throw [System.InvalidOperationException]::new('missing file')
+    }}
+    if ($command.StartsWith('test -d ') -and $command -match 'objects/yudao') {{
+        throw [System.InvalidOperationException]::new('legacy object bucket directory is absent')
+    }}
+    if ($command -match 'cat .*deploy/image-tag\\.txt') {{
+        return [pscustomobject]@{{ output = '20260606_ui_code_only_onlyoffice_A_1815' }}
+    }}
+    if ($command -match 'cat .*manifest/manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:manifestJson }}
+    }}
+    if ($command -match 'cat .*manifest/dcc-backup-manifest\\.json') {{
+        return [pscustomobject]@{{ output = $script:dccManifestJson }}
+    }}
+    throw [System.InvalidOperationException]::new("unexpected command: $command")
+}}
+$module = Import-Module '{docker_module}' -Force -DisableNameChecking -PassThru
+$config = [pscustomobject]@{{
+    servers = [pscustomobject]@{{
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        mysqlDatabase = 'ruoyi-vue-pro'
+        objectBucket = 'yudao'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$candidate = Get-BackupOpsRehearsalCandidate -Config $config -BackupId '{backup_id}' -LogSession $session
+[pscustomobject]@{{
+    candidate = $candidate
+    commands = $script:commands
+}} | ConvertTo-Json -Depth 10
+"""
+    return _run_powershell_script(script)
+
+
+def test_rehearsal_candidate_accepts_inventory_only_object_backup() -> None:
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-181538",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-181538",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "def"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "unverified",
+            "lastRehearsedAt": None,
+        },
+    }
+    completed = _run_rehearsal_candidate_fixture(manifest)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["candidate"]["backupId"] == "20260606-181538"
+    assert payload["candidate"]["imageTag"] == "20260606_ui_code_only_onlyoffice_A_1815"
+    assert any("objects/manifest-object-inventory.json" in command for command in payload["commands"])
+    assert not any("objects/yudao" in command for command in payload["commands"])
+
+
+def test_rehearsal_candidate_blocks_invalid_dcc_backup_chain() -> None:
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-181538",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-181538",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "def"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "unverified",
+            "lastRehearsedAt": None,
+        },
+    }
+    completed = _run_rehearsal_candidate_fixture(
+        manifest,
+        dcc_manifest=_invalid_deleted_dcc_backup_manifest("20260606-181538"),
+    )
+
+    assert completed.returncode != 0
+    output = completed.stdout + completed.stderr
+    assert "dcc_delete_event_missing" in output
+
+
+def test_rehearsal_candidate_blocks_manifest_without_backup_strategy() -> None:
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-181538",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "recoverySet": {
+            "id": "20260606-181538",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "def"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "unverified",
+            "lastRehearsedAt": None,
+        },
+    }
+    completed = _run_rehearsal_candidate_fixture(manifest)
+
+    assert completed.returncode != 0
+    assert "backupStrategy" in (completed.stdout + completed.stderr)
+
+
+def test_rehearsal_candidate_blocks_manifest_without_dcc_backup_manifest() -> None:
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-181538",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-181538",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+            "mysql": {"dumpPath": "mysql/ruoyi-vue-pro.sql.gz"},
+            "minio": {"bucket": "yudao", "snapshotPath": "objects/manifest-object-inventory.json"},
+            "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "redis": {"policy": "CLEAR_AND_REBUILD"},
+            "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "def"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+            "rehearsalStatus": "unverified",
+            "lastRehearsedAt": None,
+        },
+    }
+    completed = _run_rehearsal_candidate_fixture(manifest)
+
+    assert completed.returncode != 0
+    assert "recoverySet.dcc.manifestPath" in (completed.stdout + completed.stderr)
+
+
+def test_rehearsal_candidate_blocks_manifest_without_target_proof() -> None:
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-181538",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-181538",
+            "status": "COMPLETE",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": "def"},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+        },
+    }
+    completed = _run_rehearsal_candidate_fixture(manifest)
+
+    assert completed.returncode != 0
+    assert "target" in (completed.stdout + completed.stderr)
+    assert "172.30.30.58" in (completed.stdout + completed.stderr)
+
+
+def test_rehearsal_candidate_blocks_manifest_without_complete_recovery_set() -> None:
+    manifest = {
+        "schemaVersion": "v2",
+        "backupId": "20260606-181538",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "deploy": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+        "backupStrategy": {
+            "mode": "incremental-manifest",
+            "mysqlBackupMode": "full-dump-baseline",
+            "mysqlBaseline": "full-dump",
+        },
+        "recoverySet": {
+            "id": "20260606-181538",
+            "status": "PARTIAL",
+            "program": {"imageTag": "20260606_ui_code_only_onlyoffice_A_1815"},
+            "checksums": {"path": "manifest/checksums.txt", "sha256": ""},
+        },
+        "validation": {
+            "mysqlDumpCreated": True,
+            "objectBackupCreated": True,
+            "checksumsGenerated": True,
+        },
+    }
+    completed = _run_rehearsal_candidate_fixture(manifest)
+
+    assert completed.returncode != 0
+    assert "recoverySet" in (completed.stdout + completed.stderr)
+    assert "COMPLETE" in (completed.stdout + completed.stderr)
 
 
 def test_backup_ssh_short_reads_are_bounded_by_native_process_timeout() -> None:
@@ -1429,6 +2423,400 @@ def test_remote_nas_mount_is_checked_before_backup_now_exports_mysql() -> None:
 
     assert "Assert-BackupOpsRemoteNasMounted" in backup_now_text
     assert backup_now_text.index("Assert-BackupOpsRemoteNasMounted") < backup_now_text.index("Export-BackupOpsMySqlDump")
+
+
+def test_backup_use_cases_require_dcc_manifest_before_checksums_and_sync() -> None:
+    root = _backup_root()
+    backup_now_text = (root / "scripts" / "modules" / "UseCases" / "BackupNow.psm1").read_text(encoding="utf-8")
+    backup_scheduled_text = (root / "scripts" / "modules" / "UseCases" / "BackupScheduled.psm1").read_text(
+        encoding="utf-8"
+    )
+    file_ops_text = (root / "scripts" / "modules" / "Infra" / "FileOps.psm1").read_text(encoding="utf-8")
+
+    assert "function New-BackupOpsDccBackupManifest" in file_ops_text
+    assert "function Assert-BackupOpsDccBackupManifestReady" in file_ops_text
+    export_section = file_ops_text.split("Export-ModuleMember", 1)[1]
+    assert "New-BackupOpsDccBackupManifest" in export_section
+    assert "Assert-BackupOpsDccBackupManifestReady" in export_section
+
+    for use_case_text in (backup_now_text, backup_scheduled_text):
+        assert "New-BackupOpsDccBackupManifest" in use_case_text
+        assert "Assert-BackupOpsDccBackupManifestReady" in use_case_text
+        assert use_case_text.index("Backup-BackupOpsObjectBucket") < use_case_text.index(
+            "New-BackupOpsDccBackupManifest"
+        )
+        assert use_case_text.index("New-BackupOpsDccBackupManifest") < use_case_text.index(
+            "Assert-BackupOpsDccBackupManifestReady"
+        )
+        assert use_case_text.index("Assert-BackupOpsDccBackupManifestReady") < use_case_text.index(
+            "New-BackupOpsChecksums"
+        )
+        assert use_case_text.index("Assert-BackupOpsDccBackupManifestReady") < use_case_text.index(
+            "Sync-BackupOpsBackupToTestServer"
+        )
+
+
+def test_new_backup_ops_dcc_backup_manifest_generates_from_query_fixture_and_object_inventory() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_root = Path(temp_dir)
+        backup_root = temp_root / "20260609-030000"
+        manifest_dir = backup_root / "manifest"
+        objects_dir = backup_root / "objects"
+        query_path = temp_root / "dcc-query-result.json"
+        objects_dir.mkdir(parents=True)
+        manifest_dir.mkdir(parents=True)
+        query_path.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": "dcc-database-query-v1",
+                    "rows": [
+                        {
+                            "controlledFileId": 100,
+                            "tenantId": 122,
+                            "fileNumber": "DCC-100",
+                            "versionNo": "V1.0",
+                            "status": "PUBLISHED",
+                            "updatedAt": "2026-06-09T09:00:00+08:00",
+                            "objectRole": "published",
+                            "objectFileId": 9100,
+                            "objectPath": "dcc/published/a.pdf",
+                            "objectSha256": "sha256:" + "a" * 64,
+                            "permissionDigest": "permission-v1",
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (objects_dir / "manifest-object-inventory.json").write_text(
+            json.dumps(
+                {
+                    "mode": "incremental-manifest",
+                    "bucket": "yudao",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "stats": {"addedCount": 1, "modifiedCount": 0, "deletedCount": 0, "reusedCount": 0},
+                    "objects": [
+                        {
+                            "path": "dcc/published/a.pdf",
+                            "sha256": "sha256:" + "a" * 64,
+                            "repositoryKey": "sha256:" + "a" * 64,
+                            "size": 123,
+                            "lastModified": "2026-06-09T09:00:00+08:00",
+                            "status": "active",
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    environment = 'test'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{
+            host = '172.30.30.58'
+            appDir = '/opt/intruoyi/runtime'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        dccTenantId = 122
+        dccSnapshotQueryResultPath = '{query_path}'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260609-030000'
+    BackupRoot = '{backup_root}'
+    ObjectsPath = '{objects_dir}'
+    ManifestPath = '{manifest_dir}'
+    DeployPath = '{backup_root / "deploy"}'
+}}
+$logSession = [pscustomobject]@{{ messages = @() }}
+function Write-BackupOpsLog {{
+    param($Session, $Level, $Message)
+    $Session.messages += $Message
+}}
+$path = New-BackupOpsDccBackupManifest -Config $config -Workspace $workspace -LogSession $logSession
+$manifest = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+[pscustomobject]@{{
+    path = $path
+    status = $manifest.status
+    targetEnvironment = $manifest.targetEnvironment
+    targetHost = $manifest.targetHost
+    recordCount = @($manifest.databaseRecords).Count
+    firstFileKey = $manifest.databaseRecords[0].fileKey
+    snapshotExists = Test-Path -LiteralPath (Join-Path '{manifest_dir}' 'dcc-database-snapshot.json')
+}} | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    assert payload["path"].endswith("manifest\\dcc-backup-manifest.json")
+    assert payload["status"] == "success"
+    assert payload["targetEnvironment"] == "test"
+    assert payload["targetHost"] == "172.30.30.58"
+    assert payload["recordCount"] == 1
+    assert payload["firstFileKey"] == "controlled-file:100"
+    assert payload["snapshotExists"] is True
+
+
+def test_new_backup_ops_dcc_backup_manifest_skips_blocked_auto_previous_manifest() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_root = Path(temp_dir)
+        backup_root = temp_root / "20260609-030000"
+        manifest_dir = backup_root / "manifest"
+        objects_dir = backup_root / "objects"
+        query_path = temp_root / "dcc-query-result.json"
+        blocked_previous_dir = temp_root / "20260609-020000" / "manifest"
+        valid_previous_dir = temp_root / "20260609-010000" / "manifest"
+        objects_dir.mkdir(parents=True)
+        manifest_dir.mkdir(parents=True)
+        blocked_previous_dir.mkdir(parents=True)
+        valid_previous_dir.mkdir(parents=True)
+        (blocked_previous_dir / "dcc-backup-manifest.json").write_text(
+            json.dumps(
+                {
+                    "status": "blocked",
+                    "backupId": "20260609-020000",
+                    "restorePointId": "20260609-020000",
+                    "errors": [{"code": "previous_restore_point_missing"}],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (valid_previous_dir / "dcc-backup-manifest.json").write_text(
+            json.dumps(_valid_dcc_backup_manifest("20260609-010000"), ensure_ascii=False, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
+        query_path.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": "dcc-database-query-v1",
+                    "rows": [
+                        {
+                            "controlledFileId": 100,
+                            "tenantId": 122,
+                            "fileNumber": "DCC-100",
+                            "versionNo": "V1.0",
+                            "status": "PUBLISHED",
+                            "updatedAt": "2026-06-09T09:00:00+08:00",
+                            "objectRole": "published",
+                            "objectFileId": 9100,
+                            "objectPath": "dcc/published/a.pdf",
+                            "objectSha256": "sha256:" + "a" * 64,
+                            "permissionDigest": "permission-v1",
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        (objects_dir / "manifest-object-inventory.json").write_text(
+            json.dumps(
+                {
+                    "mode": "incremental-manifest",
+                    "bucket": "yudao",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "stats": {"addedCount": 1, "modifiedCount": 0, "deletedCount": 0, "reusedCount": 0},
+                    "objects": [
+                        {
+                            "path": "dcc/published/a.pdf",
+                            "sha256": "sha256:" + "a" * 64,
+                            "repositoryKey": "sha256:" + "a" * 64,
+                            "size": 123,
+                            "lastModified": "2026-06-09T09:00:00+08:00",
+                            "status": "active",
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    environment = 'test'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{
+            host = '172.30.30.58'
+            appDir = '/opt/intruoyi/runtime'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        dccTenantId = 122
+        dccSnapshotQueryResultPath = '{query_path}'
+        localWorkspaceRoot = '{temp_root}'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260609-030000'
+    BackupRoot = '{backup_root}'
+    ObjectsPath = '{objects_dir}'
+    ManifestPath = '{manifest_dir}'
+    DeployPath = '{backup_root / "deploy"}'
+}}
+$logSession = [pscustomobject]@{{ messages = @() }}
+function Write-BackupOpsLog {{
+    param($Session, $Level, $Message)
+    $Session.messages += $Message
+}}
+$path = New-BackupOpsDccBackupManifest -Config $config -Workspace $workspace -LogSession $logSession
+$manifest = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+[pscustomobject]@{{
+    status = $manifest.status
+    fullBaseline = $manifest.fullBaseline.restorePointId
+    lastIncrementFrom = $manifest.incrementalChain[-1].from
+    lastIncrementTo = $manifest.incrementalChain[-1].to
+}} | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "success"
+    assert payload["fullBaseline"] == "B1"
+    assert payload["lastIncrementFrom"] == "B1"
+    assert payload["lastIncrementTo"] == "20260609-030000"
+
+
+def test_new_backup_ops_dcc_backup_manifest_queries_test_mysql_when_no_query_fixture() -> None:
+    root = _backup_root()
+    file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_root = Path(temp_dir)
+        backup_root = temp_root / "20260609-031500"
+        manifest_dir = backup_root / "manifest"
+        objects_dir = backup_root / "objects"
+        objects_dir.mkdir(parents=True)
+        manifest_dir.mkdir(parents=True)
+        (objects_dir / "manifest-object-inventory.json").write_text(
+            json.dumps(
+                {
+                    "mode": "incremental-manifest",
+                    "bucket": "yudao",
+                    "objectStoreRoot": "/mnt/nas/Backup/BackupPackage/object-store",
+                    "stats": {"addedCount": 1, "modifiedCount": 0, "deletedCount": 0, "reusedCount": 0},
+                    "objects": [
+                        {
+                            "path": "dcc/published/remote.pdf",
+                            "sha256": "sha256:" + "b" * 64,
+                            "repositoryKey": "sha256:" + "b" * 64,
+                            "size": 456,
+                            "lastModified": "2026-06-09T09:15:00+08:00",
+                            "status": "active",
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        tsv = (
+            "controlledFileId\ttenantId\tfileNumber\tversionNo\tstatus\tupdatedAt\tobjectRole\tobjectFileId\tobjectPath\tobjectSha256\tpermissionDigest\n"
+            + "101\t122\tDCC-101\tV1.0\tPUBLISHED\t2026-06-09T09:15:00+08:00\tpublished\t9101\tdcc/published/remote.pdf\tsha256:"
+            + "b" * 64
+            + "\tpermission-remote\n"
+        )
+        script = f"""
+$ErrorActionPreference = 'Stop'
+$script:commands = @()
+$script:queryOutput = @'
+{tsv.rstrip()}
+'@
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += $Request.Command
+    if ($Request.Command -like '*cat*runtime/.env*') {{
+        return [pscustomobject]@{{ output = 'MYSQL_ROOT_PASSWORD=secret' }}
+    }}
+    return [pscustomobject]@{{ output = $script:queryOutput }}
+}}
+function Write-BackupOpsLog {{
+    param($Session, $Level, $Message)
+    $Session.messages += $Message
+}}
+Import-Module '{file_module}' -Force -DisableNameChecking
+$config = [pscustomobject]@{{
+    environment = 'test'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{
+            host = '172.30.30.58'
+            appDir = '/opt/intruoyi/runtime'
+        }}
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/test_id_rsa'
+        knownHostsPath = 'D:/test_known_hosts'
+    }}
+    containers = [pscustomobject]@{{
+        mysql = 'intruoyi-mysql'
+    }}
+    backup = [pscustomobject]@{{
+        dccTenantId = 122
+        mysqlDatabase = 'ruoyi-vue-pro'
+    }}
+}}
+$workspace = [pscustomobject]@{{
+    BackupId = '20260609-031500'
+    BackupRoot = '{backup_root}'
+    ObjectsPath = '{objects_dir}'
+    ManifestPath = '{manifest_dir}'
+    DeployPath = '{backup_root / "deploy"}'
+}}
+$logSession = [pscustomobject]@{{ messages = @() }}
+$path = New-BackupOpsDccBackupManifest -Config $config -Workspace $workspace -LogSession $logSession
+$manifest = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+[pscustomobject]@{{
+    status = $manifest.status
+    recordCount = @($manifest.databaseRecords).Count
+    firstFileKey = $manifest.databaseRecords[0].fileKey
+    queryFileExists = Test-Path -LiteralPath (Join-Path '{manifest_dir}' 'dcc-database-query.tsv')
+    commandText = ($script:commands -join "`n")
+}} | ConvertTo-Json -Depth 8
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "success"
+    assert payload["recordCount"] == 1
+    assert payload["firstFileKey"] == "controlled-file:101"
+    assert payload["queryFileExists"] is True
+    assert "docker exec" in payload["commandText"]
+    assert "mysql --batch --raw --default-character-set=utf8mb4" in payload["commandText"]
+    assert "dcc_controlled_file" in payload["commandText"]
 
 
 def test_remote_nas_mount_check_requires_mnt_nas_mountpoint() -> None:
@@ -1549,7 +2937,7 @@ def test_backup_ops_launcher_projects_backup_now_and_restore_data_target_environ
     assert "$clone.containers.minio = $targetMinioContainer" in text
     assert "restore-data only supports TargetEnvironment test or backup" in text
     assert '"runtimeDir": "/opt/intruoyi/runtime"' in config_text
-    assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+    assert '"tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp"' in config_text
     assert '"minioContainer": "ragflow_compose-minio-1"' in config_text
     assert '"backup": {' in config_text
     assert '"host": "172.30.30.59"' in config_text
@@ -1957,6 +3345,13 @@ $result = Export-BackupObjectSnapshotToRemoteNas -Request @{{
     copy_plan_bytes = base64.b64decode(copy_plan_uploads[0]["base64"])
     assert copy_plan_bytes == b"repo-b\tdcc/B.txt\n"
     assert b"\r" not in copy_plan_bytes
+    copy_script_uploads = [
+        upload for upload in payload["uploads"] if str(upload["remotePath"]).endswith("manifest-object-copy.sh")
+    ]
+    assert copy_script_uploads
+    copy_script_bytes = base64.b64decode(copy_script_uploads[0]["base64"])
+    assert copy_script_bytes.startswith(b"set -eu\n")
+    assert b"\r" not in copy_script_bytes
 
 
 def test_remote_manifest_restore_mounts_object_store_readonly() -> None:
@@ -2108,6 +3503,116 @@ $result = Import-BackupObjectInventoryFromRemoteNas -Request @{{
     restore_plan_bytes = base64.b64decode(restore_plan_uploads[0]["base64"])
     assert restore_plan_bytes == b"repo-a\tdcc/A.txt\n"
     assert b"\r" not in restore_plan_bytes
+
+
+def test_rehearsal_object_restore_uses_incremental_inventory_restore() -> None:
+    root = _backup_root()
+    docker_module = root / "scripts" / "modules" / "Infra" / "DockerOps.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:restoreRequests = @()
+$script:commands = @()
+function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
+function Restore-BackupOpsObjectBucket {{
+    param($Config, $BackupId, $LogSession)
+    $script:restoreRequests += [pscustomobject]@{{
+        backupId = $BackupId
+        environment = $Config.environment
+        targetHost = $Config.servers.production.host
+        appDir = $Config.servers.production.appDir
+        objectBucket = $Config.backup.objectBucket
+        sourceRoot = $Config.servers.test.backupPointsRoot
+    }}
+    [pscustomobject]@{{ status = 'success'; backupId = $BackupId }}
+}}
+function Invoke-BackupSshCommand {{
+    param($Request)
+    $script:commands += [string]$Request.Command
+    if ([string]$Request.Command -like 'docker inspect*') {{
+        return [pscustomobject]@{{ output = "MINIO_ROOT_USER=access`nMINIO_ROOT_PASSWORD=secret" }}
+    }}
+    if ([string]$Request.Command -like 'test -d *objects/yudao*') {{
+        throw [System.InvalidOperationException]::new('legacy object bucket directory must not be required')
+    }}
+    [pscustomobject]@{{ output = '' }}
+}}
+$module = Import-Module '{docker_module}' -Force -DisableNameChecking -PassThru
+$config = [pscustomobject]@{{
+    environment = 'test'
+    servers = [pscustomobject]@{{
+        production = [pscustomobject]@{{
+            host = '172.30.30.57'
+            appDir = '/opt/intruoyi/runtime'
+            tmpRoot = '/opt/intruoyi/tmp'
+        }}
+        test = [pscustomobject]@{{
+            host = '172.30.30.58'
+            backupPointsRoot = '/mnt/nas/Backup/BackupPackage'
+        }}
+    }}
+    backup = [pscustomobject]@{{
+        objectBucket = 'yudao'
+    }}
+    rehearsal = [pscustomobject]@{{
+        bucket = 'yudao-rehearsal'
+    }}
+    ssh = [pscustomobject]@{{
+        user = 'root'
+        port = 22
+    }}
+    auth = [pscustomobject]@{{
+        sshKeyPath = 'D:/missing_id_rsa'
+        knownHostsPath = 'D:/missing_known_hosts'
+    }}
+    containers = [pscustomobject]@{{
+        mysql = 'intruoyi-mysql'
+        redis = 'intruoyi-redis'
+        backend = 'intruoyi-backend'
+        frontend = 'intruoyi-frontend'
+        minio = 'intruoyi-minio'
+    }}
+    tools = [pscustomobject]@{{
+        minioClientImage = 'quay.io/minio/mc:latest'
+    }}
+}}
+$metadata = [pscustomobject]@{{
+    BackupId = '20260606-181538'
+    RuntimeRoot = '/backup/int-ruoyi/rehearsal/current'
+    Bucket = 'yudao-rehearsal'
+    ContainerMap = [ordered]@{{
+        'intruoyi-mysql' = 'rehearsal-mysql'
+        'intruoyi-redis' = 'rehearsal-redis'
+        'intruoyi-backend' = 'rehearsal-backend'
+        'intruoyi-frontend' = 'rehearsal-frontend'
+    }}
+}}
+$session = [pscustomobject]@{{}}
+$boundRestore = $module.NewBoundScriptBlock({{
+    param($Config, $Metadata, $Session)
+    Restore-BackupOpsRehearsalObjectBucket -Config $Config -Metadata $Metadata -LogSession $Session
+}})
+$result = & $boundRestore $config $metadata $session
+[pscustomobject]@{{
+    result = $result
+    restoreRequests = $script:restoreRequests
+    commands = $script:commands
+}} | ConvertTo-Json -Depth 10
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+    restore_requests = payload["restoreRequests"]
+    if isinstance(restore_requests, dict):
+        restore_requests = [restore_requests]
+
+    assert payload["result"]["status"] == "success"
+    assert len(restore_requests) == 1
+    assert restore_requests[0]["backupId"] == "20260606-181538"
+    assert restore_requests[0]["environment"] == "rehearsal"
+    assert restore_requests[0]["targetHost"] == "172.30.30.58"
+    assert restore_requests[0]["appDir"] == "/backup/int-ruoyi/rehearsal/current"
+    assert restore_requests[0]["objectBucket"] == "yudao-rehearsal"
+    assert not any("objects/yudao" in command for command in payload["commands"])
 
 
 def test_remote_manifest_restore_rejects_runtime_tmp_stage_root() -> None:
@@ -2725,7 +4230,7 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = '20260520_000001'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = '20260520_000001'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc'; rehearsalStatus = 'PASSED'; lastRehearsedAt = '2026-06-09T06:20:00+08:00'; backupStrategyMode = 'incremental-manifest'; mysqlBackupMode = 'full-dump-baseline'; dccBackupManifestPath = 'manifest/dcc-backup-manifest.json' }}) }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_000001' }}
 function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{
@@ -2760,6 +4265,127 @@ $result | ConvertTo-Json -Depth 8
     assert payload["context"]["startNotification"]["status"] == "sent"
 
 
+def test_restore_data_blocks_unverified_candidate_before_start_notification() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RestoreData.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:events = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc'; rehearsalStatus = 'unverified'; lastRehearsedAt = '' }}) }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
+function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
+function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
+function New-BackupOpsPreRestoreSnapshot {{ throw [System.InvalidOperationException]::new('must block before pre-restore snapshot') }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:events += ('capture:' + $Status)
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{ environment = 'test' }}) -SelectedBackupId '20260520-010203' -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "blocked"
+    assert payload["code"] == "INTBK-3002"
+    assert "rehearsalStatus" in payload["message"]
+    assert "PASSED" in payload["message"]
+    assert "notify:started" not in payload["events"]
+    assert payload["events"] == ["capture:blocked"]
+
+
+def test_restore_data_blocks_candidate_without_backup_strategy_before_start_notification() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RestoreData.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:events = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc'; rehearsalStatus = 'PASSED'; lastRehearsedAt = '2026-06-09T06:20:00+08:00' }}) }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
+function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
+function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
+function New-BackupOpsPreRestoreSnapshot {{ throw [System.InvalidOperationException]::new('must block before pre-restore snapshot') }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:events += ('capture:' + $Status)
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{ environment = 'test' }}) -SelectedBackupId '20260520-010203' -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "blocked"
+    assert payload["code"] == "INTBK-3002"
+    assert "backupStrategy.mode" in payload["message"]
+    assert "notify:started" not in payload["events"]
+    assert payload["events"] == ["capture:blocked"]
+
+
+def test_restore_data_blocks_candidate_without_dcc_manifest_before_start_notification() -> None:
+    root = _backup_root()
+    module_path = root / "scripts" / "modules" / "UseCases" / "RestoreData.psm1"
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$script:events = @()
+function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
+function Show-BackupOpsBanner {{ }}
+function Show-BackupOpsProgress {{ }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc'; rehearsalStatus = 'PASSED'; lastRehearsedAt = '2026-06-09T06:20:00+08:00'; backupStrategyMode = 'incremental-manifest'; mysqlBackupMode = 'full-dump-baseline' }}) }}
+function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
+function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
+function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
+function New-BackupOpsPreRestoreSnapshot {{ throw [System.InvalidOperationException]::new('must block before pre-restore snapshot') }}
+function Invoke-BackupOpsNotificationCapture {{
+    param($Config, $Action, $Status, $Summary, $Context, $LogSession)
+    $script:events += ('capture:' + $Status)
+    [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }}
+}}
+function Set-BackupOpsNotificationContext {{ param($Context, $NotificationResult) $Context['notificationStatus'] = $NotificationResult.status }}
+function Get-BackupOpsNotificationOutcomeMessage {{ param($NotificationResult) ' notified' }}
+function Complete-BackupOpsOutcome {{
+    param($Config, $Action, $Status, $Code, $Message, $StartedAt, $CompletedAt, $Context, $LogSession)
+    [pscustomobject]@{{ status = $Status; code = $Code; message = $Message; context = $Context; events = @($script:events) }}
+}}
+Import-Module '{module_path}' -Force -DisableNameChecking
+$result = Invoke-RestoreDataUseCase -Config ([pscustomobject]@{{ environment = 'test' }}) -SelectedBackupId '20260520-010203' -NonInteractive
+$result | ConvertTo-Json -Depth 8
+"""
+    completed = _run_powershell_script(script)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payload = json.loads(completed.stdout)
+
+    assert payload["status"] == "blocked"
+    assert payload["code"] == "INTBK-3002"
+    assert "recoverySet.dcc.manifestPath" in payload["message"]
+    assert "notify:started" not in payload["events"]
+    assert payload["events"] == ["capture:blocked"]
+
+
 def test_restore_data_blocks_program_image_mismatch_before_snapshot() -> None:
     root = _backup_root()
     module_path = root / "scripts" / "modules" / "UseCases" / "RestoreData.psm1"
@@ -2769,7 +4395,7 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-from-backup'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-from-backup'; redisPolicy = 'CLEAR_AND_REBUILD'; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc'; rehearsalStatus = 'PASSED'; lastRehearsedAt = '2026-06-09T06:20:00+08:00'; backupStrategyMode = 'incremental-manifest'; mysqlBackupMode = 'full-dump-baseline'; dccBackupManifestPath = 'manifest/dcc-backup-manifest.json' }}) }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
 function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
@@ -2811,7 +4437,7 @@ $script:events = @()
 function Start-BackupOpsLogSession {{ param($Config, $Action, $OperatorName, $StartedAt) [pscustomobject]@{{ LogPath = 'log'; ReportPath = 'report' }} }}
 function Show-BackupOpsBanner {{ }}
 function Show-BackupOpsProgress {{ }}
-function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = ''; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc' }}) }}
+function Get-BackupOpsRestoreCandidates {{ param($Config, $LogSession, $SelectedBackupId) @([pscustomobject]@{{ backupId = '20260520-010203'; imageTag = 'release-current'; redisPolicy = ''; configurationManifestPath = 'deploy/runtime.env'; configurationComposePath = 'deploy/docker-compose.yml'; checksumsSha256 = 'abc'; rehearsalStatus = 'PASSED'; lastRehearsedAt = '2026-06-09T06:20:00+08:00'; backupStrategyMode = 'incremental-manifest'; mysqlBackupMode = 'full-dump-baseline'; dccBackupManifestPath = 'manifest/dcc-backup-manifest.json' }}) }}
 function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) 'release-current' }}
 function Select-BackupOpsRestorePoint {{ param($Candidates, $SelectedBackupId) '20260520-010203' }}
 function Send-BackupOpsNotification {{ param($Config, $Action, $Status, $Summary, $Context, $LogSession) $script:events += ('notify:' + $Status); [pscustomobject]@{{ status = 'sent'; channel = 'webhook'; message = 'sent'; summary = $Summary }} }}
@@ -2856,6 +4482,8 @@ function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_0
 function Save-BackupOpsDeployMetadata {{ }}
 function Export-BackupOpsMySqlDump {{ }}
 function Backup-BackupOpsObjectBucket {{ }}
+function New-BackupOpsDccBackupManifest {{ }}
+function Assert-BackupOpsDccBackupManifestReady {{ }}
 function New-BackupOpsChecksums {{ }}
 function New-BackupOpsManifest {{ }}
 function Sync-BackupOpsBackupToTestServer {{ }}
@@ -2908,6 +4536,8 @@ function Get-BackupOpsCurrentImageTag {{ param($Config, $LogSession) '20260520_0
 function Save-BackupOpsDeployMetadata {{ }}
 function Export-BackupOpsMySqlDump {{ }}
 function Backup-BackupOpsObjectBucket {{ }}
+function New-BackupOpsDccBackupManifest {{ }}
+function Assert-BackupOpsDccBackupManifestReady {{ }}
 function New-BackupOpsChecksums {{ }}
 function New-BackupOpsManifest {{ }}
 function Sync-BackupOpsBackupToTestServer {{ }}

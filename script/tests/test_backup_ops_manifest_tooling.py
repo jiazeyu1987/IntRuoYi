@@ -42,6 +42,35 @@ def _ps_literal(path: Path) -> str:
     return str(path).replace("'", "''")
 
 
+def _write_dcc_backup_manifest(manifest_dir: Path, backup_id: str = "20260526-220000") -> None:
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    (manifest_dir / "dcc-backup-manifest.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": "dcc-backup-manifest-v1",
+                "backupId": backup_id,
+                "targetEnvironment": "test",
+                "targetHost": "172.30.30.58",
+                "status": "success",
+                "restoreVerified": False,
+                "restoreRehearsal": {"status": "not-run"},
+                "fullBaseline": {"restorePointId": "B1", "checksum": "sha256:" + "1" * 64},
+                "incrementalChain": [],
+                "restorePoints": [
+                    {"id": "B1", "databaseRestorePointId": "B1", "objectInventoryRestorePointId": "B1"}
+                ],
+                "objectInventories": [{"restorePointId": "B1", "objects": []}],
+                "databaseRecords": [],
+                "dccEvents": [],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
 def test_manifest_model_carries_rehearsal_verification_state() -> None:
     text = (_backup_root() / "scripts" / "modules" / "Infra" / "ReportOps.psm1").read_text(encoding="utf-8")
 
@@ -66,8 +95,20 @@ def test_powershell_manifest_uses_runtime_env_ports(tmp_path: Path) -> None:
     backup_root = tmp_path / "20260526-220000"
     deploy_path = backup_root / "deploy"
     manifest_path = backup_root / "manifest"
+    mysql_path = backup_root / "mysql"
+    objects_path = backup_root / "objects"
     deploy_path.mkdir(parents=True)
     manifest_path.mkdir(parents=True)
+    mysql_path.mkdir(parents=True)
+    objects_path.mkdir(parents=True)
+    (deploy_path / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (mysql_path / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+    (objects_path / "manifest-object-inventory.json").write_text(
+        '{"mode":"incremental-manifest","bucket":"yudao","objectStoreRoot":"/mnt/nas/Backup/BackupPackage/object-store","objects":[]}',
+        encoding="utf-8",
+    )
+    (manifest_path / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+    _write_dcc_backup_manifest(manifest_path)
     script = f"""
 $ErrorActionPreference = 'Stop'
 function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
@@ -75,10 +116,10 @@ Import-Module '{_ps_literal(report_module)}' -Force -DisableNameChecking
 Import-Module '{_ps_literal(file_module)}' -Force -DisableNameChecking
 [System.IO.File]::WriteAllText((Join-Path '{_ps_literal(deploy_path)}' 'runtime.env'), "IMAGE_TAG=release-current`nBACKEND_HOST_PORT=49123`nFRONTEND_HOST_PORT=18099`n", [System.Text.UTF8Encoding]::new($false))
 $config = [pscustomobject]@{{
-    environment = 'production'
+    environment = 'test'
     servers = [pscustomobject]@{{
         production = [pscustomobject]@{{
-            host = '127.0.0.1'
+            host = '172.30.30.58'
             appDir = '/opt/intruoyi/runtime'
         }}
     }}
@@ -89,9 +130,12 @@ $config = [pscustomobject]@{{
 }}
 $workspace = [pscustomobject]@{{
     BackupId = '20260526-220000'
+    BackupRoot = '{_ps_literal(backup_root)}'
     ImageTag = 'release-current'
     DeployPath = '{_ps_literal(deploy_path)}'
     ManifestPath = '{_ps_literal(manifest_path)}'
+    MySqlPath = '{_ps_literal(mysql_path)}'
+    ObjectsPath = '{_ps_literal(objects_path)}'
 }}
 $session = [pscustomobject]@{{ startedAt = [System.DateTimeOffset]::Parse('2026-05-26T22:00:00+08:00') }}
 $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 'manual' -LogSession $session
@@ -114,8 +158,20 @@ def test_powershell_manifest_fails_fast_when_runtime_port_missing(tmp_path: Path
     backup_root = tmp_path / "20260526-220000"
     deploy_path = backup_root / "deploy"
     manifest_path = backup_root / "manifest"
+    mysql_path = backup_root / "mysql"
+    objects_path = backup_root / "objects"
     deploy_path.mkdir(parents=True)
     manifest_path.mkdir(parents=True)
+    mysql_path.mkdir(parents=True)
+    objects_path.mkdir(parents=True)
+    (deploy_path / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (mysql_path / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
+    (objects_path / "manifest-object-inventory.json").write_text(
+        '{"mode":"incremental-manifest","bucket":"yudao","objectStoreRoot":"/mnt/nas/Backup/BackupPackage/object-store","objects":[]}',
+        encoding="utf-8",
+    )
+    (manifest_path / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
+    _write_dcc_backup_manifest(manifest_path)
     script = f"""
 $ErrorActionPreference = 'Stop'
 function Write-BackupOpsLog {{ param($Session, $Level, $Message) }}
@@ -123,10 +179,10 @@ Import-Module '{_ps_literal(report_module)}' -Force -DisableNameChecking
 Import-Module '{_ps_literal(file_module)}' -Force -DisableNameChecking
 [System.IO.File]::WriteAllText((Join-Path '{_ps_literal(deploy_path)}' 'runtime.env'), "IMAGE_TAG=release-current`nFRONTEND_HOST_PORT=18099`n", [System.Text.UTF8Encoding]::new($false))
 $config = [pscustomobject]@{{
-    environment = 'production'
+    environment = 'test'
     servers = [pscustomobject]@{{
         production = [pscustomobject]@{{
-            host = '127.0.0.1'
+            host = '172.30.30.58'
             appDir = '/opt/intruoyi/runtime'
         }}
     }}
@@ -136,9 +192,12 @@ $config = [pscustomobject]@{{
 }}
 $workspace = [pscustomobject]@{{
     BackupId = '20260526-220000'
+    BackupRoot = '{_ps_literal(backup_root)}'
     ImageTag = 'release-current'
     DeployPath = '{_ps_literal(deploy_path)}'
     ManifestPath = '{_ps_literal(manifest_path)}'
+    MySqlPath = '{_ps_literal(mysql_path)}'
+    ObjectsPath = '{_ps_literal(objects_path)}'
 }}
 $session = [pscustomobject]@{{ startedAt = [System.DateTimeOffset]::Parse('2026-05-26T22:00:00+08:00') }}
 try {{
