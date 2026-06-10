@@ -643,6 +643,21 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setSignedAt(signature.getSignedAt());
     }
 
+    private EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord toExecutionSignatureRecord(
+            MesProBatchRecordExecutionSignatureDO signature, MesProBatchRecordExecutionDO execution) {
+        return new EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord()
+                .setId(signature.getId())
+                .setExecutionId(execution.getId())
+                .setExecutionCode(execution.getExecutionCode())
+                .setActorId(signature.getActorId())
+                .setActorName(signature.getActorName())
+                .setActionType(signature.getActionType())
+                .setSignatureMode(signature.getSignatureMode())
+                .setPasswordVerified(signature.getPasswordVerified())
+                .setComment(StrUtil.blankToDefault(signature.getComment(), signature.getReason()))
+                .setSignedAt(signature.getSignedAt());
+    }
+
     private EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview toExecutionReview(
             MesProEdhrBatchExecutionTaskDO task) {
         if (task.getExecutionId() == null) {
@@ -680,6 +695,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .setRemark(execution.getRemark()))
                 .setFieldAuditSummary(toFieldAuditSummary(execution, auditBatches))
                 .setSignatureSummary(toSignatureSummary(executionSignatures))
+                .setSignatureRecords(executionSignatures.stream()
+                        .map(signature -> toExecutionSignatureRecord(signature, execution))
+                        .toList())
                 .setApprovalSummary(toApprovalSummary(task, execution, approvalSnapshot, executionSignatures))
                 .setDomainTraceSummary(toDomainTraceSummary(execution, domainTraceSnapshot));
     }

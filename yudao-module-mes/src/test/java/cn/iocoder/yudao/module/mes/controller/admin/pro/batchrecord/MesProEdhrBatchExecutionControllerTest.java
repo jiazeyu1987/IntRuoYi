@@ -99,4 +99,13 @@ class MesProEdhrBatchExecutionControllerTest {
         assertEquals("@ss.hasPermission('mes:pro-edhr-batch-execution:query')",
                 reviewTimeline.getAnnotation(PreAuthorize.class).value());
     }
+
+    @Test
+    void reviewTimelineVo_exposesExecutionSignatureRecords() throws Exception {
+        EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview.class.getDeclaredMethod("getSignatureRecords");
+        EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview.class.getDeclaredMethod("setSignatureRecords",
+                List.class);
+        EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord.class.getDeclaredMethod("getExecutionId");
+        EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord.class.getDeclaredMethod("getExecutionCode");
+    }
 }
