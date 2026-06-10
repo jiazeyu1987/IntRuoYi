@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('validate-chain', 'validate-point')]
+    [ValidateSet('validate-chain', 'validate-point', 'plan-restore')]
     [string]$Mode,
 
     [Parameter(Mandatory = $true)]

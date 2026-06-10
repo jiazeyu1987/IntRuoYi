@@ -202,6 +202,29 @@ def test_b3_b4_b5_restore_point_semantics(tmp_path: Path) -> None:
     assert payload["status"] == "passed"
 
 
+def test_plan_restore_replays_chain_to_requested_restore_point(tmp_path: Path) -> None:
+    manifest = _valid_manifest()
+
+    payload, result = _run_validator(tmp_path, manifest, mode="plan-restore", restore_point="B4")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert payload["status"] == "passed"
+    assert payload["restorePlan"]["baselineRestorePointId"] == "B1"
+    assert [segment["to"] for segment in payload["restorePlan"]["segments"]] == ["B2", "B3", "B4"]
+    assert payload["restorePlan"]["databaseRecords"][0]["restorePointId"] == "B4"
+    assert payload["restorePlan"]["objectInventory"]["restorePointId"] == "B4"
+
+
+def test_plan_restore_blocks_unreachable_restore_point(tmp_path: Path) -> None:
+    manifest = _valid_manifest()
+
+    payload, result = _run_validator(tmp_path, manifest, mode="plan-restore", restore_point="B6")
+
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert payload["status"] == "blocked"
+    _assert_code(payload, "restore_point_unreachable")
+
+
 def test_missing_increment_segment_blocks_chain(tmp_path: Path) -> None:
     manifest = _valid_manifest()
     manifest["incrementalChain"] = [

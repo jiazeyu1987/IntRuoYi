@@ -136,6 +136,98 @@ function Get-DccObjectAtRestorePoint {
     return $null
 }
 
+function Get-DccInventoryAtRestorePoint {
+    param(
+        $Manifest,
+        [Parameter(Mandatory = $true)][string]$RestorePointId
+    )
+
+    foreach ($inventory in (ConvertTo-DccArray -Value (Get-DccProperty -Object $Manifest -Name 'objectInventories'))) {
+        if ([string](Get-DccProperty -Object $inventory -Name 'restorePointId') -eq $RestorePointId) {
+            return $inventory
+        }
+    }
+    return $null
+}
+
+function Get-DccDatabaseRecordsAtRestorePoint {
+    param(
+        $Manifest,
+        [Parameter(Mandatory = $true)][string]$RestorePointId
+    )
+
+    $records = New-Object System.Collections.ArrayList
+    foreach ($record in (ConvertTo-DccArray -Value (Get-DccProperty -Object $Manifest -Name 'databaseRecords'))) {
+        if ([string](Get-DccProperty -Object $record -Name 'restorePointId') -eq $RestorePointId) {
+            [void]$records.Add($record)
+        }
+    }
+    return @($records.ToArray())
+}
+
+function New-DccRestoreReplayPlan {
+    param(
+        $Manifest,
+        [Parameter(Mandatory = $true)][string]$RestorePointId,
+        [Parameter(Mandatory = $true)]$Errors
+    )
+
+    $fullBaseline = Get-DccProperty -Object $Manifest -Name 'fullBaseline'
+    $baselineRestorePointId = [string](Get-DccProperty -Object $fullBaseline -Name 'restorePointId')
+    if ([string]::IsNullOrWhiteSpace($RestorePointId)) {
+        Add-DccDiagnostic -Errors $Errors -Code 'restore_point_missing' -Scope 'restorePoint' `
+            -Message 'RestorePoint is required for plan-restore.' `
+            -Impact 'The chain replay target is ambiguous.' `
+            -NextStep 'Select an explicit DCC restore point and rerun plan-restore.'
+        return $null
+    }
+    if ($RestorePointId -eq $baselineRestorePointId) {
+        $targetInventory = Get-DccInventoryAtRestorePoint -Manifest $Manifest -RestorePointId $RestorePointId
+        return [pscustomobject]([ordered]@{
+            baselineRestorePointId = $baselineRestorePointId
+            targetRestorePointId = $RestorePointId
+            segments = @()
+            databaseRecords = @(Get-DccDatabaseRecordsAtRestorePoint -Manifest $Manifest -RestorePointId $RestorePointId)
+            objectInventory = $targetInventory
+        })
+    }
+
+    $segments = New-Object System.Collections.ArrayList
+    $current = $baselineRestorePointId
+    foreach ($segment in (ConvertTo-DccArray -Value (Get-DccProperty -Object $Manifest -Name 'incrementalChain'))) {
+        $from = [string](Get-DccProperty -Object $segment -Name 'from')
+        $to = [string](Get-DccProperty -Object $segment -Name 'to')
+        if ($from -ne $current) {
+            break
+        }
+        [void]$segments.Add($segment)
+        $current = $to
+        if ($to -eq $RestorePointId) {
+            $targetInventory = Get-DccInventoryAtRestorePoint -Manifest $Manifest -RestorePointId $RestorePointId
+            if ($null -eq $targetInventory) {
+                Add-DccDiagnostic -Errors $Errors -Code 'object_inventory_missing' -Scope 'objectInventories' `
+                    -Message "Missing object inventory for restore point $RestorePointId." `
+                    -Impact 'The chain replay plan cannot materialize target objects.' `
+                    -NextStep 'Regenerate the target restore point object inventory.'
+                return $null
+            }
+            return [pscustomobject]([ordered]@{
+                baselineRestorePointId = $baselineRestorePointId
+                targetRestorePointId = $RestorePointId
+                segments = @($segments.ToArray())
+                databaseRecords = @(Get-DccDatabaseRecordsAtRestorePoint -Manifest $Manifest -RestorePointId $RestorePointId)
+                objectInventory = $targetInventory
+            })
+        }
+    }
+
+    Add-DccDiagnostic -Errors $Errors -Code 'restore_point_unreachable' -Scope 'incrementalChain' `
+        -Message "Restore point $RestorePointId is not reachable from baseline $baselineRestorePointId." `
+        -Impact 'The restore chain cannot replay to the requested point without skipping or inventing segments.' `
+        -NextStep 'Select a restore point listed in the manifest chain or rebuild the incremental chain from the last valid baseline.'
+    return $null
+}
+
 function Test-DccChainContract {
     param(
         [Parameter(Mandatory = $true)]$Manifest,
@@ -385,6 +477,10 @@ function Invoke-DccBackupChainValidation {
             }
         }
     }
+    $restorePlan = $null
+    if ($Mode -eq 'plan-restore') {
+        $restorePlan = New-DccRestoreReplayPlan -Manifest $manifest -RestorePointId $RestorePoint -Errors $errors
+    }
 
     $status = if ($errors.Count -gt 0) { 'blocked' } else { 'passed' }
     $payload = [pscustomobject]([ordered]@{
@@ -395,6 +491,7 @@ function Invoke-DccBackupChainValidation {
         status = $status
         checkedAt = (Get-Date).ToString('o')
         errors = @($errors.ToArray())
+        restorePlan = $restorePlan
         checks = @([pscustomobject]([ordered]@{
             code = 'dcc_backup_chain_contract'
             status = if ($errors.Count -gt 0) { 'blocked' } else { 'passed' }
