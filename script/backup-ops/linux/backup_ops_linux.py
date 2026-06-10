@@ -537,19 +537,143 @@ def parse_minio_object_metadata(output: str) -> List[dict]:
         if not key:
             continue
         etag = str(payload.get("etag", "") or "").strip().strip('"')
-        if etag and not etag.startswith("sha256:"):
-            etag = "sha256:" + etag
         objects.append(
             {
                 "path": key,
-                "sha256": etag,
-                "repositoryKey": etag,
+                "sourceEtag": etag,
                 "size": payload.get("size", 0),
                 "lastModified": str(payload.get("lastModified", "") or ""),
                 "status": "active",
             }
         )
     return objects
+
+
+def latest_object_inventory(backup_points_root: Path, current_backup_id: str) -> Optional[dict]:
+    if not backup_points_root.is_dir():
+        return None
+    for candidate in sorted(backup_points_root.iterdir(), key=lambda item: item.name, reverse=True):
+        if not candidate.is_dir() or candidate.name >= current_backup_id:
+            continue
+        inventory_path = candidate / "objects" / "manifest-object-inventory.json"
+        if inventory_path.is_file():
+            return read_json(inventory_path)
+    return None
+
+
+def build_incremental_object_inventory(workspace: Path, config: dict, backup_id: str, metadata_output: str, runner: Optional["Runner"] = None) -> dict:
+    bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    backup_points_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
+    object_store_root = backup_points_root / "object-store"
+    previous_inventory = latest_object_inventory(backup_points_root, backup_id)
+    previous_by_path = {}
+    if previous_inventory:
+        for item in as_manifest_list(previous_inventory.get("objects")):
+            if not isinstance(item, dict):
+                continue
+            status = str(item.get("status", "") or "active")
+            path = normalize_dcc_object_path(str(item.get("path", "") or ""))
+            if path and status not in {"deleted", "tombstone", "invalidated"}:
+                previous_by_path[path] = item
+    objects = parse_minio_object_metadata(metadata_output)
+    if runner is not None:
+        preview = ", ".join(item["path"] for item in objects[:5]) if objects else "<none>"
+        runner.log(
+            "inventory-metadata bucket={0} object_count={1} preview={2}".format(
+                bucket,
+                len(objects),
+                preview,
+            )
+        )
+    if not objects:
+        raise BackupOpsError(
+            "INTBK-4001",
+            "blocked",
+            f"Object bucket snapshot is empty for bucket {bucket}; cannot build DCC object inventory.",
+        )
+    active_paths = set()
+    incremental_objects = []
+    stats = {"addedCount": 0, "modifiedCount": 0, "deletedCount": 0, "reusedCount": 0}
+    for item in objects:
+        object_path = normalize_dcc_object_path(str(item.get("path", "") or ""))
+        active_paths.add(object_path)
+        previous = previous_by_path.get(object_path)
+        source_etag = str(item.get("sourceEtag", "") or "")
+        size = item.get("size", 0)
+        can_reuse = (
+            previous is not None
+            and str(previous.get("sourceEtag", "") or "") == source_etag
+            and previous.get("size", 0) == size
+            and str(previous.get("repositoryPath", "") or "")
+            and (object_store_root / Path(normalize_dcc_object_path(str(previous.get("repositoryPath", "") or "")))).is_file()
+        )
+        next_item = dict(item)
+        if can_reuse:
+            next_item["sha256"] = str(previous.get("sha256", "") or previous.get("repositoryKey", "") or "")
+            next_item["repositoryKey"] = str(previous.get("repositoryKey", "") or previous.get("sha256", "") or "")
+            next_item["repositoryPath"] = str(previous.get("repositoryPath", "") or "")
+            next_item["changeType"] = "reused"
+            stats["reusedCount"] += 1
+        else:
+            next_item["changeType"] = "modified" if previous is not None else "added"
+            if previous is not None:
+                stats["modifiedCount"] += 1
+            else:
+                stats["addedCount"] += 1
+        incremental_objects.append(next_item)
+    for previous_path, previous in previous_by_path.items():
+        if previous_path in active_paths:
+            continue
+        deleted_item = dict(previous)
+        deleted_item["path"] = previous_path
+        deleted_item["status"] = "deleted"
+        deleted_item["changeType"] = "deleted"
+        incremental_objects.append(deleted_item)
+        stats["deletedCount"] += 1
+    inventory = {
+        "mode": "incremental-manifest",
+        "bucket": bucket,
+        "objectStoreRoot": str(object_store_root),
+        "stats": stats,
+        "objects": incremental_objects,
+    }
+    output_path = workspace / "objects" / "manifest-object-inventory.json"
+    output_path.write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return inventory
+
+
+def copy_incremental_objects_from_minio(workspace: Path, config: dict, inventory: dict, access_key: str, secret_key: str, runner: "Runner") -> None:
+    bucket = str(inventory.get("bucket") or get_required(config, ["backup", "objectBucket"], "backup.objectBucket"))
+    minio_client_image = get_required(config, ["tools", "minioClientImage"], "tools.minioClientImage")
+    objects_path = workspace / "objects"
+    ensure_dir(objects_path / bucket)
+    for item in as_manifest_list(inventory.get("objects")):
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status", "") or "active")
+        change_type = str(item.get("changeType", "") or "")
+        if status in {"deleted", "tombstone", "invalidated"} or change_type == "reused":
+            continue
+        object_path = normalize_dcc_object_path(str(item.get("path", "") or ""))
+        if not object_path:
+            raise BackupOpsError("INTBK-4001", "blocked", "Object copy plan contains an empty object path.")
+        target_parent = objects_path / bucket / Path(object_path).parent
+        ensure_dir(target_parent)
+        object_command = "mc alias set src http://127.0.0.1:9000 {0} {1} >/dev/null && mc cp src/{2}/{3} /backup/{2}/{3}".format(
+            shlex.quote(access_key),
+            shlex.quote(secret_key),
+            shlex.quote(bucket),
+            shlex.quote(object_path),
+        )
+        runner.run(
+            "docker run --rm --network host --entrypoint /bin/sh -v {0}:/backup {1} -c {2}".format(
+                shlex.quote(str(objects_path)),
+                shlex.quote(minio_client_image),
+                shlex.quote(object_command),
+            ),
+            "INTBK-4001",
+            f"Object copy failed: {object_path}",
+        )
 
 
 def write_object_inventory(workspace: Path, config: dict, runner: Optional["Runner"] = None) -> dict:
@@ -634,6 +758,27 @@ def publish_object_inventory_to_store(workspace: Path, config: dict, inventory: 
         object_path = normalize_dcc_object_path(str(item.get("path", "") or ""))
         if not object_path:
             raise BackupOpsError("INTBK-4001", "blocked", "Object inventory contains an empty object path.")
+        status = str(item.get("status", "") or "active")
+        change_type = str(item.get("changeType", "") or "")
+        if status in {"deleted", "tombstone", "invalidated"}:
+            next_item = dict(item)
+            next_item["path"] = object_path
+            next_item["status"] = "deleted"
+            next_item["changeType"] = change_type or "deleted"
+            published_objects.append(next_item)
+            continue
+        if change_type == "reused":
+            repository_path = normalize_dcc_object_path(str(item.get("repositoryPath", "") or ""))
+            if not repository_path:
+                raise BackupOpsError("INTBK-4001", "blocked", f"Reused object is missing repositoryPath: {object_path}")
+            if not (object_store_root / Path(repository_path)).is_file():
+                raise BackupOpsError("INTBK-4001", "blocked", f"Reused object store file is missing: {repository_path}")
+            next_item = dict(item)
+            next_item["path"] = object_path
+            next_item["status"] = status
+            published_objects.append(next_item)
+            reused_count += 1
+            continue
         source_path = bucket_root / object_path
         if not source_path.is_file():
             raise BackupOpsError("INTBK-4001", "blocked", f"Object inventory source is missing: {source_path}")
@@ -652,6 +797,7 @@ def publish_object_inventory_to_store(workspace: Path, config: dict, inventory: 
         next_item["repositoryKey"] = digest
         next_item["repositoryPath"] = repository_path
         next_item["status"] = str(next_item.get("status", "") or "active")
+        next_item["changeType"] = change_type or "added"
         published_objects.append(next_item)
     if not published_objects:
         raise BackupOpsError("INTBK-4001", "blocked", f"Object bucket snapshot is empty for bucket {bucket}; cannot publish object inventory.")
@@ -1662,23 +1808,6 @@ def backup_now(config: dict, runner: Runner) -> dict:
     minio_client_image = get_required(config, ["tools", "minioClientImage"], "tools.minioClientImage")
     minio_container = get_required(config, ["containers", "minio"], "containers.minio")
     access_key, secret_key = get_minio_creds(minio_container)
-    objects_path = backup_root / "objects"
-    ensure_dir(objects_path / bucket)
-    object_command = "mc alias set src http://127.0.0.1:9000 {0} {1} && mc mirror --overwrite src/{2} /backup/{2}".format(
-        shlex.quote(access_key),
-        shlex.quote(secret_key),
-        shlex.quote(bucket),
-    )
-    runner.run(
-        "docker run --rm --network host --entrypoint /bin/sh -v {0}:/backup {1} -c {2}".format(
-            shlex.quote(str(objects_path)),
-            shlex.quote(minio_client_image),
-            shlex.quote(object_command),
-        ),
-        "INTBK-4001",
-        "Object bucket backup failed.",
-    )
-
     metadata_command = "mc alias set src http://127.0.0.1:9000 {0} {1} >/dev/null && mc ls --recursive --json src/{2}".format(
         shlex.quote(access_key),
         shlex.quote(secret_key),
@@ -1692,7 +1821,8 @@ def backup_now(config: dict, runner: Runner) -> dict:
         "INTBK-4001",
         "Object bucket metadata scan failed.",
     )
-    object_inventory = write_object_inventory_from_minio_metadata(backup_root, config, metadata_output, runner)
+    object_inventory = build_incremental_object_inventory(backup_root, config, backup_id, metadata_output, runner)
+    copy_incremental_objects_from_minio(backup_root, config, object_inventory, access_key, secret_key, runner)
     object_inventory = publish_object_inventory_to_store(backup_root, config, object_inventory)
 
     write_dcc_backup_contract(backup_root, backup_id, config, runner, mysql_password, object_inventory)

@@ -12,6 +12,8 @@ BDD: 恢复前校验环境和完整性 -> Given 运维选择测试服备份点 /
 
 BDD: 保留策略只清理合法备份数据 -> Given BackupPackage 中存在过期恢复点和未被保留 manifest 引用的对象 / When 执行保留策略 / Then 只清理合法备份点和孤立对象，不触碰 ReleasePackage、NAS 根目录、挂载或业务目录。
 
+BDD: 备份执行阶段不得临时整桶镜像 -> Given 最新历史备份点已经记录未变化对象的 sourceEtag、size 和 repositoryPath / When 新备份扫描到相同对象 / Then 本次备份只复用 object-store 引用，不执行整桶 `mc mirror`，也不对未变化对象执行 `mc cp`。
+
 ## 现状检查
 
 - 已检查旧任务 `20260606-runtime-backup-object-key-archive`：它解决的是对象 key 特殊字符导致 tar 归档失败的问题，仍属于全量对象 tar 思路，不满足本任务对象级增量 manifest 要求。
@@ -31,6 +33,22 @@ GREEN: `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/
 GREEN: `mvn -pl yudao-module-infra "-Dtest=RuntimeBackupDrillServiceImplTest,RuntimeOpsGuideServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlServiceImplTest,RuntimeRestoreCandidateServiceImplTest" test` -> PASS，79 tests。
 
 CLOSEOUT: `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260608-backup-incremental-manifest-short-loop --mode preview` -> PASS，无删除项、无阻塞、无警告。
+
+RED: `python -X utf8 -m pytest script\tests\test_backup_ops_linux_runtime_ports.py -k "linux_backup_now_reuses_unchanged_object_without_bucket_mirror" -q` -> FAIL，预期原因：Linux `backup_now` 仍先执行 `mc mirror --overwrite` 将整个 bucket 镜像到临时 staging，再发布到 object-store；这会在 DCC 文件很多时产生不必要的全量读取和临时落盘。
+
+GREEN: `python -X utf8 -m pytest script\tests\test_backup_ops_linux_runtime_ports.py -k "linux_backup_now_reuses_unchanged_object_without_bucket_mirror or linux_backup_now_generates_dcc_restore_candidate_contract" -q` -> PASS，2 passed；Linux `backup_now` 改为先扫描 MinIO metadata，对比上一恢复点 inventory，仅对新增/变化对象执行 `mc cp`，未变化对象直接复用历史 repositoryPath。
+
+REGRESSION: `python -X utf8 -m pytest script\tests\test_backup_ops_linux_runtime_ports.py -q` -> PASS，35 passed。
+
+BLOCKED: `python -X utf8 -m pytest script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_ports.py -q` -> FAIL，122 passed / 3 failed。失败用例为 `test_restore_candidate_scan_accepts_remote_nas_manifest_inventory`、`test_restore_candidate_scan_limits_remote_probe_to_selected_backup_id`、`test_rehearsal_candidate_accepts_inventory_only_object_backup`；失败原因集中在 PowerShell 工具侧 DCC 备份链 fixture 被当前链完整性校验判定为 `chain_status_incomplete`，与本次 Linux `backup_now` 对象级复制改动路径不同，但按提交基线不能忽略。
+
+BLOCKED: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260608-backup-incremental-manifest-short-loop --mode preview` -> BLOCKED，原因：当前 linked worktree 找不到主分支 `master-jdk17` 的 checked-out worktree。未执行清理。
+
+GREEN: `python -X utf8 -m pytest script\tests\test_backup_ops_tooling.py -q -k "restore_candidate_scan_accepts_remote_nas_manifest_inventory or restore_candidate_scan_limits_remote_probe_to_selected_backup_id or rehearsal_candidate_accepts_inventory_only_object_backup"` -> PASS，3 passed；修正测试 fixture，使 `_valid_dcc_backup_manifest()` 显式声明 `chainStatus=COMPLETE`、`backupMode=full` 和 baseline 指针，保持生产链校验严格。
+
+REGRESSION: `python -X utf8 -m pytest script\tests\test_backup_ops_tooling.py script\tests\test_backup_ops_linux_runtime_ports.py -q` -> PASS，125 passed。
+
+CLOSEOUT: `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260608-backup-incremental-manifest-short-loop --mode preview --worktree-closeout off` -> PASS，delete `<none>`、blocked `<none>`、warnings `<none>`；本轮只做任务产物清理预览，不执行 worktree 合并/删除。
 
 BLOCKED: 测试服 `172.30.30.58` 使用测试租户 DCC 真实路径完成 B1-B5 连续备份与 B3/B4/B5 恢复闭环证据仍缺失，本任务不能声明完整验收完成。
 

@@ -167,6 +167,7 @@ class _DccBackupNowRunner:
     def __init__(self) -> None:
         self.commands: list[str] = []
         self.logs: list[str] = []
+        self.copied_objects: list[str] = []
 
     def log(self, message: str) -> None:
         self.logs.append(message)
@@ -182,6 +183,15 @@ class _DccBackupNowRunner:
         if "mc mirror --overwrite" in command:
             volume = self._volume_argument(parts)
             object_path = volume / "yudao" / "dcc" / "original" / "codex-linux-dcc.docx"
+            object_path.parent.mkdir(parents=True, exist_ok=True)
+            object_path.write_bytes(b"codex-linux-dcc")
+            return ""
+        if "mc cp " in command:
+            volume = self._volume_argument(parts)
+            source = next(part for part in shlex.split(parts[-1]) if part.startswith("src/yudao/"))
+            object_key = source.removeprefix("src/yudao/")
+            self.copied_objects.append(object_key)
+            object_path = volume / "yudao" / object_key
             object_path.parent.mkdir(parents=True, exist_ok=True)
             object_path.write_bytes(b"codex-linux-dcc")
             return ""
@@ -404,6 +414,73 @@ def test_linux_backup_now_generates_dcc_restore_candidate_contract(
     assert manifest["backupStrategy"]["mode"] == "incremental-manifest"
     assert manifest["recoverySet"]["minio"]["snapshotPath"] == "objects/manifest-object-inventory.json"
     assert manifest["recoverySet"]["dcc"]["manifestPath"] == "manifest/dcc-backup-manifest.json"
+
+
+def test_linux_backup_now_reuses_unchanged_object_without_bucket_mirror(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["backup"]["dccTenantId"] = 122
+    config["servers"]["test"].update(
+        {
+            "host": "172.30.30.58",
+            "runtimeDir": str(app_dir),
+            "tmpRoot": str(tmp_path / "test-tmp"),
+            "backupPointsRoot": str(backup_points_root),
+        }
+    )
+    config = module.project_target_environment(config, "backup-now", "test")
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    digest = module.sha256_file(Path(__file__).resolve())
+    repository_path = module.repository_path_from_sha256(digest)
+    object_store_file = backup_points_root / "object-store" / repository_path
+    object_store_file.parent.mkdir(parents=True)
+    object_store_file.write_bytes(b"existing-content")
+    previous_root = backup_points_root / "20260608-000001"
+    (previous_root / "objects").mkdir(parents=True)
+    (previous_root / "objects" / "manifest-object-inventory.json").write_text(
+        json.dumps(
+            {
+                "mode": "incremental-manifest",
+                "bucket": "yudao",
+                "objectStoreRoot": str(backup_points_root / "object-store"),
+                "objects": [
+                    {
+                        "path": "dcc/original/codex-linux-dcc.docx",
+                        "size": 15,
+                        "sourceEtag": "etag",
+                        "repositoryKey": digest,
+                        "repositoryPath": repository_path,
+                        "status": "active",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(module, "backup_sequence", lambda: "20260609-000001")
+    monkeypatch.setattr(module, "get_minio_creds", lambda _container_name: ("access", "secret"))
+    monkeypatch.setattr(module, "require_executable", lambda path, _code, _message: path)
+    runner = _DccBackupNowRunner()
+
+    module.backup_now(config, runner)
+
+    backup_root = backup_points_root / "20260609-000001"
+    object_inventory = json.loads((backup_root / "objects" / "manifest-object-inventory.json").read_text(encoding="utf-8"))
+    assert not any("mc mirror --overwrite" in command for command in runner.commands)
+    assert runner.copied_objects == []
+    assert object_inventory["stats"] == {
+        "addedCount": 0,
+        "modifiedCount": 0,
+        "deletedCount": 0,
+        "reusedCount": 1,
+    }
+    assert object_inventory["objects"][0]["repositoryPath"] == repository_path
+    assert object_inventory["objects"][0]["changeType"] == "reused"
+    assert not (backup_root / "objects" / "yudao").exists()
 
 
 def test_linux_backup_manifest_declares_complete_recovery_set(tmp_path: Path) -> None:
