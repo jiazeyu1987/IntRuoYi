@@ -1,0 +1,58 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+@Schema(description = "管理后台 - MES 排产工单工序快照 Response VO")
+@Data
+public class MesProScheduleOrderProcessRespVO {
+
+    @Schema(description = "编号", example = "1")
+    private Long id;
+
+    @Schema(description = "排产工单编号", example = "100")
+    private Long scheduleOrderId;
+
+    @Schema(description = "路线工序编号", example = "200")
+    private Long routeProcessId;
+
+    @Schema(description = "工序编号", example = "300")
+    private Long processId;
+
+    @Schema(description = "工序编码", example = "B010")
+    private String processCode;
+
+    @Schema(description = "工序名称", example = "吹球囊成型")
+    private String processName;
+
+    @Schema(description = "排序", example = "1")
+    private Integer sort;
+
+    @Schema(description = "是否启用", example = "true")
+    private Boolean enabled;
+
+    @Schema(description = "产能来源", example = "MACHINE")
+    private String capacitySource;
+
+    @Schema(description = "计划数量", example = "432.00")
+    private BigDecimal plannedQuantity;
+
+    @Schema(description = "已报工数量", example = "0")
+    private BigDecimal reportedQuantity;
+
+    @Schema(description = "剩余数量", example = "432.00")
+    private BigDecimal remainingQuantity;
+
+    @Schema(description = "计划开始时间")
+    private LocalDateTime plannedStartTime;
+
+    @Schema(description = "计划结束时间")
+    private LocalDateTime plannedEndTime;
+
+    @Schema(description = "是否瓶颈", example = "false")
+    private Boolean bottleneckFlag;
+
+}

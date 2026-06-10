@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper">
+
+    <select id="selectPendingScheduleOrderCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM mes_pro_schedule_order
+        WHERE deleted = 0
+          AND status = 0
+    </select>
+
+    <select id="selectTodayScheduledTaskCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM mes_pro_task
+        WHERE deleted = 0
+          AND start_time &gt;= #{beginTime}
+          AND start_time &lt; #{endTime}
+    </select>
+
+    <select id="selectTodayPlannedCapacity" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(quantity), 0)
+        FROM mes_pro_task
+        WHERE deleted = 0
+          AND start_time &gt;= #{beginTime}
+          AND start_time &lt; #{endTime}
+    </select>
+
+    <select id="selectTodayFeedbackCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM mes_pro_feedback
+        WHERE deleted = 0
+          AND feedback_time &gt;= #{beginTime}
+          AND feedback_time &lt; #{endTime}
+    </select>
+
+    <select id="selectTodayFeedbackQuantity" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(feedback_quantity), 0)
+        FROM mes_pro_feedback
+        WHERE deleted = 0
+          AND feedback_time &gt;= #{beginTime}
+          AND feedback_time &lt; #{endTime}
+    </select>
+
+    <select id="selectRepairingMachineryCount" resultType="java.lang.Long">
+        SELECT COUNT(DISTINCT machinery_id)
+        FROM mes_dv_repair
+        WHERE deleted = 0
+          AND status IN (0, 1, 2)
+    </select>
+
+    <select id="selectResourceUnconfiguredCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM mes_pro_schedule_order_process
+        WHERE deleted = 0
+          AND enabled = b'1'
+          AND (capacity_source IS NULL OR capacity_source = 'UNCONFIGURED')
+    </select>
+
+    <select id="selectBottlenecks" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$Bottleneck">
+        SELECT process_snapshot.id AS scheduleOrderProcessId,
+               schedule_order.code AS scheduleOrderCode,
+               schedule_order.erp_work_order_code AS workOrderCode,
+               process.code AS processCode,
+               process.name AS processName,
+               NULL AS workstationName,
+               process_snapshot.capacity_source AS resourceType,
+               IFNULL(process_snapshot.planned_quantity, 0) AS demandQuantity,
+               IFNULL(process_snapshot.reported_quantity, 0) AS scheduledQuantity,
+               IFNULL(process_snapshot.remaining_quantity, 0) AS gapQuantity,
+               0 AS todayCapacity,
+               CASE
+                   WHEN process_snapshot.capacity_source IS NULL OR process_snapshot.capacity_source = 'UNCONFIGURED' THEN '资源未配置'
+                   WHEN process_snapshot.bottleneck_flag = b'1' THEN '瓶颈工序'
+                   WHEN IFNULL(process_snapshot.remaining_quantity, 0) &gt; 0 THEN '剩余数量未完成'
+                   ELSE '待复盘'
+               END AS reason,
+               '/mes/pro/route' AS targetPath
+        FROM mes_pro_schedule_order_process process_snapshot
+        JOIN mes_pro_schedule_order schedule_order ON schedule_order.id = process_snapshot.schedule_order_id
+             AND schedule_order.deleted = 0
+        LEFT JOIN mes_pro_process process ON process.id = process_snapshot.process_id
+             AND process.deleted = 0
+        WHERE process_snapshot.deleted = 0
+          AND process_snapshot.enabled = b'1'
+          AND (process_snapshot.bottleneck_flag = b'1'
+               OR IFNULL(process_snapshot.remaining_quantity, 0) &gt; 0
+               OR process_snapshot.capacity_source IS NULL
+               OR process_snapshot.capacity_source = 'UNCONFIGURED')
+        ORDER BY process_snapshot.bottleneck_flag DESC, process_snapshot.remaining_quantity DESC
+        LIMIT 10
+    </select>
+
+</mapper>

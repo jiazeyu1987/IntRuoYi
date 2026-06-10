@@ -13,6 +13,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 @Mapper
@@ -115,5 +116,13 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
                 .eq(workstationId != null, MesProBatchRecordExecutionDO::getWorkstationId, workstationId)
                 .isNull(workstationId == null, MesProBatchRecordExecutionDO::getWorkstationId)
                 .orderByDesc(MesProBatchRecordExecutionDO::getId));
+    }
+
+    default List<MesProBatchRecordExecutionDO> selectListByTaskIds(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
+                .in(MesProBatchRecordExecutionDO::getTaskId, taskIds));
     }
 }

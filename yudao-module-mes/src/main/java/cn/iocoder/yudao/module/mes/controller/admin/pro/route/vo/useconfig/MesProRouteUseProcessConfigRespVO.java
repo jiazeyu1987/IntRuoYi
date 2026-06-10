@@ -1,0 +1,37 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+
+@Schema(description = "管理后台 - MES 工艺路线工序用途配置 Response VO")
+@Data
+public class MesProRouteUseProcessConfigRespVO {
+
+    @Schema(description = "工艺路线工序ID", example = "100")
+    private Long routeProcessId;
+
+    @Schema(description = "工序排序", example = "1")
+    private Integer sort;
+
+    @Schema(description = "工序编码", example = "B010")
+    private String processCode;
+
+    @Schema(description = "工序名称", example = "吹球囊成型")
+    private String processName;
+
+    @Schema(description = "用途类型", example = "SCHEDULE")
+    private String useType;
+
+    @Schema(description = "当前用途是否启用", example = "true")
+    private Boolean enabled;
+
+    @Schema(description = "用途内默认批记录报表ID", example = "report-001")
+    private String batchRecordReportId;
+
+    @Schema(description = "基础工序默认批记录报表ID", example = "report-base-001")
+    private String baseBatchRecordReportId;
+
+    @Schema(description = "备注")
+    private String remark;
+
+}

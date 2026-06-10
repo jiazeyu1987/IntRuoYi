@@ -1,0 +1,64 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder;
+
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * MES 排产工单 Mapper
+ */
+@Mapper
+public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrderDO> {
+
+    default PageResult<MesProScheduleOrderDO> selectPage(MesProScheduleOrderPageReqVO reqVO) {
+        return selectPage(reqVO, new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .likeIfPresent(MesProScheduleOrderDO::getCode, reqVO.getCode())
+                .likeIfPresent(MesProScheduleOrderDO::getErpWorkOrderCode, reqVO.getErpWorkOrderCode())
+                .eqIfPresent(MesProScheduleOrderDO::getWorkOrderId, reqVO.getWorkOrderId())
+                .eqIfPresent(MesProScheduleOrderDO::getProductId, reqVO.getProductId())
+                .eqIfPresent(MesProScheduleOrderDO::getStatus, reqVO.getStatus())
+                .eqIfPresent(MesProScheduleOrderDO::getDiffStatus, reqVO.getDiffStatus())
+                .betweenIfPresent(MesProScheduleOrderDO::getPromiseDate, reqVO.getPromiseDate())
+                .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
+                .orderByDesc(MesProScheduleOrderDO::getId));
+    }
+
+    default MesProScheduleOrderDO selectEffectiveByWorkOrderId(Long workOrderId) {
+        return selectOne(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .eq(MesProScheduleOrderDO::getWorkOrderId, workOrderId)
+                .ne(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.CANCELED.getStatus()));
+    }
+
+    @Select("SELECT MAX(code) FROM mes_pro_schedule_order "
+            + "WHERE deleted = b'0' AND code LIKE CONCAT(#{prefix}, '%')")
+    String selectMaxCodeByPrefix(String prefix);
+
+    default List<MesProScheduleOrderDO> selectListByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .in(MesProScheduleOrderDO::getId, ids)
+                .orderByDesc(MesProScheduleOrderDO::getId));
+    }
+
+    default List<MesProScheduleOrderDO> selectEffectiveListByWorkOrderIds(Collection<Long> workOrderIds) {
+        if (workOrderIds == null || workOrderIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .in(MesProScheduleOrderDO::getWorkOrderId, workOrderIds)
+                .ne(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.CANCELED.getStatus())
+                .orderByDesc(MesProScheduleOrderDO::getId));
+    }
+
+}

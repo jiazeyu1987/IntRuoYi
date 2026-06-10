@@ -1,0 +1,41 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
+
+import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+
+import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static org.springframework.format.annotation.DateTimeFormat.ISO.DATE;
+
+@Tag(name = "管理后台 - MES 排产员工作台")
+@RestController
+@RequestMapping("/mes/pro/scheduler-workbench")
+@Validated
+public class MesProSchedulerWorkbenchController {
+
+    @Resource
+    private MesProSchedulerWorkbenchService schedulerWorkbenchService;
+
+    @GetMapping("/summary")
+    @Operation(summary = "获得排产员工作台汇总")
+    @Parameter(name = "date", description = "统计日期", example = "2026-06-10")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchSummaryRespVO> getSummary(
+            @RequestParam("date") @DateTimeFormat(iso = DATE) LocalDate date) {
+        return success(schedulerWorkbenchService.getSummary(date));
+    }
+
+}
