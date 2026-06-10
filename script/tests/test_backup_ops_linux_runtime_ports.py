@@ -83,6 +83,12 @@ def _valid_dcc_backup_manifest(backup_id: str = "20260526-220000") -> dict[str, 
         "targetEnvironment": "test",
         "targetHost": "172.30.30.58",
         "status": "success",
+        "chainStatus": "COMPLETE",
+        "backupMode": "full",
+        "baselineBackupId": backup_id,
+        "baselineRestorePointId": "B1",
+        "previousBackupId": "",
+        "previousRestorePointId": "",
         "restoreVerified": False,
         "restoreRehearsal": {"status": "not-run"},
         "fullBaseline": {"restorePointId": "B1", "checksum": "sha256:" + "1" * 64},
@@ -911,6 +917,93 @@ def test_linux_restore_data_blocks_invalid_dcc_backup_manifest_before_actions(tm
 
     assert exc_info.value.status == "blocked"
     assert "dcc_delete_event_missing" in exc_info.value.message
+    assert runner.calls == []
+    assert not (tmp_path / "tmp" / backup_id / "pre-restore").exists()
+
+
+@pytest.mark.parametrize(
+    ("mutator", "expected_message"),
+    [
+        (lambda manifest: manifest.__setitem__("schemaVersion", "dcc-backup-manifest-v0"), "schema_version_invalid"),
+        (lambda manifest: manifest.__setitem__("chainStatus", "INCOMPLETE"), "chain_status_incomplete"),
+        (lambda manifest: manifest.__setitem__("fullBaseline", {"restorePointId": "B1", "checksum": "not-sha256"}), "baseline_checksum_invalid"),
+        (
+            lambda manifest: (
+                manifest.__setitem__("backupMode", "incremental"),
+                manifest.__setitem__("previousBackupId", ""),
+                manifest.__setitem__("previousRestorePointId", ""),
+            ),
+            "previous_pointer_missing",
+        ),
+    ],
+)
+def test_linux_restore_data_blocks_dcc_chain_preflight_before_actions(
+    tmp_path: Path,
+    mutator,
+    expected_message: str,
+) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_id = "20260526-220000"
+    backup_root = backup_points_root / backup_id
+    _write_restore_backup(
+        backup_root,
+        backup_id=backup_id,
+        image_tag="release-current",
+    )
+    manifest = _valid_dcc_backup_manifest(backup_id)
+    mutator(manifest)
+    _write_dcc_backup_manifest(backup_root / "manifest", backup_id=backup_id, manifest=manifest)
+    runner = _NoHighRiskRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, backup_id)
+
+    assert exc_info.value.status == "blocked"
+    assert expected_message in exc_info.value.message
+    assert runner.calls == []
+    assert not (tmp_path / "tmp" / backup_id / "pre-restore").exists()
+
+
+def test_linux_restore_data_blocks_missing_object_store_file_before_actions(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    backup_id = "20260526-220000"
+    backup_root = backup_points_root / backup_id
+    _write_restore_backup(
+        backup_root,
+        backup_id=backup_id,
+        image_tag="release-current",
+    )
+    (backup_root / "objects" / "manifest-object-inventory.json").write_text(
+        json.dumps(
+            {
+                "mode": "incremental-manifest",
+                "bucket": "yudao",
+                "objects": [
+                    {
+                        "path": "dcc/original/codex-linux-dcc.docx",
+                        "sha256": "sha256:" + "a" * 64,
+                        "repositoryKey": "sha256:" + "a" * 64,
+                        "repositoryPath": "sha256/aa/" + "a" * 64,
+                        "status": "active",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    runner = _NoHighRiskRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.restore_data(config, runner, backup_id)
+
+    assert exc_info.value.status == "blocked"
+    assert "Object store file is missing" in exc_info.value.message
     assert runner.calls == []
     assert not (tmp_path / "tmp" / backup_id / "pre-restore").exists()
 
