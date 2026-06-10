@@ -44,8 +44,11 @@ class MesProSchedulerWorkbenchServiceImplTest {
         when(schedulerWorkbenchMapper.selectTodayPlannedCapacity(beginTime, endTime)).thenReturn(new BigDecimal("432"));
         when(schedulerWorkbenchMapper.selectTodayFeedbackCount(beginTime, endTime)).thenReturn(2L);
         when(schedulerWorkbenchMapper.selectTodayFeedbackQuantity(beginTime, endTime)).thenReturn(new BigDecimal("12"));
+        when(schedulerWorkbenchMapper.selectReportedDeviationQuantity(beginTime, endTime)).thenReturn(new BigDecimal("-420"));
+        when(schedulerWorkbenchMapper.selectTodayAvailableCapacity(beginTime, endTime)).thenReturn(new BigDecimal("380"));
         when(schedulerWorkbenchMapper.selectRepairingMachineryCount()).thenReturn(1L);
         when(schedulerWorkbenchMapper.selectResourceUnconfiguredCount()).thenReturn(2L);
+        when(schedulerWorkbenchMapper.selectMaterialShortageCount(beginTime, endTime)).thenReturn(4L);
         when(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime)).thenReturn(List.of(bottleneck));
 
         MesProSchedulerWorkbenchSummaryRespVO summary = service.getSummary(date);
@@ -56,10 +59,15 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(new BigDecimal("432"), summary.getTodayPlannedCapacity());
         assertEquals(2L, summary.getTodayFeedbackCount());
         assertEquals(new BigDecimal("12"), summary.getTodayFeedbackQuantity());
+        assertEquals(new BigDecimal("-420"), summary.getReportedDeviationQuantity());
+        assertEquals("少报 420", summary.getReportedDeviationText());
+        assertEquals(new BigDecimal("380"), summary.getTodayAvailableCapacity());
         assertEquals(1L, summary.getRepairingMachineryCount());
         assertEquals(2L, summary.getResourceUnconfiguredCount());
-        assertEquals(3L, summary.getBlockingIssueCount());
-        assertEquals(0L, summary.getMaterialShortageCount());
+        assertEquals(7L, summary.getBlockingIssueCount());
+        assertEquals(4L, summary.getMaterialShortageCount());
+        assertEquals("每晚 02:00 自动重排；已报工、已完成、eDHR 已执行、手工锁定任务保持不动。", summary.getNightlyReplanText());
+        assertEquals("优先处理资源未配置 2 项、维修设备 1 台、物料短缺 4 项。", summary.getTodayActionSuggestion());
         assertEquals(9, summary.getSteps().size());
         assertEquals("生产订单", summary.getSteps().get(0).getName());
         assertEquals("/mes/pro/work-order", summary.getSteps().get(0).getPrimaryPath());
