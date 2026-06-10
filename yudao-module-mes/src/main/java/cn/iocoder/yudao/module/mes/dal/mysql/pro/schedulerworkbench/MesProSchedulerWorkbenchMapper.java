@@ -25,9 +25,18 @@ public interface MesProSchedulerWorkbenchMapper {
     BigDecimal selectTodayFeedbackQuantity(@Param("beginTime") LocalDateTime beginTime,
                                            @Param("endTime") LocalDateTime endTime);
 
+    BigDecimal selectReportedDeviationQuantity(@Param("beginTime") LocalDateTime beginTime,
+                                               @Param("endTime") LocalDateTime endTime);
+
+    BigDecimal selectTodayAvailableCapacity(@Param("beginTime") LocalDateTime beginTime,
+                                            @Param("endTime") LocalDateTime endTime);
+
     Long selectRepairingMachineryCount();
 
     Long selectResourceUnconfiguredCount();
+
+    Long selectMaterialShortageCount(@Param("beginTime") LocalDateTime beginTime,
+                                     @Param("endTime") LocalDateTime endTime);
 
     List<MesProSchedulerWorkbenchSummaryRespVO.Bottleneck> selectBottlenecks(@Param("beginTime") LocalDateTime beginTime,
                                                                              @Param("endTime") LocalDateTime endTime);

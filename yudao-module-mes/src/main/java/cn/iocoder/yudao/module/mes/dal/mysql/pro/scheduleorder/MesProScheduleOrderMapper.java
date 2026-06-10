@@ -65,4 +65,15 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .orderByDesc(MesProScheduleOrderDO::getId));
     }
 
+    default List<MesProScheduleOrderDO> selectListForNightlyReplan() {
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .in(MesProScheduleOrderDO::getStatus,
+                        MesProScheduleOrderStatusEnum.PREPARE.getStatus(),
+                        MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(),
+                        MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
+                .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
+                .orderByAsc(MesProScheduleOrderDO::getId));
+    }
+
 }

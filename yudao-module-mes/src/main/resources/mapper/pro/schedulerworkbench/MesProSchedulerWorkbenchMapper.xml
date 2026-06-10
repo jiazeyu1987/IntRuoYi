@@ -41,6 +41,27 @@
           AND feedback_time &lt; #{endTime}
     </select>
 
+    <select id="selectReportedDeviationQuantity" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(feedback.feedback_quantity), 0) - IFNULL(SUM(task.quantity), 0)
+        FROM mes_pro_task task
+        LEFT JOIN mes_pro_feedback feedback ON feedback.task_id = task.id
+             AND feedback.deleted = 0
+             AND feedback.feedback_time &gt;= #{beginTime}
+             AND feedback.feedback_time &lt; #{endTime}
+        WHERE task.deleted = 0
+          AND task.start_time &gt;= #{beginTime}
+          AND task.start_time &lt; #{endTime}
+    </select>
+
+    <select id="selectTodayAvailableCapacity" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(IFNULL(shift_capacity_total, 0)), 0)
+        FROM mes_pro_schedule_order_process
+        WHERE deleted = 0
+          AND enabled = b'1'
+          AND capacity_source IS NOT NULL
+          AND capacity_source != 'UNCONFIGURED'
+    </select>
+
     <select id="selectRepairingMachineryCount" resultType="java.lang.Long">
         SELECT COUNT(DISTINCT machinery_id)
         FROM mes_dv_repair
@@ -54,6 +75,16 @@
         WHERE deleted = 0
           AND enabled = b'1'
           AND (capacity_source IS NULL OR capacity_source = 'UNCONFIGURED')
+    </select>
+
+    <select id="selectMaterialShortageCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM mes_pro_schedule_issue
+        WHERE deleted = 0
+          AND issue_type = 'MATERIAL'
+          AND severity = 'WARNING'
+          AND create_time &gt;= #{beginTime}
+          AND create_time &lt; #{endTime}
     </select>
 
     <select id="selectBottlenecks" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$Bottleneck">
