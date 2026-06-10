@@ -78,6 +78,10 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
 
         private Long id;
 
+        private Long executionId;
+
+        private String executionCode;
+
         private Long actorId;
 
         private String actorName;
@@ -151,6 +155,8 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private FieldAuditSummary fieldAuditSummary;
 
         private SignatureSummary signatureSummary;
+
+        private List<SignatureRecord> signatureRecords;
 
         private ApprovalSummary approvalSummary;
 
