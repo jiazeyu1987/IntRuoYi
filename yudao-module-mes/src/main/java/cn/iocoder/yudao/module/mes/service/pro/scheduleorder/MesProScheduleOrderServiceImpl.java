@@ -1,27 +1,28 @@
 package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateReqVO;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
-import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
-import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
-import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderDiffStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,23 +31,28 @@ import org.springframework.validation.annotation.Validated;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_NOT_EXISTS;
 
+/**
+ * MES 排产工单 Service 实现类
+ */
 @Service
 @Validated
 public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderService {
 
-    private static final int STATUS_PENDING = 0;
-    private static final int RISK_NORMAL = 0;
-    private static final int DIFF_NONE = 0;
-    private static final int ACTIVE = 1;
-    private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
+    private static final DateTimeFormatter CODE_DATE_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -55,55 +61,47 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
-    private MesProRouteProductService routeProductService;
+    private MesProRouteProductMapper routeProductMapper;
     @Resource
-    private MesProRouteService routeService;
+    private MesProRouteMapper routeMapper;
     @Resource
-    private MesProRouteProcessService routeProcessService;
-    @Resource
-    private MesProProcessService processService;
-    @Resource
-    private MesMdItemService itemService;
-    @Resource
-    private MesMdWorkstationService workstationService;
+    private MesProRouteProcessMapper routeProcessMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public Long createFromWorkOrder(MesProScheduleOrderCreateReqVO createReqVO) {
-        if (createReqVO.getPromisedDeliveryDate() == null) {
-            throw exception(PRO_SCHEDULE_ORDER_PROMISED_DELIVERY_REQUIRED);
-        }
-        MesProWorkOrderDO workOrder = workOrderMapper.selectById(createReqVO.getWorkOrderId());
-        if (workOrder == null) {
-            throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_EXISTS);
-        }
-        if (scheduleOrderMapper.selectActiveBySourceWorkOrderId(workOrder.getId()) != null) {
-            throw exception(PRO_SCHEDULE_ORDER_DUPLICATE_WORK_ORDER);
+    public Long createFromWorkOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO) {
+        if (reqVO.getPromiseDate() == null) {
+            throw exception(PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED);
         }
 
-        MesProRouteProductDO routeProduct = routeProductService.getRouteProductByItemId(workOrder.getProductId());
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(reqVO.getWorkOrderId());
+        if (workOrder == null) {
+            throw exception(PRO_WORK_ORDER_NOT_EXISTS);
+        }
+        validateWorkOrderSchedulable(workOrder);
+        if (scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrder.getId()) != null) {
+            throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE);
+        }
+
+        MesProRouteProductDO routeProduct = routeProductMapper.selectByItemId(workOrder.getProductId());
         if (routeProduct == null) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
         }
-        MesProRouteDO route = routeService.getRoute(routeProduct.getRouteId());
-        if (route == null) {
+        MesProRouteDO route = routeMapper.selectById(routeProduct.getRouteId());
+        if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
         }
-        List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(route.getId());
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
         if (CollUtil.isEmpty(routeProcesses)) {
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
 
-        MesMdItemDO product = itemService.getItem(workOrder.getProductId());
-        MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(createReqVO, workOrder, route, product);
+        MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses);
         scheduleOrderMapper.insert(scheduleOrder);
-        scheduleOrderProcessMapper.insertBatch(buildProcesses(scheduleOrder, routeProcesses));
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            scheduleOrderProcessMapper.insert(buildProcessSnapshot(scheduleOrder.getId(), workOrder, routeProcess));
+        }
         return scheduleOrder.getId();
-    }
-
-    @Override
-    public PageResult<MesProScheduleOrderDO> getScheduleOrderPage(MesProScheduleOrderPageReqVO pageReqVO) {
-        return scheduleOrderMapper.selectPage(pageReqVO);
     }
 
     @Override
@@ -112,88 +110,108 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     @Override
+    public PageResult<MesProScheduleOrderDO> getScheduleOrderPage(MesProScheduleOrderPageReqVO pageReqVO) {
+        return scheduleOrderMapper.selectPage(pageReqVO);
+    }
+
+    @Override
     public List<MesProScheduleOrderProcessDO> getScheduleOrderProcessList(Long scheduleOrderId) {
-        MesProScheduleOrderDO order = scheduleOrderMapper.selectById(scheduleOrderId);
-        if (order == null) {
-            throw exception(PRO_SCHEDULE_ORDER_NOT_EXISTS);
-        }
         return scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
     }
 
-    private MesProScheduleOrderDO buildScheduleOrder(MesProScheduleOrderCreateReqVO reqVO,
+    private void validateWorkOrderSchedulable(MesProWorkOrderDO workOrder) {
+        if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
+            throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN);
+        }
+        Integer status = workOrder.getStatus();
+        if (ObjUtil.equal(status, MesProWorkOrderStatusEnum.FINISHED.getStatus())
+                || ObjUtil.equal(status, MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
+            throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED);
+        }
+    }
+
+    private MesProScheduleOrderDO buildScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
                                                      MesProWorkOrderDO workOrder,
                                                      MesProRouteDO route,
-                                                     MesMdItemDO product) {
+                                                     List<MesProRouteProcessDO> routeProcesses) {
         return MesProScheduleOrderDO.builder()
-                .code(buildScheduleOrderCode(workOrder))
-                .sourceWorkOrderId(workOrder.getId())
-                .sourceWorkOrderCode(workOrder.getCode())
-                .sourceOrderCode(workOrder.getOrderSourceCode())
+                .code(nextCode())
+                .workOrderId(workOrder.getId())
+                .erpWorkOrderCode(workOrder.getCode())
                 .productId(workOrder.getProductId())
-                .productCode(product != null ? product.getCode() : null)
-                .productName(product != null ? product.getName() : null)
-                .productSpecification(product != null ? product.getSpecification() : null)
+                .quantity(workOrder.getQuantity())
+                .promiseDate(reqVO.getPromiseDate())
+                .priorityNo(reqVO.getPriorityNo() == null ? 100 : reqVO.getPriorityNo())
+                .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus())
+                .diffStatus(MesProScheduleOrderDiffStatusEnum.NONE.getStatus())
+                .riskStatus(MesProScheduleOrderRiskStatusEnum.NONE.getStatus())
                 .routeId(route.getId())
-                .routeCode(route.getCode())
-                .routeName(route.getName())
-                .plannedQuantity(workOrder.getQuantity())
-                .promisedDeliveryDate(reqVO.getPromisedDeliveryDate())
-                .priority(reqVO.getPriority() != null ? reqVO.getPriority() : 5)
-                .status(STATUS_PENDING)
-                .riskStatus(RISK_NORMAL)
-                .diffStatus(DIFF_NONE)
-                .activeFlag(ACTIVE)
-                .scheduledQuantity(BigDecimal.ZERO)
-                .reportedQuantity(BigDecimal.ZERO)
+                .routeVersion(route.getCode())
+                .scheduleConfigVersion(route.getCode())
+                .sourceSnapshotJson(buildSourceSnapshot(workOrder))
+                .routeSnapshotJson(buildRouteSnapshot(route, routeProcesses))
+                .capacitySnapshotJson(JsonUtils.toJsonString(new LinkedHashMap<>()))
                 .remark(reqVO.getRemark())
                 .build();
     }
 
-    private String buildScheduleOrderCode(MesProWorkOrderDO workOrder) {
-        return "PC-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-" + workOrder.getId();
-    }
-
-    private List<MesProScheduleOrderProcessDO> buildProcesses(MesProScheduleOrderDO scheduleOrder,
-                                                              List<MesProRouteProcessDO> routeProcesses) {
-        List<Long> processIds = routeProcesses.stream()
-                .map(MesProRouteProcessDO::getProcessId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<Long, MesProProcessDO> processMap = processService.getProcessMap(processIds);
-        Map<Long, MesMdWorkstationDO> workstationByProcessId = workstationService.getWorkstationListByProcessIds(processIds)
-                .stream()
-                .collect(Collectors.toMap(MesMdWorkstationDO::getProcessId, workstation -> workstation, (first, ignored) -> first));
-
-        return routeProcesses.stream()
-                .map(routeProcess -> buildProcess(scheduleOrder, routeProcess, processMap.get(routeProcess.getProcessId()),
-                        workstationByProcessId.get(routeProcess.getProcessId())))
-                .toList();
-    }
-
-    private MesProScheduleOrderProcessDO buildProcess(MesProScheduleOrderDO scheduleOrder,
-                                                      MesProRouteProcessDO routeProcess,
-                                                      MesProProcessDO process,
-                                                      MesMdWorkstationDO workstation) {
+    private MesProScheduleOrderProcessDO buildProcessSnapshot(Long scheduleOrderId,
+                                                              MesProWorkOrderDO workOrder,
+                                                              MesProRouteProcessDO routeProcess) {
+        BigDecimal quantity = workOrder.getQuantity();
         return MesProScheduleOrderProcessDO.builder()
-                .scheduleOrderId(scheduleOrder.getId())
-                .sourceWorkOrderId(scheduleOrder.getSourceWorkOrderId())
-                .routeId(scheduleOrder.getRouteId())
+                .scheduleOrderId(scheduleOrderId)
                 .routeProcessId(routeProcess.getId())
                 .processId(routeProcess.getProcessId())
-                .processCode(process != null ? process.getCode() : null)
-                .processName(process != null ? process.getName() : null)
-                .workstationId(workstation != null ? workstation.getId() : null)
-                .workstationCode(workstation != null ? workstation.getCode() : null)
-                .workstationName(workstation != null ? workstation.getName() : null)
                 .sort(routeProcess.getSort())
-                .previousNextRelation(routeProcess.getLinkType() != null ? String.valueOf(routeProcess.getLinkType()) : null)
-                .schedulingEnabled(true)
-                .plannedQuantity(scheduleOrder.getPlannedQuantity())
+                .enabled(Boolean.TRUE)
+                .capacitySource(null)
+                .plannedQuantity(quantity)
                 .reportedQuantity(BigDecimal.ZERO)
-                .status(STATUS_PENDING)
-                .capacitySource(CAPACITY_SOURCE_UNCONFIGURED)
+                .remainingQuantity(quantity)
+                .bottleneckFlag(Boolean.FALSE)
+                .remark(routeProcess.getRemark())
                 .build();
+    }
+
+    private String nextCode() {
+        String prefix = "SCH-" + LocalDate.now().format(CODE_DATE_FORMATTER) + "-";
+        String maxCode = scheduleOrderMapper.selectMaxCodeByPrefix(prefix);
+        int nextSerial = 1;
+        if (maxCode != null) {
+            nextSerial = Integer.parseInt(maxCode.substring(prefix.length())) + 1;
+        }
+        return prefix + String.format("%04d", nextSerial);
+    }
+
+    private String buildSourceSnapshot(MesProWorkOrderDO workOrder) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("workOrderId", workOrder.getId());
+        payload.put("workOrderCode", workOrder.getCode());
+        payload.put("workOrderName", workOrder.getName());
+        payload.put("productId", workOrder.getProductId());
+        payload.put("quantity", workOrder.getQuantity());
+        payload.put("requestDate", workOrder.getRequestDate());
+        payload.put("status", workOrder.getStatus());
+        payload.put("temporaryFrozen", workOrder.getTemporaryFrozen());
+        return JsonUtils.toJsonString(payload);
+    }
+
+    private String buildRouteSnapshot(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("routeId", route.getId());
+        payload.put("routeCode", route.getCode());
+        payload.put("routeName", route.getName());
+        List<Map<String, Object>> processes = new ArrayList<>(routeProcesses.size());
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            Map<String, Object> process = new LinkedHashMap<>();
+            process.put("routeProcessId", routeProcess.getId());
+            process.put("processId", routeProcess.getProcessId());
+            process.put("sort", routeProcess.getSort());
+            processes.add(process);
+        }
+        payload.put("processes", processes);
+        return JsonUtils.toJsonString(payload);
     }
 
 }

@@ -24,6 +24,9 @@ import lombok.ToString;
 @AllArgsConstructor
 public class MesProFeedbackImportRecordDO extends BaseDO {
 
+    public static final String ATTRIBUTION_STATUS_PENDING = "PENDING";
+    public static final String ATTRIBUTION_STATUS_ATTRIBUTED = "ATTRIBUTED";
+
     @TableId
     private Long id;
 
@@ -37,7 +40,23 @@ public class MesProFeedbackImportRecordDO extends BaseDO {
 
     private Long feedbackId;
 
+    private String attributionStatus;
+
     private String taskCode;
+
+    private String workOrderCode;
+
+    private String itemCode;
+
+    private String processCode;
+
+    private String sourcePayloadJson;
+
+    private Long scheduleOrderId;
+
+    private Long scheduleOrderProcessId;
+
+    private Integer candidateCount;
 
     private String remark;
 }

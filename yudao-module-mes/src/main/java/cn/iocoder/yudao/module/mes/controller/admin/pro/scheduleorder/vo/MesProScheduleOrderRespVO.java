@@ -1,35 +1,75 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+
+import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_MONTH_DAY;
 
 @Schema(description = "管理后台 - MES 排产工单 Response VO")
 @Data
 public class MesProScheduleOrderRespVO {
 
+    @Schema(description = "编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1024")
     private Long id;
+
+    @Schema(description = "排产工单编码", example = "SCH-20260610-0001")
     private String code;
-    private Long sourceWorkOrderId;
-    private String sourceWorkOrderCode;
-    private String sourceOrderCode;
+
+    @Schema(description = "生产工单编号", example = "100")
+    private Long workOrderId;
+
+    @Schema(description = "ERP 工单编码", example = "881MO090880")
+    private String erpWorkOrderCode;
+
+    @Schema(description = "产品编号", example = "200")
     private Long productId;
+
+    @Schema(description = "产品编码", example = "YXN.037.011.1007")
     private String productCode;
+
+    @Schema(description = "产品名称", example = "球囊扩张导管")
     private String productName;
+
+    @Schema(description = "规格型号", example = "S020015-4")
     private String productSpecification;
-    private Long routeId;
-    private String routeCode;
-    private String routeName;
-    private BigDecimal plannedQuantity;
-    private LocalDateTime promisedDeliveryDate;
-    private Integer priority;
+
+    @Schema(description = "排产数量", example = "432.00")
+    private BigDecimal quantity;
+
+    @Schema(description = "承诺交期")
+    @JsonFormat(pattern = FORMAT_YEAR_MONTH_DAY)
+    private LocalDate promiseDate;
+
+    @Schema(description = "优先级排序", example = "10")
+    private Integer priorityNo;
+
+    @Schema(description = "状态", example = "0")
     private Integer status;
-    private Integer riskStatus;
+
+    @Schema(description = "差异状态", example = "0")
     private Integer diffStatus;
-    private BigDecimal scheduledQuantity;
-    private BigDecimal reportedQuantity;
+
+    @Schema(description = "风险状态", example = "0")
+    private Integer riskStatus;
+
+    @Schema(description = "工艺路线编号", example = "300")
+    private Long routeId;
+
+    @Schema(description = "工艺路线编码", example = "ROUTE-XLSX-00001")
+    private String routeCode;
+
+    @Schema(description = "工艺路线名称", example = "球囊扩张导管工艺路线")
+    private String routeName;
+
+    @Schema(description = "备注")
     private String remark;
+
+    @Schema(description = "创建时间")
+    private LocalDateTime createTime;
 
 }

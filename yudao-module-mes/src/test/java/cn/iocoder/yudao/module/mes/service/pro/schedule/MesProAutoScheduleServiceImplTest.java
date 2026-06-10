@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
@@ -16,11 +18,17 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
@@ -110,6 +118,14 @@ class MesProAutoScheduleServiceImplTest {
     private MesProTaskDependencyMapper taskDependencyMapper;
     @Mock
     private MesProScheduleIssueMapper scheduleIssueMapper;
+    @Mock
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Mock
+    private MesProFeedbackMapper feedbackMapper;
+    @Mock
+    private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
 
     private MesProWorkOrderDO workOrder;
     private MesProRouteProductDO routeProduct;
@@ -122,6 +138,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesCalPlanShiftDO shift;
     private MesProCapacityPlanDO capacityPlan;
     private MesWmMaterialStockDO stock;
+    private MesProScheduleOrderDO scheduleOrder;
+    private MesProScheduleOrderProcessDO scheduleOrderProcess;
 
     @BeforeEach
     void setUp() {
@@ -197,6 +215,18 @@ class MesProAutoScheduleServiceImplTest {
                 .quantity(new BigDecimal("10"))
                 .frozen(Boolean.FALSE)
                 .build();
+        scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(501L)
+                .workOrderId(1L)
+                .code("SCH-001")
+                .erpWorkOrderCode("WO-001")
+                .build();
+        scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(601L)
+                .scheduleOrderId(501L)
+                .processId(300L)
+                .sort(1)
+                .build();
 
         when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder));
         lenient().when(workOrderService.getWorkOrderMap(any())).thenReturn(Map.of(workOrder.getId(), workOrder));
@@ -215,6 +245,11 @@ class MesProAutoScheduleServiceImplTest {
         });
         lenient().when(processService.getProcessMap(any())).thenReturn(Map.of());
         lenient().when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
+        lenient().when(feedbackMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
+        lenient().when(batchRecordExecutionMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
+        lenient().when(scheduleOrderMapper.selectByIds(any())).thenReturn(Collections.emptyList());
+        lenient().when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenReturn(Collections.emptyList());
         lenient().when(taskMapper.selectListByWorkstationIds(any())).thenReturn(Collections.emptyList());
         lenient().when(capacityActualMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(holidayService.getHolidayByDay(any())).thenReturn(null);
@@ -558,6 +593,90 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldExposeProtectedFeedbackTask() {
+        MesProTaskDO feedbackTask = MesProTaskDO.builder()
+                .id(30L)
+                .code("PT-FEEDBACK-001")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 16, 0))
+                .status(0)
+                .build();
+        MesProFeedbackDO feedback = MesProFeedbackDO.builder()
+                .id(301L)
+                .taskId(30L)
+                .workOrderId(1L)
+                .status(1)
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(feedbackTask));
+        when(feedbackMapper.selectListByTaskIds(any())).thenReturn(List.of(feedback));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(1, preview.getProtectedTasks().size());
+        assertEquals(30L, preview.getProtectedTasks().get(0).getTaskId());
+        assertEquals("FEEDBACK", preview.getProtectedTasks().get(0).getProtectionReason());
+        assertEquals(1, preview.getSummary().getPreservedTaskCount());
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+    }
+
+    @Test
+    void replanApply_shouldPreserveEdhrExecutionTask() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        MesProTaskDO edhrTask = MesProTaskDO.builder()
+                .id(40L)
+                .code("PT-EDHR-001")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 16, 0))
+                .status(0)
+                .build();
+        storedTasks.add(edhrTask);
+        MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
+                .id(401L)
+                .workOrderId(1L)
+                .taskId(40L)
+                .routeProcessId(3L)
+                .status(1)
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(batchRecordExecutionMapper.selectListByTaskIds(any())).thenReturn(List.of(execution));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        var response = autoScheduleService.replanApply(reqVO);
+
+        assertTrue(response.getApplied());
+        assertEquals(0, response.getDeletedTaskIds().size());
+        assertEquals(1, response.getPreservedTaskIds().size());
+        assertEquals(40L, response.getPreservedTaskIds().get(0));
+        verify(taskMapper, never()).deleteById(eq(40L));
+    }
+
+    @Test
     void apply_shouldRejectWhenCalendarContextChangesAfterPreview() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
@@ -782,6 +901,75 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(1, preview.getSummary().getBlockingIssueCount());
         assertEquals(0, preview.getSummary().getGeneratedTaskCount());
         assertEquals("无设备且配置人数为0", preview.getIssues().get(0).getMessage());
+    }
+
+    @Test
+    void apply_shouldAcceptScheduleOrderIdsAndPersistTaskScheduleOrderRelation() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-003");
+        when(scheduleOrderMapper.selectByIds(any())).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(scheduleOrderProcess));
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(901L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+
+        MesProAutoSchedulePreviewReqVO previewReq = buildReq();
+        previewReq.setWorkOrderIds(null);
+        previewReq.setScheduleOrderIds(List.of(501L));
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(previewReq);
+        writeRequiredStringField(previewReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        var response = autoScheduleService.apply(previewReq);
+
+        assertTrue(response.getApplied());
+        assertEquals(1, response.getCreatedTaskIds().size());
+        ArgumentCaptor<MesProTaskScheduleExtDO> extCaptor = ArgumentCaptor.forClass(MesProTaskScheduleExtDO.class);
+        verify(taskScheduleExtMapper).insert(extCaptor.capture());
+        assertEquals(501L, extCaptor.getValue().getScheduleOrderId());
+        assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
+        assertEquals(List.of(1L), previewReq.getWorkOrderIds());
+    }
+
+    @Test
+    void replanApply_shouldDeriveScheduleOrderRelationFromWorkOrderScope() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-004");
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(scheduleOrderProcess));
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(920L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        autoScheduleService.replanApply(reqVO);
+
+        ArgumentCaptor<MesProTaskScheduleExtDO> extCaptor = ArgumentCaptor.forClass(MesProTaskScheduleExtDO.class);
+        verify(taskScheduleExtMapper).insert(extCaptor.capture());
+        assertEquals(501L, extCaptor.getValue().getScheduleOrderId());
+        assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
     }
 
     private MesProAutoSchedulePreviewReqVO buildReq() {

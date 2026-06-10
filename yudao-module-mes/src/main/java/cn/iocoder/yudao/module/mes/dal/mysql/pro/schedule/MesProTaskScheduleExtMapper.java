@@ -24,6 +24,14 @@ public interface MesProTaskScheduleExtMapper extends BaseMapperX<MesProTaskSched
         return selectOne(MesProTaskScheduleExtDO::getTaskId, taskId);
     }
 
+    default List<MesProTaskScheduleExtDO> selectListByScheduleOrderProcessIds(Collection<Long> scheduleOrderProcessIds) {
+        if (scheduleOrderProcessIds == null || scheduleOrderProcessIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProTaskScheduleExtDO>()
+                .in(MesProTaskScheduleExtDO::getScheduleOrderProcessId, scheduleOrderProcessIds));
+    }
+
     default void deleteByTaskIds(Collection<Long> taskIds) {
         if (taskIds == null || taskIds.isEmpty()) {
             return;

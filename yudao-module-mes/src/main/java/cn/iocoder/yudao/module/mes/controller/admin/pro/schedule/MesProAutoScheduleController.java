@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import jakarta.validation.ValidationException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -26,46 +27,58 @@ public class MesProAutoScheduleController {
     @Resource
     private MesProAutoScheduleService autoScheduleService;
 
+    private void validateScope(MesProAutoSchedulePreviewReqVO reqVO) {
+        boolean hasWorkOrders = reqVO.getWorkOrderIds() != null && !reqVO.getWorkOrderIds().isEmpty();
+        boolean hasScheduleOrders = reqVO.getScheduleOrderIds() != null && !reqVO.getScheduleOrderIds().isEmpty();
+        if (!hasWorkOrders && !hasScheduleOrders) {
+            throw new ValidationException("工单范围不能为空");
+        }
+    }
+
     @PostMapping("/preview")
     @Operation(summary = "生成自动排产预览")
-    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
     public CommonResult<MesProAutoSchedulePreviewRespVO> preview(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
+        validateScope(reqVO);
         return success(autoScheduleService.preview(reqVO));
     }
 
     @PostMapping("/apply")
     @Operation(summary = "发布当前自动排产")
-    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
     public CommonResult<MesProAutoScheduleApplyRespVO> apply(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
+        validateScope(reqVO);
         return success(autoScheduleService.apply(reqVO));
     }
 
     @PostMapping("/replan/preview")
     @Operation(summary = "生成当前范围重排预览")
-    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
     public CommonResult<MesProAutoScheduleReplanPreviewRespVO> replanPreview(
             @Valid @RequestBody MesProAutoScheduleReplanReqVO reqVO) {
+        validateScope(reqVO);
         return success(autoScheduleService.replanPreview(reqVO));
     }
 
     @PostMapping("/replan/apply")
     @Operation(summary = "执行当前范围重排")
-    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
     public CommonResult<MesProAutoScheduleApplyRespVO> replanApply(
             @Valid @RequestBody MesProAutoScheduleReplanReqVO reqVO) {
+        validateScope(reqVO);
         return success(autoScheduleService.replanApply(reqVO));
     }
 
     @GetMapping("/issues")
     @Operation(summary = "查询当前排产问题")
-    @PreAuthorize("@ss.hasPermission('mes:pro-task:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:query', 'mes:pro-schedule-order:query')")
     public CommonResult<List<MesProAutoScheduleIssueRespVO>> getIssues(@Valid MesProAutoScheduleIssueQueryReqVO reqVO) {
         return success(autoScheduleService.getIssues(reqVO));
     }
 
     @GetMapping("/dependencies")
     @Operation(summary = "查询当前甘特图依赖线")
-    @PreAuthorize("@ss.hasPermission('mes:pro-task:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:query', 'mes:pro-schedule-order:query')")
     public CommonResult<List<GanttLinkRespVO>> getDependencies(
             @Parameter(name = "workOrderIds", description = "工单编号列表")
             @RequestParam(value = "workOrderIds", required = false) List<Long> workOrderIds,

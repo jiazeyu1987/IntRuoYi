@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -13,8 +12,10 @@ import java.util.List;
 public class MesProAutoSchedulePreviewReqVO {
 
     @Schema(description = "工单编号列表", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotEmpty(message = "工单范围不能为空")
     private List<Long> workOrderIds;
+
+    @Schema(description = "排产工单编号列表")
+    private List<Long> scheduleOrderIds;
 
     @Schema(description = "排产起始时间", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "排产起始时间不能为空")

@@ -10,10 +10,12 @@ import java.util.List;
 public class MesKingdeeProductionOrderSyncRespVO {
 
     private Integer createdCount;
+    private Integer updatedCount;
 
     private Integer skippedCount;
 
     private List<Long> createdWorkOrderIds;
+    private List<Long> updatedWorkOrderIds;
 
     private List<String> skippedSourceKeys;
 

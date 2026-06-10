@@ -1,32 +1,328 @@
 {
-  "taskId": "20260609-scheduling-development-plan-edhr-impact",
+  "schema_version": 2,
+  "task_id": "20260609-scheduling-development-plan-edhr-impact",
+  "mode": "full",
   "status": "completed",
-  "currentPhase": "planning-complete",
-  "milestones": [
+  "current_phase": null,
+  "phase_statuses": [
     {
-      "id": "M1",
-      "name": "检查需求文档和系统设计基线",
+      "phase_id": "P1",
+      "title": "排产工单池核心",
+      "objective": "建立生产工单和排产工单边界。",
+      "owned_paths": [],
+      "dependencies": [],
+      "deliverables": [],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P1-AC1",
+          "text": "实现当前里程碑目标：建立生产工单和排产工单边界。",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProScheduleOrderServiceImplTest test",
+            "node tests/e2e/mes-pro-schedule-order-pool-static.spec.js",
+            "pnpm ts:check",
+            "MES_SCHEDULE_ORDER_E2E_BASE_URL=http://127.0.0.1:8087 node tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js"
+          ]
+        },
+        {
+          "ac_id": "P1-AC2",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "doc/tasks/20260609-scheduling-development-plan-edhr-impact/execution-log.md",
+            "doc/tasks/20260609-scheduling-development-plan-edhr-impact/test-report.md"
+          ]
+        }
+      ],
+      "evidence": [
+        "sql/mysql/20260610_mes_schedule_order_p1.sql",
+        "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/scheduleorder/MesProScheduleOrderController.java",
+        "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/scheduleorder/MesProScheduleOrderServiceImpl.java",
+        "yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/scheduleorder/MesProScheduleOrderServiceImplTest.java",
+        "yudao-ui-admin-vue3/src/views/mes/pro/scheduleorder/index.vue",
+        "yudao-ui-admin-vue3/tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js"
+      ],
+      "notes": [
+        "Mapped test topics require main-agent review."
+      ],
+      "last_reviewed_at": "2026-06-10T01:49:00+00:00",
       "status": "completed"
     },
     {
-      "id": "M2",
-      "name": "检查现有 MES 与 eDHR 系统能力",
+      "phase_id": "P2",
+      "title": "ERP 夜间同步和差异提示",
+      "objective": "ERP 负责生产工单，排产员负责排产工单。",
+      "owned_paths": [],
+      "dependencies": [
+        "P1"
+      ],
+      "deliverables": [],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P2-AC1",
+          "text": "实现当前里程碑目标：ERP 负责生产工单，排产员负责排产工单。",
+          "status": "completed",
+          "evidence": [
+            "MesKingdeeProductionOrderSyncServiceImpl updates existing work orders by ERP bill code and writes schedule diffs instead of overwriting schedule orders"
+          ]
+        },
+        {
+          "ac_id": "P2-AC2",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "doc/tasks/20260609-scheduling-development-plan-edhr-impact/execution-log.md",
+            "doc/tasks/20260609-scheduling-development-plan-edhr-impact/test-report.md"
+          ]
+        }
+      ],
+      "evidence": [
+        "mvn -pl yudao-module-mes -Dtest=MesKingdeeProductionOrderSyncServiceImplTest test",
+        "POST /admin-api/mes/pro/work-order/sync-kingdee on 127.0.0.1:48084 with tenant-id=122",
+        "mes_pro_schedule_order_diff.id=1 for schedule_order_id=6"
+      ],
+      "notes": [
+        "Mapped test topics require main-agent review."
+      ],
+      "last_reviewed_at": "2026-06-10T02:38:00+00:00",
       "status": "completed"
     },
     {
-      "id": "M3",
-      "name": "输出复用矩阵、冲突矩阵和开发计划",
+      "phase_id": "P3",
+      "title": "工艺路线用途配置分离",
+      "objective": "排产配置和批处理/eDHR 配置互不污染。",
+      "owned_paths": [],
+      "dependencies": [
+        "P2"
+      ],
+      "deliverables": [],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P3-AC1",
+          "text": "实现当前里程碑目标：排产配置和批处理/eDHR 配置互不污染。",
+          "status": "completed",
+          "evidence": [
+            "MesProRouteUseConfigServiceImpl reads and writes isolated SCHEDULE/BATCH use-config rows without mutating mes_pro_route_process"
+          ]
+        },
+        {
+          "ac_id": "P3-AC2",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProRouteUseConfigServiceImplTest test",
+            "pnpm ts:check",
+            "GET/POST /admin-api/mes/pro/route-use-config/* on routeId=922046 with tenant-id=122"
+          ]
+        }
+      ],
+      "evidence": [
+        "mvn -pl yudao-module-mes -Dtest=MesProRouteUseConfigServiceImplTest test",
+        "sql/mysql/20260610_mes_route_use_config_p3.sql applied to 127.0.0.2:23306/ruoyi-vue-pro",
+        "mes_pro_route_use_config.id=1 and mes_pro_route_use_process_config.id in (1,2) for route_id=922046",
+        "GET/POST /admin-api/mes/pro/route-use-config/* verified with tenant-id=122"
+      ],
+      "notes": [
+        "Mapped test topics require main-agent review."
+      ],
+      "last_reviewed_at": "2026-06-10T03:34:00+00:00",
       "status": "completed"
     },
     {
-      "id": "M4",
-      "name": "等待用户确认后拆分实现里程碑",
-      "status": "pending"
+      "phase_id": "P4",
+      "title": "当日资源快照和资源调整",
+      "objective": "排产员看得清今天为什么能多产或少产。",
+      "owned_paths": [],
+      "dependencies": [
+        "P3"
+      ],
+      "deliverables": [],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P4-AC1",
+          "text": "实现当前里程碑目标：排产员看得清今天为什么能多产或少产。",
+          "status": "completed",
+          "evidence": [
+            "MesProScheduleResourceAdjustmentServiceImpl persists date-scoped machine/worker overrides and MesProRouteProcessController applies them to today capacity"
+          ]
+        },
+        {
+          "ac_id": "P4-AC2",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProScheduleResourceAdjustmentServiceImplTest,MesProRouteUseConfigServiceImplTest,MesProRouteProcessControllerWorkstationViewTest test",
+            "POST/GET /admin-api/mes/pro/route-resource-adjustment/* on routeId=922046",
+            "GET /admin-api/mes/pro/route-process/list-by-route?routeId=922046&calendarDate=2026-06-10"
+          ]
+        }
+      ],
+      "evidence": [
+        "sql/mysql/20260610_mes_schedule_resource_adjustment_p4.sql applied to 127.0.0.2:23306/ruoyi-vue-pro",
+        "mes_pro_schedule_resource_adjustment rows id in (1,2,3) for route_id=922046",
+        "route-process/list-by-route real response showed ADJUSTED status and updated today capacities"
+      ],
+      "notes": [
+        "Mapped test topics require main-agent review."
+      ],
+      "last_reviewed_at": "2026-06-10T04:05:00+00:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P5",
+      "title": "排程引擎接入排产工单",
+      "objective": "排程使用排产工单，不直接使用生产工单。",
+      "owned_paths": [],
+      "dependencies": [
+        "P4"
+      ],
+      "deliverables": [],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P5-AC1",
+          "text": "实现当前里程碑目标：排程使用排产工单，不直接使用生产工单。",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest test",
+            "POST /admin-api/mes/pro/auto-schedule/preview/apply with scheduleOrderIds=[6]",
+            "POST /admin-api/mes/pro/auto-schedule/replan/preview/apply preserved FEEDBACK and EDHR tasks"
+          ]
+        },
+        {
+          "ac_id": "P5-AC2",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest test",
+            "POST /admin-api/mes/pro/auto-schedule/preview/apply with scheduleOrderIds=[6]",
+            "POST /admin-api/mes/pro/auto-schedule/replan/preview/apply preserved FEEDBACK and EDHR tasks"
+          ]
+        }
+      ],
+      "evidence": [
+        "mvn -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest test",
+        "POST /admin-api/mes/pro/auto-schedule/preview/apply with scheduleOrderIds=[6]",
+        "POST /admin-api/mes/pro/auto-schedule/replan/preview/apply preserved FEEDBACK and EDHR tasks"
+      ],
+      "notes": [
+        "Mapped test topics require main-agent review."
+      ],
+      "last_reviewed_at": "2026-06-10T05:38:08+00:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P6",
+      "title": "外部 MES 报工导入归属",
+      "objective": "班组长导入 Excel 后选择排产单和工序。",
+      "owned_paths": [],
+      "dependencies": [
+        "P5"
+      ],
+      "deliverables": [],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P6-AC1",
+          "text": "实现当前里程碑目标：班组长导入 Excel 后选择排产单和工序。",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest,ThirdPartyFeedbackImportServiceImplDbTest,MesProFeedbackImportRecordServiceImplTest test",
+            "Playwright /mes/pro/feedback pending attribution imported artifacts-p6-import-3.xlsx and attributed importRecordId=133",
+            "DB verification feedback_import_record.id=133 ATTRIBUTED and feedback.id=133 bound schedule_order_process_id=125"
+          ]
+        },
+        {
+          "ac_id": "P6-AC2",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest,ThirdPartyFeedbackImportServiceImplDbTest,MesProFeedbackImportRecordServiceImplTest test",
+            "Playwright /mes/pro/feedback pending attribution imported artifacts-p6-import-3.xlsx and attributed importRecordId=133",
+            "DB verification feedback_import_record.id=133 ATTRIBUTED and feedback.id=133 bound schedule_order_process_id=125"
+          ]
+        }
+      ],
+      "evidence": [
+        "mvn -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest,ThirdPartyFeedbackImportServiceImplDbTest,MesProFeedbackImportRecordServiceImplTest test",
+        "Playwright /mes/pro/feedback pending attribution imported artifacts-p6-import-3.xlsx and attributed importRecordId=133",
+        "DB verification feedback_import_record.id=133 ATTRIBUTED and feedback.id=133 bound schedule_order_process_id=125"
+      ],
+      "notes": [
+        "Mapped test topics require main-agent review."
+      ],
+      "last_reviewed_at": "2026-06-10T08:35:23+00:00",
+      "status": "completed"
+    },
+    {
+      "phase_id": "P7",
+      "title": "排产员工作台和看板解释",
+      "objective": "排产员按顺序操作，并能解释今天产能和卡点。",
+      "owned_paths": [],
+      "dependencies": [
+        "P6"
+      ],
+      "deliverables": [],
+      "evidence_expectation": "Execution evidence in execution-log.md plus independent tester evidence in test-report.md.",
+      "acceptance_criteria": [
+        {
+          "ac_id": "P7-AC1",
+          "text": "实现当前里程碑目标：排产员按顺序操作，并能解释今天产能和卡点。",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProSchedulerWorkbenchServiceImplTest,MesProAutoScheduleServiceImplTest,ThirdPartyFeedbackImportServiceImplDbTest,MesProFeedbackImportRecordServiceImplTest test",
+            "node tests/e2e/mes-pro-scheduler-workbench-static.spec.js",
+            "Playwright /mes/pro/scheduler-workbench rendered 9 steps, 6 metrics, 10 bottleneck rows; MES home shortcut visible"
+          ]
+        },
+        {
+          "ac_id": "P7-AC2",
+          "text": "已完成当前里程碑验证并记录执行与测试证据",
+          "status": "completed",
+          "evidence": [
+            "mvn -pl yudao-module-mes -Dtest=MesProSchedulerWorkbenchServiceImplTest,MesProAutoScheduleServiceImplTest,ThirdPartyFeedbackImportServiceImplDbTest,MesProFeedbackImportRecordServiceImplTest test",
+            "node tests/e2e/mes-pro-scheduler-workbench-static.spec.js",
+            "Playwright /mes/pro/scheduler-workbench rendered 9 steps, 6 metrics, 10 bottleneck rows; MES home shortcut visible"
+          ]
+        }
+      ],
+      "evidence": [
+        "mvn -pl yudao-module-mes -Dtest=MesProSchedulerWorkbenchServiceImplTest,MesProAutoScheduleServiceImplTest,ThirdPartyFeedbackImportServiceImplDbTest,MesProFeedbackImportRecordServiceImplTest test",
+        "node tests/e2e/mes-pro-scheduler-workbench-static.spec.js",
+        "Playwright /mes/pro/scheduler-workbench rendered 9 steps, 6 metrics, 10 bottleneck rows; MES home shortcut visible"
+      ],
+      "notes": [
+        "Mapped test topics require main-agent review."
+      ],
+      "last_reviewed_at": "2026-06-10T09:06:02+00:00",
+      "status": "completed"
     }
   ],
-  "blockers": [
-    "ERP 生产订单接口的最近一年查询字段和已完成/未完成状态字段需要确认",
-    "外部 MES Excel 样例字段需要确认，尤其是产品型号/规格、生产订单号、派工单号、工序、报工数量、班组长"
-  ],
-  "nextRecommendedTask": "实现 M1 排产工单池核心"
+  "planner_review_status": "approved",
+  "test_status": "passed",
+  "blocking_prereqs": [],
+  "iteration_counts": {
+    "planner_revisions": 0,
+    "executor_loops": 4,
+    "test_loops": 4
+  },
+  "created_at": null,
+  "updated_at": "2026-06-10T09:07:13+00:00",
+  "branch": null,
+  "baseline_revision": null,
+  "workspace_root": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro",
+  "tasks_root": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro\\doc\\tasks",
+  "task_dir": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro\\doc\\tasks\\20260609-scheduling-development-plan-edhr-impact",
+  "goal": null,
+  "artifacts": {
+    "prd": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro\\doc\\tasks\\20260609-scheduling-development-plan-edhr-impact\\prd.md",
+    "test_plan": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro\\doc\\tasks\\20260609-scheduling-development-plan-edhr-impact\\test-plan.md",
+    "task_state": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro\\doc\\tasks\\20260609-scheduling-development-plan-edhr-impact\\task-state.json",
+    "execution_log": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro\\doc\\tasks\\20260609-scheduling-development-plan-edhr-impact\\execution-log.md",
+    "test_report": "D:\\ProjectPackage\\Int\\IntRuoyi\\worktrees\\paichan_v2\\ruoyi-vue-pro\\doc\\tasks\\20260609-scheduling-development-plan-edhr-impact\\test-report.md"
+  }
 }

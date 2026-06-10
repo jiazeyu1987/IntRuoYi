@@ -1,0 +1,57 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+@Schema(description = "管理后台 - MES 排产员工作台汇总 Response VO")
+@Data
+public class MesProSchedulerWorkbenchSummaryRespVO {
+
+    @Schema(description = "统计日期")
+    private LocalDate date;
+
+    private Long pendingScheduleOrderCount;
+    private Long todayScheduledTaskCount;
+    private BigDecimal todayPlannedCapacity;
+    private Long todayFeedbackCount;
+    private BigDecimal todayFeedbackQuantity;
+    private Long repairingMachineryCount;
+    private Long resourceUnconfiguredCount;
+    private Long blockingIssueCount;
+    private Long materialShortageCount;
+
+    private List<Step> steps;
+    private List<Bottleneck> bottlenecks;
+
+    @Data
+    public static class Step {
+        private Integer sort;
+        private String name;
+        private String description;
+        private String primaryPath;
+        private String primaryMetricName;
+        private String primaryMetricValue;
+    }
+
+    @Data
+    public static class Bottleneck {
+        private Long scheduleOrderProcessId;
+        private String scheduleOrderCode;
+        private String workOrderCode;
+        private String processCode;
+        private String processName;
+        private String workstationName;
+        private String resourceType;
+        private BigDecimal todayCapacity;
+        private BigDecimal demandQuantity;
+        private BigDecimal scheduledQuantity;
+        private BigDecimal gapQuantity;
+        private String reason;
+        private String targetPath;
+    }
+
+}

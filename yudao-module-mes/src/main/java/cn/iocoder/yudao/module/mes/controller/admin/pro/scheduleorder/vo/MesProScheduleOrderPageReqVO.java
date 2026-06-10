@@ -5,8 +5,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+import org.springframework.format.annotation.DateTimeFormat;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
+
+import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_MONTH_DAY;
 
 @Schema(description = "管理后台 - MES 排产工单分页 Request VO")
 @Data
@@ -14,11 +17,26 @@ import java.time.LocalDateTime;
 @ToString(callSuper = true)
 public class MesProScheduleOrderPageReqVO extends PageParam {
 
+    @Schema(description = "排产工单编码", example = "SCH-20260610-0001")
     private String code;
-    private String sourceWorkOrderCode;
-    private String productCode;
+
+    @Schema(description = "ERP 工单编码", example = "881MO090880")
+    private String erpWorkOrderCode;
+
+    @Schema(description = "生产工单编号", example = "100")
+    private Long workOrderId;
+
+    @Schema(description = "产品编号", example = "200")
+    private Long productId;
+
+    @Schema(description = "状态", example = "0")
     private Integer status;
-    private Integer riskStatus;
-    private LocalDateTime[] promisedDeliveryDate;
+
+    @Schema(description = "差异状态", example = "0")
+    private Integer diffStatus;
+
+    @Schema(description = "承诺交期")
+    @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY)
+    private LocalDate[] promiseDate;
 
 }
