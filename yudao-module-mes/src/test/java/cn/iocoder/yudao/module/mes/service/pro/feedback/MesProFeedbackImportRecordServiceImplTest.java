@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportPayload;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -167,6 +168,23 @@ class MesProFeedbackImportRecordServiceImplTest {
         assertEquals(20L, candidates.get(0).getScheduleOrderProcessId());
         assertEquals(300L, candidates.get(0).getTaskId());
         assertTrue(Boolean.TRUE.equals(candidates.get(0).getExactWorkOrderMatch()));
+    }
+
+    @Test
+    void getAttributionCandidates_shouldHideFinishedScheduleOrder() {
+        scheduleOrder.setStatus(MesProScheduleOrderStatusEnum.FINISHED.getStatus());
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(processMapper.selectByCode("PROC-001")).thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(2000L).code("PROC-001").build());
+        when(scheduleOrderProcessMapper.selectListByProcessIds(List.of(2000L))).thenReturn(List.of(scheduleOrderProcess));
+        when(scheduleOrderMapper.selectListByIds(List.of(10L))).thenReturn(List.of(scheduleOrder));
+        when(workOrderMapper.selectListByIds(List.of(100L))).thenReturn(List.of(workOrder));
+        when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L))).thenReturn(List.of());
+        when(taskMapper.selectListByIds(List.of())).thenReturn(List.of());
+
+        var candidates = service.getAttributionCandidates(1L);
+
+        assertTrue(candidates.isEmpty());
     }
 
     @Test

@@ -48,11 +48,23 @@ public class MesProScheduleOrderProcessDO extends BaseDO {
      */
     private Long processId;
 
+    private String processCode;
+
+    private String processName;
+
     private Integer sort;
 
     private Boolean enabled;
 
     private String capacitySource;
+
+    private BigDecimal hourlyCapacityTotal;
+
+    private BigDecimal shiftHours;
+
+    private BigDecimal shiftCapacityTotal;
+
+    private String resourceSnapshotJson;
 
     private BigDecimal plannedQuantity;
 

@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportPayload;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -114,7 +115,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         List<MesProFeedbackImportCandidateRespVO> candidates = new ArrayList<>();
         for (MesProScheduleOrderProcessDO processDO : processList) {
             MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(processDO.getScheduleOrderId());
-            if (scheduleOrder == null) {
+            if (!isAttributable(scheduleOrder)) {
                 continue;
             }
             MesProWorkOrderDO workOrder = workOrderMap.get(scheduleOrder.getWorkOrderId());
@@ -160,6 +161,9 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         ThirdPartyFeedbackImportPayload payload = parsePayload(importRecord);
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectById(reqVO.getScheduleOrderId());
         if (scheduleOrder == null) {
+            throw exception(PRO_SCHEDULE_ORDER_NOT_EXISTS);
+        }
+        if (!isAttributable(scheduleOrder)) {
             throw exception(PRO_SCHEDULE_ORDER_NOT_EXISTS);
         }
         MesProScheduleOrderProcessDO scheduleOrderProcess = scheduleOrderProcessMapper.selectById(reqVO.getScheduleOrderProcessId());
@@ -297,6 +301,15 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             return false;
         }
         return StrUtil.isBlank(payload.getSpecification()) || StrUtil.equals(payload.getSpecification(), item.getSpecification());
+    }
+
+    private boolean isAttributable(MesProScheduleOrderDO scheduleOrder) {
+        if (scheduleOrder == null) {
+            return false;
+        }
+        Integer status = scheduleOrder.getStatus();
+        return !ObjUtil.equal(status, MesProScheduleOrderStatusEnum.CANCELED.getStatus())
+                && !ObjUtil.equal(status, MesProScheduleOrderStatusEnum.FINISHED.getStatus());
     }
 
     private MesProTaskDO resolveTargetTask(Long scheduleOrderProcessId) {

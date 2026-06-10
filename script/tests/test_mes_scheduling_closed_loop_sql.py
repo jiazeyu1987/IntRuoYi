@@ -12,6 +12,15 @@ SCRIPTS = {
         "mes_pro_schedule_order_diff",
         "work_order_id",
         "promise_date",
+        "resource_snapshot_json",
+        "shift_capacity_total",
+    ],
+    "20260610_mes_schedule_snapshot_p2.sql": [
+        "mes_pro_schedule_order_process",
+        "hourly_capacity_total",
+        "shift_hours",
+        "shift_capacity_total",
+        "resource_snapshot_json",
     ],
     "20260610_mes_route_use_config_p3.sql": [
         "mes_pro_route_use_config",
