@@ -26,4 +26,7 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS = new ErrorCode(1_040_509_019, "电子批记录目录下仍有已绑定到工艺路线工序的报表，不能全部删除");
     ErrorCode PRO_BATCH_RECORD_REPORT_NAME_EMPTY = new ErrorCode(1_040_509_020, "电子批记录报表名称不能为空");
     ErrorCode PRO_BATCH_RECORD_REPORT_NAME_TOO_LONG = new ErrorCode(1_040_509_021, "电子批记录报表名称长度不能超过 50 个字符");
+    ErrorCode PRO_BATCH_RECORD_REPORT_JSON_INVALID = new ErrorCode(1_040_509_022, "电子批记录报表 JSON 无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_ACTION_INVALID = new ErrorCode(1_040_509_023, "电子批记录签名动作无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_MISSING = new ErrorCode(1_040_509_024, "电子批记录签名单元格不存在：第 {} 行第 {} 列");
 }

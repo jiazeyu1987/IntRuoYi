@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRenameReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
@@ -153,5 +154,21 @@ class MesProBatchRecordReportControllerTest {
         Method pageMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getGeneratedReportPage",
                 BatchRecordReportPageReqVO.class);
         assertSame(BatchRecordReportPageReqVO.class, pageMethod.getParameters()[0].getType());
+    }
+
+    @Test
+    void contractMappings_exposeSignatureCellMarkerEndpoints() throws Exception {
+        Method getMarkers = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "getSignatureCellMarkers", String.class);
+        assertArrayEquals(new String[]{"/signature-cell-markers"}, getMarkers.getAnnotation(GetMapping.class).value());
+        assertEquals("reportId", getMarkers.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:query')",
+                getMarkers.getAnnotation(PreAuthorize.class).value());
+
+        Method saveMarkers = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "saveSignatureCellMarkers", BatchRecordReportSignatureCellMarkersReqVO.class);
+        assertArrayEquals(new String[]{"/signature-cell-markers"}, saveMarkers.getAnnotation(PutMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-batch-record-template:update')",
+                saveMarkers.getAnnotation(PreAuthorize.class).value());
     }
 }

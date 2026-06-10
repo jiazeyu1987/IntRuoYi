@@ -12,6 +12,8 @@ public interface MesProBatchRecordJimuReportGateway {
 
     String getReportJson(String reportId);
 
+    void updateReportJson(String reportId, String jsonStr);
+
     void renameReportName(String reportId, String reportName);
 
     void deleteReport(String reportId);

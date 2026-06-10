@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import org.springframework.web.multipart.MultipartFile;
 
 public interface MesProBatchRecordReportService {
@@ -18,6 +20,10 @@ public interface MesProBatchRecordReportService {
     String getDesignerPath(String reportId);
 
     String getEditPath(String reportId);
+
+    BatchRecordReportSignatureCellMarkersRespVO getSignatureCellMarkers(String reportId);
+
+    BatchRecordReportSignatureCellMarkersRespVO saveSignatureCellMarkers(BatchRecordReportSignatureCellMarkersReqVO reqVO);
 
     void renameGeneratedReport(String reportId, String reportName);
 

@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRenameReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
@@ -17,6 +19,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -82,6 +85,23 @@ public class MesProBatchRecordReportController {
         BatchRecordReportDesignerPathRespVO response = new BatchRecordReportDesignerPathRespVO();
         response.setPath(batchRecordReportService.getEditPath(reportId));
         return success(response);
+    }
+
+    @GetMapping("/signature-cell-markers")
+    @Operation(summary = "获取电子批记录报表签名单元格配置")
+    @Parameter(name = "reportId", description = "积木报表 ID", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:query')")
+    public CommonResult<BatchRecordReportSignatureCellMarkersRespVO> getSignatureCellMarkers(
+            @RequestParam("reportId") String reportId) {
+        return success(batchRecordReportService.getSignatureCellMarkers(reportId));
+    }
+
+    @PutMapping("/signature-cell-markers")
+    @Operation(summary = "保存电子批记录报表签名单元格配置")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:update')")
+    public CommonResult<BatchRecordReportSignatureCellMarkersRespVO> saveSignatureCellMarkers(
+            @Valid @RequestBody BatchRecordReportSignatureCellMarkersReqVO reqVO) {
+        return success(batchRecordReportService.saveSignatureCellMarkers(reqVO));
     }
 
     @PutMapping("/rename")
