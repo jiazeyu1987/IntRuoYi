@@ -66,6 +66,15 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "工艺路线名称", example = "球囊扩张导管工艺路线")
     private String routeName;
 
+    @Schema(description = "工艺路线快照版本", example = "ROUTE-ROUTE-A-20260610-0001")
+    private String routeVersion;
+
+    @Schema(description = "排产配置版本", example = "ROUTE-ROUTE-A-20260610-0001")
+    private String scheduleConfigVersion;
+
+    @Schema(description = "产能快照 JSON")
+    private String capacitySnapshotJson;
+
     @Schema(description = "备注")
     private String remark;
 
