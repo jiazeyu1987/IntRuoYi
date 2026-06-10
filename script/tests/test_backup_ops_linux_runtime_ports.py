@@ -188,6 +188,8 @@ class _DccBackupNowRunner:
         if "mysqlbinlog" in command:
             self._write_redirect(command, b"-- binlog segment\n")
             return ""
+        if "docker exec -i rehearsal-mysql mysql" in command:
+            return ""
         if "mysqldump" in command:
             self._write_redirect(command, b"not-a-real-dump")
             return ""
@@ -640,6 +642,46 @@ def test_linux_backup_now_exports_binlog_segment_manifest_before_replay_gate(tmp
     assert exported.read_text(encoding="utf-8") == "-- binlog segment\n"
     assert segment["segments"][0]["sha256"]
     assert "restore replay is not implemented" in exc_info.value.message
+
+
+def test_linux_rehearsal_replays_binlog_segment_and_records_evidence(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    backup_root = tmp_path / "backup" / "20260526-220000"
+    binlog_dir = backup_root / "mysql" / "binlog"
+    binlog_dir.mkdir(parents=True)
+    binlog_file = binlog_dir / "mysql-bin.000123.sql"
+    binlog_file.write_text("-- binlog segment\n", encoding="utf-8")
+    manifest_path = backup_root / "mysql" / "binlog-segment-manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": "mysql-binlog-segment-v1",
+                "status": "exported",
+                "mode": "binlog-incremental",
+                "replayStatus": "not-run",
+                "segments": [
+                    {
+                        "binlogFile": "mysql-bin.000123",
+                        "path": "mysql/binlog/mysql-bin.000123.sql",
+                        "startPosition": 4,
+                        "stopPosition": 456789,
+                        "sha256": module.sha256_file(binlog_file),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    runner = _DccBackupNowRunner()
+
+    result = module.replay_mysql_binlog_segments(backup_root, runner, "rehearsal-mysql", "not-a-real-password", "ruoyi-vue-pro")
+
+    assert result["status"] == "passed"
+    replayed = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert replayed["replayStatus"] == "passed"
+    assert replayed["segments"][0]["replayStatus"] == "passed"
+    assert replayed["segments"][0]["replayedAt"]
+    assert any("mysql-bin.000123.sql" in command and "docker exec -i rehearsal-mysql mysql" in command for command in runner.commands)
 
 
 def test_linux_restore_data_blocks_mysql_incremental_without_replay_evidence_before_actions(tmp_path: Path) -> None:
