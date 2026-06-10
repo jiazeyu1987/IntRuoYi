@@ -173,6 +173,14 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED = new ErrorCode(1_040_250_012, "Schedule calendar context changed; regenerate preview before apply");
     ErrorCode PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER = new ErrorCode(1_040_250_013, "冻结工单不允许参与自动排产");
 
+    // ========== MES 排产工单（1-040-255-000） ==========
+    ErrorCode PRO_SCHEDULE_ORDER_NOT_EXISTS = new ErrorCode(1_040_255_000, "排产工单不存在");
+    ErrorCode PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_EXISTS = new ErrorCode(1_040_255_001, "来源生产工单不存在");
+    ErrorCode PRO_SCHEDULE_ORDER_PROMISED_DELIVERY_REQUIRED = new ErrorCode(1_040_255_002, "承诺交期不能为空");
+    ErrorCode PRO_SCHEDULE_ORDER_DUPLICATE_WORK_ORDER = new ErrorCode(1_040_255_003, "同一生产工单已存在有效排产工单，不允许拆分");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_REQUIRED = new ErrorCode(1_040_255_004, "产品缺少工艺路线，无法生成排产工单");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED = new ErrorCode(1_040_255_005, "工艺路线缺少工序，无法生成排产工单");
+
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE = new ErrorCode(1_040_260_001, "排程日历日期格式无效");
