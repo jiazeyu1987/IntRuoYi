@@ -2710,6 +2710,108 @@ $manifest = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) |
     assert payload["lastIncrementTo"] == "20260609-030000"
 
 
+def test_dcc_chain_plan_restore_replays_baseline_incremental_states() -> None:
+    root = _backup_root()
+    validator_module = root / "scripts" / "modules" / "Core" / "DccBackupChainValidator.psm1"
+    hash_a = "sha256:" + "a" * 64
+    hash_b1 = "sha256:" + "b" * 64
+    hash_b2 = "sha256:" + "c" * 64
+    hash_preview = "sha256:" + "d" * 64
+    manifest = {
+        "schemaVersion": "dcc-backup-manifest-v1",
+        "backupId": "B5",
+        "targetEnvironment": "test",
+        "targetHost": "172.30.30.58",
+        "status": "success",
+        "chainStatus": "COMPLETE",
+        "backupMode": "incremental",
+        "baselineBackupId": "B1",
+        "baselineRestorePointId": "B1",
+        "previousBackupId": "B4",
+        "previousRestorePointId": "B4",
+        "restoreVerified": False,
+        "restoreRehearsal": {"status": "not-run"},
+        "fullBaseline": {"restorePointId": "B1", "checksum": hash_a},
+        "incrementalChain": [
+            {"from": "B1", "to": "B3", "checksum": hash_b1},
+            {"from": "B3", "to": "B4", "checksum": hash_b2},
+            {"from": "B4", "to": "B5", "checksum": hash_preview},
+        ],
+        "restorePoints": [
+            {"id": "B1", "databaseRestorePointId": "B1", "objectInventoryRestorePointId": "B1"},
+            {"id": "B3", "databaseRestorePointId": "B3", "objectInventoryRestorePointId": "B3"},
+            {"id": "B4", "databaseRestorePointId": "B4", "objectInventoryRestorePointId": "B4"},
+            {"id": "B5", "databaseRestorePointId": "B5", "objectInventoryRestorePointId": "B5"},
+        ],
+        "objectInventories": [
+            {"restorePointId": "B1", "objects": [{"fileKey": "DCC-A", "objectRole": "source", "state": "active", "contentHash": hash_a, "storedHash": hash_a, "present": True}]},
+            {"restorePointId": "B3", "objects": [
+                {"fileKey": "DCC-A", "objectRole": "source", "state": "active", "contentHash": hash_a, "storedHash": hash_a, "present": True},
+                {"fileKey": "DCC-B", "objectRole": "source", "state": "active", "contentHash": hash_b1, "storedHash": hash_b1, "present": True},
+                {"fileKey": "DCC-B", "objectRole": "preview", "state": "active", "contentHash": hash_preview, "storedHash": hash_preview, "present": True},
+            ]},
+            {"restorePointId": "B4", "objects": [
+                {"fileKey": "DCC-A", "objectRole": "source", "state": "active", "contentHash": hash_a, "storedHash": hash_a, "present": True},
+                {"fileKey": "DCC-B", "objectRole": "source", "state": "active", "contentHash": hash_b2, "storedHash": hash_b2, "present": True},
+                {"fileKey": "DCC-B", "objectRole": "preview", "state": "active", "contentHash": hash_preview, "storedHash": hash_preview, "present": True},
+            ]},
+            {"restorePointId": "B5", "objects": [
+                {"fileKey": "DCC-A", "objectRole": "source", "state": "active", "contentHash": hash_a, "storedHash": hash_a, "present": True},
+                {"fileKey": "DCC-B", "objectRole": "source", "state": "deleted", "contentHash": hash_b2, "storedHash": hash_b2, "present": False},
+                {"fileKey": "DCC-C", "objectRole": "source", "state": "voided", "contentHash": hash_preview, "storedHash": hash_preview, "present": True},
+            ]},
+        ],
+        "databaseRecords": [
+            {"restorePointId": "B1", "fileKey": "DCC-A", "state": "active", "versionNo": "V1.0", "permissionDigest": "perm-a"},
+            {"restorePointId": "B3", "fileKey": "DCC-B", "state": "active", "versionNo": "V1.0", "permissionDigest": "perm-b1"},
+            {"restorePointId": "B4", "fileKey": "DCC-B", "state": "active", "versionNo": "V2.0", "permissionDigest": "perm-b2", "permissionChanged": True},
+            {"restorePointId": "B5", "fileKey": "DCC-B", "state": "deleted", "versionNo": "V2.0", "permissionDigest": "perm-b2"},
+            {"restorePointId": "B5", "fileKey": "DCC-C", "state": "voided", "versionNo": "V1.0", "permissionDigest": "perm-c"},
+        ],
+        "dccEvents": [
+            {"restorePointId": "B4", "fileKey": "DCC-B", "eventType": "permission_change"},
+            {"restorePointId": "B5", "fileKey": "DCC-B", "eventType": "delete"},
+            {"restorePointId": "B5", "fileKey": "DCC-C", "eventType": "void"},
+        ],
+    }
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_root = Path(temp_dir)
+        manifest_path = temp_root / "dcc-backup-manifest.json"
+        output_path = temp_root / "plan.json"
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        script = f"""
+$ErrorActionPreference = 'Stop'
+Import-Module '{validator_module}' -Force -DisableNameChecking
+$null = Invoke-DccBackupChainValidation -Mode plan-restore -BackupManifestPath '{manifest_path}' -RestorePoint 'B4' -OutputPath '{output_path}'
+$payloadB4 = [System.IO.File]::ReadAllText('{output_path}', [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+$null = Invoke-DccBackupChainValidation -Mode plan-restore -BackupManifestPath '{manifest_path}' -RestorePoint 'B5' -OutputPath '{output_path}'
+$payloadB5 = [System.IO.File]::ReadAllText('{output_path}', [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+[pscustomobject]@{{
+    b4Status = $payloadB4.status
+    b4Segments = @($payloadB4.restorePlan.segments).Count
+    b4FileB = ($payloadB4.restorePlan.finalFiles | Where-Object {{ $_.fileKey -eq 'DCC-B' }})
+    b5Status = $payloadB5.status
+    b5Segments = @($payloadB5.restorePlan.segments).Count
+    b5FileB = ($payloadB5.restorePlan.finalFiles | Where-Object {{ $_.fileKey -eq 'DCC-B' }})
+    b5FileC = ($payloadB5.restorePlan.finalFiles | Where-Object {{ $_.fileKey -eq 'DCC-C' }})
+}} | ConvertTo-Json -Depth 12
+"""
+        completed = _run_powershell_script(script)
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        payload = json.loads(completed.stdout)
+
+    assert payload["b4Status"] == "passed"
+    assert payload["b4Segments"] == 2
+    assert payload["b4FileB"]["versionNo"] == "V2.0"
+    assert payload["b4FileB"]["permissionDigest"] == "perm-b2"
+    assert sorted(item["objectRole"] for item in payload["b4FileB"]["objects"]) == ["preview", "source"]
+    assert payload["b5Status"] == "passed"
+    assert payload["b5Segments"] == 3
+    assert payload["b5FileB"]["state"] == "deleted"
+    assert payload["b5FileB"]["objects"] == []
+    assert payload["b5FileC"]["state"] == "voided"
+
+
 def test_new_backup_ops_dcc_backup_manifest_queries_test_mysql_when_no_query_fixture() -> None:
     root = _backup_root()
     file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"

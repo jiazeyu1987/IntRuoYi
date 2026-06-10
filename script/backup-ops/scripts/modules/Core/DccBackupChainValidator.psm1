@@ -165,6 +165,91 @@ function Get-DccDatabaseRecordsAtRestorePoint {
     return @($records.ToArray())
 }
 
+function Get-DccReplayPointIds {
+    param(
+        $Manifest,
+        [Parameter(Mandatory = $true)][string]$RestorePointId,
+        [Parameter(Mandatory = $true)]$Errors
+    )
+
+    $fullBaseline = Get-DccProperty -Object $Manifest -Name 'fullBaseline'
+    $baselineRestorePointId = [string](Get-DccProperty -Object $fullBaseline -Name 'restorePointId')
+    $points = New-Object System.Collections.ArrayList
+    if ([string]::IsNullOrWhiteSpace($baselineRestorePointId)) {
+        Add-DccDiagnostic -Errors $Errors -Code 'full_baseline_missing' -Scope 'fullBaseline' `
+            -Message 'fullBaseline.restorePointId is required before replay planning.' `
+            -Impact 'The restore chain has no baseline to replay from.' `
+            -NextStep 'Create a full baseline manifest before planning chain restore.'
+        return @()
+    }
+    [void]$points.Add($baselineRestorePointId)
+    if ($RestorePointId -eq $baselineRestorePointId) {
+        return @($points.ToArray())
+    }
+
+    $current = $baselineRestorePointId
+    foreach ($segment in (ConvertTo-DccArray -Value (Get-DccProperty -Object $Manifest -Name 'incrementalChain'))) {
+        $from = [string](Get-DccProperty -Object $segment -Name 'from')
+        $to = [string](Get-DccProperty -Object $segment -Name 'to')
+        if ($from -ne $current) {
+            break
+        }
+        [void]$points.Add($to)
+        $current = $to
+        if ($to -eq $RestorePointId) {
+            return @($points.ToArray())
+        }
+    }
+    return @()
+}
+
+function New-DccFinalFilesFromReplay {
+    param(
+        $Manifest,
+        [Parameter(Mandatory = $true)][string[]]$ReplayPointIds,
+        $TargetInventory
+    )
+
+    $fileState = [ordered]@{}
+    foreach ($pointId in $ReplayPointIds) {
+        foreach ($record in (Get-DccDatabaseRecordsAtRestorePoint -Manifest $Manifest -RestorePointId $pointId)) {
+            $fileKey = [string](Get-DccProperty -Object $record -Name 'fileKey')
+            if ([string]::IsNullOrWhiteSpace($fileKey)) {
+                continue
+            }
+            $fileState[$fileKey] = $record
+        }
+    }
+
+    $objectsByFile = @{}
+    foreach ($object in (ConvertTo-DccArray -Value (Get-DccProperty -Object $TargetInventory -Name 'objects'))) {
+        $fileKey = [string](Get-DccProperty -Object $object -Name 'fileKey')
+        $objectState = [string](Get-DccProperty -Object $object -Name 'state')
+        if ([string]::IsNullOrWhiteSpace($fileKey) -or $objectState -ne 'active') {
+            continue
+        }
+        if (-not $objectsByFile.ContainsKey($fileKey)) {
+            $objectsByFile[$fileKey] = New-Object System.Collections.ArrayList
+        }
+        [void]$objectsByFile[$fileKey].Add($object)
+    }
+
+    $finalFiles = New-Object System.Collections.ArrayList
+    foreach ($fileKey in $fileState.Keys) {
+        $record = $fileState[$fileKey]
+        $objects = if ($objectsByFile.ContainsKey($fileKey)) { @($objectsByFile[$fileKey].ToArray()) } else { @() }
+        [void]$finalFiles.Add([pscustomobject]([ordered]@{
+                    fileKey = $fileKey
+                    state = [string](Get-DccProperty -Object $record -Name 'state')
+                    versionNo = [string](Get-DccProperty -Object $record -Name 'versionNo')
+                    permissionDigest = [string](Get-DccProperty -Object $record -Name 'permissionDigest')
+                    restorePointId = [string](Get-DccProperty -Object $record -Name 'restorePointId')
+                    objects = @($objects)
+                }))
+    }
+    return @($finalFiles.ToArray())
+}
+
 function New-DccRestoreReplayPlan {
     param(
         $Manifest,
@@ -183,12 +268,15 @@ function New-DccRestoreReplayPlan {
     }
     if ($RestorePointId -eq $baselineRestorePointId) {
         $targetInventory = Get-DccInventoryAtRestorePoint -Manifest $Manifest -RestorePointId $RestorePointId
+        $replayPointIds = @(Get-DccReplayPointIds -Manifest $Manifest -RestorePointId $RestorePointId -Errors $Errors)
         return [pscustomobject]([ordered]@{
             baselineRestorePointId = $baselineRestorePointId
             targetRestorePointId = $RestorePointId
+            replayPointIds = @($replayPointIds)
             segments = @()
             databaseRecords = @(Get-DccDatabaseRecordsAtRestorePoint -Manifest $Manifest -RestorePointId $RestorePointId)
             objectInventory = $targetInventory
+            finalFiles = @(New-DccFinalFilesFromReplay -Manifest $Manifest -ReplayPointIds $replayPointIds -TargetInventory $targetInventory)
         })
     }
 
@@ -214,9 +302,11 @@ function New-DccRestoreReplayPlan {
             return [pscustomobject]([ordered]@{
                 baselineRestorePointId = $baselineRestorePointId
                 targetRestorePointId = $RestorePointId
+                replayPointIds = @(Get-DccReplayPointIds -Manifest $Manifest -RestorePointId $RestorePointId -Errors $Errors)
                 segments = @($segments.ToArray())
                 databaseRecords = @(Get-DccDatabaseRecordsAtRestorePoint -Manifest $Manifest -RestorePointId $RestorePointId)
                 objectInventory = $targetInventory
+                finalFiles = @(New-DccFinalFilesFromReplay -Manifest $Manifest -ReplayPointIds @(Get-DccReplayPointIds -Manifest $Manifest -RestorePointId $RestorePointId -Errors $Errors) -TargetInventory $targetInventory)
             })
         }
     }
