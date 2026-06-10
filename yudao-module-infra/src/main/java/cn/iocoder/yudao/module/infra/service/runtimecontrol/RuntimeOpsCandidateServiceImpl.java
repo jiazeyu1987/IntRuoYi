@@ -234,11 +234,13 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         String backupId = backupPointDir.backupId();
         String manifestPath = manifestPath(backupPointDir);
         String checksumPath = backupRepository.childPath(backupPointDir, "manifest", "checksums.txt");
+        String dccBackupManifestPath = backupRepository.childPath(backupPointDir, "manifest", "dcc-backup-manifest.json");
         String rehearsalReportPath = backupRepository.childPath(backupPointDir, "manifest", "rehearsal-report.json");
         String snapshotPath = backupRepository.childPath(backupPointDir, "manifest", "现场快照.md");
         List<String> blockedReasons = new ArrayList<>();
         ManifestEvidence manifest = readManifest(backupId, manifestPath, blockedReasons);
         RecoverySet recoverySet = readRecoverySet(backupPointDir, manifest.node(), manifest.sha256(), blockedReasons);
+        DccRestoreSummary dccSummary = readDccRestoreSummary(dccBackupManifestPath, blockedReasons);
         String imageTag = resolveImageTag(backupPointDir, manifest.node(), recoverySet.programVersion(), blockedReasons);
         requireRegularFile(checksumPath, "缺少 checksum 清单", blockedReasons);
 
@@ -254,6 +256,9 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         candidate.setConfigurationComposePath(recoverySet.configurationComposePath());
         candidate.setRecoverySetManifestHash(recoverySet.manifestHash());
         candidate.setComponentSummary(recoverySet.componentSummary());
+        candidate.setDccBackupMode(dccSummary.backupMode());
+        candidate.setDccChainStatus(dccSummary.chainStatus());
+        candidate.setDccChangeSummary(dccSummary.changeSummary());
         candidate.setManifestPath(manifestPath);
         candidate.setChecksumPath(checksumPath);
         candidate.setRehearsalReportPath(rehearsalReportPath);
@@ -261,6 +266,43 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
         candidate.setBlockedReasons(blockedReasons);
         candidate.setStatus(blockedReasons.isEmpty() ? STATUS_AVAILABLE : STATUS_BLOCKED);
         return candidate;
+    }
+
+    private DccRestoreSummary readDccRestoreSummary(String dccBackupManifestPath, List<String> blockedReasons) {
+        if (!backupRepository.isRegularFile(dccBackupManifestPath)) {
+            blockedReasons.add("缺少 DCC backup manifest");
+            return DccRestoreSummary.empty();
+        }
+        try {
+            JsonNode dccManifest = objectMapper.readTree(backupRepository.readText(dccBackupManifestPath));
+            String schemaVersion = text(dccManifest, "schemaVersion");
+            if (!"dcc-backup-manifest-v1".equals(schemaVersion)) {
+                blockedReasons.add("DCC backup manifest schemaVersion 不支持：" + schemaVersion);
+            }
+            String backupMode = text(dccManifest, "backupMode");
+            String chainStatus = text(dccManifest, "chainStatus");
+            if (StrUtil.isBlank(backupMode)) {
+                blockedReasons.add("DCC backup manifest 缺少 backupMode");
+            }
+            if (!"COMPLETE".equals(chainStatus)) {
+                blockedReasons.add("DCC backup manifest chainStatus 不是 COMPLETE");
+            }
+            Map<String, String> changeSummary = new LinkedHashMap<>();
+            JsonNode summary = dccManifest.get("changeSummary");
+            if (summary != null && summary.isObject()) {
+                summary.fields().forEachRemaining(entry -> changeSummary.put(entry.getKey(), entry.getValue().asText()));
+            }
+            if (changeSummary.isEmpty()) {
+                blockedReasons.add("DCC backup manifest 缺少 changeSummary");
+            }
+            return new DccRestoreSummary(backupMode, chainStatus, changeSummary);
+        } catch (ServiceException ex) {
+            blockedReasons.add("DCC backup manifest 读取失败：" + ex.getMessage());
+            return DccRestoreSummary.empty();
+        } catch (IOException ex) {
+            blockedReasons.add("DCC backup manifest 解析失败：" + ex.getMessage());
+            return DccRestoreSummary.empty();
+        }
     }
 
     private ManifestEvidence readManifest(String backupId, String manifestPath, List<String> blockedReasons) {
@@ -467,6 +509,12 @@ public class RuntimeOpsCandidateServiceImpl implements RuntimeOpsCandidateServic
                                Map<String, String> componentSummary) {
         private static RecoverySet empty(String manifestHash) {
             return new RecoverySet("", "", "", "", "", "", manifestHash, Map.of());
+        }
+    }
+
+    private record DccRestoreSummary(String backupMode, String chainStatus, Map<String, String> changeSummary) {
+        private static DccRestoreSummary empty() {
+            return new DccRestoreSummary("", "", Map.of());
         }
     }
 

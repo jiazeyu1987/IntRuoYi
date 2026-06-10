@@ -161,6 +161,10 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         assertFalse(candidate.getRecoverySetManifestHash().isBlank());
         assertEquals("mysql/ruoyi-vue-pro.sql.gz", candidate.getComponentSummary().get("mysql"));
         assertEquals("objects/manifest-object-inventory.json", candidate.getComponentSummary().get("minio"));
+        assertEquals("incremental", candidate.getDccBackupMode());
+        assertEquals("COMPLETE", candidate.getDccChainStatus());
+        assertEquals("1", candidate.getDccChangeSummary().get("addedRecords"));
+        assertEquals("2", candidate.getDccChangeSummary().get("reusedObjects"));
     }
 
     @Test
@@ -250,6 +254,8 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         if (manifest) {
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                     recoverySetManifest(backupId, "20260526_010203", sha256(checksumsText)));
+            java.nio.file.Files.writeString(root.resolve("manifest").resolve("dcc-backup-manifest.json"),
+                    dccBackupManifest(backupId));
         }
         if (checksum) {
             java.nio.file.Files.writeString(root.resolve("manifest").resolve("checksums.txt"), checksumsText);
@@ -282,6 +288,8 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         String checksumsText = "sha256  deploy/runtime.env\n";
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("manifest.json"),
                 recoverySetManifest(backupId, manifestImageTag, sha256(checksumsText)));
+        java.nio.file.Files.writeString(root.resolve("manifest").resolve("dcc-backup-manifest.json"),
+                dccBackupManifest(backupId));
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("checksums.txt"), checksumsText);
         java.nio.file.Files.writeString(root.resolve("manifest").resolve("rehearsal-report.json"),
                 "{\"status\":\"PASSED\"}");
@@ -399,6 +407,12 @@ class RuntimeRestoreCandidateServiceImplTest extends BaseMockitoUnitTest {
         return """
                 {"schemaVersion":"v2","backupId":"%s","targetEnvironment":"test","targetHost":"172.30.30.58","status":"success","deploy":{"imageTag":"%s"},"recoverySet":{"id":"%s","status":"COMPLETE","program":{"imageTag":"%s"},"mysql":{"dumpPath":"mysql/ruoyi-vue-pro.sql.gz"},"minio":{"bucket":"yudao","snapshotPath":"objects/manifest-object-inventory.json"},"businessFiles":{"snapshotPath":"objects/manifest-object-inventory.json"},"redis":{"policy":"CLEAR_AND_REBUILD"},"configuration":{"manifestPath":"deploy/runtime.env","composePath":"deploy/docker-compose.yml"},"checksums":{"path":"manifest/checksums.txt","sha256":"%s"}}}
                 """.formatted(backupId, imageTag, backupId, imageTag, checksumsHash);
+    }
+
+    private String dccBackupManifest(String backupId) {
+        return """
+                {"schemaVersion":"dcc-backup-manifest-v1","backupId":"%s","targetEnvironment":"test","backupMode":"incremental","chainStatus":"COMPLETE","changeSummary":{"addedRecords":1,"changedRecords":0,"deletedRecords":0,"invalidatedRecords":0,"addedObjects":1,"changedObjects":0,"reusedObjects":2,"tombstoneObjects":0}}
+                """.formatted(backupId);
     }
 
     private String recoverySetManifestWithoutTargetProof(String backupId, String imageTag, String checksumsHash) {

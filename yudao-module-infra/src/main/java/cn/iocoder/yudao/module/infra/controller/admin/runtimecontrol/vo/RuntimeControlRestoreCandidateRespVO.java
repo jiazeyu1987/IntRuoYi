@@ -43,6 +43,15 @@ public class RuntimeControlRestoreCandidateRespVO {
     @Schema(description = "恢复集组件摘要")
     private Map<String, String> componentSummary;
 
+    @Schema(description = "DCC 备份模式：baseline/incremental")
+    private String dccBackupMode;
+
+    @Schema(description = "DCC 增量链状态")
+    private String dccChainStatus;
+
+    @Schema(description = "DCC 当前段增删改复用统计")
+    private Map<String, String> dccChangeSummary;
+
     @Schema(description = "manifest 路径")
     private String manifestPath;
 
