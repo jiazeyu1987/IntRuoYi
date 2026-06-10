@@ -37,6 +37,18 @@ public class MesProScheduleOrderProcessRespVO {
     @Schema(description = "产能来源", example = "MACHINE")
     private String capacitySource;
 
+    @Schema(description = "快照小时总产能", example = "42.00")
+    private BigDecimal hourlyCapacityTotal;
+
+    @Schema(description = "快照班次小时数", example = "10.5")
+    private BigDecimal shiftHours;
+
+    @Schema(description = "快照班次总产能", example = "441.00")
+    private BigDecimal shiftCapacityTotal;
+
+    @Schema(description = "工序资源快照 JSON")
+    private String resourceSnapshotJson;
+
     @Schema(description = "计划数量", example = "432.00")
     private BigDecimal plannedQuantity;
 

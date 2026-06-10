@@ -42,6 +42,10 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
             + "WHERE deleted = b'0' AND code LIKE CONCAT(#{prefix}, '%')")
     String selectMaxCodeByPrefix(String prefix);
 
+    @Select("SELECT MAX(route_version) FROM mes_pro_schedule_order "
+            + "WHERE deleted = b'0' AND route_version LIKE CONCAT(#{prefix}, '%')")
+    String selectMaxRouteVersionByPrefix(String prefix);
+
     default List<MesProScheduleOrderDO> selectListByIds(Collection<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return Collections.emptyList();
