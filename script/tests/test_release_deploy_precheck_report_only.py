@@ -135,6 +135,7 @@ def _refresh_manifest_hashes(package: Path) -> None:
                 digest = _sha256_prefixed(artifact_path)
                 artifact["sha256"] = digest
                 artifact["digest"] = digest
+                artifact["artifactHash"] = digest
                 artifact["size"] = artifact_path.stat().st_size
 
     database = manifest.get("database", {})

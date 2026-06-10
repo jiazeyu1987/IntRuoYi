@@ -491,6 +491,70 @@ def test_release_package_manifest_controls_component_scope_without_fallback() ->
     assert "$publishWebsite = $Component -in @('full', 'website')" in text
 
 
+def test_frontend_only_manifest_does_not_require_database_sql_package() -> None:
+    text = read_publish_script()
+    manifest_body = _extract_powershell_function(text, "Write-ReleaseManifestV1")
+
+    assert "if ($publishBackend) {" in manifest_body
+    assert "$requiredSqlEntries = New-ReleaseRequiredSqlManifestEntries" in manifest_body
+    assert "$schemaDigest = Get-ReleaseSchemaDigest -RequiredSqlEntries $requiredSqlEntries" in manifest_body
+    assert "$schemaVersion = 'schema-digest-' + $schemaDigest.Substring('sha256:'.Length, 16)" in manifest_body
+    assert "$schemaDigest = ConvertTo-ReleaseStringSha256Digest -Value 'schema:not-included'" in manifest_body
+    assert "$schemaVersion = 'not-included'" in manifest_body
+    assert "requiresDatabaseMigrationPrecheck = [bool]$publishBackend" in manifest_body
+    assert "requiresRequiredDataPrecheck = [bool]$publishBackend" in manifest_body
+
+
+def test_publish_script_resolves_paired_frontend_worktree_before_failing() -> None:
+    text = read_publish_script()
+    path_resolution_block = text[text.index("$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path") : text.index("$defaultWebsiteRepo = 'D:\\ProjectPackage\\Website'")]
+
+    assert "$frontendDir = Join-Path $workspaceRoot 'yudao-ui-admin-vue3'" in path_resolution_block
+    assert "if (-not (Test-Path -LiteralPath $frontendDir)) {" in path_resolution_block
+    assert "$worktreePortMapPath = Join-Path $scriptDir 'worktree-port-map.ps1'" in path_resolution_block
+    assert ". $worktreePortMapPath" in path_resolution_block
+    assert "Get-IntRuoyiWorktreePortContext -CurrentBackendRepoRoot $backendRepo" in path_resolution_block
+    assert "$frontendDir = $worktreePortContext.FrontendPath" in path_resolution_block
+
+
+def test_release_artifact_component_name_uses_explicit_branching_for_image_tar() -> None:
+    text = read_publish_script()
+    component_block = _extract_function_body(text, "Resolve-ReleaseArtifactComponentName", "New-ReleaseArtifactManifestEntries")
+
+    assert "if ($RelativePath.StartsWith('intruoyi-images_')) {" in component_block
+    assert "if ($publishBackend) {" in component_block
+    assert "return 'backend'" in component_block
+    assert "return 'admin-frontend'" in component_block
+    assert "return if ($publishBackend)" not in component_block
+
+
+def test_linux_target_runtime_env_files_are_written_with_lf_helper() -> None:
+    text = read_publish_script()
+
+    assert "function Write-Utf8LfNoBomFile" in text
+    assert '$normalized = ($Content -replace "`r`n", "`n" -replace "`r", "`n")' in text
+    assert "Write-Utf8LfNoBomFile -Path (Join-Path $runtimeEnvDir $targetRuntimeEnvFileName) -Content $content" in text
+    assert "Write-Utf8LfNoBomFile -Path $remoteEnvLocal -Content $remoteEnvContent" in text
+
+
+def test_release_images_use_worktree_staging_build_context() -> None:
+    text = read_publish_script()
+
+    assert "function New-ReleaseDockerBuildContext" in text
+    assert "$dockerBuildContextRoot = Join-Path $releaseDir 'docker-build-context'" in text
+    assert "if ($publishBackend -or $publishFrontend) {" in text
+    assert "Preparing Docker build context from current worktree artifacts" in text
+    assert "-FrontendRepoRoot $frontendDir" in text
+    assert "-BackendRepoRoot $backendRepo" in text
+    assert "Copy-Item -LiteralPath $BackendJarPath" in text
+    assert "Copy-Item -LiteralPath $frontendDistSource -Destination $frontendRepoTarget -Recurse -Force" in text
+    assert "'-f', $backendDockerfile," in text
+    assert "'-f', $frontendDockerfile," in text
+    assert "$dockerBuildContextRoot" in text
+    assert "'-f', $backendDockerfile,\n    $workspaceRoot" not in text
+    assert "'-f', $frontendDockerfile,\n    $workspaceRoot" not in text
+
+
 def test_deploy_release_reads_remote_minio_credentials_for_showroom_file_rebind() -> None:
     text = read_publish_script()
     credential_block = text[text.index("$remoteMinioAccessKey = ''") : text.index("Info 'Checking local Docker daemon'")]
@@ -635,7 +699,8 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
     assert "Applying required database SQL scripts" in text
     assert "test -f '$remoteSqlPath' && echo REQUIRED_SQL_EXISTS" in text
     assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro" in text
-    assert "rm -rf '$remoteRequiredSqlDir'" in text
+    assert "$cleanupTargets += $remoteRequiredSqlDir" in text
+    assert 'Invoke-SshCommand "rm -rf $cleanupArgs && mkdir -p $mkdirArgs"' in text
 
     import_idx = text.index("Replacing remote MySQL database")
     required_sql_idx = text.rindex("Invoke-RequiredDatabaseSqlScripts")
@@ -750,10 +815,10 @@ def test_publish_without_onlyoffice_skips_onlyoffice_deploy_operations() -> None
     assert "if ($IncludeOnlyOffice) { $runtimeServices += 'onlyoffice' }" in text
     assert "if ($publishBackend) { $runtimeServices += 'backend' }" in text
     assert "if ($runtimeServices.Count -gt 0)" in text
-    assert "docker compose up -d $runtimeServicesArg" in text
+    assert "docker compose up -d $runtimeServiceDependencyFlag$runtimeServicesArg" in text
     assert "Assert-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" in text
     assert "if ($publishBackend -and $IncludeOnlyOffice) {" in text
-    assert "Test-RemoteComposeService -Services $remoteComposeServices -ServiceName 'onlyoffice'" in text
+    assert 'Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"' in text
 
 
 def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
@@ -775,6 +840,25 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "website.nginx.conf" in text
     assert "$runtimeServices += 'frontend'" in text
     assert "docker compose up -d --force-recreate website" in text
+
+
+def test_publish_script_writes_manifest_v1_release_contract() -> None:
+    text = read_publish_script()
+
+    assert "function Write-ReleaseManifestV1" in text
+    assert "function Write-ReleaseResourceReferenceManifest" in text
+    assert "function New-ReleaseRequiredSqlManifestEntries" in text
+    assert "function New-ReleaseBuildModuleManifestEntries" in text
+    assert "schemaVersion = $schemaVersion" in text
+    assert "schemaDigest = $schemaDigest" in text
+    assert "migrationPlan = $migrationPlan" in text
+    assert "requiredSql = $requiredSqlEntries" in text
+    assert "buildModules = $buildModules" in text
+    assert "compatibilityMatrix = @(" in text
+    assert "operationEvidencePolicy = [ordered]@{" in text
+    assert "resourceReferenceManifest = 'resources/resource-reference-manifest.json'" in text
+    assert "Join-Path $releaseDir 'manifest.json'" in text
+    assert "Write-ReleaseManifestV1 -PackageTag $PackageTag -LegacyArtifacts $files" in text
 
 
 def test_frontend_nginx_allows_large_showroom_product_import_requests() -> None:

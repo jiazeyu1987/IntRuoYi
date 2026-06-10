@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+from typing import List, Optional, Set, Tuple
 
 
 SUPPORTED_MODES = {"backup-now", "backup-scheduled", "restore-data", "rollback-app", "rehearsal"}
@@ -43,6 +44,17 @@ def ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
+def require_executable(path: str, code: str, message: str) -> str:
+    executable = Path(path)
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise BackupOpsError(code, "blocked", message)
+    return str(executable)
+
+
+CP_PATH = "/bin/cp"
+
+
+
 def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -56,6 +68,83 @@ def get_required(obj: dict, path: list, field_name: str) -> str:
     if current is None or (isinstance(current, str) and not current.strip()):
         raise BackupOpsError("INTBK-1003", "blocked", f"Required configuration is missing: {field_name}")
     return current
+
+
+def get_optional_string(obj: dict, path: list, default: str = "") -> str:
+    current = obj
+    for segment in path:
+        if not isinstance(current, dict) or segment not in current:
+            return default
+        current = current[segment]
+    if current is None:
+        return default
+    text = str(current).strip()
+    return text or default
+
+
+def is_truthy_config(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def resolve_mysql_backup_mode(config: dict) -> str:
+    explicit_mode = get_optional_string(config, ["backup", "mysqlBackupMode"])
+    if explicit_mode:
+        return explicit_mode.lower()
+    mysql_incremental = config.get("backup", {}).get("mysqlIncremental", {})
+    if isinstance(mysql_incremental, dict) and is_truthy_config(mysql_incremental.get("enabled")):
+        return get_optional_string(config, ["backup", "mysqlIncremental", "strategy"], "incremental").lower()
+    return "full-dump-baseline"
+
+
+def assert_mysql_backup_mode_supported(config: dict) -> str:
+    mode = resolve_mysql_backup_mode(config)
+    if mode not in {"full-dump-baseline", "full-dump", "logical-full-dump"}:
+        raise BackupOpsError(
+            "INTBK-6001",
+            "blocked",
+            "MySQL incremental backup requested: "
+            f"mysqlBackupMode={mode}. Current backup flow only supports a full-dump baseline and records "
+            "binlog/xtrabackup as requires-prerequisite. No silent full dump fallback is allowed for an "
+            "incremental MySQL backup request.",
+        )
+    return mode
+
+
+def build_backup_strategy(mysql_backup_mode: str) -> dict:
+    return {
+        "mode": "incremental-manifest",
+        "mysqlBackupMode": mysql_backup_mode,
+        "mysqlBaseline": "full-dump",
+        "mysqlIncrementalPlan": {
+            "binlog": {
+                "status": "requires-prerequisite",
+                "required": [
+                    "log_bin=ON",
+                    "ROW binlog_format",
+                    "REPLICATION CLIENT or equivalent binlog read permission",
+                    "mysqlbinlog available",
+                ],
+                "failFastRule": (
+                    "Do not claim binlog incremental backup until every prerequisite is proven on the target environment."
+                ),
+            },
+            "xtrabackup": {
+                "status": "requires-prerequisite",
+                "required": [
+                    "Percona XtraBackup installed",
+                    "physical backup volume path available",
+                    "backup user has required privileges",
+                    "restore rehearsal storage sized for physical backup",
+                ],
+                "failFastRule": "Do not claim physical incremental backup until dependency and privilege checks pass.",
+            },
+            "noFallbackRule": "No silent full dump fallback is allowed for an incremental MySQL backup request.",
+        },
+    }
 
 
 def read_env_lines(env_path: Path) -> list:
@@ -105,6 +194,169 @@ def assert_restore_recovery_set_scope(recovery_set: dict, current_image_tag: str
         raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.configuration.manifestPath is missing.")
     if not str(configuration.get("composePath", "")).strip():
         raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.configuration.composePath is missing.")
+
+
+def assert_restore_manifest_rehearsed(manifest: dict) -> None:
+    validation = manifest.get("validation")
+    if not isinstance(validation, dict):
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "backupManifest validation.rehearsalStatus must be PASSED and lastRehearsedAt must be present before restore-data.",
+        )
+    rehearsal_status = str(validation.get("rehearsalStatus", "")).strip()
+    last_rehearsed_at = str(validation.get("lastRehearsedAt", "") or "").strip()
+    if rehearsal_status not in {"PASSED", "passed", "pass"} or not last_rehearsed_at:
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "backupManifest validation.rehearsalStatus must be PASSED and lastRehearsedAt must be present before restore-data.",
+        )
+
+
+def assert_restore_manifest_backup_strategy(manifest: dict) -> None:
+    backup_strategy = manifest.get("backupStrategy")
+    if not isinstance(backup_strategy, dict):
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest backupStrategy is missing.")
+    if not str(backup_strategy.get("mode", "")).strip():
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest backupStrategy.mode is missing.")
+    if not str(backup_strategy.get("mysqlBackupMode", "")).strip():
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest backupStrategy.mysqlBackupMode is missing.")
+
+
+def as_manifest_list(value: object) -> list:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    return [value]
+
+
+def dcc_event_exists(manifest: dict, restore_point_id: str, file_key: str, event_type: str) -> bool:
+    for event in as_manifest_list(manifest.get("dccEvents")):
+        if not isinstance(event, dict):
+            continue
+        if (
+            str(event.get("restorePointId", "")) == restore_point_id
+            and str(event.get("fileKey", "")) == file_key
+            and str(event.get("eventType", "")) == event_type
+        ):
+            return True
+    return False
+
+
+def validate_dcc_backup_manifest_contract(manifest: dict) -> List[str]:
+    errors: List[str] = []
+    if manifest.get("targetEnvironment") != "test":
+        errors.append("target_environment_invalid")
+
+    if manifest.get("restoreVerified") is True:
+        rehearsal = manifest.get("restoreRehearsal")
+        if not isinstance(rehearsal, dict) or str(rehearsal.get("status", "")) != "passed":
+            errors.append("restore_rehearsal_missing")
+
+    full_baseline = manifest.get("fullBaseline")
+    expected_from = ""
+    if isinstance(full_baseline, dict):
+        expected_from = str(full_baseline.get("restorePointId", "") or "")
+    if not expected_from.strip():
+        errors.append("full_baseline_missing")
+        return errors
+
+    seen_targets: Set[str] = set()
+    for segment in as_manifest_list(manifest.get("incrementalChain")):
+        if not isinstance(segment, dict):
+            errors.append("incremental_chain_broken")
+            return errors
+        from_point = str(segment.get("from", "") or "")
+        to_point = str(segment.get("to", "") or "")
+        checksum = str(segment.get("checksum", "") or "")
+        if from_point != expected_from or not to_point.strip() or not checksum.strip() or to_point in seen_targets:
+            errors.append("incremental_chain_broken")
+            return errors
+        seen_targets.add(to_point)
+        expected_from = to_point
+
+    inventory_by_restore_point = {}
+    for inventory in as_manifest_list(manifest.get("objectInventories")):
+        if isinstance(inventory, dict):
+            restore_point_id = str(inventory.get("restorePointId", "") or "")
+            if restore_point_id:
+                inventory_by_restore_point[restore_point_id] = inventory
+
+    for restore_point in as_manifest_list(manifest.get("restorePoints")):
+        if not isinstance(restore_point, dict):
+            continue
+        restore_point_id = str(restore_point.get("id", "") or "")
+        if not restore_point_id:
+            continue
+        if (
+            str(restore_point.get("databaseRestorePointId", "") or "") != restore_point_id
+            or str(restore_point.get("objectInventoryRestorePointId", "") or "") != restore_point_id
+        ):
+            errors.append("restore_point_inconsistent")
+        if restore_point_id not in inventory_by_restore_point:
+            errors.append("object_inventory_missing")
+
+    for inventory in as_manifest_list(manifest.get("objectInventories")):
+        if not isinstance(inventory, dict):
+            continue
+        restore_point_id = str(inventory.get("restorePointId", "") or "")
+        for dcc_object in as_manifest_list(inventory.get("objects")):
+            if not isinstance(dcc_object, dict):
+                continue
+            file_key = str(dcc_object.get("fileKey", "") or "")
+            state = str(dcc_object.get("state", "") or "")
+            content_hash = str(dcc_object.get("contentHash", "") or "")
+            stored_hash = str(dcc_object.get("storedHash", "") or "")
+            if state == "active":
+                if dcc_object.get("present") is not True:
+                    errors.append("object_missing")
+                if content_hash != stored_hash:
+                    errors.append("object_hash_mismatch")
+            if state == "deleted" and not dcc_event_exists(manifest, restore_point_id, file_key, "delete"):
+                errors.append("dcc_delete_event_missing")
+            if state == "voided" and not dcc_event_exists(manifest, restore_point_id, file_key, "void"):
+                errors.append("void_event_missing")
+            if state == "archived" and not dcc_event_exists(manifest, restore_point_id, file_key, "archive"):
+                errors.append("archive_event_missing")
+
+    for record in as_manifest_list(manifest.get("databaseRecords")):
+        if not isinstance(record, dict) or record.get("permissionChanged") is not True:
+            continue
+        restore_point_id = str(record.get("restorePointId", "") or "")
+        file_key = str(record.get("fileKey", "") or "")
+        if not dcc_event_exists(manifest, restore_point_id, file_key, "permission_change"):
+            errors.append("permission_event_missing")
+
+    return errors
+
+
+def assert_restore_dcc_manifest_scope(recovery_set: dict, backup_root: Path) -> None:
+    dcc = recovery_set.get("dcc")
+    if not isinstance(dcc, dict) or not str(dcc.get("manifestPath", "")).strip():
+        raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.dcc.manifestPath is missing.")
+    manifest_relative_path = str(dcc["manifestPath"]).strip()
+    if manifest_relative_path != "manifest/dcc-backup-manifest.json":
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "Restore manifest recoverySet.dcc.manifestPath must be manifest/dcc-backup-manifest.json.",
+        )
+    dcc_manifest_path = backup_root / manifest_relative_path
+    if not dcc_manifest_path.is_file():
+        raise BackupOpsError("INTBK-3002", "blocked", f"DCC backup manifest is missing: {dcc_manifest_path}")
+    try:
+        dcc_manifest = read_json(dcc_manifest_path)
+    except Exception as exc:
+        raise BackupOpsError("INTBK-3002", "blocked", f"DCC backup manifest cannot be parsed: {exc}") from exc
+    errors = validate_dcc_backup_manifest_contract(dcc_manifest)
+    if errors:
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "DCC backup manifest validation failed: " + ", ".join(sorted(set(errors))),
+        )
 
 
 def set_env_value(lines: list, key: str, value: str) -> list:
@@ -229,6 +481,711 @@ def get_minio_creds(container_name: str) -> tuple:
     return access, secret
 
 
+def sha256_text(value: str) -> str:
+    return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def canonical_json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def normalize_dcc_object_path(path: str) -> str:
+    return (path or "").replace("\\", "/").lstrip("/").strip()
+
+
+def parse_minio_object_metadata(output: str) -> List[dict]:
+    objects = []
+    for raw_line in (output or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            payload = json.loads(line)
+        except Exception:
+            continue
+        key = normalize_dcc_object_path(str(payload.get("key", "") or ""))
+        if not key:
+            continue
+        etag = str(payload.get("etag", "") or "").strip().strip('"')
+        if etag and not etag.startswith("sha256:"):
+            etag = "sha256:" + etag
+        objects.append(
+            {
+                "path": key,
+                "sha256": etag,
+                "repositoryKey": etag,
+                "size": payload.get("size", 0),
+                "lastModified": str(payload.get("lastModified", "") or ""),
+                "status": "active",
+            }
+        )
+    return objects
+
+
+def write_object_inventory(workspace: Path, config: dict, runner: Optional["Runner"] = None) -> dict:
+    bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    bucket_root = workspace / "objects" / bucket
+    if not bucket_root.is_dir():
+        raise BackupOpsError("INTBK-4001", "blocked", f"Object bucket snapshot directory is missing: {bucket_root}")
+    objects = []
+    for attempt in range(31):
+        objects = []
+        file_paths = []
+        for path in sorted(bucket_root.rglob("*")):
+            if not path.is_file():
+                continue
+            file_paths.append(path.relative_to(bucket_root).as_posix())
+            relative = path.relative_to(bucket_root).as_posix()
+            digest = sha256_file(path)
+            stat = path.stat()
+            objects.append(
+                {
+                    "path": relative,
+                    "sha256": digest,
+                    "repositoryKey": digest,
+                    "size": stat.st_size,
+                    "lastModified": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                    "status": "active",
+                }
+            )
+        if runner is not None:
+            preview = ", ".join(file_paths[:5]) if file_paths else "<none>"
+            runner.log(
+                "inventory-scan attempt={0} bucket_root={1} exists={2} file_count={3} preview={4}".format(
+                    attempt + 1,
+                    bucket_root,
+                    bucket_root.is_dir(),
+                    len(file_paths),
+                    preview,
+                )
+            )
+        if objects:
+            break
+        if attempt < 30:
+            time.sleep(2)
+    if not objects:
+        raise BackupOpsError(
+            "INTBK-4001",
+            "blocked",
+            f"Object bucket snapshot is empty for bucket {bucket}; cannot build DCC object inventory.",
+        )
+    inventory = {
+        "mode": "incremental-manifest",
+        "bucket": bucket,
+        "objectStoreRoot": str(Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot")) / "object-store"),
+        "stats": {
+            "addedCount": len(objects),
+            "modifiedCount": 0,
+            "deletedCount": 0,
+            "reusedCount": 0,
+        },
+        "objects": objects,
+    }
+    output_path = workspace / "objects" / "manifest-object-inventory.json"
+    output_path.write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return inventory
+
+
+def write_object_inventory_from_minio_metadata(workspace: Path, config: dict, metadata_output: str, runner: Optional["Runner"] = None) -> dict:
+    bucket = get_required(config, ["backup", "objectBucket"], "backup.objectBucket")
+    objects = parse_minio_object_metadata(metadata_output)
+    if runner is not None:
+        preview = ", ".join(item["path"] for item in objects[:5]) if objects else "<none>"
+        runner.log(
+            "inventory-metadata bucket={0} object_count={1} preview={2}".format(
+                bucket,
+                len(objects),
+                preview,
+            )
+        )
+    if not objects:
+        raise BackupOpsError(
+            "INTBK-4001",
+            "blocked",
+            f"Object bucket snapshot is empty for bucket {bucket}; cannot build DCC object inventory.",
+        )
+    inventory = {
+        "mode": "incremental-manifest",
+        "bucket": bucket,
+        "objectStoreRoot": str(Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot")) / "object-store"),
+        "stats": {
+            "addedCount": len(objects),
+            "modifiedCount": 0,
+            "deletedCount": 0,
+            "reusedCount": 0,
+        },
+        "objects": objects,
+    }
+    output_path = workspace / "objects" / "manifest-object-inventory.json"
+    output_path.write_text(json.dumps(inventory, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return inventory
+
+
+def dcc_database_snapshot_sql(tenant_id: int) -> str:
+    return f"""
+SELECT
+  cf.id AS controlledFileId,
+  cf.tenant_id AS tenantId,
+  cf.file_number AS fileNumber,
+  cf.version_no AS versionNo,
+  cf.status AS status,
+  COALESCE(DATE_FORMAT(cf.update_time, '%Y-%m-%dT%H:%i:%s+08:00'), '') AS updatedAt,
+  refs.object_role AS objectRole,
+  refs.object_file_id AS objectFileId,
+  COALESCE(REPLACE(REPLACE(REPLACE(f.path, CHAR(9), ' '), CHAR(13), ''), CHAR(10), ''), '') AS objectPath,
+  '' AS objectSha256,
+  COALESCE(
+    CONCAT('sha256:', SHA2(GROUP_CONCAT(DISTINCT CONCAT_WS(':', pr.action_type, pr.subject_type, pr.subject_id, pr.active) ORDER BY pr.action_type, pr.subject_type, pr.subject_id SEPARATOR '|'), 256)),
+    CONCAT('sha256:', SHA2('no-permission', 256))
+  ) AS permissionDigest
+FROM dcc_controlled_file cf
+LEFT JOIN (
+  SELECT id AS controlled_file_id, 'source' AS object_role, source_file_id AS object_file_id FROM dcc_controlled_file WHERE tenant_id = {tenant_id} AND source_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT id, 'original', original_file_id FROM dcc_controlled_file WHERE tenant_id = {tenant_id} AND original_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT id, 'drawing_pdf', drawing_pdf_file_id FROM dcc_controlled_file WHERE tenant_id = {tenant_id} AND drawing_pdf_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT id, 'training_record', training_record_file_id FROM dcc_controlled_file WHERE tenant_id = {tenant_id} AND training_record_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT id, 'published', published_file_id FROM dcc_controlled_file WHERE tenant_id = {tenant_id} AND published_file_id IS NOT NULL AND deleted = b'0'
+  UNION ALL SELECT id, 'stamped', stamped_file_id FROM dcc_controlled_file WHERE tenant_id = {tenant_id} AND stamped_file_id IS NOT NULL AND deleted = b'0'
+) refs ON refs.controlled_file_id = cf.id
+LEFT JOIN infra_file f ON f.id = refs.object_file_id AND f.deleted = b'0'
+LEFT JOIN dcc_file_category_permission_rule pr
+  ON pr.category_id = cf.category_id
+ AND pr.tenant_id = cf.tenant_id
+ AND pr.deleted = b'0'
+ AND pr.active = 1
+WHERE cf.tenant_id = {tenant_id}
+  AND cf.deleted = b'0'
+GROUP BY
+  cf.id, cf.tenant_id, cf.file_number, cf.version_no, cf.status, cf.update_time,
+  refs.object_role, refs.object_file_id, f.path
+ORDER BY cf.id, refs.object_role, refs.object_file_id
+""".strip() + "\n"
+
+
+def parse_mysql_tsv(path: Path) -> List[dict]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not lines:
+        return []
+    headers = lines[0].split("\t")
+    rows = []
+    for index, line in enumerate(lines[1:], start=2):
+        values = line.split("\t")
+        if len(values) != len(headers):
+            raise BackupOpsError(
+                "INTBK-6001",
+                "blocked",
+                f"DCC MySQL CLI output row {index} has {len(values)} columns; expected {len(headers)}.",
+            )
+        row = {}
+        for header, value in zip(headers, values):
+            row[header] = "" if value in {"NULL", "\\N"} else value
+        rows.append(row)
+    return rows
+
+
+def write_dcc_database_query(workspace: Path, config: dict, runner: Runner, mysql_password: str) -> Path:
+    tenant_id = int(get_required(config, ["backup", "dccTenantId"], "backup.dccTenantId"))
+    target_environment = str(config.get("environment", ""))
+    target_host = get_required(config, ["servers", "production", "host"], "servers.production.host")
+    if target_environment != "test" or target_host != "172.30.30.58":
+        raise BackupOpsError(
+            "INTBK-6001",
+            "blocked",
+            f"DCC database snapshot requires targetEnvironment=test and targetHost=172.30.30.58; got {target_environment}/{target_host}.",
+        )
+    manifest_dir = workspace / "manifest"
+    ensure_dir(manifest_dir)
+    query_path = manifest_dir / "dcc-database-query.sql"
+    output_path = manifest_dir / "dcc-database-query.tsv"
+    query_path.write_text(dcc_database_snapshot_sql(tenant_id), encoding="utf-8")
+    mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
+    db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
+    runner.run(
+        "docker exec -i {0} mysql --batch --raw --default-character-set=utf8mb4 -uroot {1} {2} < {3} > {4}".format(
+            shlex.quote(mysql_container),
+            shlex.quote("-p" + mysql_password),
+            shlex.quote(db_name),
+            shlex.quote(str(query_path)),
+            shlex.quote(str(output_path)),
+        ),
+        "INTBK-6001",
+        "DCC database snapshot query failed.",
+    )
+    return output_path
+
+
+def build_dcc_database_snapshot(rows: List[dict], target_environment: str, target_host: str, tenant_id: int) -> dict:
+    required_fields = [
+        "controlledFileId",
+        "tenantId",
+        "fileNumber",
+        "versionNo",
+        "status",
+        "updatedAt",
+        "objectRole",
+        "objectFileId",
+        "objectPath",
+        "objectSha256",
+        "permissionDigest",
+    ]
+    errors = []
+    file_map: dict[str, dict] = {}
+    for row in rows:
+        missing = [field for field in required_fields if field not in row]
+        if missing:
+            errors.append(f"dcc_query_missing_fields:{','.join(missing)}")
+            continue
+        try:
+            controlled_file_id = int(str(row["controlledFileId"]).strip())
+            row_tenant_id = int(str(row["tenantId"]).strip())
+        except ValueError:
+            errors.append("dcc_query_field_invalid:id")
+            continue
+        if row_tenant_id != tenant_id:
+            errors.append(f"tenant_id_mismatch:{controlled_file_id}")
+            continue
+        file_key = f"controlled-file:{controlled_file_id}"
+        record = file_map.setdefault(
+            file_key,
+            {
+                "fileKey": file_key,
+                "controlledFileId": controlled_file_id,
+                "tenantId": tenant_id,
+                "fileNumber": str(row["fileNumber"]).strip(),
+                "versionNo": str(row["versionNo"]).strip(),
+                "status": str(row["status"]).strip(),
+                "state": "active",
+                "permissionDigest": str(row["permissionDigest"]).strip(),
+                "updatedAt": str(row["updatedAt"]).strip(),
+                "objects": [],
+            },
+        )
+        for field in ["fileNumber", "versionNo", "status", "permissionDigest", "updatedAt"]:
+            value = str(row[field]).strip()
+            if not value:
+                errors.append(f"dcc_query_field_empty:{file_key}.{field}")
+            elif record[field] != value:
+                errors.append(f"dcc_query_metadata_conflict:{file_key}.{field}")
+        object_role = str(row["objectRole"]).strip()
+        object_file_id = str(row["objectFileId"]).strip()
+        object_path = normalize_dcc_object_path(str(row["objectPath"]))
+        if not object_role or not object_file_id:
+            errors.append(f"dcc_active_object_reference_missing:{file_key}")
+            continue
+        if not object_path:
+            errors.append(f"dcc_active_object_path_missing:{file_key}.{object_role}")
+            continue
+        try:
+            parsed_object_file_id = int(object_file_id)
+        except ValueError:
+            errors.append(f"dcc_query_field_invalid:{file_key}.objectFileId")
+            continue
+        object_payload = {
+            "role": object_role,
+            "fileId": parsed_object_file_id,
+            "path": object_path,
+        }
+        object_sha = str(row.get("objectSha256", "")).strip()
+        if object_sha:
+            object_payload["sha256"] = object_sha
+        record["objects"].append(object_payload)
+
+    controlled_files = []
+    for file_key in sorted(file_map):
+        record = file_map[file_key]
+        if not record["objects"]:
+            errors.append(f"dcc_active_object_path_missing:{file_key}.objects")
+            continue
+        objects = sorted(record["objects"], key=lambda item: (item["role"], item["fileId"], item["path"]))
+        database_digest_input = (
+            record["fileKey"]
+            + "|"
+            + str(record["tenantId"])
+            + "|"
+            + record["fileNumber"]
+            + "|"
+            + record["versionNo"]
+            + "|"
+            + record["status"]
+            + "|"
+            + record["updatedAt"]
+            + "|"
+            + record["permissionDigest"]
+            + "|"
+            + canonical_json(objects)
+        )
+        primary = objects[0]
+        payload = {
+            "fileKey": record["fileKey"],
+            "controlledFileId": record["controlledFileId"],
+            "tenantId": record["tenantId"],
+            "fileNumber": record["fileNumber"],
+            "versionNo": record["versionNo"],
+            "status": record["status"],
+            "state": record["state"],
+            "permissionDigest": record["permissionDigest"],
+            "databaseDigest": sha256_text(database_digest_input),
+            "updatedAt": record["updatedAt"],
+            "objectPath": primary["path"],
+            "objects": objects,
+        }
+        if primary.get("sha256"):
+            payload["objectSha256"] = primary["sha256"]
+        controlled_files.append(payload)
+
+    if not controlled_files and not errors:
+        errors.append("dcc_snapshot_no_records")
+    if errors:
+        raise BackupOpsError(
+            "INTBK-6001",
+            "blocked",
+            "DCC database snapshot export failed: " + ", ".join(errors),
+        )
+    return {
+        "schemaVersion": "dcc-snapshot-v1",
+        "schemaVersionTag": "dcc-database-snapshot-v1",
+        "snapshotId": "dcc-snapshot-linux-local",
+        "targetEnvironment": target_environment,
+        "targetHost": target_host,
+        "tenantId": tenant_id,
+        "capturedAt": datetime.now().isoformat(),
+        "controlledFiles": controlled_files,
+    }
+
+
+def write_dcc_database_snapshot(workspace: Path, config: dict, runner: Runner, mysql_password: str) -> dict:
+    tenant_id = int(get_required(config, ["backup", "dccTenantId"], "backup.dccTenantId"))
+    target_environment = str(config.get("environment", ""))
+    target_host = get_required(config, ["servers", "production", "host"], "servers.production.host")
+    query_output = write_dcc_database_query(workspace, config, runner, mysql_password)
+    snapshot = build_dcc_database_snapshot(parse_mysql_tsv(query_output), target_environment, target_host, tenant_id)
+    output_path = workspace / "manifest" / "dcc-database-snapshot.json"
+    output_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return snapshot
+
+
+def object_map_by_path(inventory: dict) -> dict:
+    result = {}
+    for item in as_manifest_list(inventory.get("objects")):
+        if isinstance(item, dict):
+            path = normalize_dcc_object_path(str(item.get("path", "") or ""))
+            if path:
+                result[path] = item
+    return result
+
+
+def dcc_record_state(record: Optional[dict]) -> str:
+    if not isinstance(record, dict):
+        return "active"
+    state = str(record.get("state", "") or "").strip().lower()
+    return state or "active"
+
+
+def last_dcc_restore_point_id(manifest: dict) -> str:
+    chain = as_manifest_list(manifest.get("incrementalChain"))
+    if chain:
+        last = chain[-1]
+        if isinstance(last, dict):
+            point = str(last.get("to", "") or "").strip()
+            if point:
+                return point
+    baseline = manifest.get("fullBaseline")
+    if isinstance(baseline, dict):
+        return str(baseline.get("restorePointId", "") or "").strip()
+    return ""
+
+
+def records_for_restore_point(manifest: dict, restore_point_id: str) -> dict:
+    result = {}
+    for record in as_manifest_list(manifest.get("databaseRecords")):
+        if not isinstance(record, dict):
+            continue
+        if str(record.get("restorePointId", "") or "") != restore_point_id:
+            continue
+        file_key = str(record.get("fileKey", "") or "").strip()
+        if file_key:
+            result[file_key] = record
+    return result
+
+
+def objects_for_restore_point(manifest: dict, restore_point_id: str) -> dict:
+    result = {}
+    for inventory in as_manifest_list(manifest.get("objectInventories")):
+        if not isinstance(inventory, dict):
+            continue
+        if str(inventory.get("restorePointId", "") or "") != restore_point_id:
+            continue
+        for item in as_manifest_list(inventory.get("objects")):
+            if not isinstance(item, dict):
+                continue
+            file_key = str(item.get("fileKey", "") or "").strip()
+            if file_key:
+                result[file_key] = item
+    return result
+
+
+def latest_previous_dcc_manifest(config: dict, current_backup_id: str) -> Optional[dict]:
+    backup_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
+    if not backup_root.exists():
+        return None
+    for child in sorted(backup_root.iterdir(), reverse=True):
+        if not child.is_dir() or child.name >= current_backup_id or not is_backup_point_name(child.name):
+            continue
+        manifest_path = child / "manifest" / "dcc-backup-manifest.json"
+        if not manifest_path.is_file():
+            continue
+        try:
+            manifest = read_json(manifest_path)
+        except Exception:
+            continue
+        if manifest.get("schemaVersion") == "dcc-backup-manifest-v1" and manifest.get("status") == "success" and last_dcc_restore_point_id(manifest):
+            return manifest
+    return None
+
+
+def build_dcc_current_models(snapshot: dict, inventory: dict, restore_point_id: str, previous_records: dict, previous_objects: dict) -> Tuple[List[object], List[object], dict, dict]:
+    object_by_path = object_map_by_path(inventory)
+    current_record_map = {}
+    current_object_map = {}
+    database_records = []
+    inventory_objects = []
+    errors = []
+    for record in as_manifest_list(snapshot.get("controlledFiles")):
+        if not isinstance(record, dict):
+            continue
+        file_key = str(record.get("fileKey", "") or "").strip()
+        if not file_key:
+            errors.append("dcc_file_key_missing")
+            continue
+        state = dcc_record_state(record)
+        object_refs = []
+        hash_parts = []
+        for ref in as_manifest_list(record.get("objects")):
+            if not isinstance(ref, dict):
+                continue
+            path = normalize_dcc_object_path(str(ref.get("path", "") or ""))
+            if not path:
+                continue
+            inventory_object = object_by_path.get(path)
+            if inventory_object is None and state != "deleted":
+                errors.append(f"dcc_object_inventory_missing:{file_key}:{path}")
+                continue
+            if inventory_object is not None:
+                sha = str(inventory_object.get("sha256", "") or inventory_object.get("etag", "") or "").strip()
+                repository_key = str(inventory_object.get("repositoryKey", "") or sha).strip()
+                role = str(ref.get("role", "") or "file").strip()
+                hash_parts.append(f"{role}|{path}|{sha}")
+                object_refs.append(
+                    {
+                        "role": role,
+                        "path": path,
+                        "sha256": sha,
+                        "repositoryKey": repository_key,
+                        "size": inventory_object.get("size"),
+                        "lastModified": str(inventory_object.get("lastModified", "") or ""),
+                    }
+                )
+        database_digest = str(record.get("databaseDigest", "") or "").strip()
+        permission_digest = str(record.get("permissionDigest", "") or "").strip()
+        content_hash = sha256_text(file_key + "|" + database_digest + "|" + ";".join(sorted(hash_parts)))
+        present = state != "deleted" and bool(object_refs)
+        database_record = {
+            "restorePointId": restore_point_id,
+            "fileKey": file_key,
+            "controlledFileId": record.get("controlledFileId"),
+            "tenantId": record.get("tenantId"),
+            "fileNumber": str(record.get("fileNumber", "") or ""),
+            "versionNo": str(record.get("versionNo", "") or ""),
+            "state": state,
+            "databaseDigest": database_digest,
+            "permissionDigest": permission_digest,
+            "permissionChanged": False,
+        }
+        inventory_object = {
+            "fileKey": file_key,
+            "state": state,
+            "contentHash": content_hash,
+            "storedHash": content_hash,
+            "present": present,
+            "objectRefs": object_refs,
+        }
+        current_record_map[file_key] = database_record
+        current_object_map[file_key] = inventory_object
+        database_records.append(database_record)
+        inventory_objects.append(inventory_object)
+
+    for previous_key, previous_record in previous_records.items():
+        if previous_key in current_record_map or dcc_record_state(previous_record) == "deleted":
+            continue
+        previous_object = previous_objects.get(previous_key, {})
+        content_hash = str(previous_object.get("contentHash", "") or "").strip() or sha256_text(previous_key + "|deleted")
+        deleted_record = {
+            "restorePointId": restore_point_id,
+            "fileKey": previous_key,
+            "controlledFileId": previous_record.get("controlledFileId"),
+            "tenantId": previous_record.get("tenantId"),
+            "fileNumber": str(previous_record.get("fileNumber", "") or ""),
+            "versionNo": str(previous_record.get("versionNo", "") or ""),
+            "state": "deleted",
+            "databaseDigest": str(previous_record.get("databaseDigest", "") or ""),
+            "permissionDigest": str(previous_record.get("permissionDigest", "") or ""),
+            "permissionChanged": False,
+        }
+        deleted_object = {
+            "fileKey": previous_key,
+            "state": "deleted",
+            "contentHash": content_hash,
+            "storedHash": content_hash,
+            "present": False,
+            "objectRefs": [],
+        }
+        current_record_map[previous_key] = deleted_record
+        current_object_map[previous_key] = deleted_object
+        database_records.append(deleted_record)
+        inventory_objects.append(deleted_object)
+
+    if errors:
+        raise BackupOpsError("INTBK-6001", "blocked", "DCC backup manifest build failed: " + ", ".join(errors))
+    return (
+        sorted(database_records, key=lambda item: item["fileKey"]),
+        sorted(inventory_objects, key=lambda item: item["fileKey"]),
+        current_record_map,
+        current_object_map,
+    )
+
+
+def build_dcc_events(current_records: dict, current_objects: dict, previous_records: dict, previous_objects: dict, restore_point_id: str) -> list:
+    events = []
+    for file_key in sorted(current_records):
+        current_record = current_records[file_key]
+        current_object = current_objects[file_key]
+        current_state = dcc_record_state(current_record)
+        previous_record = previous_records.get(file_key)
+        previous_object = previous_objects.get(file_key)
+        previous_state = dcc_record_state(previous_record)
+        event_types = []
+        if previous_record is None:
+            event_types.append("delete" if current_state == "deleted" else "add")
+        elif current_state != previous_state:
+            if current_state == "deleted":
+                event_types.append("delete")
+            elif current_state == "voided":
+                event_types.append("void")
+            elif current_state == "archived":
+                event_types.append("archive")
+            else:
+                event_types.append("modify")
+        current_hash = str(current_object.get("contentHash", "") or "")
+        previous_hash = str((previous_object or {}).get("contentHash", "") or "")
+        if previous_record is not None and current_state != "deleted" and current_hash != previous_hash:
+            event_types.append("modify")
+        current_permission = str(current_record.get("permissionDigest", "") or "")
+        previous_permission = str((previous_record or {}).get("permissionDigest", "") or "")
+        if previous_record is not None and current_permission != previous_permission:
+            event_types.append("permission_change")
+            current_record["permissionChanged"] = True
+        for event_type in sorted(set(event_types)):
+            events.append({"restorePointId": restore_point_id, "fileKey": file_key, "eventType": event_type})
+    return events
+
+
+def write_dcc_backup_manifest(workspace: Path, backup_id: str, config: dict, snapshot: dict, object_inventory: dict) -> dict:
+    target_environment = str(config.get("environment", ""))
+    target_host = get_required(config, ["servers", "production", "host"], "servers.production.host")
+    if target_environment != "test" or target_host != "172.30.30.58":
+        raise BackupOpsError(
+            "INTBK-6001",
+            "blocked",
+            f"DCC backup manifest requires targetEnvironment=test and targetHost=172.30.30.58; got {target_environment}/{target_host}.",
+        )
+    previous_manifest = latest_previous_dcc_manifest(config, backup_id)
+    previous_point = last_dcc_restore_point_id(previous_manifest) if previous_manifest else ""
+    previous_records = records_for_restore_point(previous_manifest, previous_point) if previous_manifest else {}
+    previous_objects = objects_for_restore_point(previous_manifest, previous_point) if previous_manifest else {}
+    database_records, inventory_objects, current_record_map, current_object_map = build_dcc_current_models(
+        snapshot,
+        object_inventory,
+        backup_id,
+        previous_records,
+        previous_objects,
+    )
+    current_events = build_dcc_events(current_record_map, current_object_map, previous_records, previous_objects, backup_id)
+    segment_checksum = sha256_text(backup_id + "|" + canonical_json(database_records) + "|" + canonical_json(inventory_objects))
+    if previous_manifest:
+        full_baseline = previous_manifest.get("fullBaseline")
+        incremental_chain = as_manifest_list(previous_manifest.get("incrementalChain")) + [
+            {
+                "from": previous_point,
+                "to": backup_id,
+                "checksum": segment_checksum,
+                "schemaFrom": str((full_baseline or {}).get("schemaVersion", "") or ""),
+                "schemaTo": str(snapshot.get("schemaVersionTag", "") or ""),
+            }
+        ]
+        restore_points = as_manifest_list(previous_manifest.get("restorePoints"))
+        object_inventories = as_manifest_list(previous_manifest.get("objectInventories"))
+        all_database_records = as_manifest_list(previous_manifest.get("databaseRecords"))
+        dcc_events = as_manifest_list(previous_manifest.get("dccEvents"))
+    else:
+        full_baseline = {
+            "restorePointId": backup_id,
+            "checksum": segment_checksum,
+            "schemaVersion": str(snapshot.get("schemaVersionTag", "") or ""),
+        }
+        incremental_chain = []
+        restore_points = []
+        object_inventories = []
+        all_database_records = []
+        dcc_events = []
+    restore_points = restore_points + [
+        {"id": backup_id, "databaseRestorePointId": backup_id, "objectInventoryRestorePointId": backup_id}
+    ]
+    object_inventories = object_inventories + [
+        {
+            "restorePointId": backup_id,
+            "bucket": str(object_inventory.get("bucket", "") or ""),
+            "objectStoreRoot": str(object_inventory.get("objectStoreRoot", "") or ""),
+            "objects": inventory_objects,
+        }
+    ]
+    manifest = {
+        "schemaVersion": "dcc-backup-manifest-v1",
+        "backupId": backup_id,
+        "targetEnvironment": target_environment,
+        "targetHost": target_host,
+        "status": "success",
+        "restoreVerified": False,
+        "restoreRehearsal": {"status": "not-run"},
+        "fullBaseline": full_baseline,
+        "incrementalChain": incremental_chain,
+        "restorePoints": restore_points,
+        "objectInventories": object_inventories,
+        "databaseRecords": all_database_records + database_records,
+        "dccEvents": dcc_events + current_events,
+    }
+    errors = validate_dcc_backup_manifest_contract(manifest)
+    if errors:
+        raise BackupOpsError(
+            "INTBK-6001",
+            "blocked",
+            "DCC backup manifest validation failed: " + ", ".join(sorted(set(errors))),
+        )
+    output_path = workspace / "manifest" / "dcc-backup-manifest.json"
+    output_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def write_dcc_backup_contract(workspace: Path, backup_id: str, config: dict, runner: Runner, mysql_password: str, object_inventory: Optional[dict] = None) -> None:
+    if object_inventory is None:
+        object_inventory = write_object_inventory(workspace, config, runner)
+    snapshot = write_dcc_database_snapshot(workspace, config, runner, mysql_password)
+    write_dcc_backup_manifest(workspace, backup_id, config, snapshot, object_inventory)
+
+
 def write_checksums(workspace: Path) -> None:
     lines = []
     for relative in [
@@ -236,10 +1193,13 @@ def write_checksums(workspace: Path) -> None:
         Path("deploy/docker-compose.yml"),
         Path("deploy/runtime.env"),
         Path("deploy/image-tag.txt"),
+        Path("objects/manifest-object-inventory.json"),
+        Path("manifest/dcc-backup-manifest.json"),
     ]:
         target = workspace / relative
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()
-        lines.append(f"{digest}  {relative.as_posix()}")
+        if target.exists():
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            lines.append(f"{digest}  {relative.as_posix()}")
     ensure_dir(workspace / "manifest")
     (workspace / "manifest" / "checksums.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -256,10 +1216,20 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
             "Cannot write success manifest: targetEnvironment=test and targetHost=172.30.30.58 are required; "
             f"current targetEnvironment={target_environment} targetHost={target_host}.",
         )
+    mysql_backup_mode = assert_mysql_backup_mode_supported(config)
     checksums_path = workspace / "manifest" / "checksums.txt"
+    dcc_manifest_path = workspace / "manifest" / "dcc-backup-manifest.json"
+    if not dcc_manifest_path.is_file():
+        raise BackupOpsError(
+            "INTBK-6001",
+            "blocked",
+            f"DCC backup manifest is missing: {dcc_manifest_path}. "
+            "Generate manifest/dcc-backup-manifest.json before writing a success backup manifest.",
+        )
     required_files = [
         workspace / "mysql" / f"{db_name}.sql.gz",
         workspace / "objects" / "manifest-object-inventory.json",
+        dcc_manifest_path,
         workspace / "deploy" / "docker-compose.yml",
         workspace / "deploy" / "runtime.env",
         checksums_path,
@@ -284,6 +1254,7 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
         "artifacts": {
             "mysqlDump": "mysql/ruoyi-vue-pro.sql.gz",
             "objectSnapshot": "objects/manifest-object-inventory.json",
+            "dccBackupManifest": "manifest/dcc-backup-manifest.json",
             "composeFile": "deploy/docker-compose.yml",
             "runtimeEnv": "deploy/runtime.env",
             "imageTagFile": "deploy/image-tag.txt",
@@ -297,10 +1268,12 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
             "mysql": {"dumpPath": f"mysql/{db_name}.sql.gz"},
             "minio": {"bucket": bucket, "snapshotPath": "objects/manifest-object-inventory.json"},
             "businessFiles": {"snapshotPath": "objects/manifest-object-inventory.json"},
+            "dcc": {"manifestPath": "manifest/dcc-backup-manifest.json"},
             "redis": {"policy": "CLEAR_AND_REBUILD"},
             "configuration": {"manifestPath": "deploy/runtime.env", "composePath": "deploy/docker-compose.yml"},
             "checksums": {"path": "manifest/checksums.txt", "sha256": checksums_hash},
         },
+        "backupStrategy": build_backup_strategy(mysql_backup_mode),
         "validation": {
             "mysqlDumpCreated": True,
             "objectBackupCreated": True,
@@ -313,6 +1286,102 @@ def write_manifest(workspace: Path, backup_id: str, backup_type: str, config: di
     }
     ensure_dir(workspace / "manifest")
     (workspace / "manifest" / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def assert_backup_success_artifacts(workspace: Path, config: dict) -> None:
+    db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
+    manifest_path = workspace / "manifest" / "manifest.json"
+    required_files = [
+        workspace / "deploy" / "docker-compose.yml",
+        workspace / "deploy" / "runtime.env",
+        workspace / "deploy" / "image-tag.txt",
+        workspace / "mysql" / f"{db_name}.sql.gz",
+        workspace / "objects" / "manifest-object-inventory.json",
+        workspace / "manifest" / "dcc-database-snapshot.json",
+        workspace / "manifest" / "dcc-backup-manifest.json",
+        workspace / "manifest" / "checksums.txt",
+        manifest_path,
+    ]
+    missing = [str(path) for path in required_files if not path.is_file()]
+    empty = [str(path) for path in required_files if path.is_file() and path.stat().st_size <= 0]
+    if missing or empty:
+        raise BackupOpsError(
+            "INTBK-6002",
+            "blocked",
+            "Backup success artifact validation failed. "
+            f"missing={missing}; empty={empty}. "
+            "Do not mark backup-now as success until the recovery set is complete.",
+        )
+    manifest = read_json(manifest_path)
+    recovery_set = manifest.get("recoverySet", {})
+    if manifest.get("status") != "success" or recovery_set.get("status") != "COMPLETE":
+        raise BackupOpsError(
+            "INTBK-6002",
+            "blocked",
+            "Backup success manifest is not complete: "
+            f"status={manifest.get('status')} recoverySet.status={recovery_set.get('status')}.",
+        )
+
+
+def assert_runtime_images_available(image_tag: str, runner: Runner) -> None:
+    missing = []
+    for image_name in ["intruoyi-backend", "intruoyi-frontend"]:
+        command = (
+            "docker image inspect {0}:{1} >/dev/null 2>&1".format(
+                shlex.quote(image_name),
+                shlex.quote(image_tag),
+            )
+        )
+        try:
+            runner.run(command, "INTBK-6003", f"Missing runtime image {image_name}:{image_tag}")
+        except BackupOpsError:
+            missing.append(f"{image_name}:{image_tag}")
+    if missing:
+        raise BackupOpsError(
+            "INTBK-6003",
+            "blocked",
+            "Runtime image version contract is incomplete. "
+            f"Missing local image(s): {missing}. "
+            "Build or deploy backend and frontend with the same IMAGE_TAG before creating a recoverable backup.",
+        )
+    runner.log(f"runtime-image-contract imageTag={image_tag} components=intruoyi-backend,intruoyi-frontend")
+
+
+def publish_backup_workspace(staging_root: Path, final_root: Path, config: dict, runner: Runner) -> None:
+    if final_root.exists():
+        raise BackupOpsError(
+            "INTBK-6002",
+            "blocked",
+            f"Backup target already exists and will not be overwritten: {final_root}",
+        )
+    assert_backup_success_artifacts(staging_root, config)
+    ensure_dir(final_root.parent)
+    cp_path = require_executable(
+        CP_PATH,
+        "INTBK-6002",
+        f"{CP_PATH} is required to publish backup workspace to NAS without losing staging data.",
+    )
+    runner.run(
+        "{0} -a {1} {2}".format(
+            shlex.quote(cp_path),
+            shlex.quote(str(staging_root)),
+            shlex.quote(str(final_root)),
+        ),
+        "INTBK-6002",
+        "Failed to publish backup workspace to backup root.",
+    )
+    runner.run("sync", "INTBK-6002", "Failed to flush backup workspace after NAS publish.")
+    time.sleep(5)
+    parent_entries = [path.name for path in final_root.parent.iterdir()]
+    if final_root.name not in parent_entries:
+        raise BackupOpsError(
+            "INTBK-6002",
+            "blocked",
+            f"Backup target disappeared after NAS publish: {final_root}. "
+            f"Source staging is preserved at {staging_root}.",
+        )
+    assert_backup_success_artifacts(final_root, config)
+    shutil.rmtree(staging_root)
 
 
 def write_rehearsal_evidence(backup_root: Path, backup_id: str, status: str, verified_at: str, checks: dict, error_message: str = "") -> None:
@@ -433,14 +1502,26 @@ def backup_now(config: dict, runner: Runner) -> dict:
     runtime = get_runtime_paths(config)
     env_lines = read_env_lines(runtime["env"])
     image_tag = get_env_value(env_lines, "IMAGE_TAG")
+    if not image_tag:
+        raise BackupOpsError("INTBK-5001", "blocked", "Missing IMAGE_TAG in runtime .env")
     backend_port = get_required_runtime_port(env_lines, "BACKEND_HOST_PORT", "INTBK-5003")
     frontend_port = get_required_runtime_port(env_lines, "FRONTEND_HOST_PORT", "INTBK-5003")
+    assert_runtime_images_available(image_tag, runner)
     mysql_password = get_env_value(env_lines, "MYSQL_ROOT_PASSWORD")
     if not mysql_password:
         raise BackupOpsError("INTBK-3001", "blocked", "Missing MYSQL_ROOT_PASSWORD in runtime .env")
 
     backup_id = backup_sequence()
-    backup_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot")) / backup_id
+    backup_points_root = Path(get_required(config, ["servers", "test", "backupPointsRoot"], "servers.test.backupPointsRoot"))
+    staging_base = Path(get_required(config, ["servers", "test", "tmpRoot"], "servers.test.tmpRoot")) / "backup-now-staging"
+    backup_root = staging_base / backup_id
+    final_backup_root = backup_points_root / backup_id
+    if backup_root.exists():
+        raise BackupOpsError(
+            "INTBK-6002",
+            "blocked",
+            f"Backup staging target already exists and will not be overwritten: {backup_root}",
+        )
     ensure_dir(backup_root / "deploy")
     ensure_dir(backup_root / "mysql")
     ensure_dir(backup_root / "objects")
@@ -487,9 +1568,26 @@ def backup_now(config: dict, runner: Runner) -> dict:
         "Object bucket backup failed.",
     )
 
+    metadata_command = "mc alias set src http://127.0.0.1:9000 {0} {1} >/dev/null && mc ls --recursive --json src/{2}".format(
+        shlex.quote(access_key),
+        shlex.quote(secret_key),
+        shlex.quote(bucket),
+    )
+    metadata_output = runner.run(
+        "docker run --rm --network host --entrypoint /bin/sh {0} -c {1}".format(
+            shlex.quote(minio_client_image),
+            shlex.quote(metadata_command),
+        ),
+        "INTBK-4001",
+        "Object bucket metadata scan failed.",
+    )
+    object_inventory = write_object_inventory_from_minio_metadata(backup_root, config, metadata_output, runner)
+
+    write_dcc_backup_contract(backup_root, backup_id, config, runner, mysql_password, object_inventory)
     write_checksums(backup_root)
     write_manifest(backup_root, backup_id, "manual", config, image_tag, backend_port, frontend_port)
-    return {"backupId": backup_id, "imageTag": image_tag}
+    publish_backup_workspace(backup_root, final_backup_root, config, runner)
+    return {"backupId": backup_id, "imageTag": image_tag, "stagingRoot": str(backup_root), "backupRoot": str(final_backup_root)}
 
 
 def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
@@ -525,6 +1623,9 @@ def restore_data(config: dict, runner: Runner, selected_backup_id: str) -> dict:
         raise BackupOpsError("INTBK-3002", "blocked", f"Restore manifest recoverySet is not COMPLETE: {recovery_set.get('status')}")
     if not recovery_set.get("checksums", {}).get("sha256"):
         raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest recoverySet.checksums.sha256 is missing.")
+    assert_restore_manifest_rehearsed(manifest)
+    assert_restore_manifest_backup_strategy(manifest)
+    assert_restore_dcc_manifest_scope(recovery_set, backup_root)
     assert_restore_recovery_set_scope(recovery_set, current_image_tag)
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
@@ -667,6 +1768,13 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
     minio_container = get_required(config, ["containers", "minio"], "containers.minio")
 
+    existing_compose = rehearsal_root / "docker-compose.yml"
+    if existing_compose.exists():
+        runner.run(
+            "cd {0} && docker compose down -v --remove-orphans || true".format(shlex.quote(str(rehearsal_root))),
+            "INTBK-7001",
+            "Failed to stop existing rehearsal runtime.",
+        )
     if rehearsal_root.exists():
         shutil.rmtree(rehearsal_root)
     ensure_dir(rehearsal_root / "tmp")
@@ -692,13 +1800,17 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
     compose_text = compose_text.replace("container_name: intruoyi-redis", f"container_name: {runtime_name}-redis")
     compose_text = compose_text.replace("container_name: intruoyi-backend", f"container_name: {runtime_name}-backend")
     compose_text = compose_text.replace("container_name: intruoyi-frontend", f"container_name: {runtime_name}-frontend")
+    compose_text = compose_text.replace(
+        "      onlyoffice:\n"
+        "        condition: service_healthy\n",
+        "",
+    )
+    onlyoffice_start = compose_text.find("\n  onlyoffice:\n")
+    frontend_start = compose_text.find("\n  frontend:\n")
+    if onlyoffice_start != -1 and frontend_start != -1 and onlyoffice_start < frontend_start:
+        compose_text = compose_text[:onlyoffice_start] + compose_text[frontend_start:]
     local_compose.write_text(compose_text, encoding="utf-8")
 
-    runner.run(
-        "cd {0} && docker compose down -v --remove-orphans || true".format(shlex.quote(str(rehearsal_root))),
-        "INTBK-7001",
-        "Failed to reset rehearsal runtime.",
-    )
     runner.run(
         "cd {0} && docker compose up -d mysql redis".format(shlex.quote(str(rehearsal_root))),
         "INTBK-7001",
@@ -708,7 +1820,11 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
     deadline = time.time() + 180
     while time.time() < deadline:
         status = subprocess.run(
-            "docker exec {0} mysqladmin -uroot -p{1} ping --silent".format(shlex.quote(wait_container), shlex.quote(mysql_password)),
+            "docker exec {0} mysql -uroot -p{1} -e {2}".format(
+                shlex.quote(wait_container),
+                shlex.quote(mysql_password),
+                shlex.quote("SELECT 1"),
+            ),
             shell=True,
             executable="/bin/bash",
             stdout=subprocess.PIPE,
@@ -793,12 +1909,15 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
         "INTBK-7001",
         "Failed to start rehearsal backend/frontend.",
     )
-    wait_http_ok(f"http://127.0.0.1:{backend_port}/actuator/health")
-    wait_http_ok(f"http://127.0.0.1:{frontend_port}/")
+    host_gateway = "host.docker.internal"
+    backend_origin = f"http://{host_gateway}:{backend_port}"
+    frontend_origin = f"http://{host_gateway}:{frontend_port}"
+    wait_http_ok(f"{backend_origin}/actuator/health")
+    wait_http_ok(f"{frontend_origin}/")
 
     login_body = json.dumps({"username": validation["username"], "password": validation["password"]}).encode("utf-8")
     request = urllib.request.Request(
-        f"http://127.0.0.1:{backend_port}/admin-api/system/auth/login",
+        f"{backend_origin}/admin-api/system/auth/login",
         data=login_body,
         headers={"Content-Type": "application/json", "tenant-id": str(validation["tenantId"])},
         method="POST",
@@ -809,8 +1928,8 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
         raise BackupOpsError("INTBK-7002", "fail", "Rehearsal login validation failed.")
 
     sample_request = urllib.request.Request(
-        "http://127.0.0.1:{0}/admin-api/infra/file/{1}/get/{2}".format(
-            backend_port,
+        "{0}/admin-api/infra/file/{1}/get/{2}".format(
+            backend_origin,
             validation["fileConfigId"],
             validation["sampleFilePath"],
         ),

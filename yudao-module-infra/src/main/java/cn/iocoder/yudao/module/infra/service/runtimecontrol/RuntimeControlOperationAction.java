@@ -42,6 +42,10 @@ public enum RuntimeControlOperationAction {
             "script/backup-ops/scripts/backup-ops.ps1",
             reqVO -> backupArguments("rollback-app", reqVO)),
 
+    REHEARSAL("rehearsal", "恢复演练", "test", false,
+            "script/backup-ops/scripts/backup-ops.ps1",
+            reqVO -> backupArguments("rehearsal", reqVO)),
+
     RESTORE_DATA("restore-data", "恢复数据", "prod", true,
             "script/backup-ops/scripts/backup-ops.ps1",
             reqVO -> backupArguments("restore-data", reqVO));
@@ -118,8 +122,8 @@ public enum RuntimeControlOperationAction {
         if (this == BACKUP_NOW) {
             return "prod".equals(resolveEnvironment(reqVO));
         }
-        if (this == RESTORE_DATA) {
-            return false;
+        if (this == ROLLBACK_APP || this == RESTORE_DATA) {
+            return "backup".equals(resolveEnvironment(reqVO));
         }
         return prodConfirmRequired;
     }
@@ -145,6 +149,9 @@ public enum RuntimeControlOperationAction {
             case ROLLBACK_APP -> Map.of("selectedImageCandidateId", StrUtil.blankToDefault(reqVO.getSelectedImageCandidateId(), ""),
                     "selectedImageTag", StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""),
                     "targetEnvironment", StrUtil.blankToDefault(reqVO.getTargetEnvironment(), ""));
+            case REHEARSAL -> Map.of("selectedRecoverySetCandidateId",
+                    StrUtil.blankToDefault(reqVO.getSelectedRecoverySetCandidateId(), ""),
+                    "selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
             case RESTORE_DATA -> Map.of("selectedRecoverySetCandidateId",
                     StrUtil.blankToDefault(reqVO.getSelectedRecoverySetCandidateId(), ""),
                     "selectedBackupId", StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""),
@@ -167,7 +174,7 @@ public enum RuntimeControlOperationAction {
     }
 
     private boolean isBackupAction() {
-        return this == BACKUP_NOW || this == ROLLBACK_APP || this == RESTORE_DATA;
+        return this == BACKUP_NOW || this == ROLLBACK_APP || this == REHEARSAL || this == RESTORE_DATA;
     }
 
     public boolean requiresNasReleaseRepository() {
@@ -192,15 +199,16 @@ public enum RuntimeControlOperationAction {
     }
 
     public boolean requiresSelectedBackupId() {
-        return this == RESTORE_DATA;
+        return this == REHEARSAL || this == RESTORE_DATA;
     }
 
     public boolean requiresSelectedRecoverySetCandidateId() {
-        return this == RESTORE_DATA;
+        return this == REHEARSAL || this == RESTORE_DATA;
     }
 
     public boolean requiresResponsibilityGate() {
-        return this == PROMOTE_PROD || this == PROMOTE_BACKUP || this == ROLLBACK_APP || this == RESTORE_DATA;
+        return this == PROMOTE_PROD || this == PROMOTE_BACKUP || this == ROLLBACK_APP || this == REHEARSAL
+                || this == RESTORE_DATA;
     }
 
     public boolean requiresDetachedLinuxLocalRunner(RuntimeControlProperties properties) {
@@ -338,6 +346,10 @@ public enum RuntimeControlOperationAction {
             args.add("-SelectedImageTag");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
         }
+        if ("rehearsal".equals(mode)) {
+            args.add("-SelectedBackupId");
+            args.add(StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
+        }
         if ("restore-data".equals(mode)) {
             args.add("-TargetEnvironment");
             args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
@@ -364,6 +376,10 @@ public enum RuntimeControlOperationAction {
             args.add(StrUtil.trim(reqVO.getTargetEnvironment()));
             args.add("--selected-image-tag");
             args.add(StrUtil.blankToDefault(reqVO.getSelectedImageTag(), ""));
+        }
+        if ("rehearsal".equals(mode)) {
+            args.add("--selected-backup-id");
+            args.add(StrUtil.blankToDefault(reqVO.getSelectedBackupId(), ""));
         }
         if ("restore-data".equals(mode)) {
             args.add("--target-environment");

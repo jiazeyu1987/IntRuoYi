@@ -91,6 +91,8 @@ function Invoke-BackupScheduledUseCase {
         $null = Backup-BackupOpsObjectBucket -Config $Config -Workspace $workspace -LogSession $logSession
 
         Show-BackupOpsProgress -Current 6 -Total 11 -Message '生成 checksums 与 manifest...'
+        $null = New-BackupOpsDccBackupManifest -Config $Config -Workspace $workspace -LogSession $logSession
+        $null = Assert-BackupOpsDccBackupManifestReady -Config $Config -Workspace $workspace -LogSession $logSession
         $null = New-BackupOpsChecksums -Config $Config -Workspace $workspace -LogSession $logSession
 
         Show-BackupOpsProgress -Current 7 -Total 11 -Message '同步到测试服务器...'

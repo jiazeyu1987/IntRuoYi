@@ -181,6 +181,17 @@ def test_required_field_missing_reports_field_scope(tmp_path: Path) -> None:
     assert any(error["scope"] == "packageId" for error in payload["errors"])
 
 
+def test_missing_schema_version_reports_field_scope(tmp_path: Path) -> None:
+    package = copy_fixture("valid-v1", tmp_path)
+    manifest = load_manifest(package)
+    del manifest["schemaVersion"]
+    write_manifest(package, manifest)
+
+    payload = assert_failed_with(package, "MANIFEST_REQUIRED_FIELD_MISSING")
+
+    assert any(error["scope"] == "schemaVersion" for error in payload["errors"])
+
+
 def test_invalid_package_type_reports_supported_values(tmp_path: Path) -> None:
     package = copy_fixture("valid-v1", tmp_path)
     manifest = load_manifest(package)
@@ -338,7 +349,23 @@ def test_schema_documents_phase1_manifest_contract() -> None:
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
 
     assert "packageId" in schema["required"]
+    assert "releaseTag" in schema["required"]
+    assert "schemaVersion" in schema["required"]
+    assert "schemaDigest" in schema["required"]
+    assert "migrationPlan" in schema["required"]
+    assert "requiredSql" in schema["required"]
+    assert "buildModules" in schema["required"]
+    assert "compatibilityMatrix" in schema["required"]
+    assert "operationEvidencePolicy" in schema["required"]
     assert "targetRequirements" in schema["required"]
+    artifact_required = set(schema["properties"]["artifacts"]["items"]["required"])
+    assert {
+        "artifactHash",
+        "sourceHash",
+        "dependencyHash",
+        "buildParameterHash",
+        "contractHash",
+    } <= artifact_required
     assert set(schema["properties"]["packageType"]["enum"]) == {
         "full-release",
         "smart-release",

@@ -7,13 +7,23 @@
   "required": [
     "manifestVersion",
     "packageId",
+    "releaseTag",
     "packageType",
     "createdAt",
     "createdBy",
     "sourceRepos",
     "changeSet",
+    "publishScope",
+    "components",
     "artifacts",
     "database",
+    "schemaVersion",
+    "schemaDigest",
+    "migrationPlan",
+    "requiredSql",
+    "buildModules",
+    "compatibilityMatrix",
+    "operationEvidencePolicy",
     "resources",
     "targetRequirements",
     "buildContract",
@@ -41,6 +51,10 @@
         "resource-check-only"
       ]
     },
+    "releaseTag": {
+      "type": "string",
+      "minLength": 1
+    },
     "createdAt": {
       "type": "string",
       "minLength": 1
@@ -59,6 +73,29 @@
     "changeSet": {
       "type": "object"
     },
+    "publishScope": {
+      "type": "string",
+      "enum": [
+        "code-only",
+        "with-data"
+      ]
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "backend",
+          "admin-frontend",
+          "website",
+          "database-contract",
+          "required-sql",
+          "runtime-env",
+          "onlyoffice",
+          "packaging-manifest"
+        ]
+      }
+    },
     "artifacts": {
       "type": "array",
       "items": {
@@ -68,7 +105,12 @@
           "artifactId",
           "componentName",
           "artifactType",
-          "includedInPackage"
+          "includedInPackage",
+          "artifactHash",
+          "sourceHash",
+          "dependencyHash",
+          "buildParameterHash",
+          "contractHash"
         ],
         "properties": {
           "path": {
@@ -87,9 +129,52 @@
           "sha256": {
             "type": "string",
             "pattern": "^sha256:[a-fA-F0-9]{64}$"
+          },
+          "artifactHash": {
+            "type": "string",
+            "pattern": "^sha256:[a-fA-F0-9]{64}$"
+          },
+          "sourceHash": {
+            "type": "string",
+            "pattern": "^sha256:[a-fA-F0-9]{64}$"
+          },
+          "dependencyHash": {
+            "type": "string",
+            "pattern": "^sha256:[a-fA-F0-9]{64}$"
+          },
+          "buildParameterHash": {
+            "type": "string",
+            "pattern": "^sha256:[a-fA-F0-9]{64}$"
+          },
+          "contractHash": {
+            "type": "string",
+            "pattern": "^sha256:[a-fA-F0-9]{64}$"
           }
         }
       }
+    },
+    "schemaVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "schemaDigest": {
+      "type": "string",
+      "pattern": "^sha256:[a-fA-F0-9]{64}$"
+    },
+    "migrationPlan": {
+      "type": "array"
+    },
+    "requiredSql": {
+      "type": "array"
+    },
+    "buildModules": {
+      "type": "array"
+    },
+    "compatibilityMatrix": {
+      "type": "array"
+    },
+    "operationEvidencePolicy": {
+      "type": "object"
     },
     "database": {
       "type": "object",
