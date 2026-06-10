@@ -325,11 +325,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-REVIEW")
                 .setRouteId(fixture.routeId()));
-        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
-                .setId(batch.getTasks().get(0).getId())
-                .setExecutionId(8001L)
-                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
-                .setApprovedAt(LocalDateTime.now()));
+        bindApprovedExecution(batch.getTasks().get(0).getId(), 8001L, true, true, true);
         batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                 .setId(batch.getId())
                 .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
@@ -355,6 +351,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(1, timeline.getBatchEvents().size());
         assertEquals(2, timeline.getTaskEvents().size());
         assertFalse(timeline.getSignatureRecords().isEmpty());
+        assertEquals(1, timeline.getApprovalRecords().size());
+        assertEquals(1, timeline.getExecutionReviews().size());
+        assertEquals("BRE-8001", timeline.getExecutionReviews().get(0).getExecutionCode());
+        assertEquals("{}", timeline.getExecutionReviews().get(0).getFormViewModel().getExecutionSnapshotJson());
         assertEquals(1, timeline.getArchiveVersions().size());
     }
 

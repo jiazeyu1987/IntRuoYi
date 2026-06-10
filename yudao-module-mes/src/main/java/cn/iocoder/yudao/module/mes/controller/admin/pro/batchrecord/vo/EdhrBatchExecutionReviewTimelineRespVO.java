@@ -18,7 +18,11 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
 
     private List<SignatureRecord> signatureRecords;
 
+    private List<ApprovalRecord> approvalRecords;
+
     private List<EdhrBatchExecutionArchiveRespVO> archiveVersions;
+
+    private List<ExecutionReview> executionReviews;
 
     @Data
     @Accessors(chain = true)
@@ -89,5 +93,134 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private String aggregateHash;
 
         private LocalDateTime signedAt;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class ApprovalRecord {
+
+        private Long executionId;
+
+        private String executionCode;
+
+        private String processCode;
+
+        private String processName;
+
+        private String actorName;
+
+        private String comment;
+
+        private String bpmTaskId;
+
+        private String bpmTaskName;
+
+        private String approvalResult;
+
+        private LocalDateTime signedAt;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class ExecutionReview {
+
+        private Long taskId;
+
+        private Integer routeProcessSort;
+
+        private String processCode;
+
+        private String processName;
+
+        private String batchRecordReportId;
+
+        private String batchRecordReportName;
+
+        private Long executionId;
+
+        private String executionCode;
+
+        private Integer status;
+
+        private LocalDateTime submittedAt;
+
+        private LocalDateTime approvedAt;
+
+        private FormViewModel formViewModel;
+
+        private FieldAuditSummary fieldAuditSummary;
+
+        private SignatureSummary signatureSummary;
+
+        private ApprovalSummary approvalSummary;
+
+        private DomainTraceSummary domainTraceSummary;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class FormViewModel {
+
+        private String executionSnapshotJson;
+
+        private String cellValuesJson;
+
+        private String remark;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class FieldAuditSummary {
+
+        private Integer batchCount;
+
+        private Long revision;
+
+        private Long lastBatchId;
+
+        private String headHash;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class SignatureSummary {
+
+        private Integer totalCount;
+
+        private Integer fieldChangeCount;
+
+        private Integer formReviewCount;
+
+        private Integer submitCount;
+
+        private Integer approveCount;
+
+        private LocalDateTime lastSignedAt;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class ApprovalSummary {
+
+        private String processInstanceId;
+
+        private String approvalSnapshotStatus;
+
+        private String currentBpmTaskId;
+
+        private ApprovalRecord approvedRecord;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class DomainTraceSummary {
+
+        private Long snapshotId;
+
+        private String status;
+
+        private String snapshotHash;
+
+        private LocalDateTime verifiedAt;
     }
 }
