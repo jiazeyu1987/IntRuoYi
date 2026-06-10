@@ -27,3 +27,7 @@ BDD: 排产工单不允许拆分 -> Given 生产工单已经生成排产工单 W
 - E2E: 本机 worktree `erp-sync-schedule-order`，前端 `http://127.0.0.1:8092`，后端 `http://127.0.0.1:48092`；测试租户 `测试租户/aoteman`；真实工单 `CODexERP20260610A`；`node tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> PASS，生成 `scheduleOrderId=8`，承诺交期 `2026-06-30`，数量 `123`。
 - SQL: `mes_pro_schedule_order.id=8` -> `code=SCH-CODexERP20260610A-20260610-0001`，`quantity=123.000000`，来源生产工单数量 `123.00`，`diff_status=0`。
 - SQL: `infra_job.id=5600` -> `handler_name=kingdeeProductionOrderSyncJob`，`status=1`，`cron_expression=0 0 2 * * ?`。
+- MERGE: 后端分支 `codex/erp-sync-schedule-order` 已合并回 `int_main`；前端分支无代码改动，合并结果为 already up to date。
+- REGRESSION: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` -> PASS，4 passed。
+- REGRESSION: `mvn -pl yudao-module-mes -am "-Dtest=ErpKingdeeProductionOrderClientImplTest,MesKingdeeProductionOrderSyncServiceImplTest,MesProScheduleOrderServiceImplTest,KingdeeProductionOrderSyncJobTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，目标测试 11 passed，聚合依赖模块构建通过。
+- E2E: 合并后主运行态 `int_main`，前端 `http://127.0.0.1:8081`，后端 `http://127.0.0.1:48081`；测试租户 `测试租户/aoteman`；真实工单 `CODexERP20260610B`；`node tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> PASS，生成 `scheduleOrderId=9`，承诺交期 `2026-07-01`，数量 `124`。

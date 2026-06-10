@@ -66,8 +66,9 @@
 
 ## 当前状态
 
-- 状态：目标 1+2 已完成，待提交与融合。
+- 状态：已完成并融合回 `int_main`。
 - 当前 worktree：`D:\ProjectPackage\Int\IntRuoyi\worktrees\erp_sync_schedule_order`。
 - 后端分支：`codex/erp-sync-schedule-order`。
 - 前端分支：`codex/erp-sync-schedule-order`。
 - 实际端口：前端 `8092`，后端 `48092`。
+- 合并后主运行态：前端 `8081`，后端 `48081`。
