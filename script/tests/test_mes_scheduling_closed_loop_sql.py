@@ -68,3 +68,21 @@ def test_scheduling_closed_loop_sql_is_not_destructive() -> None:
         sql = _read_sql(script_name).lower()
         for token in forbidden_tokens:
             assert token not in sql, f"{script_name} contains {token}"
+
+
+def test_schedule_order_menu_sql_repairs_legacy_page_permission_rows() -> None:
+    sql = _read_sql("20260610_mes_schedule_order_p1.sql")
+
+    required_tokens = [
+        "WHERE `id` = 5580",
+        "`component` = 'mes/pro/scheduleorder/index'",
+        "WHERE `id` = 5581",
+        "`permission` = 'mes:pro-schedule-order:query'",
+        "`type` = 3",
+        "`component` = ''",
+        "WHERE `id` = 5582",
+        "`permission` = 'mes:pro-schedule-order:create'",
+    ]
+
+    for token in required_tokens:
+        assert token in sql
