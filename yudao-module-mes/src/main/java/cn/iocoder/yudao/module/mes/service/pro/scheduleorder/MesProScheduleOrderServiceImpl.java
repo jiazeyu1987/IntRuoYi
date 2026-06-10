@@ -5,8 +5,20 @@ import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -32,9 +44,17 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
@@ -53,6 +73,11 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDE
 public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderService {
 
     private static final DateTimeFormatter CODE_DATE_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
+    private static final Integer DEFAULT_WORKER_QUANTITY = 5;
+    private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
+    private static final String CAPACITY_SOURCE_WORKER = "WORKER";
+    private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -66,6 +91,18 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesMdWorkstationMapper workstationMapper;
+    @Resource
+    private MesMdWorkstationMachineMapper workstationMachineMapper;
+    @Resource
+    private MesMdWorkstationWorkerMapper workstationWorkerMapper;
+    @Resource
+    private MesDvMachineryMapper machineryMapper;
+    @Resource
+    private MesDvMachineryProcessMapper machineryProcessMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -96,10 +133,17 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
 
-        MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses);
+        Map<Long, MesProProcessDO> processMap = toProcessMap(routeProcesses);
+        ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
+        String routeVersion = nextRouteVersion(route.getCode());
+        MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
+                routeVersion, resourceContext);
         scheduleOrderMapper.insert(scheduleOrder);
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
-            scheduleOrderProcessMapper.insert(buildProcessSnapshot(scheduleOrder.getId(), workOrder, routeProcess));
+            scheduleOrderProcessMapper.insert(buildProcessSnapshot(scheduleOrder.getId(), workOrder, routeProcess,
+                    processMap.get(routeProcess.getProcessId()),
+                    resourceContext.snapshotByRouteProcessId.getOrDefault(routeProcess.getId(),
+                            ResourceSnapshot.unconfigured(routeProcess.getId()))));
         }
         return scheduleOrder.getId();
     }
@@ -133,7 +177,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProScheduleOrderDO buildScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
                                                      MesProWorkOrderDO workOrder,
                                                      MesProRouteDO route,
-                                                     List<MesProRouteProcessDO> routeProcesses) {
+                                                     List<MesProRouteProcessDO> routeProcesses,
+                                                     String routeVersion,
+                                                     ResourceSnapshotContext resourceContext) {
         return MesProScheduleOrderDO.builder()
                 .code(nextCode(workOrder.getCode()))
                 .workOrderId(workOrder.getId())
@@ -146,26 +192,34 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .diffStatus(MesProScheduleOrderDiffStatusEnum.NONE.getStatus())
                 .riskStatus(MesProScheduleOrderRiskStatusEnum.NONE.getStatus())
                 .routeId(route.getId())
-                .routeVersion(route.getCode())
-                .scheduleConfigVersion(route.getCode())
+                .routeVersion(routeVersion)
+                .scheduleConfigVersion(routeVersion)
                 .sourceSnapshotJson(buildSourceSnapshot(workOrder))
-                .routeSnapshotJson(buildRouteSnapshot(route, routeProcesses))
-                .capacitySnapshotJson(JsonUtils.toJsonString(new LinkedHashMap<>()))
+                .routeSnapshotJson(buildRouteSnapshot(route, routeProcesses, routeVersion))
+                .capacitySnapshotJson(buildCapacitySnapshot(resourceContext))
                 .remark(reqVO.getRemark())
                 .build();
     }
 
     private MesProScheduleOrderProcessDO buildProcessSnapshot(Long scheduleOrderId,
                                                               MesProWorkOrderDO workOrder,
-                                                              MesProRouteProcessDO routeProcess) {
+                                                              MesProRouteProcessDO routeProcess,
+                                                              MesProProcessDO process,
+                                                              ResourceSnapshot resourceSnapshot) {
         BigDecimal quantity = workOrder.getQuantity();
         return MesProScheduleOrderProcessDO.builder()
                 .scheduleOrderId(scheduleOrderId)
                 .routeProcessId(routeProcess.getId())
                 .processId(routeProcess.getProcessId())
+                .processCode(process == null ? null : process.getCode())
+                .processName(process == null ? null : process.getName())
                 .sort(routeProcess.getSort())
                 .enabled(Boolean.TRUE)
-                .capacitySource(null)
+                .capacitySource(resourceSnapshot.capacitySource)
+                .hourlyCapacityTotal(resourceSnapshot.hourlyCapacityTotal)
+                .shiftHours(resourceSnapshot.shiftHours)
+                .shiftCapacityTotal(resourceSnapshot.shiftCapacityTotal)
+                .resourceSnapshotJson(JsonUtils.toJsonString(resourceSnapshot.payload))
                 .plannedQuantity(quantity)
                 .reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(quantity)
@@ -185,6 +239,27 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return prefix + String.format("%04d", nextSerial);
     }
 
+    private String nextRouteVersion(String routeCode) {
+        String normalizedRouteCode = routeCode == null ? "ROUTE" : routeCode.trim().replaceAll("\\s+", "");
+        String prefix = "ROUTE-" + normalizedRouteCode + "-" + LocalDate.now().format(CODE_DATE_FORMATTER) + "-";
+        String maxVersion = scheduleOrderMapper.selectMaxRouteVersionByPrefix(prefix);
+        int nextSerial = 1;
+        if (maxVersion != null) {
+            nextSerial = Integer.parseInt(maxVersion.substring(prefix.length())) + 1;
+        }
+        return prefix + String.format("%04d", nextSerial);
+    }
+
+    private Map<Long, MesProProcessDO> toProcessMap(List<MesProRouteProcessDO> routeProcesses) {
+        List<Long> processIds = routeProcesses.stream().map(MesProRouteProcessDO::getProcessId)
+                .filter(Objects::nonNull).distinct().toList();
+        if (CollUtil.isEmpty(processIds)) {
+            return Collections.emptyMap();
+        }
+        return processMapper.selectBatchIds(processIds).stream()
+                .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+    }
+
     private String buildSourceSnapshot(MesProWorkOrderDO workOrder) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("workOrderId", workOrder.getId());
@@ -198,11 +273,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return JsonUtils.toJsonString(payload);
     }
 
-    private String buildRouteSnapshot(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
+    private String buildRouteSnapshot(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses,
+                                      String routeVersion) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("routeId", route.getId());
         payload.put("routeCode", route.getCode());
         payload.put("routeName", route.getName());
+        payload.put("routeVersion", routeVersion);
         List<Map<String, Object>> processes = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             Map<String, Object> process = new LinkedHashMap<>();
@@ -213,6 +290,180 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         payload.put("processes", processes);
         return JsonUtils.toJsonString(payload);
+    }
+
+    private ResourceSnapshotContext buildResourceSnapshotContext(List<MesProRouteProcessDO> routeProcesses) {
+        List<Long> processIds = routeProcesses.stream().map(MesProRouteProcessDO::getProcessId)
+                .filter(Objects::nonNull).distinct().toList();
+        if (processIds.isEmpty()) {
+            return ResourceSnapshotContext.empty();
+        }
+        List<MesMdWorkstationDO> workstations = workstationMapper.selectListByProcessIds(processIds);
+        Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = workstations.stream()
+                .sorted(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .collect(Collectors.groupingBy(MesMdWorkstationDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
+        List<Long> workstationIds = workstations.stream().map(MesMdWorkstationDO::getId).filter(Objects::nonNull).toList();
+        List<MesMdWorkstationMachineDO> machineBindings = CollUtil.isEmpty(workstationIds)
+                ? Collections.emptyList()
+                : workstationMachineMapper.selectListByWorkstationIds(workstationIds);
+        List<MesMdWorkstationWorkerDO> workerBindings = CollUtil.isEmpty(workstationIds)
+                ? Collections.emptyList()
+                : workstationWorkerMapper.selectListByWorkstationIds(workstationIds);
+        Map<Long, List<MesMdWorkstationMachineDO>> machinesByWorkstationId = machineBindings.stream()
+                .collect(Collectors.groupingBy(MesMdWorkstationMachineDO::getWorkstationId, LinkedHashMap::new, Collectors.toList()));
+        Map<Long, List<MesMdWorkstationWorkerDO>> workersByWorkstationId = workerBindings.stream()
+                .collect(Collectors.groupingBy(MesMdWorkstationWorkerDO::getWorkstationId, LinkedHashMap::new, Collectors.toList()));
+        Set<Long> machineryIds = machineBindings.stream().map(MesMdWorkstationMachineDO::getMachineryId)
+                .filter(Objects::nonNull).collect(Collectors.toCollection(HashSet::new));
+        Map<Long, MesDvMachineryDO> machineryMap = machineryIds.isEmpty() ? Collections.emptyMap()
+                : machineryMapper.selectBatchIds(machineryIds).stream()
+                .collect(Collectors.toMap(MesDvMachineryDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+        Map<String, MesDvMachineryProcessDO> machineryProcessMap =
+                buildMachineryProcessMap(machineryProcessMapper.selectListByMachineryIds(machineryIds));
+
+        Map<Long, ResourceSnapshot> snapshotMap = new LinkedHashMap<>();
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            snapshotMap.put(routeProcess.getId(), buildResourceSnapshot(routeProcess,
+                    workstationsByProcessId.getOrDefault(routeProcess.getProcessId(), Collections.emptyList()),
+                    machinesByWorkstationId, workersByWorkstationId, machineryMap, machineryProcessMap));
+        }
+        return new ResourceSnapshotContext(snapshotMap);
+    }
+
+    private ResourceSnapshot buildResourceSnapshot(MesProRouteProcessDO routeProcess,
+                                                   List<MesMdWorkstationDO> workstations,
+                                                   Map<Long, List<MesMdWorkstationMachineDO>> machinesByWorkstationId,
+                                                   Map<Long, List<MesMdWorkstationWorkerDO>> workersByWorkstationId,
+                                                   Map<Long, MesDvMachineryDO> machineryMap,
+                                                   Map<String, MesDvMachineryProcessDO> machineryProcessMap) {
+        if (workstations.isEmpty()) {
+            return ResourceSnapshot.unconfigured(routeProcess.getId());
+        }
+        List<Map<String, Object>> resources = new ArrayList<>();
+        BigDecimal hourlyTotal = BigDecimal.ZERO;
+        BigDecimal shiftHours = DEFAULT_SHIFT_HOURS;
+        boolean hasMachine = false;
+        boolean hasWorker = false;
+        for (MesMdWorkstationDO workstation : workstations) {
+            List<MesMdWorkstationMachineDO> machines =
+                    machinesByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList());
+            if (!machines.isEmpty()) {
+                hasMachine = true;
+                for (MesMdWorkstationMachineDO machine : machines) {
+                    MesDvMachineryDO machinery = machineryMap.get(machine.getMachineryId());
+                    MesDvMachineryProcessDO machineryProcess = machineryProcessMap.get(
+                            buildMachineryProcessKey(machine.getMachineryId(), routeProcess.getProcessId()));
+                    BigDecimal standardHourly = machineryProcess == null ? BigDecimal.ZERO
+                            : nullToZero(machineryProcess.getStandardHourlyCapacity());
+                    BigDecimal quantity = BigDecimal.valueOf(machine.getQuantity() == null ? 0 : machine.getQuantity());
+                    BigDecimal hourly = standardHourly.multiply(quantity);
+                    hourlyTotal = hourlyTotal.add(hourly);
+                    Map<String, Object> resource = baseResourcePayload("MACHINE", workstation);
+                    resource.put("workstationMachineId", machine.getId());
+                    resource.put("machineryId", machine.getMachineryId());
+                    resource.put("machineryCode", machinery == null ? null : machinery.getCode());
+                    resource.put("machineryName", machinery == null ? null : machinery.getName());
+                    resource.put("quantity", machine.getQuantity());
+                    resource.put("standardHourlyCapacity", standardHourly);
+                    resource.put("hourlyCapacity", hourly);
+                    resources.add(resource);
+                }
+                continue;
+            }
+            hasWorker = true;
+            BigDecimal workstationShiftHours = workstation.getShiftHours() == null
+                    ? DEFAULT_SHIFT_HOURS : workstation.getShiftHours();
+            shiftHours = workstationShiftHours;
+            MesMdWorkstationWorkerDO worker = workersByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList())
+                    .stream()
+                    .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
+                    .orElse(null);
+            Integer workerQuantity = worker == null || worker.getQuantity() == null
+                    ? DEFAULT_WORKER_QUANTITY : worker.getQuantity();
+            BigDecimal singleHourly = nullToZero(workstation.getSingleStandardHourlyCapacity());
+            BigDecimal hourly = singleHourly.multiply(BigDecimal.valueOf(workerQuantity));
+            hourlyTotal = hourlyTotal.add(hourly);
+            Map<String, Object> resource = baseResourcePayload("WORKER", workstation);
+            resource.put("workstationWorkerId", worker == null ? null : worker.getId());
+            resource.put("workerQuantity", workerQuantity);
+            resource.put("singleStandardHourlyCapacity", singleHourly);
+            resource.put("shiftHours", workstationShiftHours);
+            resource.put("hourlyCapacity", hourly);
+            resources.add(resource);
+        }
+        String capacitySource = hasMachine ? CAPACITY_SOURCE_MACHINE : hasWorker ? CAPACITY_SOURCE_WORKER : CAPACITY_SOURCE_UNCONFIGURED;
+        BigDecimal shiftCapacity = hourlyTotal.multiply(shiftHours);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("routeProcessId", routeProcess.getId());
+        payload.put("processId", routeProcess.getProcessId());
+        payload.put("capacitySource", capacitySource);
+        payload.put("hourlyCapacityTotal", hourlyTotal);
+        payload.put("shiftHours", shiftHours);
+        payload.put("shiftCapacityTotal", shiftCapacity);
+        payload.put("resources", resources);
+        return new ResourceSnapshot(capacitySource, hourlyTotal, shiftHours, shiftCapacity, payload);
+    }
+
+    private Map<String, Object> baseResourcePayload(String resourceType, MesMdWorkstationDO workstation) {
+        Map<String, Object> resource = new LinkedHashMap<>();
+        resource.put("resourceType", resourceType);
+        resource.put("workstationId", workstation.getId());
+        resource.put("workstationCode", workstation.getCode());
+        resource.put("workstationName", workstation.getName());
+        return resource;
+    }
+
+    private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {
+        Map<String, MesDvMachineryProcessDO> result = new LinkedHashMap<>();
+        for (MesDvMachineryProcessDO row : rows) {
+            result.putIfAbsent(buildMachineryProcessKey(row.getMachineryId(), row.getProcessId()), row);
+        }
+        return result;
+    }
+
+    private String buildMachineryProcessKey(Long machineryId, Long processId) {
+        return machineryId + ":" + processId;
+    }
+
+    private BigDecimal nullToZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private String buildCapacitySnapshot(ResourceSnapshotContext context) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        BigDecimal hourlyTotal = BigDecimal.ZERO;
+        BigDecimal shiftCapacityTotal = BigDecimal.ZERO;
+        List<Map<String, Object>> processes = new ArrayList<>();
+        for (ResourceSnapshot snapshot : context.snapshotByRouteProcessId.values()) {
+            hourlyTotal = hourlyTotal.add(snapshot.hourlyCapacityTotal);
+            shiftCapacityTotal = shiftCapacityTotal.add(snapshot.shiftCapacityTotal);
+            processes.add(snapshot.payload);
+        }
+        payload.put("hourlyCapacityTotal", hourlyTotal);
+        payload.put("shiftCapacityTotal", shiftCapacityTotal);
+        payload.put("processes", processes);
+        return JsonUtils.toJsonString(payload);
+    }
+
+    private record ResourceSnapshotContext(Map<Long, ResourceSnapshot> snapshotByRouteProcessId) {
+        private static ResourceSnapshotContext empty() {
+            return new ResourceSnapshotContext(new HashMap<>());
+        }
+    }
+
+    private record ResourceSnapshot(String capacitySource, BigDecimal hourlyCapacityTotal, BigDecimal shiftHours,
+                                    BigDecimal shiftCapacityTotal, Map<String, Object> payload) {
+        private static ResourceSnapshot unconfigured(Long routeProcessId) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("routeProcessId", routeProcessId);
+            payload.put("capacitySource", CAPACITY_SOURCE_UNCONFIGURED);
+            payload.put("hourlyCapacityTotal", BigDecimal.ZERO);
+            payload.put("shiftHours", DEFAULT_SHIFT_HOURS);
+            payload.put("shiftCapacityTotal", BigDecimal.ZERO);
+            payload.put("resources", List.of());
+            return new ResourceSnapshot(CAPACITY_SOURCE_UNCONFIGURED, BigDecimal.ZERO, DEFAULT_SHIFT_HOURS,
+                    BigDecimal.ZERO, payload);
+        }
     }
 
 }

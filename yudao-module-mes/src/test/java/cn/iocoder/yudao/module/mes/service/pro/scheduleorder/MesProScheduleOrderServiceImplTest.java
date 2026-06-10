@@ -3,9 +3,21 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
@@ -62,6 +74,18 @@ class MesProScheduleOrderServiceImplTest {
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesMdWorkstationMapper workstationMapper;
+    @Mock
+    private MesMdWorkstationMachineMapper workstationMachineMapper;
+    @Mock
+    private MesMdWorkstationWorkerMapper workstationWorkerMapper;
+    @Mock
+    private MesDvMachineryMapper machineryMapper;
+    @Mock
+    private MesDvMachineryProcessMapper machineryProcessMapper;
+    @Mock
+    private MesProProcessMapper processMapper;
 
     @Test
     void createFromWorkOrder_shouldCreateUniqueScheduleOrderAndProcessSnapshots() {
@@ -88,9 +112,34 @@ class MesProScheduleOrderServiceImplTest {
         when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
         when(scheduleOrderMapper.selectEffectiveByWorkOrderId(100L)).thenReturn(null);
         when(scheduleOrderMapper.selectMaxCodeByPrefix(anyString())).thenReturn(null);
+        when(scheduleOrderMapper.selectMaxRouteVersionByPrefix(anyString())).thenReturn(null);
         when(routeProductMapper.selectByItemId(20L)).thenReturn(routeProduct);
         when(routeMapper.selectById(30L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(30L)).thenReturn(List.of(firstProcess, secondProcess));
+        when(processMapper.selectBatchIds(List.of(40L, 41L))).thenReturn(List.of(
+                MesProProcessDO.builder().id(40L).code("B010").name("吹球囊成型").build(),
+                MesProProcessDO.builder().id(41L).code("B020").name("球囊全检").build()
+        ));
+        MesMdWorkstationDO machineWorkstation = MesMdWorkstationDO.builder()
+                .id(500L).code("WS-M").name("设备工位").processId(40L).build();
+        MesMdWorkstationDO workerWorkstation = MesMdWorkstationDO.builder()
+                .id(501L).code("WS-W").name("人工工位").processId(41L)
+                .singleStandardHourlyCapacity(new BigDecimal("3.000000"))
+                .shiftHours(new BigDecimal("10.5"))
+                .build();
+        when(workstationMapper.selectListByProcessIds(List.of(40L, 41L)))
+                .thenReturn(List.of(machineWorkstation, workerWorkstation));
+        when(workstationMachineMapper.selectListByWorkstationIds(List.of(500L, 501L)))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder()
+                        .id(600L).workstationId(500L).machineryId(700L).quantity(2).build()));
+        when(workstationWorkerMapper.selectListByWorkstationIds(List.of(500L, 501L)))
+                .thenReturn(List.of(MesMdWorkstationWorkerDO.builder()
+                        .id(601L).workstationId(501L).quantity(5).build()));
+        when(machineryMapper.selectBatchIds(any()))
+                .thenReturn(List.of(MesDvMachineryDO.builder().id(700L).code("A700").name("成型机").build()));
+        when(machineryProcessMapper.selectListByMachineryIds(any()))
+                .thenReturn(List.of(MesDvMachineryProcessDO.builder()
+                        .machineryId(700L).processId(40L).standardHourlyCapacity(new BigDecimal("8.000000")).build()));
         doAnswer(invocation -> {
             MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
             scheduleOrder.setId(900L);
@@ -112,7 +161,11 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(MesProScheduleOrderStatusEnum.PREPARE.getStatus(), inserted.getStatus());
         assertEquals(MesProScheduleOrderRiskStatusEnum.NONE.getStatus(), inserted.getRiskStatus());
         assertEquals(30L, inserted.getRouteId());
+        assertTrue(inserted.getRouteVersion().startsWith("ROUTE-ROUTE-A-"));
+        assertEquals(inserted.getRouteVersion(), inserted.getScheduleConfigVersion());
         assertNotNull(inserted.getSourceSnapshotJson());
+        assertTrue(inserted.getRouteSnapshotJson().contains(inserted.getRouteVersion()));
+        assertTrue(inserted.getCapacitySnapshotJson().contains("shiftCapacityTotal"));
 
         ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
                 ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
@@ -121,8 +174,20 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(2, processSnapshots.size());
         assertEquals(900L, processSnapshots.get(0).getScheduleOrderId());
         assertEquals(300L, processSnapshots.get(0).getRouteProcessId());
+        assertEquals("B010", processSnapshots.get(0).getProcessCode());
+        assertEquals("吹球囊成型", processSnapshots.get(0).getProcessName());
+        assertEquals("MACHINE", processSnapshots.get(0).getCapacitySource());
+        assertEquals(new BigDecimal("16.000000"), processSnapshots.get(0).getHourlyCapacityTotal());
+        assertEquals(new BigDecimal("10.5"), processSnapshots.get(0).getShiftHours());
+        assertEquals(new BigDecimal("168.0000000"), processSnapshots.get(0).getShiftCapacityTotal());
+        assertTrue(processSnapshots.get(0).getResourceSnapshotJson().contains("A700"));
         assertEquals(new BigDecimal("120.000000"), processSnapshots.get(0).getPlannedQuantity());
         assertEquals(BigDecimal.ZERO, processSnapshots.get(0).getReportedQuantity());
+        assertEquals("WORKER", processSnapshots.get(1).getCapacitySource());
+        assertEquals("B020", processSnapshots.get(1).getProcessCode());
+        assertEquals("球囊全检", processSnapshots.get(1).getProcessName());
+        assertEquals(new BigDecimal("15.000000"), processSnapshots.get(1).getHourlyCapacityTotal());
+        assertEquals(new BigDecimal("157.5000000"), processSnapshots.get(1).getShiftCapacityTotal());
     }
 
     @Test
