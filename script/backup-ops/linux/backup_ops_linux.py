@@ -128,6 +128,14 @@ def build_backup_strategy(mysql_backup_mode: str) -> dict:
                     "REPLICATION CLIENT or equivalent binlog read permission",
                     "mysqlbinlog available",
                 ],
+                "requiredEvidence": [
+                    "binlogEnabled",
+                    "binlogFormatRow",
+                    "binlogPosition",
+                    "binlogRetentionWindow",
+                    "mysqlbinlogExecutable",
+                    "restoreReplayRehearsal",
+                ],
                 "failFastRule": (
                     "Do not claim binlog incremental backup until every prerequisite is proven on the target environment."
                 ),
@@ -139,6 +147,13 @@ def build_backup_strategy(mysql_backup_mode: str) -> dict:
                     "physical backup volume path available",
                     "backup user has required privileges",
                     "restore rehearsal storage sized for physical backup",
+                ],
+                "requiredEvidence": [
+                    "xtrabackupExecutable",
+                    "xtrabackupCheckpoint",
+                    "physicalBackupVolume",
+                    "backupLockPrivilege",
+                    "restorePrepareRehearsal",
                 ],
                 "failFastRule": "Do not claim physical incremental backup until dependency and privilege checks pass.",
             },
