@@ -183,6 +183,8 @@ class _DccBackupNowRunner:
         parts = shlex.split(command)
         if "docker image inspect" in command:
             return ""
+        if "SELECT @@global.log_bin" in command:
+            return "1\tROW\t604800\nmysql-bin.000123\t456789\t\t\t\n"
         if "mysqldump" in command:
             self._write_redirect(command, b"not-a-real-dump")
             return ""
@@ -577,6 +579,32 @@ def test_linux_backup_manifest_blocks_mysql_incremental_request_without_prerequi
     assert exc_info.value.code == "INTBK-6001"
     assert exc_info.value.status == "blocked"
     assert "mysqlBackupMode=binlog-incremental" in exc_info.value.message
+    assert "No silent full dump fallback" in exc_info.value.message
+
+
+def test_linux_backup_now_records_binlog_preflight_before_blocking_incremental_success(tmp_path: Path) -> None:
+    module = _load_linux_module()
+    config, app_dir, backup_points_root = _base_config(tmp_path)
+    config["environment"] = "test"
+    config["servers"]["production"]["host"] = "172.30.30.58"
+    config["servers"]["test"]["host"] = "172.30.30.58"
+    config["servers"]["test"]["appDir"] = str(app_dir)
+    config["servers"]["test"]["tmpRoot"] = str(tmp_path / "tmp")
+    config["backup"]["mysqlBackupMode"] = "binlog-incremental"
+    _write_runtime_env(app_dir, backend_port="49123", frontend_port="18099")
+    runner = _DccBackupNowRunner()
+
+    with pytest.raises(module.BackupOpsError) as exc_info:
+        module.backup_now(config, runner)
+
+    assert exc_info.value.code == "INTBK-6001"
+    preflight_paths = list((tmp_path / "tmp").rglob("mysql/binlog-preflight.json"))
+    assert len(preflight_paths) == 1
+    preflight = json.loads(preflight_paths[0].read_text(encoding="utf-8"))
+    assert preflight["status"] == "preflight-passed"
+    assert preflight["evidence"]["binlogEnabled"] == "1"
+    assert preflight["evidence"]["binlogFormat"] == "ROW"
+    assert preflight["evidence"]["binlogPosition"] == "mysql-bin.000123:456789"
     assert "No silent full dump fallback" in exc_info.value.message
 
 
