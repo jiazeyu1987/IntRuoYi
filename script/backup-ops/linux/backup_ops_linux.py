@@ -235,8 +235,88 @@ def assert_restore_manifest_backup_strategy(manifest: dict) -> None:
         raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest backupStrategy is missing.")
     if not str(backup_strategy.get("mode", "")).strip():
         raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest backupStrategy.mode is missing.")
-    if not str(backup_strategy.get("mysqlBackupMode", "")).strip():
+    mysql_backup_mode = str(backup_strategy.get("mysqlBackupMode", "")).strip().lower()
+    if not mysql_backup_mode:
         raise BackupOpsError("INTBK-3002", "blocked", "Restore manifest backupStrategy.mysqlBackupMode is missing.")
+    if mysql_backup_mode in {"full-dump-baseline", "full-dump", "logical-full-dump"}:
+        return
+    incremental_plan = backup_strategy.get("mysqlIncrementalPlan")
+    if not isinstance(incremental_plan, dict):
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            f"Restore manifest mysqlBackupMode={mysql_backup_mode} requires backupStrategy.mysqlIncrementalPlan.",
+        )
+    if mysql_backup_mode.startswith("binlog"):
+        assert_restore_mysql_incremental_plan_ready(
+            incremental_plan,
+            "binlog",
+            mysql_backup_mode,
+            ["binlogPosition", "binlogRetentionWindow", "mysqlbinlogExecutable", "restoreReplayRehearsal"],
+        )
+        return
+    if mysql_backup_mode.startswith("xtrabackup"):
+        assert_restore_mysql_incremental_plan_ready(
+            incremental_plan,
+            "xtrabackup",
+            mysql_backup_mode,
+            ["xtrabackupExecutable", "xtrabackupCheckpoint", "physicalBackupVolume", "backupLockPrivilege", "restorePrepareRehearsal"],
+        )
+        return
+    raise BackupOpsError(
+        "INTBK-3002",
+        "blocked",
+        f"Restore manifest mysqlBackupMode={mysql_backup_mode} is unsupported; no silent full dump fallback is allowed.",
+    )
+
+
+def assert_restore_mysql_incremental_plan_ready(
+    incremental_plan: dict,
+    plan_key: str,
+    mysql_backup_mode: str,
+    required_evidence: List[str],
+) -> None:
+    plan = incremental_plan.get(plan_key)
+    if not isinstance(plan, dict):
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            f"Restore manifest mysqlBackupMode={mysql_backup_mode} requires mysqlIncrementalPlan.{plan_key}.",
+        )
+    status = str(plan.get("status", "")).strip().lower()
+    if status not in {"ready", "complete", "verified"}:
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "Restore manifest mysqlBackupMode={0} has mysqlIncrementalPlan.{1}.status={2}; required evidence: {3}.".format(
+                mysql_backup_mode,
+                plan_key,
+                status or "missing",
+                ", ".join(required_evidence),
+            ),
+        )
+    evidence = plan.get("evidence")
+    if not isinstance(evidence, dict):
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "Restore manifest mysqlBackupMode={0} requires mysqlIncrementalPlan.{1}.evidence: {2}.".format(
+                mysql_backup_mode,
+                plan_key,
+                ", ".join(required_evidence),
+            ),
+        )
+    missing = [key for key in required_evidence if not str(evidence.get(key, "") or "").strip()]
+    if missing:
+        raise BackupOpsError(
+            "INTBK-3002",
+            "blocked",
+            "Restore manifest mysqlBackupMode={0} missing mysqlIncrementalPlan.{1}.evidence: {2}.".format(
+                mysql_backup_mode,
+                plan_key,
+                ", ".join(missing),
+            ),
+        )
 
 
 def as_manifest_list(value: object) -> list:
