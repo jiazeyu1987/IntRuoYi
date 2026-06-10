@@ -36,8 +36,9 @@
 
 ## 当前状态
 
-- 状态：worktree 验证通过，待融合。
+- 状态：已完成。
 - worktree：`D:\ProjectPackage\Int\IntRuoyi\worktrees\scheduler_e2e_closure`
 - 分支：`codex/scheduler-e2e-closure`
 - 端口：FE `8095` / BE `48095`
 - 已完成：新增目标 7 闭环回归 E2E、QA 证据矩阵；后端 33 个相关测试、SQL 5 个测试、前端静态契约和测试租户真实 E2E 均已通过。
+- 最终结果：已融合进 `int_main`；合并后后端回归、SQL 契约、前端静态契约、QA 证据校验和测试租户真实 E2E 均通过。
