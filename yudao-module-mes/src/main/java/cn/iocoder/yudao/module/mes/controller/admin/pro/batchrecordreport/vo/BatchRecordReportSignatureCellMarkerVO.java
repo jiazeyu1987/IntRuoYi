@@ -1,0 +1,21 @@
+package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo;
+
+import lombok.Data;
+import lombok.experimental.Accessors;
+
+@Data
+@Accessors(chain = true)
+public class BatchRecordReportSignatureCellMarkerVO {
+
+    private Integer rowIndex;
+
+    private Integer columnIndex;
+
+    private Boolean enabled;
+
+    private String actionType;
+
+    private String label;
+
+    private String displayFormat;
+}

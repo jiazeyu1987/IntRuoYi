@@ -1,10 +1,15 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkerVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -27,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 
@@ -37,6 +43,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     static final String FIXED_SAMPLE_KEY = "FIXED_DOC";
     static final int EXPECTED_ROUTE_REPORT_COUNT = 15;
     static final int JIMU_REPORT_NAME_MAX_LENGTH = 50;
+    private static final Set<String> SIGNATURE_ACTION_TYPES = Set.of("FORM_REVIEW", "SUBMIT", "APPROVE");
+    private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
 
     @Resource
     private MesProBatchRecordDocParser docParser;
@@ -148,6 +156,38 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     public String getEditPath(String reportId) {
         requireMetadata(reportId);
         return jimuReportGateway.buildDesignerPath(reportId);
+    }
+
+    @Override
+    public BatchRecordReportSignatureCellMarkersRespVO getSignatureCellMarkers(String reportId) {
+        requireMetadata(reportId);
+        JSONObject root = parseReportJson(reportId);
+        return toSignatureCellMarkersRespVO(reportId, root);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BatchRecordReportSignatureCellMarkersRespVO saveSignatureCellMarkers(
+            BatchRecordReportSignatureCellMarkersReqVO reqVO) {
+        requireMetadata(reqVO.getReportId());
+        JSONObject root = parseReportJson(reqVO.getReportId());
+        clearSignatureMarkers(root);
+        for (BatchRecordReportSignatureCellMarkerVO marker : reqVO.getMarkers()) {
+            if (!Boolean.TRUE.equals(marker.getEnabled())) {
+                continue;
+            }
+            validateSignatureMarker(marker);
+            JSONObject cell = requireCell(root, marker.getRowIndex(), marker.getColumnIndex());
+            JSONObject signature = new JSONObject(true);
+            signature.put("enabled", true);
+            signature.put("actionType", marker.getActionType());
+            signature.put("label", StrUtil.blankToDefault(marker.getLabel(), marker.getActionType()));
+            signature.put("displayFormat", StrUtil.blankToDefault(marker.getDisplayFormat(),
+                    DEFAULT_SIGNATURE_DISPLAY_FORMAT));
+            cell.put("edhrSignature", signature);
+        }
+        jimuReportGateway.updateReportJson(reqVO.getReportId(), root.toJSONString());
+        return toSignatureCellMarkersRespVO(reqVO.getReportId(), root);
     }
 
     @Override
@@ -422,6 +462,106 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NAME_TOO_LONG);
         }
         return normalized;
+    }
+
+    private JSONObject parseReportJson(String reportId) {
+        String reportJson = jimuReportGateway.getReportJson(reportId);
+        if (StrUtil.isBlank(reportJson)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING,
+                    reportId);
+        }
+        try {
+            JSONObject root = JSON.parseObject(reportJson);
+            if (root == null || root.getJSONObject("rows") == null) {
+                throw new IllegalArgumentException("missing rows");
+            }
+            return root;
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID,
+                    ex.getMessage());
+        }
+    }
+
+    private BatchRecordReportSignatureCellMarkersRespVO toSignatureCellMarkersRespVO(String reportId,
+                                                                                    JSONObject root) {
+        JSONObject layout = new JSONObject(true);
+        layout.put("rows", root.getJSONObject("rows"));
+        layout.put("cols", root.getJSONObject("cols"));
+        layout.put("merges", root.getJSONArray("merges"));
+        return new BatchRecordReportSignatureCellMarkersRespVO()
+                .setReportId(reportId)
+                .setSheetLayoutJson(layout.toJSONString())
+                .setMarkers(extractSignatureMarkers(root));
+    }
+
+    private List<BatchRecordReportSignatureCellMarkerVO> extractSignatureMarkers(JSONObject root) {
+        List<BatchRecordReportSignatureCellMarkerVO> markers = new ArrayList<>();
+        JSONObject rows = root.getJSONObject("rows");
+        for (String rowKey : rows.keySet()) {
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String columnKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(columnKey);
+                JSONObject signature = cell == null ? null : cell.getJSONObject("edhrSignature");
+                if (signature == null || !Boolean.TRUE.equals(signature.getBoolean("enabled"))) {
+                    continue;
+                }
+                markers.add(new BatchRecordReportSignatureCellMarkerVO()
+                        .setRowIndex(Integer.valueOf(rowKey))
+                        .setColumnIndex(Integer.valueOf(columnKey))
+                        .setEnabled(true)
+                        .setActionType(signature.getString("actionType"))
+                        .setLabel(signature.getString("label"))
+                        .setDisplayFormat(StrUtil.blankToDefault(signature.getString("displayFormat"),
+                                DEFAULT_SIGNATURE_DISPLAY_FORMAT)));
+            }
+        }
+        markers.sort(Comparator.comparing(BatchRecordReportSignatureCellMarkerVO::getRowIndex)
+                .thenComparing(BatchRecordReportSignatureCellMarkerVO::getColumnIndex));
+        return markers;
+    }
+
+    private void clearSignatureMarkers(JSONObject root) {
+        JSONObject rows = root.getJSONObject("rows");
+        for (String rowKey : rows.keySet()) {
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String columnKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(columnKey);
+                if (cell != null) {
+                    cell.remove("edhrSignature");
+                }
+            }
+        }
+    }
+
+    private void validateSignatureMarker(BatchRecordReportSignatureCellMarkerVO marker) {
+        if (!SIGNATURE_ACTION_TYPES.contains(marker.getActionType())) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_ACTION_INVALID,
+                    marker.getActionType());
+        }
+        if (marker.getRowIndex() == null || marker.getColumnIndex() == null
+                || marker.getRowIndex() < 0 || marker.getColumnIndex() < 0) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_MISSING,
+                    marker.getRowIndex(), marker.getColumnIndex());
+        }
+    }
+
+    private JSONObject requireCell(JSONObject root, Integer rowIndex, Integer columnIndex) {
+        JSONObject row = root.getJSONObject("rows").getJSONObject(String.valueOf(rowIndex));
+        JSONObject cells = row == null ? null : row.getJSONObject("cells");
+        JSONObject cell = cells == null ? null : cells.getJSONObject(String.valueOf(columnIndex));
+        if (cell == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_MISSING,
+                    rowIndex, columnIndex);
+        }
+        return cell;
     }
 
     private MesProBatchRecordReportDO requireMetadata(String reportId) {

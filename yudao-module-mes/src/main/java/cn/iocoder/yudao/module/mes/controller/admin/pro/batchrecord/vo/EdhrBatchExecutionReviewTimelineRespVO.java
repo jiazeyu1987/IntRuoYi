@@ -176,6 +176,25 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private String cellValuesJson;
 
         private String remark;
+
+        private List<SignatureCellMarker> signatureCellMarkers;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class SignatureCellMarker {
+
+        private Integer rowIndex;
+
+        private Integer columnIndex;
+
+        private Boolean enabled;
+
+        private String actionType;
+
+        private String label;
+
+        private String displayFormat;
     }
 
     @Data

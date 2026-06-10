@@ -108,4 +108,14 @@ class MesProEdhrBatchExecutionControllerTest {
         EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord.class.getDeclaredMethod("getExecutionId");
         EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord.class.getDeclaredMethod("getExecutionCode");
     }
+
+    @Test
+    void reviewTimelineVo_exposesSignatureCellMarkers() throws Exception {
+        EdhrBatchExecutionReviewTimelineRespVO.FormViewModel.class.getDeclaredMethod("getSignatureCellMarkers");
+        EdhrBatchExecutionReviewTimelineRespVO.FormViewModel.class.getDeclaredMethod("setSignatureCellMarkers",
+                List.class);
+        EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker.class.getDeclaredMethod("getRowIndex");
+        EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker.class.getDeclaredMethod("getColumnIndex");
+        EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker.class.getDeclaredMethod("getActionType");
+    }
 }

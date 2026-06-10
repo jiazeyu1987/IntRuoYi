@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -48,6 +50,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -95,6 +99,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public static final int TASK_STATUS_BLOCKED = 50;
 
     private static final Set<String> REQUIRED_FORM_SIGNATURES = Set.of("SUBMIT", "FORM_REVIEW", "APPROVE");
+    private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
     private static final String ARCHIVE_STATUS_SEALED = "SEALED";
     private static final String ARTIFACT_TYPE_BATCH_FINAL_PDF = "BATCH_FINAL_PDF";
 
@@ -130,6 +135,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProTaskMapper taskMapper;
     @Resource
     private MesProBatchRecordExecutionService singleExecutionService;
+    @Resource
+    private MesProBatchRecordJimuReportGateway jimuReportGateway;
 
     @Override
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
@@ -692,7 +699,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .setMetaJson(execution.getMetaJson())
                         .setExecutionSnapshotJson(execution.getExecutionSnapshotJson())
                         .setCellValuesJson(execution.getCellValuesJson())
-                        .setRemark(execution.getRemark()))
+                        .setRemark(execution.getRemark())
+                        .setSignatureCellMarkers(resolveSignatureCellMarkers(execution, task)))
                 .setFieldAuditSummary(toFieldAuditSummary(execution, auditBatches))
                 .setSignatureSummary(toSignatureSummary(executionSignatures))
                 .setSignatureRecords(executionSignatures.stream()
@@ -700,6 +708,69 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .toList())
                 .setApprovalSummary(toApprovalSummary(task, execution, approvalSnapshot, executionSignatures))
                 .setDomainTraceSummary(toDomainTraceSummary(execution, domainTraceSnapshot));
+    }
+
+    private List<EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker> resolveSignatureCellMarkers(
+            MesProBatchRecordExecutionDO execution,
+            MesProEdhrBatchExecutionTaskDO task) {
+        List<EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker> snapshotMarkers =
+                extractSignatureCellMarkers(execution.getExecutionSnapshotJson());
+        if (!snapshotMarkers.isEmpty()) {
+            return snapshotMarkers;
+        }
+        if (StrUtil.isBlank(task.getBatchRecordReportId())) {
+            return List.of();
+        }
+        MesProBatchRecordReportDO report = reportMapper.selectByReportId(task.getBatchRecordReportId());
+        if (report == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NOT_EXISTS);
+        }
+        String reportJson = jimuReportGateway.getReportJson(report.getReportId());
+        if (StrUtil.isBlank(reportJson)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING,
+                    report.getReportId());
+        }
+        return extractSignatureCellMarkers(reportJson);
+    }
+
+    private List<EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker> extractSignatureCellMarkers(String rawJson) {
+        if (StrUtil.isBlank(rawJson)) {
+            return List.of();
+        }
+        JSONObject root = JSON.parseObject(rawJson);
+        JSONObject layout = root.getJSONObject("layout");
+        JSONObject rows = layout == null ? root.getJSONObject("rows") : layout.getJSONObject("rows");
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker> markers = new ArrayList<>();
+        for (String rowKey : rows.keySet()) {
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String columnKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(columnKey);
+                JSONObject signature = cell == null ? null : cell.getJSONObject("edhrSignature");
+                if (signature == null || !Boolean.TRUE.equals(signature.getBoolean("enabled"))) {
+                    continue;
+                }
+                markers.add(new EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker()
+                        .setRowIndex(Integer.valueOf(rowKey))
+                        .setColumnIndex(Integer.valueOf(columnKey))
+                        .setEnabled(true)
+                        .setActionType(signature.getString("actionType"))
+                        .setLabel(signature.getString("label"))
+                        .setDisplayFormat(StrUtil.blankToDefault(signature.getString("displayFormat"),
+                                DEFAULT_SIGNATURE_DISPLAY_FORMAT)));
+            }
+        }
+        markers.sort((first, second) -> {
+            int rowCompare = Integer.compare(first.getRowIndex(), second.getRowIndex());
+            return rowCompare != 0 ? rowCompare : Integer.compare(first.getColumnIndex(), second.getColumnIndex());
+        });
+        return markers;
     }
 
     private EdhrBatchExecutionReviewTimelineRespVO.FieldAuditSummary toFieldAuditSummary(
