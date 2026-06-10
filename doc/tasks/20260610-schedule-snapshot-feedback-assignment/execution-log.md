@@ -23,3 +23,15 @@ GREEN: `node tests\e2e\mes-pro-schedule-order-pool-real-flow.e2e.js` with `MES_S
 GREEN: `node tests\e2e\mes-pro-feedback-import-attribution-real-flow.e2e.js` with `MES_FEEDBACK_ATTRIBUTION_E2E_WORK_ORDER_CODE=CODexERP20260610D` -> PASS，导入记录 `id=134` 手动归属到排产工单 `11` 工序 `241`，创建报工 `id=134`。
 
 GREEN: 只读 SQL -> PASS，`mes_pro_schedule_order_process.id=241` 的 `process_code=B010`、`reported_quantity=5.000000`、`remaining_quantity=122.000000`。
+
+GREEN: 融合后 `mvn -pl yudao-module-mes -am "-Dtest=MesProScheduleOrderServiceImplTest,MesProFeedbackImportRecordServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，7 tests。
+
+GREEN: 融合后 `python -m pytest script\tests\test_mes_scheduling_closed_loop_sql.py` -> PASS，4 tests。
+
+GREEN: 融合后 `node tests\e2e\mes-pro-schedule-order-pool-static.spec.js` -> PASS。
+
+GREEN: 融合后 `node tests\e2e\mes-pro-schedule-order-pool-real-flow.e2e.js` with `MES_SCHEDULE_ORDER_E2E_WORK_ORDER_CODE=CODexERP20260610E` -> PASS，主运行时 `8081/48081` 测试租户生成排产工单 `id=12`。
+
+GREEN: 融合后 `node tests\e2e\mes-pro-feedback-import-attribution-real-flow.e2e.js` with `MES_FEEDBACK_ATTRIBUTION_E2E_WORK_ORDER_CODE=CODexERP20260610E` -> PASS，导入记录 `id=135` 手动归属到排产工单 `12` 工序 `265`，创建报工 `id=135`。
+
+GREEN: 融合后只读 SQL -> PASS，`mes_pro_feedback_import_record.id=135` 为 `ATTRIBUTED`；`mes_pro_feedback.id=135` 关联排产工单 `12` 工序 `265`；`mes_pro_schedule_order_process.id=265` 的 `reported_quantity=6.000000`、`remaining_quantity=122.000000`。

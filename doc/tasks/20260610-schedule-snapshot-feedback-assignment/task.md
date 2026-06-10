@@ -47,7 +47,10 @@
 - 测试租户目标 3 真实 E2E：`CODexERP20260610D` 生成排产工单 `id=11`，承诺交期 `2026-07-03`，数量 `127`，路线版本 `ROUTE-ROUTE-XLSX-00001-20260610-0002`，工序快照包含 `B010`、产能来源、班次小时与班次产能。
 - 测试租户目标 4 真实 E2E：导入 Excel 生成待归属记录 `id=134`，手动选择任务 `TASK-CODEX-20260610-D-B010` 对应排产工序 `id=241`，创建正式报工 `id=134`。
 - 只读 SQL 证据：`mes_pro_feedback_import_record.id=134` 为 `ATTRIBUTED`；`mes_pro_feedback.id=134` 关联 `schedule_order_id=11`、`schedule_order_process_id=241`、`feedback_quantity=5.00`；`mes_pro_schedule_order_process.id=241` 从 `planned=127` 更新为 `reported=5`、`remaining=122`。
+- 融合后目标测试：后端目标 Maven 测试 PASS，SQL 合约 PASS，前端静态契约 PASS。
+- 融合后主运行时真实 E2E：`8081/48081` 测试租户 `CODexERP20260610E` 生成排产工单 `id=12`，承诺交期 `2026-07-04`，数量 `128`。
+- 融合后报工归属 E2E：导入记录 `id=135` 手动归属到排产工单 `12` 工序 `265`，创建报工 `id=135`；只读 SQL 确认 `reported=6`、`remaining=122`。
 
 ## 当前状态
 
-目标 3+4 在 worktree 中已完成并通过测试租户真实 E2E，待提交并融合进 `int_main`。
+已完成。目标 3+4 已提交、融合进 `int_main`，并在融合后的主运行时使用测试租户完成真实 E2E 回归。
