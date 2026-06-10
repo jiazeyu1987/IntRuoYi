@@ -97,6 +97,63 @@ SELECT 5582, '排产工单创建', 'mes:pro-schedule-order:create', 3, 2, 5580, 
 WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 5580 AND `deleted` = b'0')
   AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 5582 OR (`parent_id` = 5580 AND `permission` = 'mes:pro-schedule-order:create' AND `deleted` = b'0'));
 
+UPDATE `system_menu`
+SET `name` = '排产工单池',
+    `permission` = '',
+    `type` = 2,
+    `sort` = 2,
+    `parent_id` = 5700,
+    `path` = 'schedule-order',
+    `icon` = 'ep:operation',
+    `component` = 'mes/pro/scheduleorder/index',
+    `component_name` = 'MesProScheduleOrder',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `deleted` = b'0',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE `id` = 5580;
+
+UPDATE `system_menu`
+SET `name` = '排产工单查询',
+    `permission` = 'mes:pro-schedule-order:query',
+    `type` = 3,
+    `sort` = 1,
+    `parent_id` = 5580,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `deleted` = b'0',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE `id` = 5581;
+
+UPDATE `system_menu`
+SET `name` = '排产工单创建',
+    `permission` = 'mes:pro-schedule-order:create',
+    `type` = 3,
+    `sort` = 2,
+    `parent_id` = 5580,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `deleted` = b'0',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE `id` = 5582;
+
 UPDATE `system_tenant_package`
 SET `menu_ids` = CAST(JSON_ARRAY_APPEND(CAST(`menu_ids` AS JSON), '$', 5580) AS CHAR),
     `updater` = '1',

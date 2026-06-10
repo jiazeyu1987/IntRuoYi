@@ -226,3 +226,16 @@
 - GREEN: `node tests/e2e/mes-pro-scheduler-workbench-static.spec.js` -> PASS。
 - RED: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` -> FAIL，新增 SQL 合同测试最初按需求术语猜测字段 `promised_delivery_date / version_no / adjustment_date`，与实际迁移字段不一致。
 - GREEN: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` -> PASS，2 个 SQL 合同测试通过，确认排产闭环迁移脚本存在、包含关键字段，并禁止 `DELETE FROM / TRUNCATE / DROP` 破坏性操作。
+
+## 2026-06-10 18:40 int_main 合并后测试租户真实 E2E 回归
+
+- RED: `node tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> FAIL，测试租户登录后访问 `/mes/pro/schedule-order` 返回前端 404；根因是本机数据库保留了旧小版本菜单 `system_menu.id=5581`，其 `type=2` 且 `component=mes/pro/schedule-order/index`，与合并后的正式组件 `mes/pro/scheduleorder/index` 冲突。
+- CHANGE: 修正 `sql/mysql/20260610_mes_schedule_order_p1.sql`，新增幂等 `UPDATE system_menu`：`5580` 固定为页面菜单 `mes/pro/scheduleorder/index`，`5581/5582` 固定为按钮权限菜单 `type=3` 且组件为空。
+- GREEN: `python -m pytest script/tests/test_mes_scheduling_closed_loop_sql.py` -> PASS，3 个 SQL 合同测试通过，新增覆盖旧菜单权限行修复。
+- GREEN: 本机测试数据库应用 `sql/mysql/20260610_mes_schedule_order_p1.sql` -> PASS，`5581/5582` 已修正为 `type=3`。
+- RED: `node tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> FAIL，当前 `48081` 仍为旧运行时，`/admin-api/mes/pro/schedule-order/page` 被旧后端当作静态资源处理，返回 `No static resource admin-api/mes/pro/schedule-order/page`。
+- CHANGE: 执行 `script/deploy/restart-int-ruoyi-local.ps1 -Component backend -WorktreeName int_main`，将本机 `48081` 重启到合并后的 `int_main` 后端。
+- RED: `node tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> FAIL，候选工单 `881MO090756` 对应产品 `922871` 缺少工艺路线绑定，后端按规则返回 `产品缺少启用工艺路线，不能生成排产工单`。
+- CHANGE: 在测试租户补齐真实测试数据：为产品 `922871 / AW.106.03.08.1007` 绑定已有启用路线 `922046`，新增 `mes_pro_route_product.id=922077`。
+- GREEN: `node tests/e2e/mes-pro-schedule-order-pool-real-flow.e2e.js` -> PASS，测试租户 `测试租户 / aoteman`，真实工单 `881MO090756` 生成排产工单 `scheduleOrderId=7`，承诺交期 `2026-06-30`，排产数量 `1221`，并验证重复生成失败和工序快照。
+- GREEN: 真实 Playwright 排产员工作台只读回归 -> PASS，测试租户 `测试租户 / aoteman` 打开 `/mes/pro/scheduler-workbench`，summary 接口成功，页面展示 `metricCount=6`、`stepCount=9`、`bottleneckCount=10`。
