@@ -162,6 +162,54 @@ def build_backup_strategy(mysql_backup_mode: str) -> dict:
     }
 
 
+def write_mysql_binlog_preflight(workspace: Path, config: dict, runner: "Runner", mysql_container: str, mysql_password: str) -> dict:
+    command = (
+        "docker exec {0} sh -lc {1}".format(
+            shlex.quote(mysql_container),
+            shlex.quote(
+                "mysql -uroot -p{0} -N -B -e {1}".format(
+                    shlex.quote(mysql_password),
+                    shlex.quote(
+                        "SELECT @@global.log_bin, @@global.binlog_format, @@global.binlog_expire_logs_seconds; "
+                        "SHOW MASTER STATUS;"
+                    ),
+                )
+            ),
+        )
+    )
+    output = runner.run(command, "INTBK-6001", "MySQL binlog preflight query failed.")
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if len(lines) < 2:
+        raise BackupOpsError("INTBK-6001", "blocked", "MySQL binlog preflight output is incomplete.")
+    variables = lines[0].split("\t")
+    position = lines[1].split("\t")
+    if len(variables) < 3 or len(position) < 2:
+        raise BackupOpsError("INTBK-6001", "blocked", "MySQL binlog preflight output format is invalid.")
+    evidence = {
+        "binlogEnabled": variables[0],
+        "binlogFormat": variables[1],
+        "binlogRetentionWindow": variables[2],
+        "binlogPosition": f"{position[0]}:{position[1]}",
+        "mysqlbinlogExecutable": "not-verified",
+        "restoreReplayRehearsal": "not-run",
+    }
+    if evidence["binlogEnabled"] not in {"1", "ON", "on", "TRUE", "true"}:
+        raise BackupOpsError("INTBK-6001", "blocked", "MySQL binlog preflight failed: log_bin is not enabled.")
+    if evidence["binlogFormat"].upper() != "ROW":
+        raise BackupOpsError("INTBK-6001", "blocked", f"MySQL binlog preflight failed: binlog_format={evidence['binlogFormat']} is not ROW.")
+    payload = {
+        "schemaVersion": "mysql-binlog-preflight-v1",
+        "status": "preflight-passed",
+        "mode": "binlog-incremental",
+        "evidence": evidence,
+        "blockedReason": "binlog export and restore replay are not implemented yet; no silent full dump fallback is allowed.",
+    }
+    output_path = workspace / "mysql" / "binlog-preflight.json"
+    ensure_dir(output_path.parent)
+    output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
 def read_env_lines(env_path: Path) -> list:
     return env_path.read_text(encoding="utf-8").splitlines()
 
@@ -1922,6 +1970,16 @@ def backup_now(config: dict, runner: Runner) -> dict:
 
     db_name = get_required(config, ["backup", "mysqlDatabase"], "backup.mysqlDatabase")
     mysql_container = get_required(config, ["containers", "mysql"], "containers.mysql")
+    mysql_backup_mode = resolve_mysql_backup_mode(config)
+    if mysql_backup_mode.startswith("binlog"):
+        write_mysql_binlog_preflight(backup_root, config, runner, mysql_container, mysql_password)
+        raise BackupOpsError(
+            "INTBK-6001",
+            "blocked",
+            "MySQL incremental backup requested: "
+            f"mysqlBackupMode={mysql_backup_mode}. Binlog preflight evidence was written to mysql/binlog-preflight.json, "
+            "but binlog export and restore replay are not implemented yet. No silent full dump fallback is allowed.",
+        )
     dump_path = backup_root / "mysql" / f"{db_name}.sql.gz"
     dump_command = "mysqldump --single-transaction --routines --triggers --hex-blob -uroot -p{0} {1} | gzip -c".format(
         shlex.quote(mysql_password),
