@@ -89,6 +89,14 @@ public class MesProFeedbackDO extends BaseDO {
      */
     private Long taskId;
     /**
+     * 排产工单编号
+     */
+    private Long scheduleOrderId;
+    /**
+     * 排产工单工序编号
+     */
+    private Long scheduleOrderProcessId;
+    /**
      * 产品物料编号（冗余自任务）
      *
      * 关联 {@link MesMdItemDO#getId()}

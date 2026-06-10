@@ -11,7 +11,11 @@ public class ThirdPartyFeedbackImportResult {
 
     private Integer importedCount;
 
+    private Integer pendingCount;
+
     private Integer submittedCount;
 
     private List<String> feedbackCodes;
+
+    private List<Long> importRecordIds;
 }

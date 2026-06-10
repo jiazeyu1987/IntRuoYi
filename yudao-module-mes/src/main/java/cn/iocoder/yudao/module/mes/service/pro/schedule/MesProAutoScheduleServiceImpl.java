@@ -17,19 +17,28 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
 import cn.iocoder.yudao.module.mes.enums.cal.MesCalHolidayTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
@@ -137,6 +146,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProTaskDependencyMapper taskDependencyMapper;
     @Resource
     private MesProScheduleIssueMapper scheduleIssueMapper;
+    @Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Resource
+    private MesProFeedbackMapper feedbackMapper;
+    @Resource
+    private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
 
     @Override
     public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
@@ -179,6 +196,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         String requestId = UUID.randomUUID().toString();
         List<Long> createdTaskIds = new ArrayList<>();
         Map<String, Long> finalTaskIdsByWorkOrderProcess = new HashMap<>();
+        Map<String, MesProScheduleOrderDO> scheduleOrderByWorkOrderId = computation.scheduleOrders.stream()
+                .collect(Collectors.toMap(order -> String.valueOf(order.getWorkOrderId()), order -> order, (left, right) -> left));
+        Map<String, MesProScheduleOrderProcessDO> scheduleOrderProcessByWorkOrderProcess = new HashMap<>();
+        computation.scheduleOrderProcessesByOrderId.forEach((scheduleOrderId, processes) -> {
+            MesProScheduleOrderDO scheduleOrder = computation.scheduleOrderMap.get(scheduleOrderId);
+            if (scheduleOrder == null) {
+                return;
+            }
+            for (MesProScheduleOrderProcessDO process : processes) {
+                scheduleOrderProcessByWorkOrderProcess.put(taskKey(scheduleOrder.getWorkOrderId(), process.getProcessId()), process);
+            }
+        });
         for (MesProTaskDO preservedTask : computation.preservedTasks) {
             finalTaskIdsByWorkOrderProcess.put(taskKey(preservedTask.getWorkOrderId(), preservedTask.getProcessId()), preservedTask.getId());
         }
@@ -211,6 +240,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
             MesProTaskScheduleExtDO ext = MesProTaskScheduleExtDO.builder()
                     .taskId(task.getId())
+                    .scheduleOrderId(resolveScheduleOrderId(scheduleOrderByWorkOrderId, plan.workOrderId))
+                    .scheduleOrderProcessId(resolveScheduleOrderProcessId(scheduleOrderProcessByWorkOrderProcess, plan.workOrderId, plan.processId))
                     .scheduleSource(SCHEDULE_SOURCE_AUTO)
                     .locked(Boolean.FALSE)
                     .generatedRequestId(requestId)
@@ -300,8 +331,45 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
     }
 
+    private void resolveScheduleOrderScope(ScheduleComputation computation, MesProAutoSchedulePreviewReqVO reqVO) {
+        List<MesProScheduleOrderDO> scheduleOrders;
+        if (CollUtil.isNotEmpty(reqVO.getScheduleOrderIds())) {
+            scheduleOrders = scheduleOrderMapper.selectByIds(reqVO.getScheduleOrderIds());
+        } else if (CollUtil.isNotEmpty(reqVO.getWorkOrderIds())) {
+            scheduleOrders = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(reqVO.getWorkOrderIds());
+        } else {
+            scheduleOrders = Collections.emptyList();
+        }
+        if (CollUtil.isEmpty(scheduleOrders)) {
+            computation.scheduleOrders = Collections.emptyList();
+            computation.scheduleOrderMap = Collections.emptyMap();
+            computation.scheduleOrderProcessesByOrderId = Collections.emptyMap();
+            return;
+        }
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = new LinkedHashMap<>();
+        for (MesProScheduleOrderDO scheduleOrder : scheduleOrders) {
+            if (scheduleOrder.getWorkOrderId() == null) {
+                continue;
+            }
+            scheduleOrderMap.putIfAbsent(scheduleOrder.getId(), scheduleOrder);
+        }
+        computation.scheduleOrders = new ArrayList<>(scheduleOrderMap.values());
+        computation.scheduleOrderMap = computation.scheduleOrders.stream()
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getId, order -> order));
+        Set<Long> workOrderIds = computation.scheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getWorkOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        reqVO.setWorkOrderIds(new ArrayList<>(workOrderIds));
+        Map<Long, List<MesProScheduleOrderProcessDO>> processMap = new LinkedHashMap<>();
+        for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
+            processMap.put(scheduleOrder.getId(), scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()));
+        }
+        computation.scheduleOrderProcessesByOrderId = processMap;
+    }
+
     private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO) {
-        if (CollUtil.isEmpty(reqVO.getWorkOrderIds())) {
+        if (CollUtil.isEmpty(reqVO.getWorkOrderIds()) && CollUtil.isEmpty(reqVO.getScheduleOrderIds())) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
         }
 
@@ -309,7 +377,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.capacityMode = normalizeCapacityMode(reqVO.getCapacityMode());
         computation.requestStartTime = reqVO.getStartTime();
         computation.preserveManualLockedTasks = ObjUtil.defaultIfNull(reqVO.getPreserveManualLockedTasks(), Boolean.TRUE);
-
+        resolveScheduleOrderScope(computation, reqVO);
         computation.workOrders = workOrderService.getWorkOrderList(reqVO.getWorkOrderIds());
         if (CollUtil.isEmpty(computation.workOrders)) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
@@ -424,10 +492,21 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private void collectExistingTasks(ScheduleComputation computation) {
         computation.scopeTasks = taskMapper.selectListByWorkOrderIds(computation.workOrderMap.keySet());
+        Set<Long> scopeTaskIds = computation.scopeTasks.stream()
+                .map(MesProTaskDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesProTaskScheduleExtDO> extMap = taskScheduleExtMapper.selectListByTaskIds(
-                computation.scopeTasks.stream().map(MesProTaskDO::getId).toList()).stream()
+                new ArrayList<>(scopeTaskIds)).stream()
                 .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, ext -> ext));
         computation.taskExtMap = extMap;
+        computation.feedbackByTaskId = feedbackMapper.selectListByTaskIds(scopeTaskIds).stream()
+                .filter(feedback -> feedback.getTaskId() != null)
+                .filter(feedback -> ObjUtil.notEqual(feedback.getStatus(), MesProFeedbackStatusEnum.PREPARE.getStatus()))
+                .collect(Collectors.groupingBy(MesProFeedbackDO::getTaskId, LinkedHashMap::new, Collectors.toList()));
+        computation.batchExecutionByTaskId = batchRecordExecutionMapper.selectListByTaskIds(scopeTaskIds).stream()
+                .filter(execution -> execution.getTaskId() != null)
+                .collect(Collectors.groupingBy(MesProBatchRecordExecutionDO::getTaskId, LinkedHashMap::new, Collectors.toList()));
         Map<String, List<MesProTaskDO>> tasksByWorkOrderProcess = computation.scopeTasks.stream()
                 .collect(Collectors.groupingBy(task -> taskKey(task.getWorkOrderId(), task.getProcessId()),
                         LinkedHashMap::new, Collectors.toList()));
@@ -512,6 +591,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                            MesProTaskScheduleExtDO ext) {
         if (MesProTaskStatusEnum.isEndStatus(task.getStatus())) {
             return "FINISHED";
+        }
+        if (CollUtil.isNotEmpty(computation.feedbackByTaskId.get(task.getId()))) {
+            return "FEEDBACK";
+        }
+        if (CollUtil.isNotEmpty(computation.batchExecutionByTaskId.get(task.getId()))) {
+            return "EDHR";
         }
         if (ext != null && Boolean.TRUE.equals(ext.getLocked())) {
             return "LOCKED";
@@ -1480,6 +1565,17 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return workOrderId + "_" + processId;
     }
 
+    private Long resolveScheduleOrderId(Map<String, MesProScheduleOrderDO> scheduleOrderByWorkOrderId, Long workOrderId) {
+        MesProScheduleOrderDO scheduleOrder = scheduleOrderByWorkOrderId.get(String.valueOf(workOrderId));
+        return scheduleOrder == null ? null : scheduleOrder.getId();
+    }
+
+    private Long resolveScheduleOrderProcessId(Map<String, MesProScheduleOrderProcessDO> processMap,
+                                               Long workOrderId, Long processId) {
+        MesProScheduleOrderProcessDO process = processMap.get(taskKey(workOrderId, processId));
+        return process == null ? null : process.getId();
+    }
+
     private LocalDateTime maxTime(LocalDateTime first, LocalDateTime second) {
         if (first == null) {
             return second;
@@ -1498,6 +1594,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private AutoScheduleCalendarContext calendarContext;
         private List<MesProWorkOrderDO> workOrders = new ArrayList<>();
         private Map<Long, MesProWorkOrderDO> workOrderMap = new LinkedHashMap<>();
+        private List<MesProScheduleOrderDO> scheduleOrders = new ArrayList<>();
+        private Map<Long, MesProScheduleOrderDO> scheduleOrderMap = new LinkedHashMap<>();
+        private Map<Long, List<MesProScheduleOrderProcessDO>> scheduleOrderProcessesByOrderId = new LinkedHashMap<>();
         private Map<Long, MesProRouteProductDO> routeProductByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = new LinkedHashMap<>();
@@ -1514,6 +1613,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private Map<Long, List<ShiftWindow>> shiftWindowsByLineId = new LinkedHashMap<>();
         private List<MesProTaskDO> scopeTasks = new ArrayList<>();
         private Map<Long, MesProTaskScheduleExtDO> taskExtMap = new LinkedHashMap<>();
+        private Map<Long, List<MesProFeedbackDO>> feedbackByTaskId = new LinkedHashMap<>();
+        private Map<Long, List<MesProBatchRecordExecutionDO>> batchExecutionByTaskId = new LinkedHashMap<>();
         private List<MesProTaskDO> preservedTasks = new ArrayList<>();
         private List<MesProTaskDO> replaceableScopeTasks = new ArrayList<>();
         private Set<Long> preservedTaskIds = new LinkedHashSet<>();

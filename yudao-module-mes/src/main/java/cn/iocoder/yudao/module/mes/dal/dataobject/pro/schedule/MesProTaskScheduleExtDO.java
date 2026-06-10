@@ -22,6 +22,10 @@ public class MesProTaskScheduleExtDO extends BaseDO {
 
     private Long taskId;
 
+    private Long scheduleOrderId;
+
+    private Long scheduleOrderProcessId;
+
     private String scheduleSource;
 
     private Boolean locked;

@@ -82,6 +82,15 @@ public interface MesProTaskMapper extends BaseMapperX<MesProTaskDO> {
                 .orderByAsc(MesProTaskDO::getId));
     }
 
+    default List<MesProTaskDO> selectListByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProTaskDO>()
+                .in(MesProTaskDO::getId, ids)
+                .orderByDesc(MesProTaskDO::getId));
+    }
+
     default List<MesProTaskDO> selectListByStartTimeRange(LocalDateTime startTime, LocalDateTime endTime) {
         return selectList(new LambdaQueryWrapperX<MesProTaskDO>()
                 .geIfPresent(MesProTaskDO::getStartTime, startTime)

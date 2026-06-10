@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
@@ -11,14 +12,19 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkO
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDiffDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderDiffMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.MesMdItemTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderDiffStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderSourceTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderTypeEnum;
@@ -30,8 +36,11 @@ import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
@@ -49,6 +58,8 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     private final MesProWorkOrderService workOrderService;
     private final MesProWorkOrderMapper workOrderMapper;
     private final MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
+    private final MesProScheduleOrderMapper scheduleOrderMapper;
+    private final MesProScheduleOrderDiffMapper scheduleOrderDiffMapper;
     private final MesMdItemMapper itemMapper;
     private final MesMdItemTypeMapper itemTypeMapper;
     private final MesMdUnitMeasureMapper unitMeasureMapper;
@@ -63,30 +74,38 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         Set<String> processedWorkOrderCodes = new LinkedHashSet<>();
         for (ErpKingdeeProductionOrder productionOrder : productionOrders) {
             String sourceKey = buildSourceKey(productionOrder);
-            if (syncRecordMapper.selectBySourceKey(productionOrder.getFid(), productionOrder.getMaterialNumber()) != null) {
-                result.addSkipped(sourceKey);
-                continue;
-            }
             String workOrderCode = buildWorkOrderCode(productionOrder);
             if (!processedWorkOrderCodes.add(workOrderCode)) {
                 result.addSkipped(sourceKey);
                 continue;
             }
-            if (workOrderService.getWorkOrder(workOrderCode) != null) {
-                result.addSkipped(sourceKey);
+            Long productId = ensureMesItem(productionOrder);
+            MesProWorkOrderDO existingWorkOrder = workOrderService.getWorkOrder(workOrderCode);
+            MesKingdeeProductionOrderSyncRecordDO syncRecord =
+                    syncRecordMapper.selectBySourceKey(productionOrder.getFid(), productionOrder.getMaterialNumber());
+            if (existingWorkOrder == null) {
+                Long workOrderId = workOrderService.createWorkOrder(buildCreateReqVO(productionOrder, productId));
+                updateWorkOrderStatus(workOrderId);
+                saveOrUpdateSyncRecord(syncRecord, productionOrder, workOrderId);
+                result.addCreated(workOrderId);
                 continue;
             }
-            Long productId = ensureMesItem(productionOrder);
-            Long workOrderId = workOrderService.createWorkOrder(buildCreateReqVO(productionOrder, productId));
-            updateWorkOrderStatus(workOrderId);
-            syncRecordMapper.insert(new MesKingdeeProductionOrderSyncRecordDO()
-                    .setSourceFid(productionOrder.getFid())
-                    .setSourceBillNo(productionOrder.getBillNo())
-                    .setSourceMaterialNumber(productionOrder.getMaterialNumber())
-                    .setWorkOrderId(workOrderId));
-            result.addCreated(workOrderId);
+            syncExistingWorkOrder(existingWorkOrder, productionOrder, productId);
+            saveOrUpdateSyncRecord(syncRecord, productionOrder, existingWorkOrder.getId());
+            result.addUpdated(existingWorkOrder.getId());
         }
         return result;
+    }
+
+    private void syncExistingWorkOrder(MesProWorkOrderDO existingWorkOrder,
+                                       ErpKingdeeProductionOrder productionOrder,
+                                       Long productId) {
+        MesProWorkOrderDO updated = buildUpdatedWorkOrder(existingWorkOrder, productionOrder, productId);
+        if (!hasWorkOrderChanged(existingWorkOrder, updated)) {
+            return;
+        }
+        workOrderMapper.updateById(updated);
+        createScheduleOrderDiffIfNeeded(existingWorkOrder, updated);
     }
 
     private MesProWorkOrderSaveReqVO buildCreateReqVO(ErpKingdeeProductionOrder productionOrder, Long productId) {
@@ -212,6 +231,103 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
 
     private String buildSourceKey(ErpKingdeeProductionOrder productionOrder) {
         return productionOrder.getFid() + ":" + productionOrder.getMaterialNumber();
+    }
+
+    private MesProWorkOrderDO buildUpdatedWorkOrder(MesProWorkOrderDO existingWorkOrder,
+                                                    ErpKingdeeProductionOrder productionOrder,
+                                                    Long productId) {
+        String workOrderCode = buildWorkOrderCode(productionOrder);
+        return new MesProWorkOrderDO()
+                .setId(existingWorkOrder.getId())
+                .setCode(workOrderCode)
+                .setName(productionOrder.getMaterialName())
+                .setType(MesProWorkOrderTypeEnum.SELF.getType())
+                .setOrderSourceType(resolveSourceType(productionOrder))
+                .setOrderSourceCode(resolveOrderSourceCode(productionOrder, workOrderCode))
+                .setProductId(productId)
+                .setQuantity(productionOrder.getQuantity())
+                .setRequestDate(resolveRequestDate(productionOrder))
+                .setRemark("Kingdee K3Cloud production order: " + productionOrder.getBillNo());
+    }
+
+    private boolean hasWorkOrderChanged(MesProWorkOrderDO existingWorkOrder, MesProWorkOrderDO updatedWorkOrder) {
+        return !Objects.equals(existingWorkOrder.getName(), updatedWorkOrder.getName())
+                || !Objects.equals(existingWorkOrder.getOrderSourceType(), updatedWorkOrder.getOrderSourceType())
+                || !Objects.equals(existingWorkOrder.getOrderSourceCode(), updatedWorkOrder.getOrderSourceCode())
+                || !Objects.equals(existingWorkOrder.getProductId(), updatedWorkOrder.getProductId())
+                || compareDecimal(existingWorkOrder.getQuantity(), updatedWorkOrder.getQuantity()) != 0
+                || !Objects.equals(existingWorkOrder.getRequestDate(), updatedWorkOrder.getRequestDate())
+                || !Objects.equals(existingWorkOrder.getRemark(), updatedWorkOrder.getRemark());
+    }
+
+    private void createScheduleOrderDiffIfNeeded(MesProWorkOrderDO existingWorkOrder, MesProWorkOrderDO updatedWorkOrder) {
+        MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectEffectiveByWorkOrderId(existingWorkOrder.getId());
+        if (scheduleOrder == null) {
+            return;
+        }
+        Map<String, Object> oldValue = buildDiffPayload(existingWorkOrder);
+        Map<String, Object> newValue = buildDiffPayload(updatedWorkOrder);
+        if (Objects.equals(oldValue, newValue)) {
+            return;
+        }
+        scheduleOrderDiffMapper.insert(MesProScheduleOrderDiffDO.builder()
+                .scheduleOrderId(scheduleOrder.getId())
+                .workOrderId(existingWorkOrder.getId())
+                .diffType("ERP_WORK_ORDER_SYNC")
+                .oldValueJson(JsonUtils.toJsonString(oldValue))
+                .newValueJson(JsonUtils.toJsonString(newValue))
+                .status(MesProScheduleOrderDiffStatusEnum.PENDING.getStatus())
+                .remark("Kingdee nightly sync detected work order snapshot drift")
+                .build());
+        scheduleOrderMapper.updateById(new MesProScheduleOrderDO()
+                .setId(scheduleOrder.getId())
+                .setDiffStatus(MesProScheduleOrderDiffStatusEnum.PENDING.getStatus()));
+    }
+
+    private Map<String, Object> buildDiffPayload(MesProWorkOrderDO workOrder) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("name", workOrder.getName());
+        payload.put("orderSourceType", workOrder.getOrderSourceType());
+        payload.put("orderSourceCode", workOrder.getOrderSourceCode());
+        payload.put("productId", workOrder.getProductId());
+        payload.put("quantity", workOrder.getQuantity());
+        payload.put("requestDate", workOrder.getRequestDate());
+        payload.put("remark", workOrder.getRemark());
+        return payload;
+    }
+
+    private void saveOrUpdateSyncRecord(MesKingdeeProductionOrderSyncRecordDO syncRecord,
+                                        ErpKingdeeProductionOrder productionOrder,
+                                        Long workOrderId) {
+        if (syncRecord == null) {
+            if (syncRecordMapper.selectBySourceKeyIgnoreTenant(
+                    productionOrder.getFid(), productionOrder.getMaterialNumber()) != null) {
+                return;
+            }
+            syncRecordMapper.insert(new MesKingdeeProductionOrderSyncRecordDO()
+                    .setSourceFid(productionOrder.getFid())
+                    .setSourceBillNo(productionOrder.getBillNo())
+                    .setSourceMaterialNumber(productionOrder.getMaterialNumber())
+                    .setWorkOrderId(workOrderId));
+            return;
+        }
+        syncRecordMapper.updateById(new MesKingdeeProductionOrderSyncRecordDO()
+                .setId(syncRecord.getId())
+                .setSourceBillNo(productionOrder.getBillNo())
+                .setWorkOrderId(workOrderId));
+    }
+
+    private int compareDecimal(BigDecimal left, BigDecimal right) {
+        if (left == null && right == null) {
+            return 0;
+        }
+        if (left == null) {
+            return -1;
+        }
+        if (right == null) {
+            return 1;
+        }
+        return left.compareTo(right);
     }
 
 }

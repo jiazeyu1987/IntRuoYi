@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProScheduleResourceAdjustmentDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
@@ -28,6 +29,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationServic
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProScheduleResourceAdjustmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -45,6 +47,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -75,6 +78,7 @@ public class MesProRouteProcessController {
     private static final String RESOURCE_STATUS_REPAIR = "REPAIR";
     private static final String RESOURCE_STATUS_CAPACITY_MISSING = "CAPACITY_MISSING";
     private static final String RESOURCE_STATUS_UNCONFIGURED = "UNCONFIGURED";
+    private static final String RESOURCE_STATUS_ADJUSTED = "ADJUSTED";
 
     @Resource
     private MesProRouteProcessService routeProcessService;
@@ -94,6 +98,8 @@ public class MesProRouteProcessController {
     private MesDvRepairMapper repairMapper;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
+    @Resource
+    private MesProScheduleResourceAdjustmentService scheduleResourceAdjustmentService;
 
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线工序")
@@ -122,46 +128,52 @@ public class MesProRouteProcessController {
     @GetMapping("/get")
     @Operation(summary = "获得工艺路线工序")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
     public CommonResult<MesProRouteProcessRespVO> getRouteProcess(@RequestParam("id") Long id) {
         MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcess(id);
-        return success(buildRouteProcessRespVO(routeProcess));
+        return success(buildRouteProcessRespVO(routeProcess, null, LocalDate.now()));
     }
 
     @GetMapping("/list-by-product")
     @Operation(summary = "按产品获得工序列表", description = "根据产品查找关联的工艺路线，返回该路线的工序列表")
     @Parameter(name = "productId", description = "产品编号", required = true, example = "1")
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
     public CommonResult<List<MesProRouteProcessRespVO>> getRouteProcessListByProduct(@RequestParam("productId") Long productId) {
         List<MesProRouteProcessDO> list = routeProcessService.getRouteProcessListByProductId(productId);
-        return success(buildRouteProcessRespVOList(list));
+        return success(buildRouteProcessRespVOList(list, null, LocalDate.now()));
     }
 
     @GetMapping("/list-by-route")
     @Operation(summary = "按工艺路线获得工序列表")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true, example = "1")
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
-    public CommonResult<List<MesProRouteProcessRespVO>> getRouteProcessListByRoute(@RequestParam("routeId") Long routeId) {
+    @Parameter(name = "calendarDate", description = "生效日期，默认今天")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
+    public CommonResult<List<MesProRouteProcessRespVO>> getRouteProcessListByRoute(
+            @RequestParam("routeId") Long routeId,
+            @RequestParam(value = "calendarDate", required = false) LocalDate calendarDate) {
         List<MesProRouteProcessDO> list = routeProcessService.getRouteProcessListByRouteId(routeId);
-        return success(buildRouteProcessRespVOList(list));
+        return success(buildRouteProcessRespVOList(list, routeId, calendarDate == null ? LocalDate.now() : calendarDate));
     }
 
     @GetMapping("/get-by-route-and-process")
     @Operation(summary = "按工艺路线+工序获得工序配置")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true, example = "1")
     @Parameter(name = "processId", description = "工序编号", required = true, example = "1")
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
     public CommonResult<MesProRouteProcessRespVO> getRouteProcessByRouteAndProcess(
             @RequestParam("routeId") Long routeId,
             @RequestParam("processId") Long processId) {
         MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId);
-        return success(buildRouteProcessRespVO(routeProcess));
+        return success(buildRouteProcessRespVO(routeProcess, routeId, LocalDate.now()));
     }
 
-    private List<MesProRouteProcessRespVO> buildRouteProcessRespVOList(List<MesProRouteProcessDO> list) {
+    private List<MesProRouteProcessRespVO> buildRouteProcessRespVOList(List<MesProRouteProcessDO> list,
+                                                                       Long routeIdHint,
+                                                                       LocalDate calendarDate) {
         if (CollUtil.isEmpty(list)) {
             return Collections.emptyList();
         }
+        Long routeId = routeIdHint != null ? routeIdHint : list.get(0).getRouteId();
         Set<Long> routeProcessIds = convertSet(list, MesProRouteProcessDO::getProcessId);
         Set<Long> processIds = new LinkedHashSet<>(routeProcessIds);
         list.forEach(item -> {
@@ -179,9 +191,6 @@ public class MesProRouteProcessController {
                 MesMdWorkstationDO::getProcessId,
                 workstation -> workstation,
                 (existing, current) -> existing.getId() <= current.getId() ? existing : current);
-        Map<Long, List<MesProRouteProcessMachineryRespVO>> machineryListMap =
-                buildMachineryListMap(workstations);
-        Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap = buildWorkerBindingMap(workstations);
         Set<String> batchRecordReportIds = new LinkedHashSet<>();
         list.stream()
                 .map(MesProRouteProcessDO::getBatchRecordReportId)
@@ -190,6 +199,17 @@ public class MesProRouteProcessController {
         Map<String, MesProBatchRecordReportDO> batchRecordReportMap = convertMap(
                 batchRecordReportMapper.selectListByReportIds(batchRecordReportIds),
                 MesProBatchRecordReportDO::getReportId);
+        Map<Long, List<MesProScheduleResourceAdjustmentDO>> adjustmentMap = convertMultiMap(
+                scheduleResourceAdjustmentService.getAdjustmentList(routeId, calendarDate),
+                MesProScheduleResourceAdjustmentDO::getRouteProcessId);
+        Map<Long, List<MesProScheduleResourceAdjustmentDO>> processAdjustmentMap = new LinkedHashMap<>();
+        for (MesProRouteProcessDO routeProcess : list) {
+            processAdjustmentMap.put(routeProcess.getProcessId(),
+                    adjustmentMap.getOrDefault(routeProcess.getId(), Collections.emptyList()));
+        }
+        Map<Long, List<MesProRouteProcessMachineryRespVO>> machineryListMap =
+                buildMachineryListMap(workstations, processAdjustmentMap);
+        Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap = buildWorkerBindingMap(workstations);
         return BeanUtils.toBean(list, MesProRouteProcessRespVO.class, vo -> {
             MapUtils.findAndThen(processMap, vo.getProcessId(),
                     process -> vo.setProcessCode(process.getCode()).setProcessName(process.getName()));
@@ -208,7 +228,8 @@ public class MesProRouteProcessController {
             List<MesMdWorkstationDO> processWorkstations =
                     workstationListMap.getOrDefault(vo.getProcessId(), Collections.emptyList());
             MesMdWorkstationDO primaryWorkstation = workstationMap.get(vo.getProcessId());
-            fillCapacitySummary(vo, processWorkstations, primaryWorkstation, machineryList, workerBindingMap);
+            fillCapacitySummary(vo, processWorkstations, primaryWorkstation, machineryList, workerBindingMap,
+                    adjustmentMap.getOrDefault(vo.getId(), Collections.emptyList()));
             MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
                     report -> vo.setBatchRecordReportCode(report.getReportCode())
                             .setBatchRecordReportName(report.getReportName()));
@@ -229,8 +250,9 @@ public class MesProRouteProcessController {
                                      List<MesMdWorkstationDO> workstations,
                                      MesMdWorkstationDO primaryWorkstation,
                                      List<MesProRouteProcessMachineryRespVO> machineryList,
-                                     Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap) {
-        BigDecimal shiftHours = resolveProcessShiftHours(workstations);
+                                     Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap,
+                                     List<MesProScheduleResourceAdjustmentDO> adjustments) {
+        BigDecimal shiftHours = resolveProcessShiftHours(workstations, adjustments);
         vo.setShiftHours(shiftHours);
         if (CollUtil.isNotEmpty(machineryList)) {
             BigDecimal hourlyCapacity = BigDecimal.ZERO;
@@ -238,6 +260,7 @@ public class MesProRouteProcessController {
             int todayAvailableQuantity = 0;
             boolean hasRepair = false;
             boolean hasCapacityMissing = false;
+            boolean hasAdjustment = false;
             List<String> statusReasons = new ArrayList<>();
             for (MesProRouteProcessMachineryRespVO machinery : machineryList) {
                 if (machinery.getMachineryHourlyCapacityTotal() != null) {
@@ -253,6 +276,10 @@ public class MesProRouteProcessController {
                     hasRepair = true;
                     statusReasons.add(machinery.getAvailabilityReason());
                 }
+                if (RESOURCE_STATUS_ADJUSTED.equals(machinery.getAvailabilityStatus())) {
+                    hasAdjustment = true;
+                    statusReasons.add(machinery.getAvailabilityReason());
+                }
             }
             vo.setCapacitySource(CAPACITY_SOURCE_MACHINE);
             vo.setWorkerQuantityTotal(0);
@@ -261,7 +288,10 @@ public class MesProRouteProcessController {
             vo.setTodayAvailableResourceQuantityTotal(todayAvailableQuantity);
             vo.setTodayHourlyCapacityTotal(todayHourlyCapacity);
             vo.setTodayShiftCapacityTotal(todayHourlyCapacity.multiply(shiftHours));
-            if (hasRepair) {
+            if (hasAdjustment) {
+                vo.setResourceStatus(RESOURCE_STATUS_ADJUSTED);
+                vo.setResourceStatusReason(String.join("；", statusReasons));
+            } else if (hasRepair) {
                 vo.setResourceStatus(RESOURCE_STATUS_REPAIR);
                 vo.setResourceStatusReason(String.join("；", statusReasons));
             } else if (hasCapacityMissing) {
@@ -279,15 +309,23 @@ public class MesProRouteProcessController {
             int workerQuantityTotal = 0;
             BigDecimal workerSingleHourlyCapacity = null;
             boolean hasCapacityMissing = false;
+            MesProScheduleResourceAdjustmentDO workerAdjustment = resolveWorkerAdjustment(adjustments);
             for (MesMdWorkstationDO workstation : workstations) {
                 int workstationWorkerQuantity = resolveWorkerQuantity(workstation,
                         workerBindingMap.getOrDefault(workstation.getId(), Collections.emptyList()));
+                if (workerAdjustment != null && workerAdjustment.getWorkerQuantityOverride() != null) {
+                    workstationWorkerQuantity = workerAdjustment.getWorkerQuantityOverride();
+                }
                 workerQuantityTotal += workstationWorkerQuantity;
-                if (workstation.getSingleStandardHourlyCapacity() != null) {
+                BigDecimal singleHourlyCapacity = workstation.getSingleStandardHourlyCapacity();
+                if (workerAdjustment != null && workerAdjustment.getSingleHourlyCapacityOverride() != null) {
+                    singleHourlyCapacity = workerAdjustment.getSingleHourlyCapacityOverride();
+                }
+                if (singleHourlyCapacity != null) {
                     if (workerSingleHourlyCapacity == null) {
-                        workerSingleHourlyCapacity = workstation.getSingleStandardHourlyCapacity();
+                        workerSingleHourlyCapacity = singleHourlyCapacity;
                     }
-                    hourlyCapacity = hourlyCapacity.add(workstation.getSingleStandardHourlyCapacity()
+                    hourlyCapacity = hourlyCapacity.add(singleHourlyCapacity
                             .multiply(BigDecimal.valueOf(workstationWorkerQuantity)));
                 } else {
                     hasCapacityMissing = true;
@@ -302,8 +340,16 @@ public class MesProRouteProcessController {
             vo.setTodayAvailableResourceQuantityTotal(workerQuantityTotal);
             vo.setTodayHourlyCapacityTotal(hourlyCapacity);
             vo.setTodayShiftCapacityTotal(hourlyCapacity.multiply(shiftHours));
-            vo.setResourceStatus(hasCapacityMissing ? RESOURCE_STATUS_CAPACITY_MISSING : RESOURCE_STATUS_NORMAL);
-            vo.setResourceStatusReason(hasCapacityMissing ? "人工单人产能未配置" : "正常");
+            if (hasCapacityMissing) {
+                vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
+                vo.setResourceStatusReason("人工单人产能未配置");
+            } else if (workerAdjustment != null) {
+                vo.setResourceStatus(RESOURCE_STATUS_ADJUSTED);
+                vo.setResourceStatusReason(StrUtil.blankToDefault(workerAdjustment.getReason(), "已应用日资源调整"));
+            } else {
+                vo.setResourceStatus(RESOURCE_STATUS_NORMAL);
+                vo.setResourceStatusReason("正常");
+            }
             return;
         }
 
@@ -318,7 +364,12 @@ public class MesProRouteProcessController {
         vo.setResourceStatusReason("资源未配置");
     }
 
-    private BigDecimal resolveProcessShiftHours(List<MesMdWorkstationDO> workstations) {
+    private BigDecimal resolveProcessShiftHours(List<MesMdWorkstationDO> workstations,
+                                               List<MesProScheduleResourceAdjustmentDO> adjustments) {
+        MesProScheduleResourceAdjustmentDO workerAdjustment = resolveWorkerAdjustment(adjustments);
+        if (workerAdjustment != null && workerAdjustment.getShiftHoursOverride() != null) {
+            return workerAdjustment.getShiftHoursOverride();
+        }
         BigDecimal shiftHours = null;
         for (MesMdWorkstationDO workstation : workstations) {
             if (workstation.getShiftHours() == null) {
@@ -363,7 +414,8 @@ public class MesProRouteProcessController {
     }
 
     private Map<Long, List<MesProRouteProcessMachineryRespVO>> buildMachineryListMap(
-            List<MesMdWorkstationDO> workstations) {
+            List<MesMdWorkstationDO> workstations,
+            Map<Long, List<MesProScheduleResourceAdjustmentDO>> adjustmentMap) {
         if (CollUtil.isEmpty(workstations)) {
             return Collections.emptyMap();
         }
@@ -387,7 +439,8 @@ public class MesProRouteProcessController {
                     machineBindingMap.getOrDefault(workstation.getId(), Collections.emptyList());
             for (MesMdWorkstationMachineDO machineBinding : workstationMachines) {
                 MesProRouteProcessMachineryRespVO machinery = buildMachineryRespVO(
-                        workstation, machineBinding, machineryMap, machineryProcessMap, activeRepairMap);
+                        workstation, machineBinding, machineryMap, machineryProcessMap, activeRepairMap,
+                        adjustmentMap.getOrDefault(workstation.getProcessId(), Collections.emptyList()));
                 result.computeIfAbsent(workstation.getProcessId(), key -> new ArrayList<>()).add(machinery);
             }
         }
@@ -399,7 +452,8 @@ public class MesProRouteProcessController {
                                                                     MesMdWorkstationMachineDO machineBinding,
                                                                     Map<Long, MesDvMachineryDO> machineryMap,
                                                                     Map<String, MesDvMachineryProcessDO> machineryProcessMap,
-                                                                    Map<Long, MesDvRepairDO> activeRepairMap) {
+                                                                    Map<Long, MesDvRepairDO> activeRepairMap,
+                                                                    List<MesProScheduleResourceAdjustmentDO> adjustments) {
         Long machineryId = machineBinding.getMachineryId();
         if (machineBinding.getQuantity() == null) {
             throw new IllegalStateException("Missing machinery quantity: workstationMachineId="
@@ -425,15 +479,24 @@ public class MesProRouteProcessController {
         BigDecimal standardHourlyCapacity = machineryProcess == null ? null
                 : machineryProcess.getStandardHourlyCapacity();
         MesDvRepairDO activeRepair = activeRepairMap.get(machineryId);
+        MesProScheduleResourceAdjustmentDO machineAdjustment = resolveMachineAdjustment(adjustments, machineBinding, machineryId);
         boolean underRepair = activeRepair != null;
         Integer availableQuantity = underRepair ? 0 : machineBinding.getQuantity();
+        if (machineAdjustment != null && machineAdjustment.getAvailableQuantityOverride() != null) {
+            availableQuantity = machineAdjustment.getAvailableQuantityOverride();
+        }
         vo.setMachineryStandardHourlyCapacity(standardHourlyCapacity);
         vo.setMachineryHourlyCapacityTotal(standardHourlyCapacity == null ? null
                 : standardHourlyCapacity.multiply(BigDecimal.valueOf(machineBinding.getQuantity())));
         vo.setAvailableQuantity(availableQuantity);
         vo.setUnderRepair(underRepair);
-        vo.setAvailabilityStatus(underRepair ? RESOURCE_STATUS_REPAIR : RESOURCE_STATUS_NORMAL);
-        vo.setAvailabilityReason(underRepair ? buildRepairReason(activeRepair) : "正常");
+        if (machineAdjustment != null) {
+            vo.setAvailabilityStatus(RESOURCE_STATUS_ADJUSTED);
+            vo.setAvailabilityReason(StrUtil.blankToDefault(machineAdjustment.getReason(), "已应用日资源调整"));
+        } else {
+            vo.setAvailabilityStatus(underRepair ? RESOURCE_STATUS_REPAIR : RESOURCE_STATUS_NORMAL);
+            vo.setAvailabilityReason(underRepair ? buildRepairReason(activeRepair) : "正常");
+        }
         vo.setAvailableHourlyCapacityTotal(standardHourlyCapacity == null ? null
                 : standardHourlyCapacity.multiply(BigDecimal.valueOf(availableQuantity)));
         BigDecimal shiftHours = workstation.getShiftHours() == null ? DEFAULT_SHIFT_HOURS : workstation.getShiftHours();
@@ -508,6 +571,46 @@ public class MesProRouteProcessController {
         if (routeProcess == null) {
             return null;
         }
-        return buildRouteProcessRespVOList(ListUtil.of(routeProcess)).get(0);
+        return buildRouteProcessRespVO(routeProcess, null, LocalDate.now());
+    }
+
+    private MesProRouteProcessRespVO buildRouteProcessRespVO(MesProRouteProcessDO routeProcess,
+                                                             Long routeIdHint,
+                                                             LocalDate calendarDate) {
+        if (routeProcess == null) {
+            return null;
+        }
+        return buildRouteProcessRespVOList(ListUtil.of(routeProcess), routeIdHint, calendarDate).get(0);
+    }
+
+    private MesProScheduleResourceAdjustmentDO resolveWorkerAdjustment(List<MesProScheduleResourceAdjustmentDO> adjustments) {
+        if (CollUtil.isEmpty(adjustments)) {
+            return null;
+        }
+        return adjustments.stream()
+                .filter(item -> CAPACITY_SOURCE_WORKER.equals(item.getResourceType()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private MesProScheduleResourceAdjustmentDO resolveMachineAdjustment(List<MesProScheduleResourceAdjustmentDO> adjustments,
+                                                                       MesMdWorkstationMachineDO machineBinding,
+                                                                       Long machineryId) {
+        if (CollUtil.isEmpty(adjustments)) {
+            return null;
+        }
+        for (MesProScheduleResourceAdjustmentDO adjustment : adjustments) {
+            if (!CAPACITY_SOURCE_MACHINE.equals(adjustment.getResourceType())) {
+                continue;
+            }
+            if (adjustment.getWorkstationMachineId() != null
+                    && adjustment.getWorkstationMachineId().equals(machineBinding.getId())) {
+                return adjustment;
+            }
+            if (adjustment.getMachineryId() != null && adjustment.getMachineryId().equals(machineryId)) {
+                return adjustment;
+            }
+        }
+        return null;
     }
 }

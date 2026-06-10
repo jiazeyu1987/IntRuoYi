@@ -1,0 +1,70 @@
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SQL_ROOT = REPO_ROOT / "sql" / "mysql"
+
+
+SCRIPTS = {
+    "20260610_mes_schedule_order_p1.sql": [
+        "mes_pro_schedule_order",
+        "mes_pro_schedule_order_process",
+        "mes_pro_schedule_order_diff",
+        "work_order_id",
+        "promise_date",
+    ],
+    "20260610_mes_route_use_config_p3.sql": [
+        "mes_pro_route_use_config",
+        "mes_pro_route_use_process_config",
+        "use_type",
+        "config_version",
+    ],
+    "20260610_mes_schedule_resource_adjustment_p4.sql": [
+        "mes_pro_schedule_resource_adjustment",
+        "calendar_date",
+        "resource_type",
+        "single_hourly_capacity_override",
+    ],
+    "20260610_mes_auto_schedule_schedule_order_p5.sql": [
+        "mes_pro_task_schedule_ext",
+        "schedule_order_id",
+        "schedule_order_process_id",
+    ],
+    "20260610_mes_feedback_import_attribution_p6.sql": [
+        "mes_pro_feedback_import_record",
+        "attribution_status",
+        "schedule_order_process_id",
+        "source_payload_json",
+    ],
+    "20260610_mes_scheduler_workbench_p7.sql": [
+        "mes:pro-scheduler-workbench:query",
+        "scheduler-workbench",
+        "system_menu",
+        "排产员工作台",
+    ],
+}
+
+
+def _read_sql(name: str) -> str:
+    return (SQL_ROOT / name).read_text(encoding="utf-8")
+
+
+def test_scheduling_closed_loop_sql_scripts_are_present_and_complete() -> None:
+    for script_name, required_tokens in SCRIPTS.items():
+        sql = _read_sql(script_name)
+        for token in required_tokens:
+            assert token in sql, f"{script_name} missing {token}"
+
+
+def test_scheduling_closed_loop_sql_is_not_destructive() -> None:
+    forbidden_tokens = [
+        "delete from",
+        "truncate table",
+        "drop table",
+        "drop database",
+    ]
+
+    for script_name in SCRIPTS:
+        sql = _read_sql(script_name).lower()
+        for token in forbidden_tokens:
+            assert token not in sql, f"{script_name} contains {token}"

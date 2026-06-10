@@ -9,13 +9,20 @@ import java.util.List;
 public class MesKingdeeProductionOrderSyncResult {
 
     private int createdCount;
+    private int updatedCount;
     private int skippedCount;
     private List<Long> createdWorkOrderIds = new ArrayList<>();
+    private List<Long> updatedWorkOrderIds = new ArrayList<>();
     private List<String> skippedSourceKeys = new ArrayList<>();
 
     public void addCreated(Long workOrderId) {
         createdCount++;
         createdWorkOrderIds.add(workOrderId);
+    }
+
+    public void addUpdated(Long workOrderId) {
+        updatedCount++;
+        updatedWorkOrderIds.add(workOrderId);
     }
 
     public void addSkipped(String sourceKey) {
