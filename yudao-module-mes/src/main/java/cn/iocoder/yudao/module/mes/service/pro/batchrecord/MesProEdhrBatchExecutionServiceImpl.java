@@ -673,6 +673,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setSubmittedAt(execution.getSubmittedAt())
                 .setApprovedAt(execution.getApprovedAt())
                 .setFormViewModel(new EdhrBatchExecutionReviewTimelineRespVO.FormViewModel()
+                        .setSheetLayoutJson(execution.getSheetLayoutJson())
+                        .setMetaJson(execution.getMetaJson())
                         .setExecutionSnapshotJson(execution.getExecutionSnapshotJson())
                         .setCellValuesJson(execution.getCellValuesJson())
                         .setRemark(execution.getRemark()))

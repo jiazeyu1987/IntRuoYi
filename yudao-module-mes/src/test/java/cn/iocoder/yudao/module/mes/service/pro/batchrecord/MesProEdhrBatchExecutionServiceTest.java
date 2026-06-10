@@ -354,6 +354,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(1, timeline.getApprovalRecords().size());
         assertEquals(1, timeline.getExecutionReviews().size());
         assertEquals("BRE-8001", timeline.getExecutionReviews().get(0).getExecutionCode());
+        assertEquals("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"产品信息\"}}}}}",
+                timeline.getExecutionReviews().get(0).getFormViewModel().getSheetLayoutJson());
+        assertEquals("{\"tableTitle\":\"产品信息\"}",
+                timeline.getExecutionReviews().get(0).getFormViewModel().getMetaJson());
         assertEquals("{}", timeline.getExecutionReviews().get(0).getFormViewModel().getExecutionSnapshotJson());
         assertEquals(1, timeline.getArchiveVersions().size());
     }
@@ -527,7 +531,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setWorkOrderCode("WO")
                 .setBatchCode("BATCH")
                 .setStatus(3)
-                .setSheetLayoutJson("{}")
+                .setSheetLayoutJson("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"产品信息\"}}}}}")
+                .setMetaJson("{\"tableTitle\":\"产品信息\"}")
                 .setExecutionSnapshotJson("{}")
                 .setCellValuesJson("{}")
                 .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
