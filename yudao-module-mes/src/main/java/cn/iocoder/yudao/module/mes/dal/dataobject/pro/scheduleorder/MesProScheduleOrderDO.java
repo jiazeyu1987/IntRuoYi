@@ -1,14 +1,27 @@
 package cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder;
 
 import cn.iocoder.yudao.framework.mybatis.core.dataobject.BaseDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 
+/**
+ * MES 排产工单 DO
+ */
 @TableName("mes_pro_schedule_order")
 @KeySequence("mes_pro_schedule_order_seq")
 @Data
@@ -21,26 +34,82 @@ public class MesProScheduleOrderDO extends BaseDO {
 
     @TableId
     private Long id;
+
+    /**
+     * 排产工单编码
+     */
     private String code;
-    private Long sourceWorkOrderId;
-    private String sourceWorkOrderCode;
-    private String sourceOrderCode;
+
+    /**
+     * 来源生产工单编号
+     *
+     * 关联 {@link MesProWorkOrderDO#getId()}
+     */
+    private Long workOrderId;
+
+    /**
+     * ERP 工单编码
+     */
+    private String erpWorkOrderCode;
+
+    /**
+     * 产品编号
+     *
+     * 关联 {@link MesMdItemDO#getId()}
+     */
     private Long productId;
-    private String productCode;
-    private String productName;
-    private String productSpecification;
-    private Long routeId;
-    private String routeCode;
-    private String routeName;
-    private BigDecimal plannedQuantity;
-    private LocalDateTime promisedDeliveryDate;
-    private Integer priority;
+
+    /**
+     * 排产数量，必须等于来源生产工单数量
+     */
+    private BigDecimal quantity;
+
+    /**
+     * 承诺交期
+     */
+    private LocalDate promiseDate;
+
+    /**
+     * 优先级排序
+     */
+    private Integer priorityNo;
+
+    /**
+     * 状态
+     *
+     * 枚举 {@link MesProScheduleOrderStatusEnum}
+     */
     private Integer status;
-    private Integer riskStatus;
+
+    /**
+     * ERP 差异状态
+     */
     private Integer diffStatus;
-    private Integer activeFlag;
-    private BigDecimal scheduledQuantity;
-    private BigDecimal reportedQuantity;
+
+    /**
+     * 风险状态
+     *
+     * 枚举 {@link MesProScheduleOrderRiskStatusEnum}
+     */
+    private Integer riskStatus;
+
+    /**
+     * 工艺路线编号
+     *
+     * 关联 {@link MesProRouteDO#getId()}
+     */
+    private Long routeId;
+
+    private String routeVersion;
+
+    private String scheduleConfigVersion;
+
+    private String sourceSnapshotJson;
+
+    private String routeSnapshotJson;
+
+    private String capacitySnapshotJson;
+
     private String remark;
 
 }

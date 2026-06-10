@@ -173,20 +173,33 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED = new ErrorCode(1_040_250_012, "Schedule calendar context changed; regenerate preview before apply");
     ErrorCode PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER = new ErrorCode(1_040_250_013, "冻结工单不允许参与自动排产");
 
-    // ========== MES 排产工单（1-040-255-000） ==========
-    ErrorCode PRO_SCHEDULE_ORDER_NOT_EXISTS = new ErrorCode(1_040_255_000, "排产工单不存在");
-    ErrorCode PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_EXISTS = new ErrorCode(1_040_255_001, "来源生产工单不存在");
-    ErrorCode PRO_SCHEDULE_ORDER_PROMISED_DELIVERY_REQUIRED = new ErrorCode(1_040_255_002, "承诺交期不能为空");
-    ErrorCode PRO_SCHEDULE_ORDER_DUPLICATE_WORK_ORDER = new ErrorCode(1_040_255_003, "同一生产工单已存在有效排产工单，不允许拆分");
-    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_REQUIRED = new ErrorCode(1_040_255_004, "产品缺少工艺路线，无法生成排产工单");
-    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED = new ErrorCode(1_040_255_005, "工艺路线缺少工序，无法生成排产工单");
-
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE = new ErrorCode(1_040_260_001, "排程日历日期格式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_WEEKEND_MODE = new ErrorCode(1_040_260_002, "排程日历周末模式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE = new ErrorCode(1_040_260_003, "排程日历日期班次模式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED = new ErrorCode(1_040_260_004, "当前正式排程为空，无法加载排程日历");
+
+    // ========== MES 排产工单（1-040-270-000） ==========
+    ErrorCode PRO_SCHEDULE_ORDER_NOT_EXISTS = new ErrorCode(1_040_270_000, "排产工单不存在");
+    ErrorCode PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED = new ErrorCode(1_040_270_001, "承诺交期不能为空");
+    ErrorCode PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE = new ErrorCode(1_040_270_002, "该生产工单已存在有效排产工单");
+    ErrorCode PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED = new ErrorCode(1_040_270_003, "生产工单已完成或已取消，不能生成排产工单");
+    ErrorCode PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN = new ErrorCode(1_040_270_004, "生产工单已临时冻结，不能生成排产工单");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_REQUIRED = new ErrorCode(1_040_270_005, "产品缺少启用工艺路线，不能生成排产工单");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED = new ErrorCode(1_040_270_006, "工艺路线缺少工序，不能生成排产工单");
+
+    // ========== MES 第三方报工待归属（1-040-272-000） ==========
+    ErrorCode PRO_FEEDBACK_IMPORT_RECORD_NOT_EXISTS = new ErrorCode(1_040_272_000, "待归属记录不存在");
+    ErrorCode PRO_FEEDBACK_IMPORT_RECORD_NOT_PENDING = new ErrorCode(1_040_272_001, "待归属记录已完成归属");
+    ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS = new ErrorCode(1_040_272_002, "排产工单工序不存在或不属于当前排产工单");
+    ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH = new ErrorCode(1_040_272_003, "排产工单工序剩余数量不足，不能归属");
+    ErrorCode PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS = new ErrorCode(1_040_272_004, "排产工单工序尚未生成活动任务，不能归属正式报工");
+
+    // ========== MES 工艺路线用途配置（1-040-271-000） ==========
+    ErrorCode PRO_ROUTE_USE_TYPE_INVALID = new ErrorCode(1_040_271_000, "工艺路线用途类型不正确");
+    ErrorCode PRO_ROUTE_USE_CONFIG_ROUTE_REQUIRED = new ErrorCode(1_040_271_001, "工艺路线不存在");
+    ErrorCode PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED = new ErrorCode(1_040_271_002, "工艺路线工序不存在或不属于当前工艺路线");
 
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");

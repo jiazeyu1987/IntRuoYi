@@ -7,6 +7,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedba
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+
 /**
  * MES 生产报工 Mapper
  *
@@ -26,6 +30,14 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
                 .eqIfPresent(MesProFeedbackDO::getFeedbackUserId, reqVO.getFeedbackUserId())
                 .eqIfPresent(MesProFeedbackDO::getCreator, reqVO.getCreator())
                 .orderByDesc(MesProFeedbackDO::getId));
+    }
+
+    default List<MesProFeedbackDO> selectListByTaskIds(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .in(MesProFeedbackDO::getTaskId, taskIds));
     }
 
 }

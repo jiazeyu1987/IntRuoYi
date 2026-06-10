@@ -8,6 +8,10 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportCandidateRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
@@ -24,6 +28,7 @@ import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackImportRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
@@ -81,6 +86,8 @@ public class MesProFeedbackController {
     private MesProTaskService taskService;
     @Resource
     private ThirdPartyFeedbackImportService thirdPartyFeedbackImportService;
+    @Resource
+    private MesProFeedbackImportRecordService feedbackImportRecordService;
 
     @Resource
     private AdminUserApi adminUserApi;
@@ -100,6 +107,29 @@ public class MesProFeedbackController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
     public CommonResult<ThirdPartyFeedbackImportResult> importThirdPartyXlsx(@RequestParam("file") MultipartFile file) {
         return success(thirdPartyFeedbackImportService.importWorkbook(file));
+    }
+
+    @GetMapping("/import-record/page")
+    @Operation(summary = "分页查询第三方报工待归属记录")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")
+    public CommonResult<PageResult<MesProFeedbackImportRecordRespVO>> getImportRecordPage(
+            @Valid MesProFeedbackImportRecordPageReqVO pageReqVO) {
+        return success(feedbackImportRecordService.getImportRecordPage(pageReqVO));
+    }
+
+    @GetMapping("/import-record/candidates")
+    @Operation(summary = "查询第三方报工归属候选排产工序")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")
+    public CommonResult<List<MesProFeedbackImportCandidateRespVO>> getImportRecordCandidates(
+            @RequestParam("importRecordId") Long importRecordId) {
+        return success(feedbackImportRecordService.getAttributionCandidates(importRecordId));
+    }
+
+    @PostMapping("/import-record/attribute")
+    @Operation(summary = "确认第三方报工归属并创建正式报工")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:update')")
+    public CommonResult<Long> attributeImportRecord(@Valid @RequestBody MesProFeedbackImportAttributeReqVO reqVO) {
+        return success(feedbackImportRecordService.attributeImportRecord(reqVO));
     }
 
     @PutMapping("/update")

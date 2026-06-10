@@ -2,258 +2,104 @@ package cn.iocoder.yudao.module.mes.service.pro.feedback.importer;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
-import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
-import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
-import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackServiceImpl;
-import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
-import cn.iocoder.yudao.module.mes.service.pro.task.MesProTaskService;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
-import cn.iocoder.yudao.module.mes.service.wm.itemconsume.MesWmItemConsumeService;
-import cn.iocoder.yudao.module.mes.service.wm.productproduce.MesWmProductProduceLineService;
-import cn.iocoder.yudao.module.mes.service.wm.productproduce.MesWmProductProduceService;
-import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
-import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.sql.Connection;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Date;
+import java.util.Set;
 import java.util.List;
+import javax.sql.DataSource;
 
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_EXISTS;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
+import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_ROW_DUPLICATE;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_TASK_NOT_EXISTS;
-import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import({
         ThirdPartyFeedbackImportServiceImpl.class,
-        ThirdPartyFeedbackExcelParser.class,
-        MesProFeedbackServiceImpl.class
+        ThirdPartyFeedbackExcelParser.class
 })
 class ThirdPartyFeedbackImportServiceImplDbTest extends BaseDbUnitTest {
 
     @Resource
     private ThirdPartyFeedbackImportService importService;
     @Resource
-    private MesProFeedbackMapper feedbackMapper;
-    @Resource
     private MesProFeedbackImportRecordMapper importRecordMapper;
     @Resource
-    private MesProTaskMapper taskMapper;
-    @Resource
-    private MesProWorkOrderMapper workOrderMapper;
-    @Resource
-    private MesMdItemMapper itemMapper;
-    @Resource
-    private MesProProcessMapper processMapper;
-    @Resource
-    private AdminUserMapper adminUserMapper;
+    private DataSource dataSource;
 
-    @MockitoBean
-    private MesMdAutoCodeRecordService autoCodeRecordService;
-    @MockitoBean
-    private MesProWorkOrderService workOrderService;
-    @MockitoBean
-    private MesProRouteProcessService routeProcessService;
-    @MockitoBean
-    private MesMdWorkstationService workstationService;
-    @MockitoBean
-    private MesProTaskService taskService;
-    @MockitoBean
-    private MesWmItemConsumeService itemConsumeService;
-    @MockitoBean
-    private MesWmProductProduceService productProduceService;
-    @MockitoBean
-    private MesWmProductProduceLineService produceLineService;
+    @BeforeEach
+    void prepareSchema() throws Exception {
+        try (Connection connection = dataSource.getConnection();
+             var statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS attribution_status VARCHAR(32)");
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS work_order_code VARCHAR(64)");
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS item_code VARCHAR(64)");
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS process_code VARCHAR(64)");
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS source_payload_json CLOB");
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS schedule_order_id BIGINT");
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS schedule_order_process_id BIGINT");
+            statement.execute("ALTER TABLE mes_pro_feedback_import_record ADD COLUMN IF NOT EXISTS candidate_count INT");
+        }
+    }
 
     @Test
-    void importWorkbook_success_createsApprovingFeedbacksAndAuditRows() throws Exception {
-        SeedContext seed = seedReferenceData();
-        MockMultipartFile file = buildWorkbook(
-                List.of(
-                        new WorkbookRow("棘突球囊报工", LocalDateTime.of(2026, 4, 9, 15, 27, 17), seed.feedbackUserCode1(), "吴廷", seed.approverName1(),
-                                seed.workOrderCode1(), "包装工段", "纸塑袋封口全检", seed.taskCode1(), seed.itemCode1(), "产品A", "SPEC-A",
-                                "", "PROC-001", "纸塑袋封口全检", "组装", 234),
-                        new WorkbookRow("造影导管", LocalDateTime.of(2026, 4, 8, 21, 40, 37), seed.feedbackUserCode2(), "汤小芹", seed.approverName2(),
-                                seed.workOrderCode2(), "造影导管工段", "多功能造影导管包装", seed.taskCode2(), seed.itemCode2(), "产品B", "SPEC-B",
-                                "", "PROC-002", "多功能造影导管包装", "组装", 250)
-                ));
-
-        when(autoCodeRecordService.generateAutoCode(eq("PRO_FEEDBACK_CODE")))
-                .thenReturn("FB-001", "FB-002");
+    void importWorkbook_success_createsPendingImportRecordsOnly() throws Exception {
+        MockMultipartFile file = buildWorkbook(List.of(
+                new WorkbookRow("棘突球囊报工", LocalDateTime.of(2026, 4, 9, 15, 27, 17), "U001", "吴廷", "潘金华",
+                        "MO-001", "包装工段", "纸塑袋封口全检", "TASK-001", "ITEM-001", "产品A", "SPEC-A",
+                        "", "PROC-001", "纸塑袋封口全检", "组装", new BigDecimal("234")),
+                new WorkbookRow("造影导管", LocalDateTime.of(2026, 4, 8, 21, 40, 37), "U002", "汤小芹", "刘青",
+                        "MO-002", "造影导管工段", "多功能造影导管包装", "TASK-002", "ITEM-002", "产品B", "SPEC-B",
+                        "", "PROC-002", "多功能造影导管包装", "组装", new BigDecimal("250"))
+        ));
 
         ThirdPartyFeedbackImportResult result = importService.importWorkbook(file);
 
         assertEquals(2, result.getSheetCount());
         assertEquals(2, result.getImportedCount());
-        assertEquals(2, result.getSubmittedCount());
-        assertEquals(2L, feedbackMapper.selectCount());
-        assertEquals(2L, importRecordMapper.selectCount());
+        assertEquals(2, result.getPendingCount());
+        assertEquals(0, result.getSubmittedCount());
+        assertEquals(0, result.getFeedbackCodes().size());
+        assertEquals(2, result.getImportRecordIds().size());
 
-        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectList();
-        assertEquals(2, feedbackList.size());
-        assertEquals(MesProFeedbackStatusEnum.APPROVING.getStatus(), feedbackList.get(0).getStatus());
-        assertEquals(MesProFeedbackStatusEnum.APPROVING.getStatus(), feedbackList.get(1).getStatus());
-    }
-
-    @Test
-    void importWorkbook_whenTaskMissing_rollsBackEverything() throws Exception {
-        UserSeed userSeed = seedUsersOnly();
-        MockMultipartFile file = buildWorkbook(List.of(
-                new WorkbookRow("棘突球囊报工", LocalDateTime.of(2026, 4, 9, 15, 27, 17), userSeed.feedbackUserCode1(), "吴廷", userSeed.approverName1(),
-                        "MO-001", "包装工段", "纸塑袋封口全检", "TASK-404", "ITEM-001", "产品A", "SPEC-A",
-                        "", "PROC-001", "纸塑袋封口全检", "组装", 234)
-        ));
-
-        ServiceException exception = assertThrows(ServiceException.class, () -> importService.importWorkbook(file));
-
-        assertEquals(PRO_FEEDBACK_IMPORT_TASK_NOT_EXISTS.getCode(), exception.getCode());
-        assertEquals(0L, feedbackMapper.selectCount());
-        assertEquals(0L, importRecordMapper.selectCount());
-    }
-
-    @Test
-    void importWorkbook_whenApproverNicknameAmbiguous_failsFast() throws Exception {
-        SeedContext seed = seedReferenceData();
-        adminUserMapper.insert(AdminUserDO.builder().id(randomLongId()).username("leader-dup-" + randomLongId()).password("")
-                .nickname(seed.approverName1()).status(0).build());
-        MockMultipartFile file = buildWorkbook(List.of(
-                new WorkbookRow("棘突球囊报工", LocalDateTime.of(2026, 4, 9, 15, 27, 17), seed.feedbackUserCode1(), "吴廷", seed.approverName1(),
-                        seed.workOrderCode1(), "包装工段", "纸塑袋封口全检", seed.taskCode1(), seed.itemCode1(), "产品A", "SPEC-A",
-                        "", "PROC-001", "纸塑袋封口全检", "组装", 234)
-        ));
-
-        ServiceException exception = assertThrows(ServiceException.class, () -> importService.importWorkbook(file));
-
-        assertEquals(PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE.getCode(), exception.getCode());
-        assertEquals(0L, feedbackMapper.selectCount());
-        assertEquals(0L, importRecordMapper.selectCount());
+        List<MesProFeedbackImportRecordDO> records = importRecordMapper.selectListByIds(result.getImportRecordIds());
+        assertEquals(2, records.size());
+        assertTrue(records.stream().allMatch(item -> ATTRIBUTION_STATUS_PENDING.equals(item.getAttributionStatus())));
+        assertEquals(Set.of("TASK-001", "TASK-002"), records.stream().map(MesProFeedbackImportRecordDO::getTaskCode).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(Set.of("ITEM-001", "ITEM-002"), records.stream().map(MesProFeedbackImportRecordDO::getItemCode).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(Set.of("PROC-001", "PROC-002"), records.stream().map(MesProFeedbackImportRecordDO::getProcessCode).collect(java.util.stream.Collectors.toSet()));
     }
 
     @Test
     void importWorkbook_whenSameFileImportedTwice_rejectsDuplicateRow() throws Exception {
-        SeedContext seed = seedReferenceData();
         MockMultipartFile file = buildWorkbook(List.of(
-                new WorkbookRow("棘突球囊报工", LocalDateTime.of(2026, 4, 9, 15, 27, 17), seed.feedbackUserCode1(), "吴廷", seed.approverName1(),
-                        seed.workOrderCode1(), "包装工段", "纸塑袋封口全检", seed.taskCode1(), seed.itemCode1(), "产品A", "SPEC-A",
-                        "", "PROC-001", "纸塑袋封口全检", "组装", 234)
+                new WorkbookRow("棘突球囊报工", LocalDateTime.of(2026, 4, 9, 15, 27, 17), "U001", "吴廷", "潘金华",
+                        "MO-001", "包装工段", "纸塑袋封口全检", "TASK-001", "ITEM-001", "产品A", "SPEC-A",
+                        "", "PROC-001", "纸塑袋封口全检", "组装", new BigDecimal("234"))
         ));
-
-        when(autoCodeRecordService.generateAutoCode(eq("PRO_FEEDBACK_CODE")))
-                .thenReturn("FB-001", "FB-002");
 
         importService.importWorkbook(file);
 
         ServiceException exception = assertThrows(ServiceException.class, () -> importService.importWorkbook(file));
 
         assertEquals(PRO_FEEDBACK_IMPORT_ROW_DUPLICATE.getCode(), exception.getCode());
-        assertEquals(1L, feedbackMapper.selectCount());
-        assertEquals(1L, importRecordMapper.selectCount());
-    }
-
-    private SeedContext seedReferenceData() {
-        UserSeed userSeed = seedUsersOnly();
-        String itemCode1 = "ITEM-1-" + randomLongId();
-        String itemCode2 = "ITEM-2-" + randomLongId();
-        String workOrderCode1 = "MO-1-" + randomLongId();
-        String workOrderCode2 = "MO-2-" + randomLongId();
-        String taskCode1 = "TASK-1-" + randomLongId();
-        String taskCode2 = "TASK-2-" + randomLongId();
-
-        long itemId1 = randomLongId();
-        long itemId2 = randomLongId();
-        long processId1 = randomLongId();
-        long processId2 = randomLongId();
-        long workOrderId1 = randomLongId();
-        long workOrderId2 = randomLongId();
-        long taskId1 = randomLongId();
-        long taskId2 = randomLongId();
-        long workstationId1 = randomLongId();
-        long workstationId2 = randomLongId();
-        long routeId1 = randomLongId();
-        long routeId2 = randomLongId();
-
-        itemMapper.insert(MesMdItemDO.builder().id(itemId1).code(itemCode1).name("产品A").specification("SPEC-A").build());
-        itemMapper.insert(MesMdItemDO.builder().id(itemId2).code(itemCode2).name("产品B").specification("SPEC-B").build());
-        processMapper.insert(MesProProcessDO.builder().id(processId1).code("PROC-001").name("纸塑袋封口全检").build());
-        processMapper.insert(MesProProcessDO.builder().id(processId2).code("PROC-002").name("多功能造影导管包装").build());
-        workOrderMapper.insert(MesProWorkOrderDO.builder().id(workOrderId1).code(workOrderCode1).productId(itemId1).build());
-        workOrderMapper.insert(MesProWorkOrderDO.builder().id(workOrderId2).code(workOrderCode2).productId(itemId2).build());
-        taskMapper.insert(MesProTaskDO.builder().id(taskId1).code(taskCode1).workOrderId(workOrderId1)
-                .workstationId(workstationId1).routeId(routeId1).processId(processId1).itemId(itemId1).quantity(BigDecimal.valueOf(234)).build());
-        taskMapper.insert(MesProTaskDO.builder().id(taskId2).code(taskCode2).workOrderId(workOrderId2)
-                .workstationId(workstationId2).routeId(routeId2).processId(processId2).itemId(itemId2).quantity(BigDecimal.valueOf(250)).build());
-
-        when(workstationService.validateWorkstationExists(workstationId1))
-                .thenReturn(MesMdWorkstationDO.builder().id(workstationId1).processId(processId1).build());
-        when(workstationService.validateWorkstationExists(workstationId2))
-                .thenReturn(MesMdWorkstationDO.builder().id(workstationId2).processId(processId2).build());
-
-        when(workOrderService.validateWorkOrderConfirmed(workOrderId1))
-                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId1).productId(itemId1).build());
-        when(workOrderService.validateWorkOrderConfirmed(workOrderId2))
-                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId2).productId(itemId2).build());
-
-        when(taskService.validateTaskNotFinished(taskId1))
-                .thenReturn(MesProTaskDO.builder().id(taskId1).workOrderId(workOrderId1)
-                        .workstationId(workstationId1).routeId(routeId1).processId(processId1).itemId(itemId1).quantity(BigDecimal.valueOf(234)).build());
-        when(taskService.validateTaskNotFinished(taskId2))
-                .thenReturn(MesProTaskDO.builder().id(taskId2).workOrderId(workOrderId2)
-                        .workstationId(workstationId2).routeId(routeId2).processId(processId2).itemId(itemId2).quantity(BigDecimal.valueOf(250)).build());
-
-        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId1, processId1))
-                .thenReturn(MesProRouteProcessDO.builder().routeId(routeId1).processId(processId1).checkFlag(false).build());
-        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId2, processId2))
-                .thenReturn(MesProRouteProcessDO.builder().routeId(routeId2).processId(processId2).checkFlag(true).build());
-
-        return new SeedContext(
-                userSeed.feedbackUserCode1(), userSeed.feedbackUserCode2(), userSeed.approverName1(), userSeed.approverName2(),
-                taskCode1, taskCode2, workOrderCode1, workOrderCode2, itemCode1, itemCode2
-        );
-    }
-
-    private UserSeed seedUsersOnly() {
-        String feedbackUserCode1 = "A" + randomLongId();
-        String feedbackUserCode2 = "B" + randomLongId();
-        String approverName1 = "潘金华-" + randomLongId();
-        String approverName2 = "刘青-" + randomLongId();
-        adminUserMapper.insert(AdminUserDO.builder().id(randomLongId()).username(feedbackUserCode1).password("")
-                .nickname("吴廷").status(0).build());
-        adminUserMapper.insert(AdminUserDO.builder().id(randomLongId()).username("leader-1-" + randomLongId()).password("")
-                .nickname(approverName1).status(0).build());
-        adminUserMapper.insert(AdminUserDO.builder().id(randomLongId()).username(feedbackUserCode2).password("")
-                .nickname("汤小芹").status(0).build());
-        adminUserMapper.insert(AdminUserDO.builder().id(randomLongId()).username("leader-2-" + randomLongId()).password("")
-                .nickname(approverName2).status(0).build());
-        return new UserSeed(feedbackUserCode1, feedbackUserCode2, approverName1, approverName2);
+        assertEquals(1, importRecordMapper.selectList().stream()
+                .filter(item -> "third-party-feedback.xlsx".equals(item.getSourceFileName()))
+                .count());
     }
 
     private MockMultipartFile buildWorkbook(List<WorkbookRow> rows) throws Exception {
@@ -298,21 +144,13 @@ class ThirdPartyFeedbackImportServiceImplDbTest extends BaseDbUnitTest {
         row.createCell(12).setCellValue(workbookRow.processCode());
         row.createCell(13).setCellValue(workbookRow.processName());
         row.createCell(14).setCellValue(workbookRow.department());
-        row.createCell(15).setCellValue(workbookRow.feedbackQuantity());
+        row.createCell(15).setCellValue(workbookRow.feedbackQuantity().doubleValue());
         row.createCell(24).setCellValue("删除");
     }
 
     private record WorkbookRow(String sheetName, LocalDateTime feedbackTime, String feedbackUserCode, String feedbackUserName,
                                String approverName, String workOrderCode, String resourceGroup, String resourceName,
                                String taskCode, String itemCode, String itemName, String specification, String moldCode,
-                               String processCode, String processName, String department, int feedbackQuantity) {
-    }
-
-    private record UserSeed(String feedbackUserCode1, String feedbackUserCode2, String approverName1, String approverName2) {
-    }
-
-    private record SeedContext(String feedbackUserCode1, String feedbackUserCode2, String approverName1, String approverName2,
-                               String taskCode1, String taskCode2, String workOrderCode1, String workOrderCode2,
-                               String itemCode1, String itemCode2) {
+                               String processCode, String processName, String department, BigDecimal feedbackQuantity) {
     }
 }

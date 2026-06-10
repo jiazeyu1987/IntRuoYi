@@ -180,7 +180,7 @@ public class MesProWorkOrderController {
 
     @PostMapping("/sync-kingdee")
     @Operation(summary = "从 Kingdee K3Cloud 同步生产工单")
-    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:create')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')")
     public CommonResult<MesKingdeeProductionOrderSyncRespVO> syncKingdeeWorkOrders() {
         MesKingdeeProductionOrderSyncResult result = kingdeeProductionOrderSyncService.syncWorkOrders();
         return success(BeanUtils.toBean(result, MesKingdeeProductionOrderSyncRespVO.class));
