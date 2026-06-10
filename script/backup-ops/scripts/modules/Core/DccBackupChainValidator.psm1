@@ -111,6 +111,12 @@ function Test-DccEventExists {
     return $false
 }
 
+function Test-DccSha256Value {
+    param([string]$Value)
+
+    return $Value -match '^sha256:[0-9a-fA-F]{64}$'
+}
+
 function Get-DccObjectAtRestorePoint {
     param(
         $Manifest,
@@ -143,6 +149,32 @@ function Test-DccChainContract {
             -NextStep 'Regenerate the backup manifest with targetEnvironment test and target host proof.'
     }
 
+    if ([string](Get-DccProperty -Object $Manifest -Name 'schemaVersion') -ne 'dcc-backup-manifest-v1') {
+        Add-DccDiagnostic -Errors $Errors -Code 'schema_version_invalid' -Scope 'schemaVersion' `
+            -Message 'schemaVersion must be dcc-backup-manifest-v1 before restore preflight can pass.' `
+            -Impact 'The restore code cannot prove it understands the DCC backup manifest contract.' `
+            -NextStep 'Regenerate the DCC backup manifest with the supported schemaVersion or add an explicit compatibility adapter.'
+    }
+
+    if ([string](Get-DccProperty -Object $Manifest -Name 'chainStatus') -ne 'COMPLETE') {
+        Add-DccDiagnostic -Errors $Errors -Code 'chain_status_incomplete' -Scope 'chainStatus' `
+            -Message 'chainStatus must be COMPLETE before a DCC restore chain is selectable.' `
+            -Impact 'Restore could start from an incomplete or partially written incremental chain.' `
+            -NextStep 'Rebuild the backup point after all manifest, object inventory, database snapshot, and checksum steps complete.'
+    }
+
+    if ([string](Get-DccProperty -Object $Manifest -Name 'backupMode') -eq 'incremental') {
+        if ([string]::IsNullOrWhiteSpace([string](Get-DccProperty -Object $Manifest -Name 'baselineBackupId')) `
+                -or [string]::IsNullOrWhiteSpace([string](Get-DccProperty -Object $Manifest -Name 'baselineRestorePointId')) `
+                -or [string]::IsNullOrWhiteSpace([string](Get-DccProperty -Object $Manifest -Name 'previousBackupId')) `
+                -or [string]::IsNullOrWhiteSpace([string](Get-DccProperty -Object $Manifest -Name 'previousRestorePointId'))) {
+            Add-DccDiagnostic -Errors $Errors -Code 'previous_pointer_missing' -Scope 'incrementalPointers' `
+                -Message 'Incremental DCC manifest must declare baseline and previous backup/restore point pointers.' `
+                -Impact 'Restore replay cannot prove which baseline and previous segment the selected point depends on.' `
+                -NextStep 'Regenerate the incremental manifest from the last valid manifest and preserve baseline/previous pointers.'
+        }
+    }
+
     if ((Get-DccProperty -Object $Manifest -Name 'restoreVerified') -eq $true) {
         $rehearsal = Get-DccProperty -Object $Manifest -Name 'restoreRehearsal'
         if ([string](Get-DccProperty -Object $rehearsal -Name 'status') -ne 'passed') {
@@ -155,6 +187,13 @@ function Test-DccChainContract {
 
     $fullBaseline = Get-DccProperty -Object $Manifest -Name 'fullBaseline'
     $expectedFrom = [string](Get-DccProperty -Object $fullBaseline -Name 'restorePointId')
+    $baselineChecksum = [string](Get-DccProperty -Object $fullBaseline -Name 'checksum')
+    if (-not (Test-DccSha256Value -Value $baselineChecksum)) {
+        Add-DccDiagnostic -Errors $Errors -Code 'baseline_checksum_invalid' -Scope 'fullBaseline.checksum' `
+            -Message 'fullBaseline.checksum must be a sha256 digest.' `
+            -Impact 'The restore chain cannot prove that the baseline manifest is intact.' `
+            -NextStep 'Recompute the baseline checksum and regenerate the manifest.'
+    }
     if ([string]::IsNullOrWhiteSpace($expectedFrom)) {
         Add-DccDiagnostic -Errors $Errors -Code 'full_baseline_missing' -Scope 'fullBaseline' `
             -Message 'fullBaseline.restorePointId is required.' `
@@ -168,6 +207,13 @@ function Test-DccChainContract {
         $from = [string](Get-DccProperty -Object $segment -Name 'from')
         $to = [string](Get-DccProperty -Object $segment -Name 'to')
         $checksum = [string](Get-DccProperty -Object $segment -Name 'checksum')
+        if (-not (Test-DccSha256Value -Value $checksum)) {
+            Add-DccDiagnostic -Errors $Errors -Code 'segment_checksum_invalid' -Scope 'incrementalChain.checksum' `
+                -Message "Incremental segment $from to $to has an invalid checksum." `
+                -Impact 'Restore replay cannot prove that the incremental segment is intact.' `
+                -NextStep 'Recompute the segment checksum from database records and object inventory, then regenerate the manifest.'
+            return
+        }
         if ($from -ne $expectedFrom -or [string]::IsNullOrWhiteSpace($to) -or [string]::IsNullOrWhiteSpace($checksum) -or $seenTargets.Contains($to)) {
             Add-DccDiagnostic -Errors $Errors -Code 'incremental_chain_broken' -Scope 'incrementalChain' `
                 -Message "Incremental segment expected from $expectedFrom but found from $from to $to." `
