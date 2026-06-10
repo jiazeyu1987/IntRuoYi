@@ -28,13 +28,40 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setTodayPlannedCapacity(nvl(schedulerWorkbenchMapper.selectTodayPlannedCapacity(beginTime, endTime)));
         summary.setTodayFeedbackCount(nvl(schedulerWorkbenchMapper.selectTodayFeedbackCount(beginTime, endTime)));
         summary.setTodayFeedbackQuantity(nvl(schedulerWorkbenchMapper.selectTodayFeedbackQuantity(beginTime, endTime)));
+        summary.setReportedDeviationQuantity(nvl(schedulerWorkbenchMapper.selectReportedDeviationQuantity(beginTime, endTime)));
+        summary.setReportedDeviationText(buildDeviationText(summary.getReportedDeviationQuantity()));
+        summary.setTodayAvailableCapacity(nvl(schedulerWorkbenchMapper.selectTodayAvailableCapacity(beginTime, endTime)));
         summary.setRepairingMachineryCount(nvl(schedulerWorkbenchMapper.selectRepairingMachineryCount()));
         summary.setResourceUnconfiguredCount(nvl(schedulerWorkbenchMapper.selectResourceUnconfiguredCount()));
-        summary.setMaterialShortageCount(0L);
-        summary.setBlockingIssueCount(summary.getResourceUnconfiguredCount() + summary.getRepairingMachineryCount());
+        summary.setMaterialShortageCount(nvl(schedulerWorkbenchMapper.selectMaterialShortageCount(beginTime, endTime)));
+        summary.setBlockingIssueCount(summary.getResourceUnconfiguredCount()
+                + summary.getRepairingMachineryCount()
+                + summary.getMaterialShortageCount());
+        summary.setNightlyReplanText("每晚 02:00 自动重排；已报工、已完成、eDHR 已执行、手工锁定任务保持不动。");
+        summary.setTodayActionSuggestion(buildActionSuggestion(summary));
         summary.setSteps(buildSteps(summary));
         summary.setBottlenecks(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime));
         return summary;
+    }
+
+    private String buildDeviationText(BigDecimal deviationQuantity) {
+        if (deviationQuantity == null || deviationQuantity.compareTo(BigDecimal.ZERO) == 0) {
+            return "无偏差";
+        }
+        BigDecimal absValue = deviationQuantity.abs().stripTrailingZeros();
+        return deviationQuantity.compareTo(BigDecimal.ZERO) > 0
+                ? "多报 " + absValue.toPlainString()
+                : "少报 " + absValue.toPlainString();
+    }
+
+    private String buildActionSuggestion(MesProSchedulerWorkbenchSummaryRespVO summary) {
+        if (summary.getBlockingIssueCount() == null || summary.getBlockingIssueCount() == 0) {
+            return "今天暂无阻塞项，按操作顺序确认排程和报工即可。";
+        }
+        return String.format("优先处理资源未配置 %d 项、维修设备 %d 台、物料短缺 %d 项。",
+                summary.getResourceUnconfiguredCount(),
+                summary.getRepairingMachineryCount(),
+                summary.getMaterialShortageCount());
     }
 
     private List<MesProSchedulerWorkbenchSummaryRespVO.Step> buildSteps(MesProSchedulerWorkbenchSummaryRespVO summary) {
