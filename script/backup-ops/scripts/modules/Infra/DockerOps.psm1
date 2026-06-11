@@ -1513,8 +1513,20 @@ function Wait-BackupOpsMySqlReady {
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $lastError = ''
+    $containerName = [string]$Request['ContainerName']
     do {
         try {
+            $healthResult = Invoke-BackupSshCommand -Request (Merge-BackupOpsDockerRequest -Request $Request -Extra @{
+                    Command = "docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing-healthcheck{{end}}' $containerName"
+                    TimeoutSeconds = 30
+                })
+            $healthStatus = ([string]$healthResult.output).Trim()
+            if ($healthStatus -ne 'healthy') {
+                $lastError = "Docker health status for container '$containerName' is '$healthStatus'."
+                Start-Sleep -Seconds 3
+                continue
+            }
+
             Test-BackupMySqlConnectivity -Request $Request | Out-Null
             return
         }
