@@ -422,6 +422,18 @@ def test_linux_backup_now_generates_dcc_restore_candidate_contract(
     assert snapshot["controlledFiles"][0]["fileKey"] == "controlled-file:2054545668044049608"
     assert dcc_manifest["schemaVersion"] == "dcc-backup-manifest-v1"
     assert dcc_manifest["status"] == "success"
+    assert dcc_manifest["backupScopeType"] == "target-dataset"
+    assert dcc_manifest["backupScopeId"] == "dcc-tenant-122"
+    assert dcc_manifest["changeSummary"] == {
+        "addedRecords": 1,
+        "changedRecords": 0,
+        "deletedRecords": 0,
+        "invalidatedRecords": 0,
+        "addedObjects": 1,
+        "changedObjects": 0,
+        "reusedObjects": 0,
+        "tombstoneObjects": 0,
+    }
     assert dcc_manifest["fullBaseline"]["restorePointId"] == "20260609-000001"
     assert dcc_manifest["restorePoints"][0]["id"] == "20260609-000001"
     assert dcc_manifest["dccEvents"][0]["eventType"] == "add"
