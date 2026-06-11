@@ -11,4 +11,9 @@ public interface ErpKingdeeProductionOrderClient {
                                                                      LocalDate fromDate,
                                                                      LocalDate toDate);
 
+    ErpKingdeeProductionOrder getProductionOrderByBillNo(ErpKingdeeProperties properties, String billNo);
+
+    ErpKingdeeProductionOrderCreateResult createAndSubmitProductionOrder(
+            ErpKingdeeProperties properties, ErpKingdeeProductionOrderCreateRequest request);
+
 }

@@ -31,6 +31,10 @@ ErrorCode PURCHASE_ORDER_ITEM_RETURN_FAIL_IN_EXCEED = new ErrorCode(1_030_101_00
     ErrorCode KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID = new ErrorCode(1_030_101_014, "Kingdee K3Cloud采购订单响应无效：{}");
     ErrorCode KINGDEE_PURCHASE_ORDER_SUPPLIER_MAPPING_MISSING = new ErrorCode(1_030_101_015, "Kingdee供应商({})未配置IntRuoyi供应商映射");
     ErrorCode KINGDEE_PURCHASE_ORDER_PRODUCT_MAPPING_MISSING = new ErrorCode(1_030_101_016, "Kingdee物料({})未配置IntRuoyi产品映射");
+    ErrorCode KINGDEE_PRODUCTION_ORDER_CONFIG_MISSING = new ErrorCode(1_030_101_017, "Kingdee K3Cloud生产订单配置缺失：{}");
+    ErrorCode KINGDEE_PRODUCTION_ORDER_CONFIG_INVALID = new ErrorCode(1_030_101_018, "Kingdee K3Cloud生产订单配置无效：{}");
+    ErrorCode KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL = new ErrorCode(1_030_101_019, "Kingdee K3Cloud生产订单请求失败：{}");
+    ErrorCode KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID = new ErrorCode(1_030_101_020, "Kingdee K3Cloud生产订单响应无效：{}");
 
     // ========== ERP 采购入库（1-030-102-000） ==========
     ErrorCode PURCHASE_IN_NOT_EXISTS = new ErrorCode(1_030_102_000, "采购入库单不存在");

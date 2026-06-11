@@ -36,7 +36,7 @@ public class ErpKingdeeConfigServiceImpl implements ErpKingdeeConfigService {
         ErpKingdeeProperties effectiveProperties = cloneDefaultProperties();
         applyOverrides(effectiveProperties, saveReqVO);
         effectiveProperties.validateProductSyncConfig();
-        effectiveProperties.validateProductionOrderSyncConfig();
+        effectiveProperties.validateProductionOrderCreateConfig();
         effectiveProperties.validatePurchaseOrderSyncConfig();
         effectiveProperties.validateSaleOrderSyncConfig();
 
@@ -87,6 +87,7 @@ public class ErpKingdeeConfigServiceImpl implements ErpKingdeeConfigService {
         }
         if (source.getProductionOrder() != null) {
             target.getProductionOrder().setQueryLimit(source.getProductionOrder().getQueryLimit());
+            target.getProductionOrder().setTemplateBillNo(source.getProductionOrder().getTemplateBillNo());
         }
         if (source.getPurchaseOrder() != null) {
             target.getPurchaseOrder().setPurchaseOrgNumber(source.getPurchaseOrder().getPurchaseOrgNumber());

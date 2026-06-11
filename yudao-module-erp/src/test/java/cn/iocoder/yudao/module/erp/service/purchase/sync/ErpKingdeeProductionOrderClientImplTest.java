@@ -9,9 +9,11 @@ import org.springframework.web.client.RestTemplate;
 import java.util.List;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -67,12 +69,7 @@ class ErpKingdeeProductionOrderClientImplTest {
         ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
-        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
-                .andExpect(method(org.springframework.http.HttpMethod.POST))
-                .andExpect(content().string(containsString("username=kingdee-user")))
-                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
-                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
-
+        expectLogin(server);
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(content().string(containsString("FDate+%3E%3D+%272025-06-10%27")))
@@ -91,6 +88,124 @@ class ErpKingdeeProductionOrderClientImplTest {
         server.verify();
     }
 
+    @Test
+    void getProductionOrderByBillNo_queriesActiveProductionOrderByBillNo() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        expectLogin(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andExpect(content().string(containsString("FBillNo+%3D+%27WO-001%27")))
+                .andExpect(content().string(containsString("FDocumentStatus+%3C%3E+%27Z%27")))
+                .andRespond(withSuccess("""
+                        [[310119,"WO-001","A","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"2026-06-12T08:00:00","2026-06-12T08:00:00","SO-001","1","kg","千克"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        ErpKingdeeProductionOrder order = client.getProductionOrderByBillNo(properties, "WO-001");
+
+        assertEquals("310119", order.getFid());
+        assertEquals("WO-001", order.getBillNo());
+        assertEquals("MAT-001", order.getMaterialNumber());
+        server.verify();
+    }
+
+    @Test
+    void createAndSubmitProductionOrder_viewsTemplateSavesAndSubmitsPrdMo() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+        properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
+
+        expectLogin(server);
+        expectNoDuplicate(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.View.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andExpect(content().string(containsString("TEMPLATE-MO-001")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":true},"Result":{
+                          "FID":999,
+                          "FBillNo":"TEMPLATE-MO-001",
+                          "FBillType":{"FNumber":"SCDD01_SYS"},
+                          "FPrdOrgId":{"FNumber":"100"},
+                          "FWorkShopID":{"FNumber":"WS-01"},
+                          "FOwnerTypeId":"BD_OwnerOrg",
+                          "FOwnerId":{"FNumber":"100"},
+                          "FTreeEntity":[{
+                            "FMaterialId":{"FNumber":"OLD-MAT"},
+                            "FUnitId":{"FNumber":"kg"},
+                            "FQty":1,
+                            "FPlanStartDate":"2026-06-01T00:00:00",
+                            "FPlanFinishDate":"2026-06-01T00:00:00"
+                          }]
+                        }}}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Save.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andExpect(content().string(containsString("WO-001")))
+                .andExpect(content().string(containsString("MAT-001")))
+                .andExpect(content().string(containsString("2026-06-12")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":true,"SuccessEntitys":[{"Id":310119,"Number":"WO-001"}]}}}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Submit.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andExpect(content().string(containsString("WO-001")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":true,"SuccessEntitys":[{"Id":310119,"Number":"WO-001"}]}}}
+                        """, MediaType.APPLICATION_JSON));
+
+        ErpKingdeeProductionOrderCreateResult result =
+                client.createAndSubmitProductionOrder(properties, buildCreateRequest());
+
+        assertEquals("310119", result.getErpFid());
+        assertEquals("WO-001", result.getErpBillNo());
+        assertEquals(Boolean.TRUE, result.getSaved());
+        assertEquals(Boolean.TRUE, result.getSubmitted());
+        server.verify();
+    }
+
+    @Test
+    void createAndSubmitProductionOrder_throwsWithSavedFidWhenSubmitFails() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+        properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
+
+        expectLogin(server);
+        expectNoDuplicate(server);
+        expectTemplate(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Save.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":true,"SuccessEntitys":[{"Id":310119,"Number":"WO-001"}]}}}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Submit.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":false,"Errors":[{"Message":"submit denied"}]}}}
+                        """, MediaType.APPLICATION_JSON));
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> client.createAndSubmitProductionOrder(properties, buildCreateRequest()));
+
+        org.assertj.core.api.Assertions.assertThat(exception.getMessage())
+                .contains("WO-001")
+                .contains("310119");
+        server.verify();
+    }
+
     private static ErpKingdeeProperties buildProperties(String baseUrl) {
         ErpKingdeeProperties properties = new ErpKingdeeProperties();
         properties.setBaseUrl(baseUrl);
@@ -100,6 +215,49 @@ class ErpKingdeeProductionOrderClientImplTest {
         properties.setLcid(2052);
         properties.getProductionOrder().setQueryLimit(500);
         return properties;
+    }
+
+    private static ErpKingdeeProductionOrderCreateRequest buildCreateRequest() {
+        return ErpKingdeeProductionOrderCreateRequest.builder()
+                .billNo("WO-001")
+                .templateBillNo("TEMPLATE-MO-001")
+                .materialNumber("MAT-001")
+                .unitNumber("kg")
+                .quantity(new BigDecimal("12"))
+                .plannedStartDate(LocalDateTime.of(2026, 6, 12, 8, 0))
+                .plannedFinishDate(LocalDateTime.of(2026, 6, 12, 8, 0))
+                .sourceBillNo("SO-001")
+                .build();
+    }
+
+    private static void expectLogin(MockRestServiceServer server) {
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("username=kingdee-user")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+    }
+
+    private static void expectNoDuplicate(MockRestServiceServer server) {
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("FBillNo+%3D+%27WO-001%27")))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+    }
+
+    private static void expectTemplate(MockRestServiceServer server) {
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.View.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":true},"Result":{
+                          "FID":999,
+                          "FBillNo":"TEMPLATE-MO-001",
+                          "FBillType":{"FNumber":"SCDD01_SYS"},
+                          "FPrdOrgId":{"FNumber":"100"},
+                          "FTreeEntity":[{"FMaterialId":{"FNumber":"OLD-MAT"},"FUnitId":{"FNumber":"kg"},"FQty":1}]
+                        }}}
+                        """, MediaType.APPLICATION_JSON));
     }
 
 }

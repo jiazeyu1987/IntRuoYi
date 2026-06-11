@@ -14,6 +14,10 @@ public interface MesKingdeeProductionOrderSyncRecordMapper extends BaseMapperX<M
                 MesKingdeeProductionOrderSyncRecordDO::getSourceMaterialNumber, sourceMaterialNumber);
     }
 
+    default MesKingdeeProductionOrderSyncRecordDO selectByWorkOrderId(Long workOrderId) {
+        return selectOne(MesKingdeeProductionOrderSyncRecordDO::getWorkOrderId, workOrderId);
+    }
+
     @TenantIgnore
     @Select("SELECT id, source_fid, source_bill_no, source_material_number, work_order_id, create_time, update_time, creator, updater, deleted, tenant_id "
             + "FROM mes_kingdee_production_order_sync_record "

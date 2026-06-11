@@ -71,6 +71,10 @@ public class ErpKingdeeConfigSaveReqVO {
         @Positive(message = "生产工单同步查询上限必须大于 0")
         private Integer queryLimit;
 
+        @Schema(description = "生产订单模板单号", requiredMode = Schema.RequiredMode.REQUIRED, example = "MO-TEMPLATE-001")
+        @NotBlank(message = "生产订单模板单号不能为空")
+        private String templateBillNo;
+
     }
 
     @Schema(description = "采购订单同步配置")
