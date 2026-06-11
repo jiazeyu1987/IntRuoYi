@@ -45,8 +45,10 @@ import java.io.IOException;
 import java.util.*;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_MANUAL_OPERATION_FORBIDDEN;
 
 @Tag(name = "管理后台 - MES 生产工单")
 @RestController
@@ -73,15 +75,14 @@ public class MesProWorkOrderController {
     @Operation(summary = "创建生产工单")
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:create')")
     public CommonResult<Long> createWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO createReqVO) {
-        return success(workOrderService.createWorkOrder(createReqVO));
+        throw manualOperationForbidden();
     }
 
     @PutMapping("/update")
     @Operation(summary = "更新生产工单")
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<Boolean> updateWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO updateReqVO) {
-        workOrderService.updateWorkOrder(updateReqVO);
-        return success(true);
+        throw manualOperationForbidden();
     }
 
     @DeleteMapping("/delete")
@@ -89,8 +90,7 @@ public class MesProWorkOrderController {
     @Parameter(name = "id", description = "编号", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:delete')")
     public CommonResult<Boolean> deleteWorkOrder(@RequestParam("id") Long id) {
-        workOrderService.deleteWorkOrder(id);
-        return success(true);
+        throw manualOperationForbidden();
     }
 
     @GetMapping("/get")
@@ -125,7 +125,7 @@ public class MesProWorkOrderController {
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<MesProWorkOrderTemporaryFreezeStatusRespVO> updateTemporaryFreeze(
             @Valid @RequestBody MesProWorkOrderTemporaryFreezeReqVO reqVO) {
-        return success(workOrderService.updateTemporaryFreeze(reqVO.getEnabled()));
+        throw manualOperationForbidden();
     }
 
     @PutMapping("/update-temporary-frozen")
@@ -133,8 +133,7 @@ public class MesProWorkOrderController {
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<Boolean> updateWorkOrderTemporaryFrozen(
             @Valid @RequestBody MesProWorkOrderUpdateTemporaryFrozenReqVO reqVO) {
-        workOrderService.updateWorkOrderTemporaryFrozen(reqVO.getId(), reqVO.getTemporaryFrozen());
-        return success(true);
+        throw manualOperationForbidden();
     }
 
     @GetMapping("/export-excel")
@@ -154,8 +153,7 @@ public class MesProWorkOrderController {
     @Parameter(name = "id", description = "编号", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<Boolean> confirmWorkOrder(@RequestParam("id") Long id) {
-        workOrderService.confirmWorkOrder(id);
-        return success(true);
+        throw manualOperationForbidden();
     }
 
     @PutMapping("/finish")
@@ -163,8 +161,7 @@ public class MesProWorkOrderController {
     @Parameter(name = "id", description = "编号", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<Boolean> finishWorkOrder(@RequestParam("id") Long id) {
-        workOrderService.finishWorkOrder(id);
-        return success(true);
+        throw manualOperationForbidden();
     }
 
     @PutMapping("/cancel")
@@ -172,8 +169,7 @@ public class MesProWorkOrderController {
     @Parameter(name = "id", description = "编号", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")
     public CommonResult<Boolean> cancelWorkOrder(@RequestParam("id") Long id) {
-        workOrderService.cancelWorkOrder(id);
-        return success(true);
+        throw manualOperationForbidden();
     }
 
     // ==================== 拼接 VO ====================
@@ -226,6 +222,10 @@ public class MesProWorkOrderController {
             MapUtils.findAndThen(parentMap, vo.getParentId(),
                     parent -> vo.setParentCode(parent.getCode()));
         });
+    }
+
+    private RuntimeException manualOperationForbidden() {
+        return exception(PRO_WORK_ORDER_MANUAL_OPERATION_FORBIDDEN);
     }
 
 }
