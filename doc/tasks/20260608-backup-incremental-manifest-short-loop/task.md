@@ -18,6 +18,7 @@
 - BDD: 删除对象在新恢复点消失但历史可恢复 -> Given B3/B4 历史恢复点仍在保留范围内 / When 通过真实 DCC 前端路径删除 B 并执行 B5 / Then B5 manifest 体现删除，恢复 B5 不出现 B，恢复 B3/B4 仍可得到对应历史版本。
 - BDD: 恢复前校验环境和完整性 -> Given 运维选择测试服备份点 / When 执行恢复 / Then 校验 imageTag、MySQL 链、对象 manifest 引用、checksums 和测试服健康检查，且目标证明为 `172.30.30.58`。
 - BDD: 保留策略只清理合法备份数据 -> Given BackupPackage 中存在过期恢复点和未被保留 manifest 引用的对象 / When 执行保留策略 / Then 只清理合法备份点和孤立对象，不触碰 ReleasePackage、NAS 根目录、挂载或业务目录。
+- BDD: 备份执行阶段不得临时整桶镜像 -> Given 最新历史备份点已经记录未变化对象的 sourceEtag、size 和 repositoryPath / When 新备份扫描到相同对象 / Then 本次备份只复用 object-store 引用，不执行整桶 `mc mirror`，也不对未变化对象执行 `mc cp`。
 
 ## 里程碑
 
@@ -54,6 +55,7 @@ completed
 ## Verification Result
 
 - `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，96 passed。
+- `python -X utf8 -m pytest script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，35 passed；新增覆盖 Linux `backup_now` 不再使用整桶 `mc mirror`，未变化对象只复用 object-store。
 - `mvn -pl yudao-module-infra "-Dtest=RuntimeBackupDrillServiceImplTest,RuntimeOpsGuideServiceImplTest,RuntimeControlHighRiskActionContractTest,RuntimeControlServiceImplTest,RuntimeRestoreCandidateServiceImplTest" test` -> PASS，82 tests。
 - `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260608-backup-incremental-manifest-short-loop --mode preview` -> PASS，无删除项、无阻塞、无警告。
 - B1 `20260608-121507`、B2 `20260608-142850`、B3 `20260608-144502`、B4 `20260608-151355`、B5 `20260608-153128` 均写入测试服 NAS `/mnt/nas/Backup/BackupPackage` 并记录 `targetEnvironment=test` / `targetHost=172.30.30.58`。
@@ -61,4 +63,6 @@ completed
 
 ## Remaining Blocker
 
-- 无。
+- 已解除。PowerShell 工具侧 fixture 已补齐当前 DCC 链完整性契约字段，组合回归 `python -X utf8 -m pytest script/tests/test_backup_ops_tooling.py script/tests/test_backup_ops_linux_runtime_ports.py -q` -> PASS，125 passed。
+- task-closeout-cleanup 使用 `--worktree-closeout off` 仅执行本任务产物清理预览 -> PASS，delete `<none>`、blocked `<none>`、warnings `<none>`。
+- 后端提交：`3280328b89`（任务: 优化DCC对象增量备份复制）。

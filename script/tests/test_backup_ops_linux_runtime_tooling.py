@@ -20,7 +20,7 @@ def test_linux_runtime_config_example_exists_with_linux_paths() -> None:
     assert '"/opt/intruoyi/runtime"' in text
     assert '"/mnt/nas/Backup/BackupPackage"' in text
     assert '"/mnt/nas/int-ruoyi/backups"' not in text
-    assert '"/opt/intruoyi/ops/backup/logs"' in text
+    assert '"/opt/intruoyi/runtime/data/backup-ops/logs"' in text
     assert '"mode": "linux-local"' in text
 
 
@@ -41,15 +41,16 @@ def test_linux_runtime_projects_backup_now_and_restore_data_target_environment_e
     assert "--target-environment" in text
     assert "project_target_environment" in text
     assert '{"test", "backup"}' in text
-    assert '{"backup-now", "restore-data"}' in text
+    assert '{"backup-now", "backup-scheduled", "rollback-app", "restore-data"}' in text
     assert '["servers", target_environment, "runtimeDir"]' in text
     assert '["servers", target_environment, "tmpRoot"]' in text
     assert 'projected["servers"]["production"]["host"] = target_host' in text
     assert 'projected["servers"]["production"]["appDir"] = target_runtime_dir' in text
     assert 'projected["servers"]["production"]["tmpRoot"] = target_tmp_root' in text
-    assert "target-environment test/backup is only supported for backup-now and restore-data" in text
+    assert "target-environment test/backup is only supported for backup-now, backup-scheduled, rollback-app and restore-data" in text
     assert "restore-data only supports --target-environment test or backup" in text
-    assert '"tmpRoot": "/opt/intruoyi/ops/backup/tmp"' in config_text
+    assert '"tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp"' in config_text
+    assert '"dccTenantId": 122' in config_text
     assert '"backup": {' in config_text
     assert '"host": "127.0.0.1"' in config_text
 

@@ -56,6 +56,19 @@ function Assert-RestoreDataRecoverySetCompatibility {
         throw (New-RestoreDataTargetEnvironmentException -Message 'Selected restore candidate metadata is missing; restore-data cannot prove recoverySet compatibility.')
     }
 
+    $rehearsalStatus = Get-RestoreDataCandidateField -Candidate $Candidate -Name 'rehearsalStatus'
+    $lastRehearsedAt = Get-RestoreDataCandidateField -Candidate $Candidate -Name 'lastRehearsedAt'
+    if (@('PASSED', 'passed', 'pass') -notcontains $rehearsalStatus -or [string]::IsNullOrWhiteSpace($lastRehearsedAt)) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest validation.rehearsalStatus must be PASSED and lastRehearsedAt must be present before restore-data.')
+    }
+
+    if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'backupStrategyMode'))) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest backupStrategy.mode is missing.')
+    }
+    if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'mysqlBackupMode'))) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest backupStrategy.mysqlBackupMode is missing.')
+    }
+
     $candidateImageTag = Get-RestoreDataCandidateField -Candidate $Candidate -Name 'imageTag'
     if ([string]::IsNullOrWhiteSpace($candidateImageTag)) {
         throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.program.imageTag is missing.')
@@ -80,6 +93,9 @@ function Assert-RestoreDataRecoverySetCompatibility {
     }
     if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'checksumsSha256'))) {
         throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.checksums.sha256 is missing.')
+    }
+    if ([string]::IsNullOrWhiteSpace((Get-RestoreDataCandidateField -Candidate $Candidate -Name 'dccBackupManifestPath'))) {
+        throw (New-RestoreDataTargetEnvironmentException -Message 'Restore manifest recoverySet.dcc.manifestPath is missing.')
     }
 }
 

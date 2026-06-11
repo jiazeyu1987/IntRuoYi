@@ -1,5 +1,7 @@
 ﻿Set-StrictMode -Version Latest
 
+$script:BackupOpsUtf8NoBom = [System.Text.UTF8Encoding]::new($false)
+
 function Import-BackupOpsSshDependency {
     if (Get-Command -Name 'Invoke-BackupSshCommand' -ErrorAction SilentlyContinue) {
         return
@@ -88,6 +90,76 @@ function Get-BackupOpsRequiredFileConfigValue {
     }
 
     return $value
+}
+
+function Get-BackupOpsOptionalFileConfigString {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Config,
+        [Parameter(Mandatory)]
+        [string[]]$Path,
+        [string]$DefaultValue = ''
+    )
+
+    $value = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path $Path
+    if ($null -eq $value) {
+        return $DefaultValue
+    }
+    $text = ([string]$value).Trim()
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        return $DefaultValue
+    }
+    return $text
+}
+
+function Test-BackupOpsTruthyConfigValue {
+    param([object]$Value)
+
+    if ($null -eq $Value) {
+        return $false
+    }
+    if ($Value -is [bool]) {
+        return [bool]$Value
+    }
+    $text = ([string]$Value).Trim().ToLowerInvariant()
+    return $text -in @('1', 'true', 'yes', 'on')
+}
+
+function Resolve-BackupOpsMySqlBackupMode {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Config
+    )
+
+    $explicitMode = Get-BackupOpsOptionalFileConfigString -Config $Config -Path @('backup', 'mysqlBackupMode') -DefaultValue ''
+    if (-not [string]::IsNullOrWhiteSpace($explicitMode)) {
+        return $explicitMode.ToLowerInvariant()
+    }
+
+    $incrementalEnabled = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'mysqlIncremental', 'enabled')
+    if (Test-BackupOpsTruthyConfigValue -Value $incrementalEnabled) {
+        $strategy = Get-BackupOpsOptionalFileConfigString -Config $Config -Path @('backup', 'mysqlIncremental', 'strategy') -DefaultValue 'incremental'
+        return $strategy.ToLowerInvariant()
+    }
+
+    return 'full-dump-baseline'
+}
+
+function Assert-BackupOpsMySqlBackupModeSupported {
+    param(
+        [Parameter(Mandatory)]
+        [object]$Config,
+        [Parameter(Mandatory)]
+        [string]$Status
+    )
+
+    $mode = Resolve-BackupOpsMySqlBackupMode -Config $Config
+    $allowedModes = @('full-dump-baseline', 'full-dump', 'logical-full-dump')
+    if ($Status -eq 'success' -and $mode -notin $allowedModes) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL incremental backup requested: mysqlBackupMode=$mode. Current backup flow only supports a full-dump baseline and records binlog/xtrabackup as requires-prerequisite. No silent full dump fallback is allowed for an incremental MySQL backup request." -Action '保持 mysqlBackupMode=full-dump-baseline，或先实现并验证 binlog/xtrabackup 增量链、权限、依赖、锁、恢复演练和 manifest 证据后再启用 MySQL 增量模式。'))
+    }
+
+    return $mode
 }
 
 function Get-BackupOpsFileDotEnvValue {
@@ -749,8 +821,10 @@ function New-BackupOpsManifest {
     }
     $databaseName = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-6001' -Reason '缺少 MySQL 数据库配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.mysqlDatabase 后再生成 manifest。')
     $bucket = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-6001' -Reason '缺少对象桶配置，无法生成恢复集 manifest。' -Action '请先补齐 backup.objectBucket 后再生成 manifest。')
+    $mysqlBackupMode = Assert-BackupOpsMySqlBackupModeSupported -Config $Config -Status $Status
     $mysqlDumpRelativePath = "mysql/$databaseName.sql.gz"
     $objectInventoryRelativePath = 'objects/manifest-object-inventory.json'
+    $dccBackupManifestRelativePath = 'manifest/dcc-backup-manifest.json'
     $minioSnapshotRelativePath = $objectInventoryRelativePath
     $businessFilesRelativePath = $objectInventoryRelativePath
     $configurationManifestRelativePath = 'deploy/runtime.env'
@@ -759,8 +833,13 @@ function New-BackupOpsManifest {
     $requiredRecoveryFiles = @(
         $configurationManifestRelativePath,
         $configurationComposeRelativePath,
+        $dccBackupManifestRelativePath,
         $checksumsRelativePath
     )
+    $dccBackupManifestFullPath = Join-Path $backupRoot $dccBackupManifestRelativePath
+    if ($Status -eq 'success' -and -not (Test-Path -LiteralPath $dccBackupManifestFullPath -PathType Leaf)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 不存在：$dccBackupManifestFullPath。" -Action '请先生成 manifest/dcc-backup-manifest.json，证明 DCC 数据库记录、对象 inventory、增量事件和恢复点语义后再生成成功备份 manifest。'))
+    }
     $objectInventory = Read-BackupOpsObjectInventoryMarker -Workspace $Workspace
     $inventoryObjects = @()
     $objectDeltaStats = [pscustomobject]@{
@@ -809,6 +888,7 @@ function New-BackupOpsManifest {
         TargetHost    = $targetHost
         Status        = $Status
         ObjectSnapshotPath = $objectInventoryRelativePath
+        DccBackupManifestPath = $dccBackupManifestRelativePath
         StartedAt     = ([System.DateTimeOffset]$LogSession.startedAt).ToString('o')
         CompletedAt   = ([System.DateTimeOffset]::Now).ToString('o')
         Source        = [pscustomobject]@{
@@ -837,6 +917,9 @@ function New-BackupOpsManifest {
             businessFiles = [pscustomobject]@{
                 snapshotPath = $businessFilesRelativePath
             }
+            dcc = [pscustomobject]@{
+                manifestPath = $dccBackupManifestRelativePath
+            }
             redis = [pscustomobject]@{
                 policy = 'CLEAR_AND_REBUILD'
             }
@@ -851,6 +934,7 @@ function New-BackupOpsManifest {
         }
         BackupStrategy = [pscustomobject]@{
             mode = 'incremental-manifest'
+            mysqlBackupMode = $mysqlBackupMode
             mysqlBaseline = 'full-dump'
             mysqlIncrementalPlan = [pscustomobject]@{
                 binlog = [pscustomobject]@{
@@ -884,6 +968,323 @@ function New-BackupOpsManifest {
     return $manifestPath
 }
 
+function Import-BackupOpsDccManifestDependencies {
+    foreach ($moduleName in @('DccDatabaseSnapshotExporter.psm1', 'DccBackupManifestBuilder.psm1')) {
+        $modulePath = Join-Path (Join-Path $PSScriptRoot '..\Core') $moduleName
+        if (-not (Test-Path -LiteralPath $modulePath -PathType Leaf)) {
+            throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "缺少 DCC 备份依赖模块：$modulePath。" -Action '请确认 backup-ops Core 模块完整后再执行备份。'))
+        }
+        Import-Module $modulePath -Force -DisableNameChecking -ErrorAction Stop | Out-Null
+    }
+}
+
+function Assert-BackupOpsDccBackupManifestReady {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    $backupRoot = if ($Workspace.PSObject.Properties['BackupRoot'] -and -not [string]::IsNullOrWhiteSpace([string]$Workspace.BackupRoot)) {
+        [string]$Workspace.BackupRoot
+    } else {
+        Split-Path -Parent ([string]$Workspace.DeployPath)
+    }
+    $relativePath = 'manifest/dcc-backup-manifest.json'
+    $manifestPath = Join-Path $backupRoot $relativePath
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 不存在：$manifestPath。" -Action '请先根据 DCC 数据库快照和对象 inventory 生成 manifest/dcc-backup-manifest.json，再生成 checksums 或同步备份点。'))
+    }
+
+    try {
+        $manifest = [System.IO.File]::ReadAllText($manifestPath, $script:BackupOpsUtf8NoBom) | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 不是合法 JSON：$manifestPath。" -Action '请重新生成 DCC backup manifest，禁止用空文件或手工占位文件继续备份。'))
+    }
+
+    if ([string]$manifest.schemaVersion -ne 'dcc-backup-manifest-v1' -or [string]$manifest.status -ne 'success') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 状态无效：schemaVersion=$($manifest.schemaVersion), status=$($manifest.status)。" -Action '请先修复 DCC backup manifest 生成失败原因，必须得到 dcc-backup-manifest-v1 success 后再继续。'))
+    }
+    if ([string]$manifest.targetEnvironment -ne 'test' -or [string]$manifest.targetHost -ne '172.30.30.58') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 目标证明无效：targetEnvironment=$($manifest.targetEnvironment), targetHost=$($manifest.targetHost)。" -Action '请使用测试服务器 172.30.30.58 的 DCC 快照和对象 inventory 重新生成 manifest。'))
+    }
+    $recordCount = if ($manifest.PSObject.Properties['databaseRecords'] -and $null -ne $manifest.databaseRecords) { @($manifest.databaseRecords).Count } else { 0 }
+    if ($recordCount -le 0) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 未包含数据库记录：$manifestPath。" -Action '请先通过真实测试租户前端路径产生或选择 DCC 受控文件数据，再重新导出 DCC 快照并生成 manifest。'))
+    }
+
+    Write-BackupOpsLog -Session $LogSession -Message "DCC backup manifest ready at $manifestPath."
+    return $manifestPath
+}
+
+function Get-BackupOpsDccManifestLastRestorePointId {
+    param([object]$Manifest)
+
+    $last = ''
+    if ($null -ne $Manifest -and $Manifest.PSObject.Properties['incrementalChain']) {
+        foreach ($segment in @($Manifest.incrementalChain)) {
+            if ($null -ne $segment -and $segment.PSObject.Properties['to'] -and -not [string]::IsNullOrWhiteSpace([string]$segment.to)) {
+                $last = [string]$segment.to
+            }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($last)) {
+        return $last
+    }
+    if ($null -ne $Manifest -and $Manifest.PSObject.Properties['fullBaseline'] -and $null -ne $Manifest.fullBaseline -and
+        $Manifest.fullBaseline.PSObject.Properties['restorePointId']) {
+        return [string]$Manifest.fullBaseline.restorePointId
+    }
+    return ''
+}
+
+function Test-BackupOpsDccPreviousManifestUsable {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    try {
+        $manifest = [System.IO.File]::ReadAllText($Path, $script:BackupOpsUtf8NoBom) | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        return $false
+    }
+    $schemaVersion = if ($manifest.PSObject.Properties['schemaVersion']) { [string]$manifest.schemaVersion } else { '' }
+    $status = if ($manifest.PSObject.Properties['status']) { [string]$manifest.status } else { '' }
+    if ($schemaVersion -ne 'dcc-backup-manifest-v1' -or $status -ne 'success') {
+        return $false
+    }
+    $restorePointId = Get-BackupOpsDccManifestLastRestorePointId -Manifest $manifest
+    return -not [string]::IsNullOrWhiteSpace($restorePointId)
+}
+
+function Resolve-BackupOpsPreviousDccBackupManifestPath {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace
+    )
+
+    $explicitPath = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccPreviousManifestPath')
+    if (-not [string]::IsNullOrWhiteSpace([string]$explicitPath)) {
+        if (-not (Test-Path -LiteralPath ([string]$explicitPath) -PathType Leaf)) {
+            throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "显式指定的上一份 DCC backup manifest 不存在：$explicitPath。" -Action '请修正 backup.dccPreviousManifestPath，或移除该配置让备份流程自动从本地备份根目录查找上一恢复点。'))
+        }
+        if (-not (Test-BackupOpsDccPreviousManifestUsable -Path ([string]$explicitPath))) {
+            throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "显式指定的上一份 DCC backup manifest 不可作为增量链起点：$explicitPath。" -Action '请提供 schemaVersion=dcc-backup-manifest-v1、status=success 且包含 fullBaseline 或 incrementalChain 恢复点的 manifest。'))
+        }
+        return [string]$explicitPath
+    }
+
+    $workspaceRoot = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'localWorkspaceRoot')
+    if ($null -eq $workspaceRoot -or [string]::IsNullOrWhiteSpace([string]$workspaceRoot) -or -not (Test-Path -LiteralPath ([string]$workspaceRoot) -PathType Container)) {
+        return ''
+    }
+
+    $currentBackupId = [string]$Workspace.BackupId
+    $previousCandidates = @(
+        Get-ChildItem -LiteralPath ([string]$workspaceRoot) -Directory -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.Name -match '^\d{8}-\d{6}$' -and $_.Name -lt $currentBackupId
+            } |
+            Sort-Object Name -Descending
+    )
+    foreach ($candidate in $previousCandidates) {
+        $candidateManifest = Join-Path $candidate.FullName 'manifest\dcc-backup-manifest.json'
+        if ((Test-Path -LiteralPath $candidateManifest -PathType Leaf) -and (Test-BackupOpsDccPreviousManifestUsable -Path $candidateManifest)) {
+            return $candidateManifest
+        }
+    }
+
+    return ''
+}
+
+function Get-BackupOpsDccMySqlRootPassword {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [hashtable]$SshRequest
+    )
+
+    $appDir = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'production', 'appDir') -Code 'INTBK-6001' -Reason '缺少测试运行目录配置，无法读取 MySQL 凭据。' -Action '请补齐 servers.production.appDir，并确认当前配置指向测试服务器运行目录。')
+    $envPath = ($appDir.TrimEnd('/')) + '/.env'
+    $result = Invoke-BackupSshCommand -Request ($SshRequest + @{
+        Command = "cat {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $envPath)
+        TimeoutSeconds = 60
+    })
+    $lines = @($result.output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $password = Get-BackupOpsFileDotEnvValue -Lines $lines -Key 'MYSQL_ROOT_PASSWORD'
+    if ([string]::IsNullOrWhiteSpace($password)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "测试运行配置缺少 MYSQL_ROOT_PASSWORD：$envPath。" -Action '请先补齐测试环境 MySQL 凭据来源，再生成 DCC 数据库快照。'))
+    }
+
+    return $password
+}
+
+function Invoke-BackupOpsDccRemoteSnapshotQuery {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [long]$TenantId,
+        [Parameter(Mandatory = $true)]
+        [string]$TargetHost,
+        [Parameter(Mandatory = $true)]
+        [string]$OutputPath
+    )
+
+    Import-BackupOpsSshDependency
+    $sshRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'production' -Code 'INTBK-6001'
+    if ([string]$sshRequest.Host -ne $TargetHost) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 数据库快照 SSH 主机与目标主机证明不一致：sshHost=$($sshRequest.Host), targetHost=$TargetHost。" -Action '请修正测试环境运行配置，确保 DCC 查询只访问 172.30.30.58。'))
+    }
+
+    $containerName = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('containers', 'mysql') -Code 'INTBK-6001' -Reason '缺少 MySQL 容器名，无法执行 DCC 只读快照查询。' -Action '请补齐 containers.mysql 后再执行备份。')
+    $databaseName = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-6001' -Reason '缺少 MySQL 数据库名，无法执行 DCC 只读快照查询。' -Action '请补齐 backup.mysqlDatabase 后再执行备份。')
+    $rootPassword = Get-BackupOpsDccMySqlRootPassword -Config $Config -SshRequest $sshRequest
+    $sql = New-DccDatabaseSnapshotSql -TenantId $TenantId
+
+    $command = "docker exec {0} mysql --batch --raw --default-character-set=utf8mb4 -uroot -p{1} {2} -e {3}" -f `
+        (ConvertTo-BackupBashSingleQuotedString -Value $containerName), `
+        (ConvertTo-BackupBashSingleQuotedString -Value $rootPassword), `
+        (ConvertTo-BackupBashSingleQuotedString -Value $databaseName), `
+        (ConvertTo-BackupBashSingleQuotedString -Value $sql)
+
+    $queryResult = Invoke-BackupSshCommand -Request ($sshRequest + @{
+        Command = $command
+        TimeoutSeconds = 300
+    })
+    $parent = Split-Path -Parent $OutputPath
+    if (-not [string]::IsNullOrWhiteSpace($parent)) {
+        [void][System.IO.Directory]::CreateDirectory($parent)
+    }
+    [System.IO.File]::WriteAllText($OutputPath, [string]$queryResult.output, $script:BackupOpsUtf8NoBom)
+    return $OutputPath
+}
+
+function New-BackupOpsDccDatabaseSnapshot {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [long]$TenantId,
+        [Parameter(Mandatory = $true)]
+        [string]$TargetHost,
+        [Parameter(Mandatory = $true)]
+        [string]$OutputPath
+    )
+
+    $queryJsonPath = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotQueryResultPath')
+    $queryCsvPath = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotQueryCsvPath')
+    $mysqlCliOutputPath = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotMySqlCliOutputPath')
+    $databaseHost = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDatabaseHost')
+    $databasePort = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDatabasePort')
+    $databaseName = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDatabaseName')
+    $mysqlPath = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotMySqlPath')
+    $databaseUser = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDatabaseUser')
+    $databasePassword = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDatabasePassword')
+    $defaultsExtraFile = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDefaultsExtraFile')
+
+    if (-not [string]::IsNullOrWhiteSpace([string]$queryJsonPath)) {
+        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -QueryResultJsonPath ([string]$queryJsonPath) -OutputPath $OutputPath
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$queryCsvPath)) {
+        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -QueryResultCsvPath ([string]$queryCsvPath) -OutputPath $OutputPath
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$mysqlCliOutputPath)) {
+        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -MySqlCliOutputPath ([string]$mysqlCliOutputPath) -OutputPath $OutputPath
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$databaseHost) -and
+        -not [string]::IsNullOrWhiteSpace([string]$databasePort) -and
+        -not [string]::IsNullOrWhiteSpace([string]$databaseName) -and
+        -not [string]::IsNullOrWhiteSpace([string]$mysqlPath)) {
+        return Invoke-DccDatabaseSnapshotExport `
+            -TargetEnvironment 'test' `
+            -TargetHost $TargetHost `
+            -TenantId $TenantId `
+            -DatabaseHost ([string]$databaseHost) `
+            -DatabasePort ([int]$databasePort) `
+            -DatabaseName ([string]$databaseName) `
+            -MySqlPath ([string]$mysqlPath) `
+            -DatabaseUser ([string]$databaseUser) `
+            -DatabasePassword ([string]$databasePassword) `
+            -DefaultsExtraFile ([string]$defaultsExtraFile) `
+            -OutputPath $OutputPath
+    }
+
+    $queryOutputPath = Join-Path (Split-Path -Parent $OutputPath) 'dcc-database-query.tsv'
+    $generatedQueryPath = Invoke-BackupOpsDccRemoteSnapshotQuery -Config $Config -TenantId $TenantId -TargetHost $TargetHost -OutputPath $queryOutputPath
+    return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -MySqlCliOutputPath $generatedQueryPath -OutputPath $OutputPath
+}
+
+function New-BackupOpsDccBackupManifest {
+    param(
+        [Parameter(Mandatory = $true)]
+        [object]$Config,
+        [Parameter(Mandatory = $true)]
+        [object]$Workspace,
+        [Parameter(Mandatory = $true)]
+        [object]$LogSession
+    )
+
+    $targetEnvironment = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('environment')
+    if ([string]$targetEnvironment -ne 'test') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 只能在 targetEnvironment=test 的备份流程中生成，当前 environment=$targetEnvironment。" -Action '请显式使用测试环境配置，禁止在未证明目标环境时生成 DCC 备份 manifest。'))
+    }
+
+    $targetHost = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'production', 'host') -Code 'INTBK-6001' -Reason '缺少 DCC 备份源主机证明。' -Action '请补齐 servers.production.host，并确认当前测试备份源固定为 172.30.30.58。')
+    if ($targetHost -ne '172.30.30.58') {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份源主机不是测试服务器 172.30.30.58：$targetHost。" -Action '请使用测试服务器配置重新执行备份，禁止把正式服或不明环境数据写入 DCC 备份 manifest。'))
+    }
+
+    $tenantId = [long](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'dccTenantId') -Code 'INTBK-6001' -Reason '缺少 DCC 测试租户 ID，无法限定 DCC 数据库快照范围。' -Action '请配置 backup.dccTenantId 为测试租户 ID 后再执行 DCC 备份 manifest 生成。')
+    $objectInventoryPath = Join-Path $Workspace.ObjectsPath 'manifest-object-inventory.json'
+    if (-not (Test-Path -LiteralPath $objectInventoryPath -PathType Leaf)) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "对象 inventory 不存在：$objectInventoryPath。" -Action '请先完成对象增量备份并生成 objects/manifest-object-inventory.json，再生成 DCC 备份 manifest。'))
+    }
+
+    Import-BackupOpsDccManifestDependencies
+    [void][System.IO.Directory]::CreateDirectory([string]$Workspace.ManifestPath)
+    $snapshotPath = Join-Path $Workspace.ManifestPath 'dcc-database-snapshot.json'
+    $manifestPath = Join-Path $Workspace.ManifestPath 'dcc-backup-manifest.json'
+    $snapshotResult = New-BackupOpsDccDatabaseSnapshot -Config $Config -Workspace $Workspace -TenantId $tenantId -TargetHost $targetHost -OutputPath $snapshotPath
+    if ([int]$snapshotResult.ExitCode -ne 0) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 数据库快照导出失败，诊断已写入：$snapshotPath。" -Action '请按 dcc-database-snapshot.json 中的 errors 修复测试租户 DCC 数据、对象路径或查询配置后再执行备份。'))
+    }
+
+    $previousManifestPath = Resolve-BackupOpsPreviousDccBackupManifestPath -Config $Config -Workspace $Workspace
+    if ([string]::IsNullOrWhiteSpace($previousManifestPath)) {
+        $buildResult = Invoke-DccBackupManifestBuild `
+            -BackupId ([string]$Workspace.BackupId) `
+            -RestorePointId ([string]$Workspace.BackupId) `
+            -TargetEnvironment 'test' `
+            -TargetHost $targetHost `
+            -DccSnapshotPath $snapshotPath `
+            -ObjectInventoryPath $objectInventoryPath `
+            -OutputPath $manifestPath
+    } else {
+        $buildResult = Invoke-DccBackupManifestBuild `
+            -BackupId ([string]$Workspace.BackupId) `
+            -RestorePointId ([string]$Workspace.BackupId) `
+            -TargetEnvironment 'test' `
+            -TargetHost $targetHost `
+            -DccSnapshotPath $snapshotPath `
+            -ObjectInventoryPath $objectInventoryPath `
+            -PreviousManifestPath $previousManifestPath `
+            -OutputPath $manifestPath
+    }
+    if ([int]$buildResult.ExitCode -ne 0) {
+        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 构建失败，诊断已写入：$manifestPath。" -Action '请按 dcc-backup-manifest.json 中的 errors 修复对象 inventory、上一恢复点 manifest 或 DCC 数据快照后再执行备份。'))
+    }
+
+    Write-BackupOpsLog -Session $LogSession -Message "Generated DCC backup manifest at $manifestPath."
+    return $manifestPath
+}
+
 function New-BackupOpsChecksums {
     param(
         [Parameter(Mandatory = $true)]
@@ -898,7 +1299,8 @@ function New-BackupOpsChecksums {
     foreach ($relativePath in @(
         'deploy/docker-compose.yml',
         'deploy/runtime.env',
-        'deploy/image-tag.txt'
+        'deploy/image-tag.txt',
+        'manifest/dcc-backup-manifest.json'
     )) {
         $fullPath = Join-Path $Workspace.BackupRoot $relativePath
         if (Test-Path -LiteralPath $fullPath) {
@@ -1118,4 +1520,4 @@ function Invoke-BackupOpsRemoteRetentionInternal {
     return $result
 }
 
-Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, Assert-BackupOpsRemoteNasMounted, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, Read-BackupOpsObjectInventoryMarker, New-BackupOpsManifest, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention
+Export-ModuleMember -Function New-BackupDirectoryLayout, New-BackupWorkingDirectory, New-BackupChecksumsText, New-BackupChecksumsFile, Remove-ExpiredBackupDirectories, Assert-BackupOpsRemoteNasMounted, New-BackupOpsBackupWorkspace, Save-BackupOpsDeployMetadata, Read-BackupOpsObjectInventoryMarker, New-BackupOpsManifest, New-BackupOpsDccBackupManifest, Assert-BackupOpsDccBackupManifestReady, New-BackupOpsChecksums, Sync-BackupOpsBackupToTestServer, Sync-BackupOpsManifestToTestServer, Invoke-BackupOpsLocalRetention, Invoke-BackupOpsRemoteRetention

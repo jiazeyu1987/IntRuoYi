@@ -15,6 +15,65 @@ function Import-BackupOpsSshDependency {
     Import-Module $sshModulePath -Force -DisableNameChecking -ErrorAction Stop | Out-Null
 }
 
+function Import-BackupOpsDccChainValidatorDependency {
+    if (Get-Command -Name 'Test-DccBackupChainManifest' -ErrorAction SilentlyContinue) {
+        return
+    }
+
+    $modulesRoot = Split-Path -Parent $PSScriptRoot
+    $validatorModulePath = Join-Path $modulesRoot 'Core\DccBackupChainValidator.psm1'
+    if (-not (Test-Path -LiteralPath $validatorModulePath)) {
+        throw "DCC backup chain validator module not found: $validatorModulePath"
+    }
+
+    Import-Module $validatorModulePath -Force -DisableNameChecking -ErrorAction Stop | Out-Null
+}
+
+function Test-BackupOpsRemoteDccBackupManifestContract {
+    param(
+        [Parameter(Mandatory = $true)]
+        [hashtable]$SshRequest,
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    Import-BackupOpsDccChainValidatorDependency
+    try {
+        $dccManifest = (Get-BackupOpsRemoteFileText -SshRequest $SshRequest -Path $Path) | ConvertFrom-Json -ErrorAction Stop
+    }
+    catch {
+        return [pscustomobject]([ordered]@{
+                status = 'blocked'
+                errorCodes = @('dcc_backup_manifest_unreadable')
+                message = [string]$_.Exception.Message
+            })
+    }
+
+    try {
+        $validation = Test-DccBackupChainManifest -Manifest $dccManifest
+    }
+    catch {
+        return [pscustomobject]([ordered]@{
+                status = 'blocked'
+                errorCodes = @('dcc_backup_manifest_validation_error')
+                message = [string]$_.Exception.Message
+            })
+    }
+
+    $errorCodes = @()
+    foreach ($error in @($validation.errors)) {
+        if ($null -ne $error -and $null -ne $error.PSObject.Properties['code']) {
+            $errorCodes += [string]$error.code
+        }
+    }
+
+    return [pscustomobject]([ordered]@{
+            status = [string]$validation.status
+            errorCodes = @($errorCodes)
+            message = if ($errorCodes.Count -gt 0) { $errorCodes -join ', ' } else { 'passed' }
+        })
+}
+
 function New-BackupOpsOperatorBlockedMessage {
     param(
         [Parameter(Mandatory)]
@@ -656,9 +715,10 @@ function Start-BackupAppServices {
 
     $composeFile = Get-BackupDockerFieldValue -Request $Request -Name 'ComposeFile' -Code 'INTBK-5002'
     $services = @($Request['Services'])
+    $dependencyFlag = if ($Request.ContainsKey('NoDeps') -and [bool]$Request['NoDeps']) { '--no-deps ' } else { '' }
     return Invoke-BackupDockerCompose -Request (Merge-BackupOpsDockerRequest -Request $Request -Extra @{
             ComposeFile = $composeFile
-            ComposeCommand = 'up -d {0}' -f ($services -join ' ')
+            ComposeCommand = 'up -d {0}{1}' -f $dependencyFlag, ($services -join ' ')
         }) -PlanOnly:$PlanOnly
 }
 
@@ -898,7 +958,9 @@ function Get-BackupOpsRestoreCandidates {
         [object]$Config,
         [Parameter(Mandatory = $true)]
         [object]$LogSession,
-        [string]$SelectedBackupId = ''
+        [string]$SelectedBackupId = '',
+        [ValidateSet('restore', 'rehearsal')]
+        [string]$Purpose = 'restore'
     )
 
     Import-BackupOpsSshDependency
@@ -932,15 +994,17 @@ function Get-BackupOpsRestoreCandidates {
         $objectInventoryPath = "$backupDirectory/objects/manifest-object-inventory.json"
         $imageTagPath = "$backupDirectory/deploy/image-tag.txt"
         $manifestPath = "$backupDirectory/manifest/manifest.json"
+        $dccBackupManifestPath = "$backupDirectory/manifest/dcc-backup-manifest.json"
         $checksumsPath = "$backupDirectory/manifest/checksums.txt"
 
         $hasMysqlDump = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $mysqlDumpPath -Kind 'file'
         $hasObjectInventory = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $objectInventoryPath -Kind 'file'
         $hasImageTag = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $imageTagPath -Kind 'file'
         $hasManifest = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $manifestPath -Kind 'file'
+        $hasDccBackupManifest = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $dccBackupManifestPath -Kind 'file'
         $hasChecksums = Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $checksumsPath -Kind 'file'
 
-        if (-not ($hasMysqlDump -and $hasObjectInventory -and $hasImageTag -and $hasManifest -and $hasChecksums)) {
+        if (-not ($hasMysqlDump -and $hasObjectInventory -and $hasImageTag -and $hasManifest -and $hasDccBackupManifest -and $hasChecksums)) {
             Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because required artifacts are incomplete."
             continue
         }
@@ -953,6 +1017,11 @@ function Get-BackupOpsRestoreCandidates {
         $recoverySetConfigurationManifestPath = ''
         $recoverySetConfigurationComposePath = ''
         $recoverySetChecksumsSha256 = ''
+        $rehearsalStatus = ''
+        $lastRehearsedAt = ''
+        $backupStrategyMode = ''
+        $mysqlBackupMode = ''
+        $dccBackupManifestRelativePath = ''
 
         try {
             $manifestObject = (Get-BackupOpsRemoteFileText -SshRequest $sshRequest -Path $manifestPath) | ConvertFrom-Json
@@ -972,6 +1041,16 @@ function Get-BackupOpsRestoreCandidates {
             $manifestTargetHost = if ($manifestObject.PSObject.Properties['targetHost']) { [string]$manifestObject.targetHost } else { '' }
             if ($manifestTargetEnvironment -ne 'test' -or $manifestTargetHost -ne '172.30.30.58') {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest target proof is missing or invalid."
+                continue
+            }
+            if (-not $manifestObject.PSObject.Properties['backupStrategy'] -or $null -eq $manifestObject.backupStrategy) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest backupStrategy is missing."
+                continue
+            }
+            $backupStrategyMode = if ($manifestObject.backupStrategy.PSObject.Properties['mode']) { [string]$manifestObject.backupStrategy.mode } else { '' }
+            $mysqlBackupMode = if ($manifestObject.backupStrategy.PSObject.Properties['mysqlBackupMode']) { [string]$manifestObject.backupStrategy.mysqlBackupMode } else { '' }
+            if ([string]::IsNullOrWhiteSpace($backupStrategyMode) -or [string]::IsNullOrWhiteSpace($mysqlBackupMode)) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest backupStrategy.mode or backupStrategy.mysqlBackupMode is missing."
                 continue
             }
             if (-not $manifestObject.PSObject.Properties['recoverySet'] -or $null -eq $manifestObject.recoverySet) {
@@ -994,6 +1073,15 @@ function Get-BackupOpsRestoreCandidates {
                 continue
             }
             $recoverySetChecksumsSha256 = [string]$manifestObject.recoverySet.checksums.sha256
+            if (-not $manifestObject.recoverySet.PSObject.Properties['dcc'] -or $null -eq $manifestObject.recoverySet.dcc -or -not $manifestObject.recoverySet.dcc.PSObject.Properties['manifestPath'] -or [string]::IsNullOrWhiteSpace([string]$manifestObject.recoverySet.dcc.manifestPath)) {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because recoverySet.dcc.manifestPath is missing."
+                continue
+            }
+            $dccBackupManifestRelativePath = [string]$manifestObject.recoverySet.dcc.manifestPath
+            if ($dccBackupManifestRelativePath -ne 'manifest/dcc-backup-manifest.json') {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because recoverySet.dcc.manifestPath must be manifest/dcc-backup-manifest.json."
+                continue
+            }
             if ($manifestObject.recoverySet.PSObject.Properties['redis'] -and $null -ne $manifestObject.recoverySet.redis -and $manifestObject.recoverySet.redis.PSObject.Properties['policy']) {
                 $recoverySetRedisPolicy = [string]$manifestObject.recoverySet.redis.policy
             }
@@ -1013,8 +1101,22 @@ function Get-BackupOpsRestoreCandidates {
                 Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because manifest validation flags are incomplete."
                 continue
             }
-            if ($manifestObject.validation.PSObject.Properties['rehearsalStatus'] -and [string]$manifestObject.validation.rehearsalStatus -eq 'pending-review') {
-                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because rehearsalStatus is pending-review."
+            $rehearsalStatus = if ($manifestObject.validation.PSObject.Properties['rehearsalStatus']) { [string]$manifestObject.validation.rehearsalStatus } else { '' }
+            $lastRehearsedAt = if ($manifestObject.validation.PSObject.Properties['lastRehearsedAt']) { [string]$manifestObject.validation.lastRehearsedAt } else { '' }
+            if ($Purpose -eq 'restore') {
+                if (@('PASSED', 'passed', 'pass') -notcontains $rehearsalStatus -or [string]::IsNullOrWhiteSpace($lastRehearsedAt)) {
+                    Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because validation.rehearsalStatus must be PASSED and lastRehearsedAt must be present before restore-data."
+                    continue
+                }
+            } else {
+                if ($rehearsalStatus -eq 'pending-review') {
+                    Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because rehearsalStatus is pending-review."
+                    continue
+                }
+            }
+            $dccManifestValidation = Test-BackupOpsRemoteDccBackupManifestContract -SshRequest $sshRequest -Path $dccBackupManifestPath
+            if ($dccManifestValidation.status -ne 'passed') {
+                Write-BackupOpsLog -Session $LogSession -Level 'WARN' -Message "Skip backup candidate $backupId because DCC backup manifest validation failed: $($dccManifestValidation.message)."
                 continue
             }
         }
@@ -1037,6 +1139,11 @@ function Get-BackupOpsRestoreCandidates {
                     configurationManifestPath = $recoverySetConfigurationManifestPath
                     configurationComposePath = $recoverySetConfigurationComposePath
                     checksumsSha256 = $recoverySetChecksumsSha256
+                    rehearsalStatus = $rehearsalStatus
+                    lastRehearsedAt = $lastRehearsedAt
+                    backupStrategyMode = $backupStrategyMode
+                    mysqlBackupMode = $mysqlBackupMode
+                    dccBackupManifestPath = $dccBackupManifestRelativePath
                     completedAt = $completedAt
                 }))
     }
@@ -1136,11 +1243,12 @@ function Start-BackupOpsFrontendBackend {
 
     $runtime = Get-BackupOpsRuntimeFileMap -AppDir ([string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'production', 'appDir') -Code 'INTBK-5002' -Reason '缺少正式运行目录配置。' -Action '请在 runtime 配置中补齐 servers.production.appDir 后再执行恢复。'))
     $sshRequest = Get-BackupOpsProductionSshRequest -Config $Config -Code 'INTBK-5002'
-    Write-BackupOpsLog -Session $LogSession -Message 'Starting backend/frontend with docker compose up -d backend frontend.'
+    Write-BackupOpsLog -Session $LogSession -Message 'Starting backend/frontend with docker compose up -d --no-deps backend frontend.'
 
     return Start-BackupAppServices -Request (Merge-BackupOpsDockerRequest -Request $sshRequest -Extra @{
             ComposeFile = $runtime.ComposeFile
             Services = @('backend', 'frontend')
+            NoDeps = $true
         })
 }
 
@@ -1407,8 +1515,20 @@ function Wait-BackupOpsMySqlReady {
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $lastError = ''
+    $containerName = [string]$Request['ContainerName']
     do {
         try {
+            $healthResult = Invoke-BackupSshCommand -Request (Merge-BackupOpsDockerRequest -Request $Request -Extra @{
+                    Command = "docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing-healthcheck{{end}}' $containerName"
+                    TimeoutSeconds = 30
+                })
+            $healthStatus = ([string]$healthResult.output).Trim()
+            if ($healthStatus -ne 'healthy') {
+                $lastError = "Docker health status for container '$containerName' is '$healthStatus'."
+                Start-Sleep -Seconds 3
+                continue
+            }
+
             Test-BackupMySqlConnectivity -Request $Request | Out-Null
             return
         }
@@ -1507,25 +1627,9 @@ function Restore-BackupOpsRehearsalObjectBucket {
         [object]$LogSession
     )
 
-    Import-BackupOpsSshDependency
-    $sourceBucket = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-7001' -Reason '缺少生产对象桶配置。' -Action '请先补齐 backup.objectBucket 后再执行恢复演练。')
-    $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-7001' -Reason '缺少测试服务器备份点根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行恢复演练。')
-    $minioClientImage = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('tools', 'minioClientImage') -Code 'INTBK-7001' -Reason '缺少 MinIO 客户端镜像配置。' -Action '请先补齐 tools.minioClientImage 后再执行恢复演练。')
-    $remoteSourcePath = "$($backupPointsRoot.TrimEnd('/'))/$($Metadata.BackupId)/objects/$sourceBucket"
-    $testSshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-7001'
-    $accessKey = Get-BackupOpsRehearsalMinioCredential -Config $Config -Key 'MINIO_ROOT_USER'
-    $secretKey = Get-BackupOpsRehearsalMinioCredential -Config $Config -Key 'MINIO_ROOT_PASSWORD'
-
-    Write-BackupOpsLog -Session $LogSession -Message "Restoring rehearsal object bucket $($Metadata.Bucket) from snapshot $remoteSourcePath."
-    Invoke-BackupSshCommand -Request ($testSshRequest + @{
-            Command = "test -d {0}" -f (ConvertTo-BackupBashSingleQuotedString -Value $remoteSourcePath)
-        }) | Out-Null
-    Invoke-BackupSshCommand -Request ($testSshRequest + @{
-            Command = "docker run --rm --add-host host.docker.internal:host-gateway --entrypoint /bin/sh -v {0}:/restore {1} -c {2}" -f `
-                (ConvertTo-BackupBashSingleQuotedString -Value $remoteSourcePath), `
-                (ConvertTo-BackupBashSingleQuotedString -Value $minioClientImage), `
-                (ConvertTo-BackupBashSingleQuotedString -Value ("mc alias set dst http://host.docker.internal:9000 $accessKey $secretKey && mc mb --ignore-existing dst/$($Metadata.Bucket) && mc mirror --remove --overwrite /restore dst/$($Metadata.Bucket) && mc anonymous set download dst/$($Metadata.Bucket)"))
-        }) | Out-Null
+    $rehearsalConfig = New-BackupOpsRehearsalConfig -Config $Config -Metadata $Metadata
+    Write-BackupOpsLog -Session $LogSession -Message "Restoring rehearsal object bucket $($Metadata.Bucket) from incremental inventory for backup $($Metadata.BackupId)."
+    return Restore-BackupOpsObjectBucket -Config $rehearsalConfig -BackupId ([string]$Metadata.BackupId) -LogSession $LogSession
 }
 
 function Get-BackupOpsRehearsalSampleFilePath {
@@ -1613,7 +1717,7 @@ function Get-BackupOpsLatestBackup {
         [object]$LogSession
     )
 
-    $candidates = @(Get-BackupOpsRestoreCandidates -Config $Config -LogSession $LogSession)
+    $candidates = @(Get-BackupOpsRestoreCandidates -Config $Config -LogSession $LogSession -Purpose 'rehearsal')
     if ($candidates.Count -eq 0) {
         throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason '测试服务器备份仓库中没有任何可用于恢复演练的完整备份点。' -Action '请先完成一次成功备份，并确认 mysql/objects/deploy/manifest 产物完整后再执行演练。'))
     }
@@ -1634,20 +1738,21 @@ function Get-BackupOpsRehearsalCandidate {
     Import-BackupOpsSshDependency
     $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-7001' -Reason '缺少测试服务器备份点根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行演练。')
     $databaseName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-7001' -Reason '缺少 MySQL 数据库名配置。' -Action '请先补齐 backup.mysqlDatabase 后再执行演练。')
-    $bucket = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'objectBucket') -Code 'INTBK-7001' -Reason '缺少对象桶配置。' -Action '请先补齐 backup.objectBucket 后再执行演练。')
     $sshRequest = Get-BackupOpsTestSshRequest -Config $Config -Code 'INTBK-7001'
     $backupDirectory = "$($backupPointsRoot.TrimEnd('/'))/$BackupId"
     $mysqlDumpPath = "$backupDirectory/mysql/$databaseName.sql.gz"
-    $objectsPath = "$backupDirectory/objects/$bucket"
+    $objectInventoryPath = "$backupDirectory/objects/manifest-object-inventory.json"
     $imageTagPath = "$backupDirectory/deploy/image-tag.txt"
     $manifestPath = "$backupDirectory/manifest/manifest.json"
+    $dccBackupManifestPath = "$backupDirectory/manifest/dcc-backup-manifest.json"
     $checksumsPath = "$backupDirectory/manifest/checksums.txt"
 
     foreach ($item in @(
             @{ Path = $mysqlDumpPath; Kind = 'file' },
-            @{ Path = $objectsPath; Kind = 'directory' },
+            @{ Path = $objectInventoryPath; Kind = 'file' },
             @{ Path = $imageTagPath; Kind = 'file' },
             @{ Path = $manifestPath; Kind = 'file' },
+            @{ Path = $dccBackupManifestPath; Kind = 'file' },
             @{ Path = $checksumsPath; Kind = 'file' }
         )) {
         if (-not (Get-BackupOpsRemotePathExists -SshRequest $sshRequest -Path $item.Path -Kind $item.Kind)) {
@@ -1668,12 +1773,58 @@ function Get-BackupOpsRehearsalCandidate {
     if (-not $manifestObject.validation.mysqlDumpCreated -or -not $manifestObject.validation.objectBackupCreated -or -not $manifestObject.validation.checksumsGenerated) {
         throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点 validation 标记不完整：$BackupId" -Action '请先修复 manifest.validation 标记后再执行恢复演练。'))
     }
+    $manifestTargetEnvironment = if ($manifestObject.PSObject.Properties['targetEnvironment']) { [string]$manifestObject.targetEnvironment } else { '' }
+    $manifestTargetHost = if ($manifestObject.PSObject.Properties['targetHost']) { [string]$manifestObject.targetHost } else { '' }
+    if ($manifestTargetEnvironment -ne 'test' -or $manifestTargetHost -ne '172.30.30.58') {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点缺少测试服目标证明：$BackupId。" -Action '请确认 manifest.targetEnvironment=test 且 targetHost=172.30.30.58 后再执行恢复演练。'))
+    }
+    if (-not $manifestObject.PSObject.Properties['backupStrategy'] -or $null -eq $manifestObject.backupStrategy) {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点缺少 backupStrategy：$BackupId。" -Action '请重新生成包含 backupStrategy.mode 和 backupStrategy.mysqlBackupMode 的完整备份 manifest 后再执行恢复演练。'))
+    }
+    $backupStrategyMode = if ($manifestObject.backupStrategy.PSObject.Properties['mode']) { [string]$manifestObject.backupStrategy.mode } else { '' }
+    $mysqlBackupMode = if ($manifestObject.backupStrategy.PSObject.Properties['mysqlBackupMode']) { [string]$manifestObject.backupStrategy.mysqlBackupMode } else { '' }
+    if ([string]::IsNullOrWhiteSpace($backupStrategyMode) -or [string]::IsNullOrWhiteSpace($mysqlBackupMode)) {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点 backupStrategy.mode 或 backupStrategy.mysqlBackupMode 缺失：$BackupId。" -Action '请重新生成完整备份策略契约后再执行恢复演练。'))
+    }
+    if (-not $manifestObject.PSObject.Properties['recoverySet'] -or $null -eq $manifestObject.recoverySet) {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点缺少 recoverySet：$BackupId。" -Action '请先补齐 manifest.recoverySet 后再执行恢复演练。'))
+    }
+    if (-not $manifestObject.recoverySet.PSObject.Properties['status'] -or [string]$manifestObject.recoverySet.status -ne 'COMPLETE') {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点 recoverySet.status 不是 COMPLETE：$BackupId。" -Action '请重新生成完整备份点或修复 recoverySet 后再执行恢复演练。'))
+    }
+    if ($manifestObject.recoverySet.PSObject.Properties['id'] -and [string]$manifestObject.recoverySet.id -ne $BackupId) {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点 recoverySet.id 与备份目录不一致：$BackupId。" -Action '请确认备份点目录与 manifest.recoverySet.id 一致后再执行恢复演练。'))
+    }
+    if (-not $manifestObject.recoverySet.PSObject.Properties['checksums'] -or -not $manifestObject.recoverySet.checksums.PSObject.Properties['sha256'] -or [string]::IsNullOrWhiteSpace([string]$manifestObject.recoverySet.checksums.sha256)) {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点缺少 recoverySet.checksums.sha256：$BackupId。" -Action '请先生成完整 checksums 并写入 recoverySet 后再执行恢复演练。'))
+    }
+    if (-not $manifestObject.recoverySet.PSObject.Properties['dcc'] -or $null -eq $manifestObject.recoverySet.dcc -or -not $manifestObject.recoverySet.dcc.PSObject.Properties['manifestPath'] -or [string]::IsNullOrWhiteSpace([string]$manifestObject.recoverySet.dcc.manifestPath)) {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点缺少 recoverySet.dcc.manifestPath：$BackupId。" -Action '请重新生成包含 manifest/dcc-backup-manifest.json 的完整 DCC 备份 manifest 后再执行恢复演练。'))
+    }
+    $dccBackupManifestRelativePath = [string]$manifestObject.recoverySet.dcc.manifestPath
+    if ($dccBackupManifestRelativePath -ne 'manifest/dcc-backup-manifest.json') {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点 recoverySet.dcc.manifestPath 必须是 manifest/dcc-backup-manifest.json：$BackupId。" -Action '请重新生成标准 DCC 备份 manifest 后再执行恢复演练。'))
+    }
+    $dccManifestValidation = Test-BackupOpsRemoteDccBackupManifestContract -SshRequest $sshRequest -Path $dccBackupManifestPath
+    if ($dccManifestValidation.status -ne 'passed') {
+        throw (New-BackupOpsDockerException -Code 'INTBK-7001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "指定的演练恢复点 DCC 备份链校验失败：$BackupId，错误码：$($dccManifestValidation.message)。" -Action '请修复 DCC full baseline、增量链、对象 inventory 和删除/作废/归档/权限事件后再执行恢复演练。'))
+    }
+    $imageTag = if ($manifestObject.recoverySet.PSObject.Properties['program'] -and $manifestObject.recoverySet.program.PSObject.Properties['imageTag'] -and -not [string]::IsNullOrWhiteSpace([string]$manifestObject.recoverySet.program.imageTag)) {
+        [string]$manifestObject.recoverySet.program.imageTag
+    } elseif ($manifestObject.PSObject.Properties['deploy'] -and $manifestObject.deploy.PSObject.Properties['imageTag']) {
+        [string]$manifestObject.deploy.imageTag
+    } else {
+        (Get-BackupOpsRemoteFileText -SshRequest $sshRequest -Path $imageTagPath).Trim()
+    }
 
     return [pscustomobject]([ordered]@{
             backupId = $BackupId
             backupType = if ($manifestObject.PSObject.Properties['backupType']) { [string]$manifestObject.backupType } else { 'scheduled' }
             status = if ($manifestObject.PSObject.Properties['status']) { [string]$manifestObject.status } else { 'success' }
-            imageTag = if ($manifestObject.PSObject.Properties['deploy'] -and $manifestObject.deploy.PSObject.Properties['imageTag']) { [string]$manifestObject.deploy.imageTag } else { (Get-BackupOpsRemoteFileText -SshRequest $sshRequest -Path $imageTagPath).Trim() }
+            imageTag = $imageTag
+            backupStrategyMode = $backupStrategyMode
+            mysqlBackupMode = $mysqlBackupMode
+            dccBackupManifestPath = $dccBackupManifestRelativePath
             completedAt = if ($manifestObject.PSObject.Properties['time'] -and $manifestObject.time.PSObject.Properties['completedAt']) { [string]$manifestObject.time.completedAt } else { $BackupId }
             rehearsalStatus = if ($manifestObject.validation.PSObject.Properties['rehearsalStatus']) { [string]$manifestObject.validation.rehearsalStatus } else { 'unverified' }
         })
@@ -1686,7 +1837,7 @@ function Set-BackupOpsRehearsalVerificationState {
         [Parameter(Mandatory = $true)]
         [string]$BackupId,
         [Parameter(Mandatory = $true)]
-        [ValidateSet('verified', 'pending-review')]
+        [ValidateSet('PASSED', 'pending-review')]
         [string]$RehearsalStatus,
         [string]$Note = '',
         [Parameter(Mandatory = $true)]
