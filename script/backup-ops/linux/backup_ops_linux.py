@@ -1665,6 +1665,60 @@ def build_dcc_events(current_records: dict, current_objects: dict, previous_reco
     return events
 
 
+def build_dcc_change_summary(current_records: dict, current_objects: dict, previous_records: dict, previous_objects: dict) -> dict:
+    summary = {
+        "addedRecords": 0,
+        "changedRecords": 0,
+        "deletedRecords": 0,
+        "invalidatedRecords": 0,
+        "addedObjects": 0,
+        "changedObjects": 0,
+        "reusedObjects": 0,
+        "tombstoneObjects": 0,
+    }
+    for file_key in sorted(current_records):
+        current_record = current_records[file_key]
+        current_object = current_objects.get(file_key, {})
+        previous_record = previous_records.get(file_key)
+        previous_object = previous_objects.get(file_key, {})
+        current_state = dcc_record_state(current_record)
+        previous_state = dcc_record_state(previous_record)
+        current_hash = str(current_object.get("contentHash", "") or "")
+        previous_hash = str(previous_object.get("contentHash", "") or "")
+        current_database_digest = str(current_record.get("databaseDigest", "") or "")
+        previous_database_digest = str((previous_record or {}).get("databaseDigest", "") or "")
+        current_permission_digest = str(current_record.get("permissionDigest", "") or "")
+        previous_permission_digest = str((previous_record or {}).get("permissionDigest", "") or "")
+
+        if current_state == "deleted":
+            summary["tombstoneObjects"] += 1
+            if previous_record is not None and previous_state != "deleted":
+                summary["deletedRecords"] += 1
+            continue
+        if current_state in {"voided", "archived"}:
+            summary["invalidatedRecords"] += 1
+
+        if previous_record is None:
+            summary["addedRecords"] += 1
+            if current_hash:
+                summary["addedObjects"] += 1
+            continue
+
+        record_changed = (
+            current_state != previous_state
+            or current_database_digest != previous_database_digest
+            or current_permission_digest != previous_permission_digest
+        )
+        object_changed = current_hash != previous_hash
+        if record_changed or object_changed:
+            summary["changedRecords"] += 1
+        if object_changed:
+            summary["changedObjects"] += 1
+        elif current_hash:
+            summary["reusedObjects"] += 1
+    return summary
+
+
 def write_dcc_backup_manifest(workspace: Path, backup_id: str, config: dict, snapshot: dict, object_inventory: dict) -> dict:
     target_environment = str(config.get("environment", ""))
     target_host = get_required(config, ["servers", "production", "host"], "servers.production.host")
@@ -1686,7 +1740,15 @@ def write_dcc_backup_manifest(workspace: Path, backup_id: str, config: dict, sna
         previous_objects,
     )
     current_events = build_dcc_events(current_record_map, current_object_map, previous_records, previous_objects, backup_id)
+    change_summary = build_dcc_change_summary(current_record_map, current_object_map, previous_records, previous_objects)
     segment_checksum = sha256_text(backup_id + "|" + canonical_json(database_records) + "|" + canonical_json(inventory_objects))
+    backup_scope_type = str(config.get("backup", {}).get("dccBackupScopeType", "") or "target-dataset")
+    backup_scope_id = str(
+        config.get("backup", {}).get("dccBackupScopeId", "")
+        or ("dcc-tenant-" + str(config.get("backup", {}).get("dccTenantId", "") or "").strip())
+    ).strip()
+    if not backup_scope_id:
+        raise BackupOpsError("INTBK-6001", "blocked", "DCC backup manifest requires backupScopeId.")
     if previous_manifest:
         full_baseline = previous_manifest.get("fullBaseline")
         baseline_restore_point_id = str((full_baseline or {}).get("restorePointId", "") or "")
@@ -1733,11 +1795,14 @@ def write_dcc_backup_manifest(workspace: Path, backup_id: str, config: dict, sna
             "targetHost": target_host,
             "status": "success",
             "chainStatus": "COMPLETE",
+            "backupScopeType": backup_scope_type,
+            "backupScopeId": backup_scope_id,
             "backupMode": "incremental" if previous_manifest else "full",
             "baselineBackupId": baseline_restore_point_id,
             "baselineRestorePointId": baseline_restore_point_id,
             "previousBackupId": previous_point if previous_manifest else "",
             "previousRestorePointId": previous_point if previous_manifest else "",
+            "changeSummary": change_summary,
             "restoreVerified": False,
             "restoreRehearsal": {"status": "not-run"},
         "fullBaseline": full_baseline,
@@ -2391,8 +2456,20 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
     wait_container = "{0}-mysql".format(runtime_name)
     deadline = time.time() + 180
     while time.time() < deadline:
+        health = subprocess.run(
+            "docker inspect --format {0} {1}".format(
+                shlex.quote("{{.State.Health.Status}}"),
+                shlex.quote(wait_container),
+            ),
+            shell=True,
+            executable="/bin/bash",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            universal_newlines=True,
+        )
         status = subprocess.run(
-            "docker exec {0} mysql -uroot -p{1} -e {2}".format(
+            "docker exec {0} mysql -h127.0.0.1 -uroot -p{1} -e {2}".format(
                 shlex.quote(wait_container),
                 shlex.quote(mysql_password),
                 shlex.quote("SELECT 1"),
@@ -2404,7 +2481,7 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
             encoding="utf-8",
             universal_newlines=True,
         )
-        if status.returncode == 0:
+        if health.returncode == 0 and health.stdout.strip() == "healthy" and status.returncode == 0:
             break
         time.sleep(3)
     else:
@@ -2418,7 +2495,7 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
     )
     rehearsal_mysql = "{0}-mysql".format(runtime_name)
     runner.run(
-        "docker exec -i {0} mysql -uroot -p{1} < {2}".format(
+        "docker exec -i {0} mysql -h127.0.0.1 -uroot -p{1} < {2}".format(
             shlex.quote(rehearsal_mysql),
             shlex.quote(mysql_password),
             shlex.quote(str(reset_sql)),
@@ -2427,7 +2504,7 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
         "Failed to reset rehearsal database.",
     )
     runner.run(
-        "gunzip -c {0} | docker exec -i {1} mysql -uroot -p{2} {3}".format(
+        "gunzip -c {0} | docker exec -i {1} mysql -h127.0.0.1 -uroot -p{2} {3}".format(
             shlex.quote(str(dump_path)),
             shlex.quote(rehearsal_mysql),
             shlex.quote(mysql_password),
@@ -2467,7 +2544,7 @@ def rehearsal(config: dict, runner: Runner, selected_backup_id: str, operator_na
         encoding="utf-8",
     )
     runner.run(
-        "docker exec -i {0} mysql -uroot -p{1} {2} < {3}".format(
+        "docker exec -i {0} mysql -h127.0.0.1 -uroot -p{1} {2} < {3}".format(
             shlex.quote(rehearsal_mysql),
             shlex.quote(mysql_password),
             shlex.quote(db_name),

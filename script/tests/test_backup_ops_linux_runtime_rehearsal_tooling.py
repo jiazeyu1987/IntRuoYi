@@ -65,6 +65,20 @@ def test_rehearsal_mysql_wait_requires_docker_health_status() -> None:
     assert wait_body.index(".State.Health.Status") < wait_body.index("Test-BackupMySqlConnectivity")
 
 
+def test_linux_runtime_rehearsal_uses_tcp_mysql_for_readiness_and_import() -> None:
+    code_text = (_backup_root() / "linux" / "backup_ops_linux.py").read_text(encoding="utf-8")
+    rehearsal_start = code_text.index("def rehearsal(")
+    rehearsal_end = code_text.index("def main(")
+    rehearsal_body = code_text[rehearsal_start:rehearsal_end]
+
+    assert "docker inspect --format" in rehearsal_body
+    assert "{{.State.Health.Status}}" in rehearsal_body
+    assert 'health.stdout.strip() == "healthy"' in rehearsal_body
+    assert "mysql -h127.0.0.1 -uroot" in rehearsal_body
+    assert "docker exec -i {0} mysql -uroot" not in rehearsal_body
+    assert "docker exec {0} mysql -uroot" not in rehearsal_body
+
+
 def test_rehearsal_frontend_backend_start_does_not_start_compose_dependencies() -> None:
     docker_ops_text = (_backup_root() / "scripts" / "modules" / "Infra" / "DockerOps.psm1").read_text(
         encoding="utf-8"
