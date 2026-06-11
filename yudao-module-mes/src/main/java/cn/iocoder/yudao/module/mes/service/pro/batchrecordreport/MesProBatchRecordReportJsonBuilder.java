@@ -22,6 +22,7 @@ public class MesProBatchRecordReportJsonBuilder {
     private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
             "封口热合机", "热合机", "自动热合机", "□是", "□否");
     private static final int DEFAULT_PARSED_CELL_HEIGHT_PX = 36;
+    private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
 
     public String build(MesProBatchRecordParsedTable parsedTable) {
         return build(parsedTable, "EBR");
@@ -183,6 +184,7 @@ public class MesProBatchRecordReportJsonBuilder {
             }
             fillBlankCells(parsedTable, rowIndex, occupiedColumnsByRow, cellsObject, styles, styleIndexes,
                     reportCode, sectionRow, renderedColumnWidthMap, fillFormLayoutSpec.compact(), rowType);
+            applyDefaultSignatureMarkers(cellsObject);
             rowObject.put("cells", cellsObject);
             int rowHeightFloor = Math.max(compactRowHeightFloor,
                     MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, maxVisualLines));
@@ -587,6 +589,73 @@ public class MesProBatchRecordReportJsonBuilder {
             }
         }
         return false;
+    }
+
+    private void applyDefaultSignatureMarkers(JSONObject cellsObject) {
+        String activeLabel = null;
+        String activeActionType = null;
+        boolean markerAssigned = false;
+        for (Integer columnIndex : numericKeys(cellsObject)) {
+            JSONObject cell = cellsObject.getJSONObject(String.valueOf(columnIndex));
+            if (cell == null) {
+                continue;
+            }
+            String text = compactText(cell.getString("text"));
+            String actionType = resolveDefaultSignatureActionType(text);
+            if (actionType != null) {
+                activeLabel = cell.getString("text");
+                activeActionType = actionType;
+                markerAssigned = false;
+                continue;
+            }
+            if (!text.isEmpty()) {
+                activeLabel = null;
+                activeActionType = null;
+                markerAssigned = false;
+                continue;
+            }
+            if (activeActionType == null || markerAssigned || cell.getJSONObject("fillForm") == null
+                    || cell.containsKey("edhrSignature")) {
+                continue;
+            }
+            cell.put("edhrSignature", defaultSignatureMarker(activeActionType, activeLabel));
+            markerAssigned = true;
+        }
+    }
+
+    private List<Integer> numericKeys(JSONObject object) {
+        if (object == null || object.isEmpty()) {
+            return List.of();
+        }
+        return object.keySet().stream()
+                .filter(key -> key.chars().allMatch(Character::isDigit))
+                .map(Integer::valueOf)
+                .sorted()
+                .toList();
+    }
+
+    private JSONObject defaultSignatureMarker(String actionType, String label) {
+        JSONObject signature = new JSONObject(true);
+        signature.put("enabled", true);
+        signature.put("actionType", actionType);
+        signature.put("label", label);
+        signature.put("displayFormat", DEFAULT_SIGNATURE_DISPLAY_FORMAT);
+        return signature;
+    }
+
+    private String resolveDefaultSignatureActionType(String compactText) {
+        if (compactText == null || compactText.isEmpty() || !compactText.contains("日期")) {
+            return null;
+        }
+        if (compactText.contains("复核人") || compactText.contains("审核人")
+                || compactText.contains("确认人") || compactText.contains("批准人")) {
+            return "APPROVE";
+        }
+        if (compactText.contains("记录人") || compactText.contains("操作人")
+                || compactText.contains("签名") || compactText.contains("签字")) {
+            return "SUBMIT";
+        }
+        return null;
     }
 
     private boolean shouldAutoFillBlankCells(MesProBatchRecordSharedRowTypeRules.RowType rowType,
