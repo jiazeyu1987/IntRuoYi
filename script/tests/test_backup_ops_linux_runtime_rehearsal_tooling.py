@@ -65,6 +65,18 @@ def test_rehearsal_mysql_wait_requires_docker_health_status() -> None:
     assert wait_body.index(".State.Health.Status") < wait_body.index("Test-BackupMySqlConnectivity")
 
 
+def test_rehearsal_frontend_backend_start_does_not_start_compose_dependencies() -> None:
+    docker_ops_text = (_backup_root() / "scripts" / "modules" / "Infra" / "DockerOps.psm1").read_text(
+        encoding="utf-8"
+    )
+    start_start = docker_ops_text.index("function Start-BackupOpsFrontendBackend")
+    start_end = docker_ops_text.index("function Test-BackupOpsRestoreValidation")
+    start_body = docker_ops_text[start_start:start_end]
+
+    assert "NoDeps = $true" in start_body
+    assert "docker compose up -d backend frontend" not in start_body
+
+
 def test_linux_runtime_rehearsal_writes_manifest_evidence_after_success(tmp_path: Path) -> None:
     module = _load_linux_module()
     backup_id = "20260526-203000"
