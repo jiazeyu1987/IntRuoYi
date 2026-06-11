@@ -49,6 +49,22 @@ def test_linux_runtime_rehearsal_config_matches_allowed_runtime_root() -> None:
         assert rehearsal_root.startswith("/backup/int-ruoyi/rehearsal/"), config_file
 
 
+def test_rehearsal_mysql_wait_requires_docker_health_status() -> None:
+    docker_ops_text = (_backup_root() / "scripts" / "modules" / "Infra" / "DockerOps.psm1").read_text(
+        encoding="utf-8"
+    )
+    wait_start = docker_ops_text.index("function Wait-BackupOpsMySqlReady")
+    wait_end = docker_ops_text.index("function Update-BackupOpsRehearsalFileMetadata")
+    wait_body = docker_ops_text[wait_start:wait_end]
+
+    assert "docker inspect --format" in wait_body
+    assert ".State.Health.Status" in wait_body
+    assert "healthy" in wait_body
+    assert "Merge-BackupOpsDockerRequest" in wait_body
+    assert "Merge-BackupOpsRequest" not in wait_body
+    assert wait_body.index(".State.Health.Status") < wait_body.index("Test-BackupMySqlConnectivity")
+
+
 def test_linux_runtime_rehearsal_writes_manifest_evidence_after_success(tmp_path: Path) -> None:
     module = _load_linux_module()
     backup_id = "20260526-203000"
