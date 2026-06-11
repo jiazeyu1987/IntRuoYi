@@ -37,6 +37,7 @@ import org.springframework.validation.annotation.Validated;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -53,6 +54,8 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
 
     private static final String DEFAULT_ITEM_TYPE_CODE = "KINGDEE_PRODUCT";
     private static final String DEFAULT_ITEM_TYPE_NAME = "Kingdee Imported Product";
+    private static final String KINGDEE_VOID_DOCUMENT_STATUS = "Z";
+    private static final String KINGDEE_FINISHED_STATUS = "5";
 
     private final ErpKingdeeProductionOrderClient productionOrderClient;
     private final ErpKingdeeConfigService kingdeeConfigService;
@@ -97,6 +100,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
             saveOrUpdateSyncRecord(syncRecord, productionOrder, existingWorkOrder.getId());
             result.addUpdated(existingWorkOrder.getId());
         }
+        syncInactiveWorkOrders(kingdeeProperties, result, processedWorkOrderCodes);
         return result;
     }
 
@@ -321,6 +325,116 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 .setId(syncRecord.getId())
                 .setSourceBillNo(productionOrder.getBillNo())
                 .setWorkOrderId(workOrderId));
+    }
+
+    private void syncInactiveWorkOrders(ErpKingdeeProperties kingdeeProperties,
+                                        MesKingdeeProductionOrderSyncResult result,
+                                        Set<String> activeWorkOrderCodes) {
+        List<MesKingdeeProductionOrderSyncRecordDO> syncRecords = syncRecordMapper.selectList();
+        if (syncRecords == null || syncRecords.isEmpty()) {
+            return;
+        }
+        Map<String, List<MesKingdeeProductionOrderSyncRecordDO>> recordsByBillNo = new LinkedHashMap<>();
+        List<String> billNosToVerify = new ArrayList<>();
+        for (MesKingdeeProductionOrderSyncRecordDO syncRecord : syncRecords) {
+            Long workOrderId = syncRecord.getWorkOrderId();
+            if (workOrderId == null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                        "production order sync record workOrderId is blank: " + syncRecord.getId());
+            }
+            String sourceBillNo = StrUtil.trimToNull(syncRecord.getSourceBillNo());
+            if (sourceBillNo == null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                        "production order sync record sourceBillNo is blank: " + syncRecord.getId());
+            }
+            if (activeWorkOrderCodes.contains(sourceBillNo)) {
+                continue;
+            }
+            if (!recordsByBillNo.containsKey(sourceBillNo)) {
+                recordsByBillNo.put(sourceBillNo, new ArrayList<>());
+                billNosToVerify.add(sourceBillNo);
+            }
+            recordsByBillNo.get(sourceBillNo).add(syncRecord);
+        }
+        if (billNosToVerify.isEmpty()) {
+            return;
+        }
+        List<ErpKingdeeProductionOrder> statusOrders =
+                productionOrderClient.fetchProductionOrdersByBillNos(kingdeeProperties, billNosToVerify);
+        Map<String, ErpKingdeeProductionOrder> statusOrderByBillNo = new LinkedHashMap<>();
+        for (ErpKingdeeProductionOrder statusOrder : statusOrders) {
+            statusOrderByBillNo.putIfAbsent(statusOrder.getBillNo(), statusOrder);
+        }
+        Set<Long> changedWorkOrderIds = new LinkedHashSet<>();
+        for (String billNo : billNosToVerify) {
+            ErpKingdeeProductionOrder statusOrder = statusOrderByBillNo.get(billNo);
+            for (MesKingdeeProductionOrderSyncRecordDO syncRecord : recordsByBillNo.get(billNo)) {
+                if (!changedWorkOrderIds.add(syncRecord.getWorkOrderId())) {
+                    continue;
+                }
+                syncInactiveWorkOrder(syncRecord, statusOrder, result);
+            }
+        }
+    }
+
+    private void syncInactiveWorkOrder(MesKingdeeProductionOrderSyncRecordDO syncRecord,
+                                       ErpKingdeeProductionOrder statusOrder,
+                                       MesKingdeeProductionOrderSyncResult result) {
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(syncRecord.getWorkOrderId());
+        if (workOrder == null) {
+            throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "production order sync record points to missing work order: " + syncRecord.getId());
+        }
+        if (isKingdeeVoided(statusOrder)) {
+            cancelSyncedWorkOrder(workOrder, result);
+            return;
+        }
+        if (isKingdeeFinished(statusOrder)) {
+            finishSyncedWorkOrder(workOrder, result);
+        }
+    }
+
+    private boolean isKingdeeVoided(ErpKingdeeProductionOrder statusOrder) {
+        return statusOrder == null
+                || KINGDEE_VOID_DOCUMENT_STATUS.equals(statusOrder.getDocumentStatus());
+    }
+
+    private boolean isKingdeeFinished(ErpKingdeeProductionOrder statusOrder) {
+        return KINGDEE_FINISHED_STATUS.equals(statusOrder.getStatus());
+    }
+
+    private void cancelSyncedWorkOrder(MesProWorkOrderDO workOrder,
+                                       MesKingdeeProductionOrderSyncResult result) {
+        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())
+                || Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.FINISHED.getStatus())) {
+            return;
+        }
+        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CONFIRMED.getStatus())) {
+            workOrderService.cancelWorkOrder(workOrder.getId());
+        } else {
+            workOrderMapper.updateById(new MesProWorkOrderDO()
+                    .setId(workOrder.getId())
+                    .setStatus(MesProWorkOrderStatusEnum.CANCELED.getStatus())
+                    .setCancelDate(LocalDateTime.now()));
+        }
+        result.addCanceled(workOrder.getId());
+    }
+
+    private void finishSyncedWorkOrder(MesProWorkOrderDO workOrder,
+                                       MesKingdeeProductionOrderSyncResult result) {
+        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.FINISHED.getStatus())
+                || Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
+            return;
+        }
+        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CONFIRMED.getStatus())) {
+            workOrderService.finishWorkOrder(workOrder.getId());
+        } else {
+            workOrderMapper.updateById(new MesProWorkOrderDO()
+                    .setId(workOrder.getId())
+                    .setStatus(MesProWorkOrderStatusEnum.FINISHED.getStatus())
+                    .setFinishDate(LocalDateTime.now()));
+        }
+        result.addFinished(workOrder.getId());
     }
 
     private int compareDecimal(BigDecimal left, BigDecimal right) {

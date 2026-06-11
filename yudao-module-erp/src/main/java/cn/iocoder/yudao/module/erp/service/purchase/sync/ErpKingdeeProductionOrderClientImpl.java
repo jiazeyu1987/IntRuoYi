@@ -20,9 +20,12 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -75,6 +78,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     private static final int INDEX_UNIT_NAME = 13;
     private static final int FIELD_COUNT = 14;
     private static final int PAGE_LIMIT = 1000;
+    private static final int BILL_NO_QUERY_BATCH_SIZE = 50;
     private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final List<String> HEADER_TEMPLATE_FIELDS = List.of(
@@ -102,6 +106,34 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO sync date range is invalid");
         }
         return fetchProductionOrders(properties, fromDate, toDate, true);
+    }
+
+    @Override
+    public List<ErpKingdeeProductionOrder> fetchProductionOrdersByBillNos(ErpKingdeeProperties properties,
+                                                                          Collection<String> billNos) {
+        properties.validateProductionOrderSyncConfig();
+        List<String> normalizedBillNos = normalizeBillNos(billNos);
+        if (normalizedBillNos.isEmpty()) {
+            return List.of();
+        }
+        String cookieHeader = login(properties);
+        List<ErpKingdeeProductionOrder> orders = new ArrayList<>();
+        for (int index = 0; index < normalizedBillNos.size(); index += BILL_NO_QUERY_BATCH_SIZE) {
+            List<String> batch = normalizedBillNos.subList(index,
+                    Math.min(index + BILL_NO_QUERY_BATCH_SIZE, normalizedBillNos.size()));
+            JsonNode rows = executeBillQuery(properties, cookieHeader, buildBillNosFilterString(batch), 0, PAGE_LIMIT);
+            if (!rows.isArray()) {
+                throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
+            }
+            if (rows.size() >= PAGE_LIMIT) {
+                throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                        "PRD_MO billNo status query returned too many rows");
+            }
+            for (JsonNode row : rows) {
+                orders.add(buildOrder(row));
+            }
+        }
+        return orders;
     }
 
     @Override
@@ -380,6 +412,31 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     private String buildBillNoFilterString(String billNo) {
         requireNoSingleQuote(billNo, "billNo");
         return "(FBillNo = '" + billNo + "') and (FDocumentStatus <> 'Z')";
+    }
+
+    private List<String> normalizeBillNos(Collection<String> billNos) {
+        if (billNos == null || billNos.isEmpty()) {
+            return List.of();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String billNo : billNos) {
+            String normalizedBillNo = StrUtil.trimToNull(billNo);
+            if (normalizedBillNo == null) {
+                continue;
+            }
+            requireNoSingleQuote(normalizedBillNo, "billNo");
+            normalized.add(normalizedBillNo);
+        }
+        return new ArrayList<>(normalized);
+    }
+
+    private String buildBillNosFilterString(List<String> billNos) {
+        if (billNos.isEmpty()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "billNos is empty");
+        }
+        return billNos.stream()
+                .map(billNo -> "(FBillNo = '" + billNo + "')")
+                .collect(Collectors.joining(" or "));
     }
 
     private ErpKingdeeProductionOrder buildOrder(JsonNode row) {

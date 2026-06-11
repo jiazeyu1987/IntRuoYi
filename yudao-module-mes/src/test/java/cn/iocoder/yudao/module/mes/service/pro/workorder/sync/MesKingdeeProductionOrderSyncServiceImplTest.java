@@ -348,6 +348,91 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         verify(syncRecordMapper, never()).updateById(any(MesKingdeeProductionOrderSyncRecordDO.class));
     }
 
+    @Test
+    void syncWorkOrders_cancelsSyncedWorkOrderWhenKingdeeBillMissing() {
+        MesKingdeeProductionOrderSyncRecordDO syncRecord = new MesKingdeeProductionOrderSyncRecordDO()
+                .setId(77L)
+                .setSourceBillNo("WO-VOID")
+                .setSourceMaterialNumber("MAT-001")
+                .setWorkOrderId(501L);
+        MesProWorkOrderDO existingWorkOrder = MesProWorkOrderDO.builder()
+                .id(501L)
+                .code("WO-VOID")
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .build();
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of());
+        when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
+        when(productionOrderClient.fetchProductionOrdersByBillNos(
+                org.mockito.ArgumentMatchers.eq(kingdeeProperties),
+                org.mockito.ArgumentMatchers.eq(List.of("WO-VOID")))).thenReturn(List.of());
+        when(workOrderMapper.selectById(501L)).thenReturn(existingWorkOrder);
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getCanceledCount());
+        verify(workOrderService).cancelWorkOrder(501L);
+    }
+
+    @Test
+    void syncWorkOrders_cancelsSyncedWorkOrderWhenKingdeeDocumentVoided() {
+        MesKingdeeProductionOrderSyncRecordDO syncRecord = new MesKingdeeProductionOrderSyncRecordDO()
+                .setId(78L)
+                .setSourceBillNo("WO-VOID")
+                .setSourceMaterialNumber("MAT-001")
+                .setWorkOrderId(502L);
+        MesProWorkOrderDO existingWorkOrder = MesProWorkOrderDO.builder()
+                .id(502L)
+                .code("WO-VOID")
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .build();
+        ErpKingdeeProductionOrder voidedOrder = buildOrder();
+        voidedOrder.setBillNo("WO-VOID");
+        voidedOrder.setDocumentStatus("Z");
+        voidedOrder.setStatus("1");
+
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of());
+        when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
+        when(productionOrderClient.fetchProductionOrdersByBillNos(
+                org.mockito.ArgumentMatchers.eq(kingdeeProperties),
+                org.mockito.ArgumentMatchers.eq(List.of("WO-VOID")))).thenReturn(List.of(voidedOrder));
+        when(workOrderMapper.selectById(502L)).thenReturn(existingWorkOrder);
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getCanceledCount());
+        verify(workOrderService).cancelWorkOrder(502L);
+    }
+
+    @Test
+    void syncWorkOrders_finishesSyncedWorkOrderWhenKingdeeStatusFinished() {
+        MesKingdeeProductionOrderSyncRecordDO syncRecord = new MesKingdeeProductionOrderSyncRecordDO()
+                .setId(79L)
+                .setSourceBillNo("WO-DONE")
+                .setSourceMaterialNumber("MAT-001")
+                .setWorkOrderId(503L);
+        MesProWorkOrderDO existingWorkOrder = MesProWorkOrderDO.builder()
+                .id(503L)
+                .code("WO-DONE")
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .build();
+        ErpKingdeeProductionOrder finishedOrder = buildOrder();
+        finishedOrder.setBillNo("WO-DONE");
+        finishedOrder.setDocumentStatus("C");
+        finishedOrder.setStatus("5");
+
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of());
+        when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
+        when(productionOrderClient.fetchProductionOrdersByBillNos(
+                org.mockito.ArgumentMatchers.eq(kingdeeProperties),
+                org.mockito.ArgumentMatchers.eq(List.of("WO-DONE")))).thenReturn(List.of(finishedOrder));
+        when(workOrderMapper.selectById(503L)).thenReturn(existingWorkOrder);
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getFinishedCount());
+        verify(workOrderService).finishWorkOrder(503L);
+    }
+
     private static ErpKingdeeProductionOrder buildOrder() {
         ErpKingdeeProductionOrder order = new ErpKingdeeProductionOrder();
         order.setFid("310119");
@@ -360,6 +445,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         order.setQuantity(new BigDecimal("12"));
         order.setPlannedStartDate(LocalDateTime.of(2026, 3, 25, 0, 0));
         order.setPlannedEndDate(LocalDateTime.of(2026, 3, 25, 0, 0));
+        order.setDocumentStatus("C");
         order.setStatus("2");
         return order;
     }
