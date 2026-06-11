@@ -158,6 +158,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private MesProBatchRecordExecutionFieldAuditService fieldAuditService;
     @Resource
     private MesProBatchRecordDomainTraceService domainTraceService;
+    @Resource
+    private MesProEdhrWorkTaskService workTaskService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -359,6 +361,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                     .setSubmittedAt(now)
                     .setActiveContextKey(buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),
                             execution.getRouteProcessId(), execution.getWorkstationId(), execution.getBatchCode())));
+            workTaskService.completeSubmitAndCreateReview(reqVO.getWorkTaskId(), execution.getId());
         } catch (RuntimeException ex) {
             cancelCreatedProcessInstance(userId, processInstanceId, execution.getId(), ex);
             throw ex;
@@ -389,6 +392,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordExecutionApprovalActionRespVO approveBatchRecordExecution(MesProBatchRecordExecutionApproveReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getSubmittedExecution(reqVO.getExecutionId());
+        workTaskService.validateWritableTask(reqVO.getWorkTaskId(), execution.getId(),
+                MesProEdhrWorkTaskService.TASK_TYPE_REVIEW);
         MesProBatchRecordApprovalSnapshotDO snapshot = getApprovalSnapshot(execution.getId());
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
                 reqVO.getApprovalSnapshotHash(), execution, snapshot);
@@ -430,6 +435,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setApprovedAt(now)
                 .setClosedAt(now));
         executionMapper.clearActiveContextKey(execution.getId());
+        workTaskService.completeReviewAndCreateNextFill(execution.getId());
         return new MesProBatchRecordExecutionApprovalActionRespVO()
                 .setExecutionId(execution.getId())
                 .setStatus(EXECUTION_STATUS_APPROVED)
@@ -448,6 +454,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_REASON_REQUIRED);
         }
         MesProBatchRecordExecutionDO execution = getSubmittedExecution(reqVO.getExecutionId());
+        workTaskService.validateWritableTask(reqVO.getWorkTaskId(), execution.getId(),
+                MesProEdhrWorkTaskService.TASK_TYPE_REVIEW);
         MesProBatchRecordApprovalSnapshotDO snapshot = getApprovalSnapshot(execution.getId());
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
                 reqVO.getApprovalSnapshotHash(), execution, snapshot);
@@ -489,6 +497,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setRejectedBy(userId)
                 .setRejectedAt(now)
                 .setRejectReason(rejectReason));
+        workTaskService.completeReviewAndCreateRework(reqVO.getWorkTaskId(), execution.getId(), rejectReason);
         return new MesProBatchRecordExecutionApprovalActionRespVO()
                 .setExecutionId(execution.getId())
                 .setStatus(EXECUTION_STATUS_REJECTED)
