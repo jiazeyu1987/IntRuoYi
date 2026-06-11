@@ -337,6 +337,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_DOWNSTREAM_EXISTS = new ErrorCode(1_040_502_010, "当前工单已存在领料、外协发料或物料消耗记录，禁止覆盖 BOM");
     ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_ITEM_MISSING = new ErrorCode(1_040_502_011, "ERP BOM 子项物料未映射到本地 MES 物料：{}");
     ErrorCode PRO_WORK_ORDER_ERP_BOM_SYNC_RECURSIVE_ITEM = new ErrorCode(1_040_502_012, "ERP BOM 子项物料 {} 在本地仍配置了下级 BOM，禁止同步");
+    ErrorCode PRO_WORK_ORDER_MANUAL_OPERATION_FORBIDDEN = new ErrorCode(1_040_502_013, "生产工单由金蝶同步生成，禁止本地操作");
     ErrorCode PRO_WORK_ORDER_BOM_NOT_EXISTS = new ErrorCode(1_040_502_100, "生产工单BOM不存在");
 
     // ========== MES 生产管理-生产任务（1-040-503-000） ==========
