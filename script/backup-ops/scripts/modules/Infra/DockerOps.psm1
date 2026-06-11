@@ -715,9 +715,10 @@ function Start-BackupAppServices {
 
     $composeFile = Get-BackupDockerFieldValue -Request $Request -Name 'ComposeFile' -Code 'INTBK-5002'
     $services = @($Request['Services'])
+    $dependencyFlag = if ($Request.ContainsKey('NoDeps') -and [bool]$Request['NoDeps']) { '--no-deps ' } else { '' }
     return Invoke-BackupDockerCompose -Request (Merge-BackupOpsDockerRequest -Request $Request -Extra @{
             ComposeFile = $composeFile
-            ComposeCommand = 'up -d {0}' -f ($services -join ' ')
+            ComposeCommand = 'up -d {0}{1}' -f $dependencyFlag, ($services -join ' ')
         }) -PlanOnly:$PlanOnly
 }
 
@@ -1242,11 +1243,12 @@ function Start-BackupOpsFrontendBackend {
 
     $runtime = Get-BackupOpsRuntimeFileMap -AppDir ([string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'production', 'appDir') -Code 'INTBK-5002' -Reason '缺少正式运行目录配置。' -Action '请在 runtime 配置中补齐 servers.production.appDir 后再执行恢复。'))
     $sshRequest = Get-BackupOpsProductionSshRequest -Config $Config -Code 'INTBK-5002'
-    Write-BackupOpsLog -Session $LogSession -Message 'Starting backend/frontend with docker compose up -d backend frontend.'
+    Write-BackupOpsLog -Session $LogSession -Message 'Starting backend/frontend with docker compose up -d --no-deps backend frontend.'
 
     return Start-BackupAppServices -Request (Merge-BackupOpsDockerRequest -Request $sshRequest -Extra @{
             ComposeFile = $runtime.ComposeFile
             Services = @('backend', 'frontend')
+            NoDeps = $true
         })
 }
 
