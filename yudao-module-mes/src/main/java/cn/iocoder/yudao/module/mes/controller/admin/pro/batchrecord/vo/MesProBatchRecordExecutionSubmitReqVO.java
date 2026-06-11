@@ -12,6 +12,9 @@ public class MesProBatchRecordExecutionSubmitReqVO {
     @NotNull(message = "id 不能为空")
     private Long id;
 
+    @NotNull(message = "workTaskId 不能为空")
+    private Long workTaskId;
+
     @NotBlank(message = "password 不能为空")
     private String password;
 

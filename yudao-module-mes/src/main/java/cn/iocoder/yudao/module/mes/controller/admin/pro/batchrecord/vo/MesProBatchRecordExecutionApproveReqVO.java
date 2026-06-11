@@ -12,6 +12,9 @@ public class MesProBatchRecordExecutionApproveReqVO {
     @NotNull(message = "执行记录不能为空")
     private Long executionId;
 
+    @NotNull(message = "workTaskId 不能为空")
+    private Long workTaskId;
+
     @NotEmpty(message = "BPM 流程实例不能为空")
     private String processInstanceId;
 

@@ -137,6 +137,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProBatchRecordExecutionService singleExecutionService;
     @Resource
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
+    @Resource
+    private MesProEdhrWorkTaskService workTaskService;
 
     @Override
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
@@ -232,7 +234,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         batch.setBlockedCount(blocked);
         batchExecutionMapper.updateById(batch);
-        return toResp(batchExecutionMapper.selectById(batch.getId()));
+        MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
+        workTaskService.createInitialFillTask(latest);
+        return toResp(latest);
     }
 
     @Override
@@ -264,6 +268,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     .setOpenedBy(currentUserId())
                     .setOpenedAt(LocalDateTime.now());
             batchTaskMapper.updateById(task);
+            workTaskService.bindExecution(task.getId(), task.getExecutionId());
         }
         return new EdhrBatchExecutionTaskOpenRespVO()
                 .setTaskId(task.getId())
