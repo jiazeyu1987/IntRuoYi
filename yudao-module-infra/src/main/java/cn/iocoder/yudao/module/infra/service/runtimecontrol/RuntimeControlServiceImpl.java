@@ -763,7 +763,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action == RuntimeControlOperationAction.ROLLBACK_APP && StrUtil.isNotBlank(reqVO.getSelectedImageTag())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedImageTag 只能由服务端候选解析");
         }
-        if (action == RuntimeControlOperationAction.RESTORE_DATA && StrUtil.isNotBlank(reqVO.getSelectedBackupId())) {
+        if ((action == RuntimeControlOperationAction.REHEARSAL || action == RuntimeControlOperationAction.RESTORE_DATA)
+                && StrUtil.isNotBlank(reqVO.getSelectedBackupId())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "selectedBackupId 只能由服务端候选解析");
         }
         validateActionEnvironmentEnabled(action, reqVO);
@@ -786,7 +787,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                     candidateService.requireAvailableRollbackCandidate(reqVO.getSelectedImageCandidateId());
             reqVO.setSelectedImageTag(candidate.getImageTag());
         }
-        if (action == RuntimeControlOperationAction.RESTORE_DATA) {
+        if (action == RuntimeControlOperationAction.REHEARSAL || action == RuntimeControlOperationAction.RESTORE_DATA) {
             bindRecoverySetCandidate(reqVO);
         }
     }

@@ -312,7 +312,7 @@ function Invoke-RehearsalUseCase {
         if ($rehearsalValidation -and $rehearsalValidation.PSObject.Properties['checks']) {
             $resultContext.checks = $rehearsalValidation.checks
         }
-        Set-BackupOpsRehearsalVerificationState -Config $Config -BackupId $resultContext.backupId -RehearsalStatus 'verified' -LogSession $logSession
+        Set-BackupOpsRehearsalVerificationState -Config $Config -BackupId $resultContext.backupId -RehearsalStatus 'PASSED' -LogSession $logSession
         $evidenceCompletedAt = Get-Date
         Write-BackupOpsRehearsalEvidence -Config $Config -BackupId $resultContext.backupId -Context $resultContext -StartedAt $startedAt -CompletedAt $evidenceCompletedAt -LogSession $logSession
 

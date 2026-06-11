@@ -1,6 +1,7 @@
 {
   "manifestVersion": "1.0",
   "packageId": "deploy-precheck-valid-v1",
+  "releaseTag": "deploy-precheck-valid-v1",
   "packageType": "full-release",
   "createdAt": "2026-06-05T00:00:00Z",
   "createdBy": "pytest",
@@ -17,6 +18,15 @@
   "changeSet": {
     "summary": "deploy precheck fixture"
   },
+  "publishScope": "code-only",
+  "components": [
+    "backend",
+    "admin-frontend",
+    "database-contract",
+    "required-sql",
+    "runtime-env",
+    "packaging-manifest"
+  ],
   "artifacts": [
     {
       "artifactId": "backend-app",
@@ -26,10 +36,14 @@
       "includedInPackage": true,
       "artifactCacheUri": null,
       "sha256": "sha256:094c89e3bb8ff11d31388e75dcbd72e05cb96b089cbba957a9213934440e48a6",
+      "artifactHash": "sha256:094c89e3bb8ff11d31388e75dcbd72e05cb96b089cbba957a9213934440e48a6",
       "size": 25,
       "digest": "sha256:094c89e3bb8ff11d31388e75dcbd72e05cb96b089cbba957a9213934440e48a6",
       "buildCacheKey": "backend-app:deploy-precheck",
       "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "dependencyHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "buildParameterHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "contractHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
       "dependencyClosureHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
       "buildToolchainHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
@@ -53,6 +67,59 @@
         "file": "database/required-data/D20260605_001__precheck.sql",
         "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
       }
+    ]
+  },
+  "schemaVersion": "schema-deploy-precheck-valid-v1",
+  "schemaDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "migrationPlan": [
+    {
+      "id": "V20260605_001",
+      "type": "schema",
+      "direction": "forward",
+      "fromSchemaVersion": "schema-deploy-precheck-base",
+      "toSchemaVersion": "schema-deploy-precheck-valid-v1",
+      "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "repeatable": false,
+      "destructive": false,
+      "requiredPreconditions": [],
+      "rollbackScript": null,
+      "verificationCommand": "schema-preflight --migration V20260605_001",
+      "approvalRequired": false
+    }
+  ],
+  "requiredSql": [
+    {
+      "id": "system-menu-20260605",
+      "scope": "tenant",
+      "tenantRequired": true,
+      "targetTenant": "测试租户",
+      "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "idempotent": true,
+      "destructive": false,
+      "expectedRows": 1,
+      "verificationQuery": "select 1"
+    }
+  ],
+  "buildModules": [
+    {
+      "moduleName": "backend",
+      "buildAction": "rebuilt",
+      "artifactHash": "sha256:094c89e3bb8ff11d31388e75dcbd72e05cb96b089cbba957a9213934440e48a6"
+    }
+  ],
+  "compatibilityMatrix": [
+    {
+      "frontendVersion": "pytest",
+      "backendVersion": "pytest",
+      "schemaVersion": "schema-deploy-precheck-valid-v1",
+      "allowed": true,
+      "evidenceOperationId": "op-deploy-precheck-valid-v1"
+    }
+  ],
+  "operationEvidencePolicy": {
+    "requiredOperationTypes": [
+      "manifest-validation",
+      "deploy-precheck"
     ]
   },
   "resources": {

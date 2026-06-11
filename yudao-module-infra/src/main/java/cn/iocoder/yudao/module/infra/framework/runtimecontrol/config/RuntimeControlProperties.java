@@ -317,7 +317,8 @@ public class RuntimeControlProperties implements InitializingBean {
                 "/var/run/docker.sock:/var/run/docker.sock",
                 "/opt/intruoyi/runtime:/opt/intruoyi/runtime",
                 "/opt/intruoyi/ops:/opt/intruoyi/ops",
-                "/backup:/backup"
+                "/backup:/backup",
+                "/mnt/nas/Backup/BackupPackage:/mnt/nas/Backup/BackupPackage"
         );
 
         public boolean isLinuxLocal() {

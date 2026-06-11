@@ -946,25 +946,25 @@ function Export-BackupObjectSnapshotToRemoteNas {
                     "{0}`t{1}" -f ([string]$item.repositoryKey), ([string]$item.path)
                 }
                 Write-BackupOpsUtf8LfFile -Path $localScriptPath -Lines $planLines
-                $copyScriptText = @"
-set -eu
-mc alias set src "`$MC_ENDPOINT" "`$MC_ACCESS_KEY" "`$MC_SECRET_KEY" >/dev/null
-mkdir -p /object-store
-plan=/backup-point/$planFileName
-if [ ! -s "`$plan" ]; then
-  exit 0
-fi
-while IFS= read -r line; do
-  repo=`$(printf '%s' "`$line" | cut -f1)
-  rel=`$(printf '%s' "`$line" | cut -f2-)
-  [ -n "`$repo" ] || continue
-  if [ -f "/object-store/`$repo" ]; then
-    continue
-  fi
-  mc cp "src/$bucket/`$rel" "/object-store/`$repo"
-done < "`$plan"
-"@
-                [System.IO.File]::WriteAllText($localCopyScriptPath, $copyScriptText, $script:BackupOpsUtf8NoBom)
+                $copyScriptLines = @(
+                    'set -eu',
+                    'mc alias set src "$MC_ENDPOINT" "$MC_ACCESS_KEY" "$MC_SECRET_KEY" >/dev/null',
+                    'mkdir -p /object-store',
+                    "plan=/backup-point/$planFileName",
+                    'if [ ! -s "$plan" ]; then',
+                    '  exit 0',
+                    'fi',
+                    'while IFS= read -r line; do',
+                    "  repo=`$(printf '%s' ""`$line"" | cut -f1)",
+                    "  rel=`$(printf '%s' ""`$line"" | cut -f2-)",
+                    '  [ -n "$repo" ] || continue',
+                    '  if [ -f "/object-store/$repo" ]; then',
+                    '    continue',
+                    '  fi',
+                    ('  mc cp "src/' + $bucket + '/$rel" "/object-store/$repo"'),
+                    'done < "$plan"'
+                )
+                Write-BackupOpsUtf8LfFile -Path $localCopyScriptPath -Lines $copyScriptLines
                 Send-BackupFileOverSsh -Request ($sshRequest + @{
                     LocalPath = $localScriptPath
                     RemotePath = $remoteCopyPlanPath

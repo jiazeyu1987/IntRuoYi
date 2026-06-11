@@ -6,12 +6,12 @@
       "host": "172.30.30.57",
       "appDir": "/opt/intruoyi/runtime",
       "opsRoot": "/opt/intruoyi/ops",
-      "tmpRoot": "/opt/intruoyi/ops/backup/tmp"
+      "tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp"
     },
     "test": {
       "host": "172.30.30.58",
       "runtimeDir": "/opt/intruoyi/runtime",
-      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+      "tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp",
       "backupRoot": "/mnt/nas/Backup/BackupPackage",
       "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "releasePackagesRoot": "/mnt/nas/Backup/ReleasePackage",
@@ -23,7 +23,7 @@
     "backup": {
       "host": "172.30.30.59",
       "runtimeDir": "/opt/intruoyi/runtime",
-      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+      "tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp",
       "backupRoot": "/mnt/nas/Backup/BackupPackage",
       "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "releasePackagesRoot": "/mnt/nas/Backup/ReleasePackage",
@@ -49,6 +49,8 @@
     "maxNasUsedPercent": 90,
     "keepDaysLocal": 3,
     "mysqlDatabase": "ruoyi-vue-pro",
+    "mysqlBackupMode": "full-dump-baseline",
+    "dccTenantId": 122,
     "objectBucket": "yudao"
   },
   "rehearsal": {

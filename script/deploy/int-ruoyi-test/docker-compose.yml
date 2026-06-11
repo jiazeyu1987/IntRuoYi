@@ -100,6 +100,11 @@ services:
         --yudao.runtime-control.backup-ops.linux-script-path=/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh
         --yudao.runtime-control.backup-ops.linux-config-path=/opt/intruoyi/ops/backup-ops/linux-native/backup-ops.linux-local.runtime.json
         --yudao.runtime-control.backup-ops.nas-backup-points-root=${RUNTIME_CONTROL_NAS_BACKUP_POINTS_ROOT:-Backup/BackupPackage}
+        --yudao.runtime-control.backup-ops.linux-runner-mounts[0]=/var/run/docker.sock:/var/run/docker.sock
+        --yudao.runtime-control.backup-ops.linux-runner-mounts[1]=/opt/intruoyi/runtime:/opt/intruoyi/runtime
+        --yudao.runtime-control.backup-ops.linux-runner-mounts[2]=/opt/intruoyi/ops:/opt/intruoyi/ops
+        --yudao.runtime-control.backup-ops.linux-runner-mounts[3]=/backup:/backup
+        --yudao.runtime-control.backup-ops.linux-runner-mounts[4]=/mnt/nas/Backup/BackupPackage:/mnt/nas/Backup/BackupPackage
         --yudao.runtime-control.release-package.nas-release-root=${RUNTIME_CONTROL_NAS_RELEASE_ROOT:-Backup/ReleasePackage}
         --yudao.runtime-control.release-package.backend-runtime-base-mode=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_MODE:-}
         --yudao.runtime-control.release-package.backend-runtime-base-tar-path=${RUNTIME_CONTROL_BACKEND_RUNTIME_BASE_TAR:-}
@@ -118,6 +123,7 @@ services:
       - /opt/intruoyi/runtime:/opt/intruoyi/runtime
       - /opt/intruoyi/ops:/opt/intruoyi/ops
       - /backup:/backup
+      - /mnt/nas/Backup/BackupPackage:/mnt/nas/Backup/BackupPackage
     networks:
       - intruoyi_net
 

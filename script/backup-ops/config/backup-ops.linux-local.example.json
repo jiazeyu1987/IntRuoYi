@@ -6,15 +6,15 @@
   },
   "servers": {
     "production": {
-      "host": "127.0.0.1",
+      "host": "172.30.30.58",
       "appDir": "/opt/intruoyi/runtime",
       "opsRoot": "/opt/intruoyi/ops",
-      "tmpRoot": "/opt/intruoyi/ops/backup/tmp"
+      "tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp"
     },
     "test": {
       "host": "127.0.0.1",
       "runtimeDir": "/opt/intruoyi/runtime",
-      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+      "tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp",
       "backupRoot": "/mnt/nas/Backup/BackupPackage",
       "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "minioContainer": "ragflow_compose-minio-1",
@@ -25,7 +25,7 @@
     "backup": {
       "host": "127.0.0.1",
       "runtimeDir": "/opt/intruoyi/runtime",
-      "tmpRoot": "/opt/intruoyi/ops/backup/tmp",
+      "tmpRoot": "/opt/intruoyi/runtime/data/backup-ops/tmp",
       "backupRoot": "/mnt/nas/Backup/BackupPackage",
       "backupPointsRoot": "/mnt/nas/Backup/BackupPackage",
       "minioContainer": "intruoyi-minio"
@@ -46,6 +46,7 @@
     "keepDaysRemote": 30,
     "keepDaysLocal": 3,
     "mysqlDatabase": "ruoyi-vue-pro",
+    "dccTenantId": 122,
     "objectBucket": "yudao"
   },
   "rehearsal": {
@@ -63,7 +64,7 @@
   },
   "console": {
     "title": "IntRuoyi Backup Console - LINUX LOCAL",
-    "logRoot": "/opt/intruoyi/ops/backup/logs"
+    "logRoot": "/opt/intruoyi/runtime/data/backup-ops/logs"
   },
   "notify": {
     "enabled": false,

@@ -1144,6 +1144,56 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeRehearsalShouldUseLinuxLocalBackupOpsCandidateWhenConfigured() throws InterruptedException {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties), candidateService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("rehearsal");
+        reqVO.setReason("恢复演练");
+        reqVO.setSelectedRecoverySetCandidateId(candidateService
+                .listRestoreCandidates().get(0).getCandidateId());
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("rehearsal", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("20260525-215449", result.getParameters().get("selectedBackupId"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
+                        && command.getArguments().contains("--mode")
+                        && command.getArguments().contains("rehearsal")
+                        && command.getArguments().contains("--selected-backup-id")
+                        && command.getArguments().contains("20260525-215449")
+                        && !command.getArguments().contains("--target-environment")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeRehearsalShouldRequireSelectedRecoverySetCandidateId() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties), candidateService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("rehearsal");
+        reqVO.setReason("恢复演练");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedRecoverySetCandidateId");
+        verify(commandExecutor, never()).executeOperation(any(), any());
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
+    }
+
+    @Test
     void executeRestoreDataShouldUseDetachedLinuxLocalRunnerForTestTargetWhenConfigured() {
         RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
         createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
@@ -1192,6 +1242,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setAction("restore-data");
         reqVO.setReason("备份服恢复数据");
         reqVO.setTargetEnvironment("backup");
+        reqVO.setProdConfirmText("PROD");
         reqVO.setSelectedRecoverySetCandidateId(candidateService
                 .listRestoreCandidates().get(0).getCandidateId());
 
@@ -1210,6 +1261,36 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                         && command.getArguments().contains("--selected-backup-id")
                         && command.getArguments().contains("20260525-215449")), any(), eq(result.getOperationId()),
                 eq("恢复数据 completed"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeRestoreDataShouldRequireProdConfirmForBackupTarget() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        createRestoreCandidateFixture(properties, "20260525-215449", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties), candidateService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("restore-data");
+        reqVO.setReason("备份服恢复数据");
+        reqVO.setTargetEnvironment("backup");
+        reqVO.setSelectedRecoverySetCandidateId(candidateService
+                .listRestoreCandidates().get(0).getCandidateId());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> runtimeControlService.executeAction(reqVO, "1001"));
+
+        assertEquals(ErrorCodeConstants.RUNTIME_CONTROL_PROD_GUARD_REQUIRED.getCode(), exception.getCode());
+        RuntimeControlOperationRespVO blocked = runtimeControlService.getOperations().get(0);
+        assertEquals("restore-data", blocked.getAction());
+        assertEquals("backup", blocked.getEnvironment());
+        assertEquals("backup", blocked.getParameters().get("targetEnvironment"));
+        assertEquals("blocked", blocked.getStatus());
+        verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
@@ -1260,6 +1341,42 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setReason("测试服回滚版本");
         reqVO.setTargetEnvironment("test");
         reqVO.setProdConfirmText("PROD");
+        reqVO.setSelectedImageCandidateId(candidateService
+                .listRollbackCandidates().get(0).getCandidateId());
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("rollback-app", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("test", result.getParameters().get("targetEnvironment"));
+        assertEquals("running", result.getStatus());
+        verify(commandExecutor, timeout(1000)).executeDetachedOperation(argThat(command ->
+                "/opt/intruoyi/ops/backup-ops/linux-native/linux/backup-ops-linux.sh".equals(command.getScriptPath())
+                        && command.getArguments().contains("--mode")
+                        && command.getArguments().contains("rollback-app")
+                        && command.getArguments().contains("--target-environment")
+                        && command.getArguments().contains("test")
+                        && command.getArguments().contains("--selected-image-tag")
+                        && command.getArguments().contains("20260525_200033")), any(), eq(result.getOperationId()),
+                eq("回滚版本 completed"));
+        verify(commandExecutor, never()).executeOperation(any(), any());
+    }
+
+    @Test
+    void executeRollbackAppShouldNotRequireProdConfirmForTestTarget() {
+        RuntimeControlProperties properties = createLinuxLocalRuntimeControlProperties();
+        properties.getEnvironments().get("prod").setAccessEnabled(true);
+        createRollbackCandidateFixture(properties, "20260525_200033", "20260525_200033");
+        RuntimeOpsCandidateService candidateService =
+                new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir));
+        RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
+        runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
+                createSeededResponsibilityService(properties), candidateService);
+
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("rollback-app");
+        reqVO.setReason("测试服回滚版本");
+        reqVO.setTargetEnvironment("test");
         reqVO.setSelectedImageCandidateId(candidateService
                 .listRollbackCandidates().get(0).getCandidateId());
 
