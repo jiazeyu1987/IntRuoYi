@@ -1430,7 +1430,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 JSONObject field = new JSONObject(true);
                 field.put("fieldPath", buildSnapshotFieldPath(rowIndex, columnIndex, fillForm.getString("field")));
                 field.put("fieldKey", fillForm.getString("field"));
-                field.put("label", resolveFieldLabel(rows, rowIndex, columnIndex, cell, fillForm));
+                field.put("label", resolveFieldLabel(rows, rowIndex, columnIndex, cell, fillForm, cellRule));
                 field.put("rowIndex", rowIndex);
                 field.put("columnIndex", columnIndex);
                 String valueType = cellRule.getString("valueType");
@@ -1483,8 +1483,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private String resolveFieldLabel(JSONObject rows, Integer rowIndex, Integer columnIndex,
-                                     JSONObject cell, JSONObject fillForm) {
+                                     JSONObject cell, JSONObject fillForm, JSONObject cellRule) {
         String direct = firstNonBlank(
+                cellRule.getString("label"),
                 fillForm.getString("label"),
                 fillForm.getString("labelText"),
                 cell.getString("text"));

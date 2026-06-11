@@ -649,6 +649,18 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertTrue(root.getJSONObject("rows").getJSONObject("1").getIntValue("height")
                         >= fillFormLayout.getIntValue("height"),
                 "row height should not be shorter than dense fill control height");
+        JSONObject submitSignature = row3.getJSONObject("1").getJSONObject("edhrSignature");
+        JSONObject approveSignature = row3.getJSONObject("4").getJSONObject("edhrSignature");
+        assertNotNull(submitSignature, "记录人/日期填写格必须携带签名位，避免只读展示退化为普通日期。");
+        assertNotNull(approveSignature, "复核人/日期填写格必须携带签名位，避免只读展示退化为普通日期。");
+        assertEquals(true, submitSignature.getBoolean("enabled"));
+        assertEquals("SUBMIT", submitSignature.getString("actionType"));
+        assertEquals("记录人/日期", submitSignature.getString("label"));
+        assertEquals("ACTOR_SIGNED_AT", submitSignature.getString("displayFormat"));
+        assertEquals(true, approveSignature.getBoolean("enabled"));
+        assertEquals("APPROVE", approveSignature.getString("actionType"));
+        assertEquals("复核人/日期", approveSignature.getString("label"));
+        assertEquals("ACTOR_SIGNED_AT", approveSignature.getString("displayFormat"));
     }
 
     @Test

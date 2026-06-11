@@ -224,6 +224,10 @@ public final class MesProBatchRecordCellRuleSupport {
         }
         String compactLabel = compact(label);
         String unit = resolveUnit(label);
+        if (isSignatureDateLabel(compactLabel)) {
+            return baseSuggestion(rowIndex, columnIndex, "STRING", defaultComponentFlag("STRING", existingComponent),
+                    label, null, 0.35, false);
+        }
         if (containsAny(compactLabel, "□", "☑", "☐", "是否", "确认", "合格")) {
             return baseSuggestion(rowIndex, columnIndex, "BOOLEAN", "checkbox", label, null, 0.86, false);
         }
@@ -264,6 +268,21 @@ public final class MesProBatchRecordCellRuleSupport {
     }
 
     private static String resolveNeighborLabel(JSONObject rows, Integer rowIndex, Integer columnIndex) {
+        String leftLabel = resolveLeftLabel(rows, rowIndex, columnIndex);
+        String upperLabel = resolveUpperLabel(rows, rowIndex, columnIndex);
+        if (isSignatureDateLabel(compact(leftLabel))) {
+            return leftLabel;
+        }
+        if (hasStrongTypeCue(upperLabel)) {
+            return upperLabel;
+        }
+        if (StrUtil.isNotBlank(leftLabel)) {
+            return leftLabel;
+        }
+        return upperLabel;
+    }
+
+    private static String resolveLeftLabel(JSONObject rows, Integer rowIndex, Integer columnIndex) {
         JSONObject row = rows == null ? null : rows.getJSONObject(String.valueOf(rowIndex));
         JSONObject cells = row == null ? null : row.getJSONObject("cells");
         if (cells != null) {
@@ -275,6 +294,10 @@ public final class MesProBatchRecordCellRuleSupport {
                 }
             }
         }
+        return "";
+    }
+
+    private static String resolveUpperLabel(JSONObject rows, Integer rowIndex, Integer columnIndex) {
         for (int cursor = rowIndex - 1; cursor >= 0; cursor--) {
             JSONObject upperRow = rows == null ? null : rows.getJSONObject(String.valueOf(cursor));
             JSONObject upperCells = upperRow == null ? null : upperRow.getJSONObject("cells");
@@ -394,6 +417,22 @@ public final class MesProBatchRecordCellRuleSupport {
         return java.util.Arrays.stream(patterns)
                 .filter(Objects::nonNull)
                 .anyMatch(pattern -> text.contains(pattern.toLowerCase(Locale.ROOT)));
+    }
+
+    private static boolean hasStrongTypeCue(String label) {
+        String compactLabel = compact(label);
+        return StrUtil.isNotBlank(compactLabel)
+                && (containsAny(compactLabel, "□", "☑", "☐", "是否", "确认", "合格",
+                "日期", "年月日", "时间点", "时刻", "数量", "重量", "温度", "压力", "体积",
+                "长度", "宽度", "高度", "厚度", "速度", "电压", "电流", "批量", "含量",
+                "浓度", "转速", "扭矩")
+                || resolveUnit(label) != null);
+    }
+
+    private static boolean isSignatureDateLabel(String compactLabel) {
+        return containsAny(compactLabel, "日期", "/")
+                && containsAny(compactLabel, "签名", "签字", "记录人", "操作人", "复核人", "审核人",
+                "确认人", "批准人");
     }
 
     @FunctionalInterface
