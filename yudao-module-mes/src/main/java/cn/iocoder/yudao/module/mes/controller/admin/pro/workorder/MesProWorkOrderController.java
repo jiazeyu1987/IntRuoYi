@@ -10,6 +10,7 @@ import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeProductionOrderSyncRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeProductionOrderCreateRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeWorkOrderBomSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
@@ -29,6 +30,8 @@ import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeWorkOrderBomSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeWorkOrderBomSyncService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderCreateResult;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderCreateService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -68,6 +71,8 @@ public class MesProWorkOrderController {
     private MesMdUnitMeasureService unitMeasureService;
     @Resource
     private MesKingdeeProductionOrderSyncService kingdeeProductionOrderSyncService;
+    @Resource
+    private MesKingdeeProductionOrderCreateService kingdeeProductionOrderCreateService;
     @Resource
     private MesKingdeeWorkOrderBomSyncService kingdeeWorkOrderBomSyncService;
 
@@ -180,6 +185,17 @@ public class MesProWorkOrderController {
     public CommonResult<MesKingdeeProductionOrderSyncRespVO> syncKingdeeWorkOrders() {
         MesKingdeeProductionOrderSyncResult result = kingdeeProductionOrderSyncService.syncWorkOrders();
         return success(BeanUtils.toBean(result, MesKingdeeProductionOrderSyncRespVO.class));
+    }
+
+    @PostMapping("/{id}/create-kingdee-production-order")
+    @Operation(summary = "为指定生产工单创建金蝶生产订单")
+    @Parameter(name = "id", description = "工单编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-work-order:create-erp')")
+    public CommonResult<MesKingdeeProductionOrderCreateRespVO> createKingdeeProductionOrder(
+            @PathVariable("id") Long id) {
+        MesKingdeeProductionOrderCreateResult result =
+                kingdeeProductionOrderCreateService.createAndSubmitProductionOrder(id);
+        return success(BeanUtils.toBean(result, MesKingdeeProductionOrderCreateRespVO.class));
     }
 
     @PostMapping("/{id}/sync-erp-bom")

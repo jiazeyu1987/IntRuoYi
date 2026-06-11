@@ -26,8 +26,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_REQUEST_FAIL;
-import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID;
 
 @Component
 @RequiredArgsConstructor
@@ -37,6 +37,12 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
     private static final String QUERY_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+    private static final String VIEW_SERVICE =
+            "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.View.common.kdsvc";
+    private static final String SAVE_SERVICE =
+            "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Save.common.kdsvc";
+    private static final String SUBMIT_SERVICE =
+            "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Submit.common.kdsvc";
     private static final String FIELD_KEYS = String.join(",",
             "FID",
             "FBillNo",
@@ -53,7 +59,33 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FUnitId.FNumber",
             "FUnitId.FName");
     private static final String KINGDEE_FINISHED_STATUS = "5";
+    private static final int INDEX_FID = 0;
+    private static final int INDEX_BILL_NO = 1;
+    private static final int INDEX_DOCUMENT_STATUS = 2;
+    private static final int INDEX_BILL_DATE = 3;
+    private static final int INDEX_MATERIAL_NUMBER = 4;
+    private static final int INDEX_MATERIAL_NAME = 5;
+    private static final int INDEX_MATERIAL_SPECIFICATION = 6;
+    private static final int INDEX_QUANTITY = 7;
+    private static final int INDEX_PLAN_START_DATE = 8;
+    private static final int INDEX_PLAN_FINISH_DATE = 9;
+    private static final int INDEX_SOURCE_BILL_NO = 10;
+    private static final int INDEX_STATUS = 11;
+    private static final int INDEX_UNIT_CODE = 12;
+    private static final int INDEX_UNIT_NAME = 13;
+    private static final int FIELD_COUNT = 14;
     private static final int PAGE_LIMIT = 1000;
+    private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final List<String> HEADER_TEMPLATE_FIELDS = List.of(
+            "FBillType", "FBillTypeID", "FMoBillType", "FPrdOrgId", "FStockOrgId",
+            "FWorkShopID", "FWorkshopID", "FOwnerTypeId", "FOwnerId", "FBusinessType",
+            "FOrgId", "FUseOrgId");
+    private static final List<String> ENTRY_TEMPLATE_FIELDS = List.of(
+            "FStockUnitID", "FBaseUnitId", "FBaseUnitID", "FBomId", "FRoutingId",
+            "FWorkShopID", "FWorkshopID", "FOwnerTypeId", "FOwnerId", "FLot",
+            "FAuxPropId");
+    private static final List<String> ENTRY_KEYS = List.of("FTreeEntity", "FEntity", "FMoEntry");
 
     private final RestTemplate restTemplate;
 
@@ -67,9 +99,56 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
                                                                            LocalDate fromDate,
                                                                            LocalDate toDate) {
         if (fromDate == null || toDate == null || fromDate.isAfter(toDate)) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO sync date range is invalid");
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO sync date range is invalid");
         }
         return fetchProductionOrders(properties, fromDate, toDate, true);
+    }
+
+    @Override
+    public ErpKingdeeProductionOrder getProductionOrderByBillNo(ErpKingdeeProperties properties, String billNo) {
+        properties.validateProductionOrderSyncConfig();
+        requireNoSingleQuote(requireNotBlank(billNo, "billNo"), "billNo");
+        String cookieHeader = login(properties);
+        JsonNode rows = executeBillQuery(properties, cookieHeader, buildBillNoFilterString(billNo), 0, 2);
+        if (!rows.isArray()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
+        }
+        if (rows.isEmpty()) {
+            return null;
+        }
+        return buildOrder(rows.get(0));
+    }
+
+    @Override
+    public ErpKingdeeProductionOrderCreateResult createAndSubmitProductionOrder(
+            ErpKingdeeProperties properties, ErpKingdeeProductionOrderCreateRequest request) {
+        properties.validateProductionOrderCreateConfig();
+        validateCreateRequest(request);
+
+        String cookieHeader = login(properties);
+        JsonNode duplicateRows = executeBillQuery(properties, cookieHeader,
+                buildBillNoFilterString(request.getBillNo()), 0, 1);
+        if (!duplicateRows.isArray()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO duplicate response is not an array");
+        }
+        if (!duplicateRows.isEmpty()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL,
+                    "PRD_MO billNo already exists: " + request.getBillNo());
+        }
+
+        JsonNode templateModel = viewTemplate(properties, cookieHeader, request.getTemplateBillNo());
+        JsonNode saveResponse = postDynamicFormData(properties, cookieHeader, SAVE_SERVICE,
+                buildSavePayload(templateModel, request), "PRD_MO Save response");
+        ErpKingdeeProductionOrderCreateResult savedResult = parseSaveResult(saveResponse, request.getBillNo());
+        try {
+            submitProductionOrder(properties, cookieHeader, savedResult);
+        } catch (RuntimeException ex) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL,
+                    "PRD_MO Submit failed after Save, billNo=" + savedResult.getErpBillNo()
+                            + ", fid=" + savedResult.getErpFid() + ": " + ex.getMessage());
+        }
+        savedResult.setSubmitted(Boolean.TRUE);
+        return savedResult;
     }
 
     private List<ErpKingdeeProductionOrder> fetchProductionOrders(ErpKingdeeProperties properties,
@@ -83,10 +162,10 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         List<ErpKingdeeProductionOrder> orders = new ArrayList<>();
         while (remaining > 0) {
             int pageLimit = Math.min(PAGE_LIMIT, remaining);
-            JsonNode rows = executeBillQuery(properties, cookieHeader, startRow, pageLimit,
-                    fromDate, toDate, unfinishedOnly);
+            JsonNode rows = executeBillQuery(properties, cookieHeader,
+                    buildFilterString(fromDate, toDate, unfinishedOnly), startRow, pageLimit);
             if (!rows.isArray()) {
-                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
+                throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
             }
             if (rows.isEmpty()) {
                 break;
@@ -94,10 +173,10 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             for (JsonNode row : rows) {
                 orders.add(buildOrder(row));
             }
-            if (rows.size() < PAGE_LIMIT) {
+            if (rows.size() < pageLimit) {
                 break;
             }
-            startRow += PAGE_LIMIT;
+            startRow += rows.size();
             remaining -= rows.size();
         }
         return orders;
@@ -115,11 +194,11 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
                 String.class);
         JsonNode responseJson = parseJson(response.getBody(), "ValidateUser response");
         if (!isLoginSuccess(responseJson)) {
-            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, responseJson.toString());
         }
         List<String> cookies = response.getHeaders().get(HttpHeaders.SET_COOKIE);
         if (cookies == null || cookies.isEmpty()) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ValidateUser response missing Set-Cookie");
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "ValidateUser response missing Set-Cookie");
         }
         return cookies.stream()
                 .map(cookie -> StrUtil.subBefore(cookie, ";", false))
@@ -128,12 +207,9 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
 
     private JsonNode executeBillQuery(ErpKingdeeProperties properties,
                                       String cookieHeader,
+                                      String filterString,
                                       int startRow,
-                                      int limit,
-                                      LocalDate fromDate,
-                                      LocalDate toDate,
-                                      boolean unfinishedOnly) {
-        String filterString = buildFilterString(fromDate, toDate, unfinishedOnly);
+                                      int limit) {
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", ErpKingdeeProductionOrder.FORM_ID);
         query.put("FieldKeys", FIELD_KEYS);
@@ -142,17 +218,146 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         query.put("StartRow", startRow);
         query.put("Limit", limit);
 
-        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
-        body.add("data", JsonUtils.toJsonString(query));
-        ResponseEntity<String> response = restTemplate.postForEntity(
-                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
-                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
-                String.class);
-        JsonNode responseJson = parseJson(response.getBody(), "PRD_MO ExecuteBillQuery response");
+        JsonNode responseJson = postJsonData(properties, cookieHeader, QUERY_SERVICE,
+                query, "PRD_MO ExecuteBillQuery response");
         if (responseJson.isObject()) {
-            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, responseJson.toString());
         }
         return responseJson;
+    }
+
+    private JsonNode viewTemplate(ErpKingdeeProperties properties, String cookieHeader, String templateBillNo) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("Number", templateBillNo);
+        view.put("Id", "");
+        view.put("CreateOrgId", 0);
+
+        JsonNode response = postDynamicFormData(properties, cookieHeader, VIEW_SERVICE,
+                view, "PRD_MO View response");
+        JsonNode status = responseStatus(response, "PRD_MO View");
+        if (!status.path("IsSuccess").asBoolean(false)) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL,
+                    "PRD_MO View template failed: " + responseErrors(status));
+        }
+        JsonNode model = response.path("Result").path("Result");
+        if (!model.isObject()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                    "PRD_MO View response missing Result.Result");
+        }
+        return model;
+    }
+
+    private Map<String, Object> buildSavePayload(JsonNode templateModel,
+                                                 ErpKingdeeProductionOrderCreateRequest request) {
+        Map<String, Object> model = new LinkedHashMap<>();
+        copyFields(templateModel, model, HEADER_TEMPLATE_FIELDS);
+        model.put("FBillNo", request.getBillNo());
+        model.put("FDate", formatDateTime(request.getPlannedStartDate()));
+
+        String entryKey = resolveEntryKey(templateModel);
+        Map<String, Object> entry = buildEntry(templateModel.path(entryKey), request);
+        model.put(entryKey, List.of(entry));
+
+        Map<String, Object> save = new LinkedHashMap<>();
+        save.put("NeedUpDateFields", new ArrayList<>());
+        save.put("NeedReturnFields", List.of("FID", "FBillNo"));
+        save.put("IsDeleteEntry", true);
+        save.put("IsVerifyBaseDataField", true);
+        save.put("Model", model);
+        return save;
+    }
+
+    private Map<String, Object> buildEntry(JsonNode templateEntries,
+                                           ErpKingdeeProductionOrderCreateRequest request) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        JsonNode templateEntry = templateEntries.isArray() && !templateEntries.isEmpty()
+                ? templateEntries.get(0) : null;
+        if (templateEntry != null && templateEntry.isObject()) {
+            copyFields(templateEntry, entry, ENTRY_TEMPLATE_FIELDS);
+        }
+        entry.put("FMaterialId", numberRef(request.getMaterialNumber()));
+        entry.put("FUnitId", numberRef(request.getUnitNumber()));
+        entry.put("FQty", request.getQuantity());
+        entry.put("FPlanStartDate", formatDateTime(request.getPlannedStartDate()));
+        entry.put("FPlanFinishDate", formatDateTime(request.getPlannedFinishDate()));
+        if (StrUtil.isNotBlank(request.getSourceBillNo())) {
+            entry.put("FSrcBillNo", request.getSourceBillNo());
+        }
+        return entry;
+    }
+
+    private void submitProductionOrder(ErpKingdeeProperties properties,
+                                       String cookieHeader,
+                                       ErpKingdeeProductionOrderCreateResult savedResult) {
+        Map<String, Object> submit = new LinkedHashMap<>();
+        submit.put("Numbers", List.of(savedResult.getErpBillNo()));
+        submit.put("Ids", savedResult.getErpFid());
+
+        JsonNode response = postDynamicFormData(properties, cookieHeader, SUBMIT_SERVICE,
+                submit, "PRD_MO Submit response");
+        JsonNode status = responseStatus(response, "PRD_MO Submit");
+        if (!status.path("IsSuccess").asBoolean(false)) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, responseErrors(status));
+        }
+    }
+
+    private ErpKingdeeProductionOrderCreateResult parseSaveResult(JsonNode response, String requestBillNo) {
+        JsonNode status = responseStatus(response, "PRD_MO Save");
+        if (!status.path("IsSuccess").asBoolean(false)) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL,
+                    "PRD_MO Save failed: " + responseErrors(status));
+        }
+        JsonNode successEntities = status.path("SuccessEntitys");
+        if (!successEntities.isArray() || successEntities.isEmpty()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                    "PRD_MO Save response missing SuccessEntitys");
+        }
+        JsonNode successEntity = successEntities.get(0);
+        String fid = optionalText(successEntity, "Id");
+        String number = StrUtil.blankToDefault(optionalText(successEntity, "Number"), requestBillNo);
+        if (StrUtil.isBlank(fid) || StrUtil.isBlank(number)) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                    "PRD_MO Save response missing FID or FBillNo");
+        }
+        return ErpKingdeeProductionOrderCreateResult.builder()
+                .erpFid(fid)
+                .erpBillNo(number)
+                .saved(Boolean.TRUE)
+                .submitted(Boolean.FALSE)
+                .build();
+    }
+
+    private JsonNode postJsonData(ErpKingdeeProperties properties,
+                                  String cookieHeader,
+                                  String serviceName,
+                                  Map<String, Object> payload,
+                                  String label) {
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(payload));
+        return postFormData(properties, cookieHeader, serviceName, body, label);
+    }
+
+    private JsonNode postDynamicFormData(ErpKingdeeProperties properties,
+                                         String cookieHeader,
+                                         String serviceName,
+                                         Map<String, Object> payload,
+                                         String label) {
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("formid", ErpKingdeeProductionOrder.FORM_ID);
+        body.add("data", JsonUtils.toJsonString(payload));
+        return postFormData(properties, cookieHeader, serviceName, body, label);
+    }
+
+    private JsonNode postFormData(ErpKingdeeProperties properties,
+                                  String cookieHeader,
+                                  String serviceName,
+                                  MultiValueMap<String, String> body,
+                                  String label) {
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), serviceName),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        return parseJson(response.getBody(), label);
     }
 
     private String buildFilterString(LocalDate fromDate, LocalDate toDate, boolean unfinishedOnly) {
@@ -172,26 +377,111 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         return String.join(" and ", filters);
     }
 
+    private String buildBillNoFilterString(String billNo) {
+        requireNoSingleQuote(billNo, "billNo");
+        return "(FBillNo = '" + billNo + "') and (FDocumentStatus <> 'Z')";
+    }
+
     private ErpKingdeeProductionOrder buildOrder(JsonNode row) {
-        if (!row.isArray() || row.size() < 14) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
+        if (!row.isArray() || row.size() < FIELD_COUNT) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
         }
         ErpKingdeeProductionOrder order = new ErpKingdeeProductionOrder();
-        order.setFid(requiredText(row, 0, "FID"));
-        order.setBillNo(requiredText(row, 1, "FBillNo"));
-        order.setDocumentStatus(requiredText(row, 2, "FDocumentStatus"));
-        order.setBillDate(parseDateTime(requiredText(row, 3, "FDate"), "FDate"));
-        order.setMaterialNumber(requiredText(row, 4, "FMaterialId.FNumber"));
-        order.setMaterialName(requiredText(row, 5, "FMaterialId.FName"));
-        order.setMaterialSpecification(optionalText(row, 6));
-        order.setQuantity(parseDecimal(requiredText(row, 7, "FQty"), "FQty"));
-        order.setPlannedStartDate(parseDateTime(optionalText(row, 8), "FPlanStartDate"));
-        order.setPlannedEndDate(parseDateTime(optionalText(row, 9), "FPlanFinishDate"));
-        order.setSourceBillNo(optionalText(row, 10));
-        order.setStatus(requiredText(row, 11, "FStatus"));
-        order.setUnitCode(optionalText(row, 12));
-        order.setUnitName(optionalText(row, 13));
+        order.setFid(requiredText(row, INDEX_FID, "FID"));
+        order.setBillNo(requiredText(row, INDEX_BILL_NO, "FBillNo"));
+        order.setDocumentStatus(requiredText(row, INDEX_DOCUMENT_STATUS, "FDocumentStatus"));
+        order.setBillDate(parseDateTime(requiredText(row, INDEX_BILL_DATE, "FDate"), "FDate"));
+        order.setMaterialNumber(requiredText(row, INDEX_MATERIAL_NUMBER, "FMaterialId.FNumber"));
+        order.setMaterialName(requiredText(row, INDEX_MATERIAL_NAME, "FMaterialId.FName"));
+        order.setMaterialSpecification(optionalText(row, INDEX_MATERIAL_SPECIFICATION));
+        order.setQuantity(parseDecimal(requiredText(row, INDEX_QUANTITY, "FQty"), "FQty"));
+        order.setPlannedStartDate(parseDateTime(optionalText(row, INDEX_PLAN_START_DATE), "FPlanStartDate"));
+        order.setPlannedEndDate(parseDateTime(optionalText(row, INDEX_PLAN_FINISH_DATE), "FPlanFinishDate"));
+        order.setSourceBillNo(optionalText(row, INDEX_SOURCE_BILL_NO));
+        order.setStatus(requiredText(row, INDEX_STATUS, "FStatus"));
+        order.setUnitCode(optionalText(row, INDEX_UNIT_CODE));
+        order.setUnitName(optionalText(row, INDEX_UNIT_NAME));
         return order;
+    }
+
+    private void validateCreateRequest(ErpKingdeeProductionOrderCreateRequest request) {
+        if (request == null) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "create request is null");
+        }
+        requireNoSingleQuote(requireNotBlank(request.getBillNo(), "billNo"), "billNo");
+        requireNoSingleQuote(requireNotBlank(request.getTemplateBillNo(), "templateBillNo"), "templateBillNo");
+        requireNoSingleQuote(requireNotBlank(request.getMaterialNumber(), "materialNumber"), "materialNumber");
+        requireNoSingleQuote(requireNotBlank(request.getUnitNumber(), "unitNumber"), "unitNumber");
+        if (StrUtil.isNotBlank(request.getSourceBillNo())) {
+            requireNoSingleQuote(request.getSourceBillNo(), "sourceBillNo");
+        }
+        if (request.getQuantity() == null || request.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "quantity must be positive");
+        }
+        if (request.getPlannedStartDate() == null) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "plannedStartDate is null");
+        }
+        if (request.getPlannedFinishDate() == null) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "plannedFinishDate is null");
+        }
+    }
+
+    private void copyFields(JsonNode source, Map<String, Object> target, List<String> fieldNames) {
+        for (String fieldName : fieldNames) {
+            JsonNode value = source.get(fieldName);
+            if (value != null && !value.isNull()) {
+                target.put(fieldName, toPlainObject(value));
+            }
+        }
+    }
+
+    private Object toPlainObject(JsonNode value) {
+        return JsonUtils.parseObject(JsonUtils.toJsonString(value), Object.class);
+    }
+
+    private Map<String, Object> numberRef(String number) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("FNumber", number);
+        return value;
+    }
+
+    private String resolveEntryKey(JsonNode templateModel) {
+        for (String entryKey : ENTRY_KEYS) {
+            JsonNode entries = templateModel.get(entryKey);
+            if (entries != null && entries.isArray()) {
+                return entryKey;
+            }
+        }
+        return "FTreeEntity";
+    }
+
+    private String formatDateTime(LocalDateTime dateTime) {
+        return dateTime.format(KINGDEE_DATE_TIME_FORMAT);
+    }
+
+    private JsonNode responseStatus(JsonNode response, String label) {
+        JsonNode status = response.path("Result").path("ResponseStatus");
+        if (!status.isObject()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, label + " missing ResponseStatus");
+        }
+        return status;
+    }
+
+    private String responseErrors(JsonNode status) {
+        JsonNode errors = status.path("Errors");
+        if (errors.isArray() && !errors.isEmpty()) {
+            List<String> messages = new ArrayList<>();
+            for (JsonNode error : errors) {
+                String message = optionalText(error, "Message");
+                if (StrUtil.isNotBlank(message)) {
+                    messages.add(message);
+                }
+            }
+            if (!messages.isEmpty()) {
+                return String.join("; ", messages);
+            }
+        }
+        return status.toString();
     }
 
     private HttpHeaders buildFormHeaders(String cookieHeader) {
@@ -215,7 +505,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         try {
             return JsonUtils.parseTree(body);
         } catch (RuntimeException ex) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, label + " is not valid JSON");
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, label + " is not valid JSON");
         }
     }
 
@@ -234,10 +524,23 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         return URLEncoder.encode(StrUtil.nullToEmpty(value), StandardCharsets.UTF_8);
     }
 
+    private String requireNotBlank(String value, String fieldName) {
+        if (StrUtil.isBlank(value)) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, fieldName + " is blank");
+        }
+        return value;
+    }
+
+    private void requireNoSingleQuote(String value, String fieldName) {
+        if (value.contains("'")) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, fieldName + " contains single quote");
+        }
+    }
+
     private String requiredText(JsonNode row, int index, String fieldName) {
         String value = optionalText(row, index);
         if (StrUtil.isBlank(value)) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is blank");
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, fieldName + " is blank");
         }
         return value;
     }
@@ -247,11 +550,16 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         return value == null || value.isNull() ? "" : value.asText();
     }
 
+    private String optionalText(JsonNode node, String fieldName) {
+        JsonNode value = node.get(fieldName);
+        return value == null || value.isNull() ? "" : value.asText();
+    }
+
     private BigDecimal parseDecimal(String text, String fieldName) {
         try {
             return new BigDecimal(text);
         } catch (NumberFormatException ex) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is not a decimal");
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, fieldName + " is not a decimal");
         }
     }
 
@@ -266,9 +574,9 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             if (text.contains("T")) {
                 return LocalDateTime.parse(text);
             }
-            return LocalDateTime.parse(text, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            return LocalDateTime.parse(text, KINGDEE_DATE_TIME_FORMAT);
         } catch (RuntimeException ex) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is not a datetime");
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, fieldName + " is not a datetime");
         }
     }
 

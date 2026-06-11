@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_CONFIG_INVALID;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_CONFIG_INVALID;
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_CONFIG_MISSING;
 
@@ -54,9 +56,17 @@ public class ErpKingdeeProperties {
     public void validateProductionOrderSyncConfig() {
         validateBaseConfig();
         if (productionOrder == null) {
-            throw exception(KINGDEE_PURCHASE_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.production-order");
+            throw exception(KINGDEE_PRODUCTION_ORDER_CONFIG_MISSING, "yudao.erp.kingdee.production-order");
         }
-        requirePositive(productionOrder.getQueryLimit(), "yudao.erp.kingdee.production-order.query-limit");
+        requireProductionPositive(productionOrder.getQueryLimit(), "yudao.erp.kingdee.production-order.query-limit");
+    }
+
+    public void validateProductionOrderCreateConfig() {
+        validateProductionOrderSyncConfig();
+        requireProductionNotBlank(productionOrder.getTemplateBillNo(),
+                "yudao.erp.kingdee.production-order.template-bill-no");
+        requireProductionNoSingleQuote(productionOrder.getTemplateBillNo(),
+                "yudao.erp.kingdee.production-order.template-bill-no");
     }
 
     public void validateBomSyncConfig() {
@@ -115,6 +125,27 @@ public class ErpKingdeeProperties {
         }
     }
 
+    private static void requireProductionNotBlank(String value, String propertyName) {
+        if (StrUtil.isBlank(value)) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_CONFIG_MISSING, propertyName);
+        }
+    }
+
+    private static void requireProductionPositive(Integer value, String propertyName) {
+        if (value == null) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_CONFIG_MISSING, propertyName);
+        }
+        if (value <= 0) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_CONFIG_INVALID, propertyName);
+        }
+    }
+
+    private static void requireProductionNoSingleQuote(String value, String propertyName) {
+        if (value.contains("'")) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_CONFIG_INVALID, propertyName);
+        }
+    }
+
     @Data
     public static class PurchaseOrderProperties {
 
@@ -130,6 +161,7 @@ public class ErpKingdeeProperties {
     public static class ProductionOrderProperties {
 
         private Integer queryLimit;
+        private String templateBillNo;
 
     }
 
