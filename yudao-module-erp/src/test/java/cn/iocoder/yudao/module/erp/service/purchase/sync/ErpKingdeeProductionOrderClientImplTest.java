@@ -115,6 +115,34 @@ class ErpKingdeeProductionOrderClientImplTest {
     }
 
     @Test
+    void fetchProductionOrdersByBillNos_queriesBillsWithoutActiveStatusFilter() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        expectLogin(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andExpect(content().string(containsString("FBillNo+%3D+%27WO-VOID%27")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FDocumentStatus+%3C%3E+%27Z%27"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FStatus+%3C%3E+%275%27"))))
+                .andRespond(withSuccess("""
+                        [[310122,"WO-VOID","Z","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"2026-06-12T08:00:00","2026-06-12T08:00:00","SO-001","1","kg","千克"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeProductionOrder> orders =
+                client.fetchProductionOrdersByBillNos(properties, List.of("WO-VOID"));
+
+        assertEquals(1, orders.size());
+        assertEquals("WO-VOID", orders.get(0).getBillNo());
+        assertEquals("Z", orders.get(0).getDocumentStatus());
+        server.verify();
+    }
+
+    @Test
     void createAndSubmitProductionOrder_viewsTemplateSavesAndSubmitsPrdMo() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
