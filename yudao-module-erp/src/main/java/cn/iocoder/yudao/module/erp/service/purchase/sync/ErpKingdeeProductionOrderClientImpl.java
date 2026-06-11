@@ -41,6 +41,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FID",
             "FBillNo",
             "FDocumentStatus",
+            "FDate",
             "FMaterialId.FNumber",
             "FMaterialId.FName",
             "FMaterialId.FSpecification",
@@ -160,10 +161,10 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         filters.add("(FMaterialId.FNumber <> '')");
         filters.add("(FDocumentStatus <> 'Z')");
         if (fromDate != null) {
-            filters.add("(FPlanFinishDate >= '" + fromDate + "')");
+            filters.add("(FDate >= '" + fromDate + "')");
         }
         if (toDate != null) {
-            filters.add("(FPlanFinishDate <= '" + toDate + "')");
+            filters.add("(FDate <= '" + toDate + "')");
         }
         if (unfinishedOnly) {
             filters.add("(FStatus <> '" + KINGDEE_FINISHED_STATUS + "')");
@@ -172,23 +173,24 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     }
 
     private ErpKingdeeProductionOrder buildOrder(JsonNode row) {
-        if (!row.isArray() || row.size() < 13) {
+        if (!row.isArray() || row.size() < 14) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
         }
         ErpKingdeeProductionOrder order = new ErpKingdeeProductionOrder();
         order.setFid(requiredText(row, 0, "FID"));
         order.setBillNo(requiredText(row, 1, "FBillNo"));
         order.setDocumentStatus(requiredText(row, 2, "FDocumentStatus"));
-        order.setMaterialNumber(requiredText(row, 3, "FMaterialId.FNumber"));
-        order.setMaterialName(requiredText(row, 4, "FMaterialId.FName"));
-        order.setMaterialSpecification(optionalText(row, 5));
-        order.setQuantity(parseDecimal(requiredText(row, 6, "FQty"), "FQty"));
-        order.setPlannedStartDate(parseDateTime(optionalText(row, 7), "FPlanStartDate"));
-        order.setPlannedEndDate(parseDateTime(optionalText(row, 8), "FPlanFinishDate"));
-        order.setSourceBillNo(optionalText(row, 9));
-        order.setStatus(requiredText(row, 10, "FStatus"));
-        order.setUnitCode(optionalText(row, 11));
-        order.setUnitName(optionalText(row, 12));
+        order.setBillDate(parseDateTime(requiredText(row, 3, "FDate"), "FDate"));
+        order.setMaterialNumber(requiredText(row, 4, "FMaterialId.FNumber"));
+        order.setMaterialName(requiredText(row, 5, "FMaterialId.FName"));
+        order.setMaterialSpecification(optionalText(row, 6));
+        order.setQuantity(parseDecimal(requiredText(row, 7, "FQty"), "FQty"));
+        order.setPlannedStartDate(parseDateTime(optionalText(row, 8), "FPlanStartDate"));
+        order.setPlannedEndDate(parseDateTime(optionalText(row, 9), "FPlanFinishDate"));
+        order.setSourceBillNo(optionalText(row, 10));
+        order.setStatus(requiredText(row, 11, "FStatus"));
+        order.setUnitCode(optionalText(row, 12));
+        order.setUnitName(optionalText(row, 13));
         return order;
     }
 

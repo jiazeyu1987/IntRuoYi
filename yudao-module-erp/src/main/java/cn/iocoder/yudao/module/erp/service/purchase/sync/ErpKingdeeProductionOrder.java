@@ -12,6 +12,7 @@ public class ErpKingdeeProductionOrder {
 
     private String fid;
     private String billNo;
+    private LocalDateTime billDate;
     private String materialNumber;
     private String materialName;
     private String materialSpecification;

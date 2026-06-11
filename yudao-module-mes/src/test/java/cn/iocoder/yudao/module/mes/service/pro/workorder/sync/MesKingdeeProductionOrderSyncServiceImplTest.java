@@ -133,6 +133,33 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     }
 
     @Test
+    void syncWorkOrders_createsKingdeeBillNoUsingBillDateWhenPlanDatesAreBlank() {
+        ErpKingdeeProductionOrder order = buildOrder();
+        order.setFid("310121");
+        order.setBillNo("123123123");
+        order.setMaterialNumber("A001.01.053.001");
+        order.setMaterialName("ABS");
+        order.setQuantity(new BigDecimal("12"));
+        order.setPlannedStartDate(null);
+        order.setPlannedEndDate(null);
+        order.setBillDate(LocalDateTime.of(2026, 3, 19, 0, 0));
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
+        when(syncRecordMapper.selectBySourceKey("310121", "A001.01.053.001")).thenReturn(null);
+        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310121", "A001.01.053.001")).thenReturn(null);
+        when(itemMapper.selectByCode("A001.01.053.001")).thenReturn(new MesMdItemDO().setId(20L));
+        when(workOrderService.createWorkOrder(any(MesProWorkOrderSaveReqVO.class))).thenReturn(502L);
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getCreatedCount());
+        ArgumentCaptor<MesProWorkOrderSaveReqVO> workOrderCaptor = ArgumentCaptor.forClass(MesProWorkOrderSaveReqVO.class);
+        verify(workOrderService).createWorkOrder(workOrderCaptor.capture());
+        MesProWorkOrderSaveReqVO reqVO = workOrderCaptor.getValue();
+        assertEquals("123123123", reqVO.getCode());
+        assertEquals(LocalDateTime.of(2026, 3, 19, 0, 0), reqVO.getRequestDate());
+    }
+
+    @Test
     void syncWorkOrders_skipsExistingSourceRecord() {
         ErpKingdeeProductionOrder order = buildOrder();
         when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));

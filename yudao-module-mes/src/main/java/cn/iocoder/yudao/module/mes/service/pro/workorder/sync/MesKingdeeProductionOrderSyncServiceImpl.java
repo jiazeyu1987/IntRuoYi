@@ -150,6 +150,9 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         if (productionOrder.getPlannedStartDate() != null) {
             return productionOrder.getPlannedStartDate();
         }
+        if (productionOrder.getBillDate() != null) {
+            return productionOrder.getBillDate();
+        }
         throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
                 "production order request date is blank for bill " + productionOrder.getBillNo());
     }
