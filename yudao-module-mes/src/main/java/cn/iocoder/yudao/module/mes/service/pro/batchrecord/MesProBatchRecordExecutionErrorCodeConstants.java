@@ -82,4 +82,22 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_248, "eDHR 审批来源必须解析为唯一启用用户：{}");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH =
             new ErrorCode(1_040_750_249, "eDHR BPM 并行审核任务数量与模板审核人不一致");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING =
+            new ErrorCode(1_040_750_250, "eDHR 必填字段未填写：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_FILE_METADATA_INVALID =
+            new ErrorCode(1_040_750_251, "eDHR 附件文件元数据不完整或不合法");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_WORK_TASK_INVALID =
+            new ErrorCode(1_040_750_252, "eDHR 附件绑定任务不存在、状态无效或操作者不匹配");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_PERSIST_FAILED =
+            new ErrorCode(1_040_750_253, "eDHR 附件台账保存失败");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED =
+            new ErrorCode(1_040_750_254, "eDHR 作废/重开/补录原因不能为空");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_CHANGE_DUPLICATED =
+            new ErrorCode(1_040_750_255, "eDHR 已存在生效或待处理的同类变更事件");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_CHANGE_NOT_EXISTS =
+            new ErrorCode(1_040_750_256, "eDHR 变更事件不存在");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID =
+            new ErrorCode(1_040_750_257, "eDHR 变更事件状态不允许该操作");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_GROUP_NOT_EXISTS =
+            new ErrorCode(1_040_750_258, "eDHR 附件组不存在，不能替换或作废");
 }

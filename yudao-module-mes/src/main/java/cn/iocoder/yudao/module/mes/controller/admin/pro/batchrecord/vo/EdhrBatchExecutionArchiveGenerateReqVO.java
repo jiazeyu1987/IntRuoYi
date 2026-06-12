@@ -14,4 +14,7 @@ public class EdhrBatchExecutionArchiveGenerateReqVO {
 
     @NotBlank(message = "artifactType 不能为空")
     private String artifactType;
+
+    @NotNull(message = "workTaskId 不能为空")
+    private Long workTaskId;
 }

@@ -94,6 +94,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -385,6 +386,114 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("R1C1", reviewTaskCommand.getSignatureCellKey());
         assertEquals(88L, reviewTaskCommand.getAssigneeUserId());
         assertEquals("task-submit-bpm", reviewTaskCommand.getBpmTaskId());
+    }
+
+    @Test
+    void submitBatchRecordExecution_missingRequiredField_failsBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
+                insertExecution(0, "BRE-SUBMIT-REQUIRED-MISSING", "BATCH-REQUIRED-MISSING"));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldExecutionSnapshotJson())
+                .setCellValuesJson("[]")
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]")));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> executionService.submitBatchRecordExecution(
+                            new MesProBatchRecordExecutionSubmitReqVO()
+                                    .setId(execution.getId())
+                                    .setWorkTaskId(8001L)
+                                    .setPassword("secret")
+                                    .setComment("提交审批")));
+            assertEquals(PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING.getCode(), exception.getCode());
+            assertTrue(exception.getMessage().contains("操作温度"));
+            assertTrue(exception.getMessage().contains("第 5 行第 6 列"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        MesProBatchRecordExecutionDO draft = executionMapper.selectById(execution.getId());
+        assertEquals(0, draft.getStatus());
+        assertNull(draft.getProcessInstanceId());
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
+    void submitBatchRecordExecution_requiredFieldsCompleted_startsBpm() {
+        MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
+                insertExecution(0, "BRE-SUBMIT-REQUIRED-OK", "BATCH-REQUIRED-OK"));
+        String cellValuesJson = "[{\"rowIndex\":4,\"columnIndex\":5,\"valueType\":\"NUMBER\","
+                + "\"value\":37.5,\"valueDisplay\":\"37.5\"}]";
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldExecutionSnapshotJson())
+                .setCellValuesJson(cellValuesJson)
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson)));
+        Task task = mockTask("task-submit-required-ok", "process-submit-required-ok", "approveNode", "审批");
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1301L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-required-ok");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-ok", true, "approveNode"))
+                .thenReturn(List.of(task));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交审批"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交审批");
+        verify(processInstanceApi).createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class));
+        MesProBatchRecordExecutionDO submitted = executionMapper.selectById(execution.getId());
+        assertEquals(1, submitted.getStatus());
+        assertEquals("process-submit-required-ok", submitted.getProcessInstanceId());
+    }
+
+    @Test
+    void submitBatchRecordExecution_requiredBooleanFalseAndNumberZeroAreValid() {
+        MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
+                insertExecution(0, "BRE-SUBMIT-REQUIRED-ZERO", "BATCH-REQUIRED-ZERO"));
+        String cellValuesJson = "[{\"rowIndex\":4,\"columnIndex\":5,\"valueType\":\"NUMBER\","
+                + "\"value\":0,\"valueDisplay\":\"0\"},{\"rowIndex\":6,\"columnIndex\":2,"
+                + "\"valueType\":\"BOOLEAN\",\"value\":false,\"valueDisplay\":\"否\"}]";
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredNumberAndBooleanFieldExecutionSnapshotJson())
+                .setCellValuesJson(cellValuesJson)
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson)));
+        Task task = mockTask("task-submit-required-zero", "process-submit-required-zero", "approveNode", "审批");
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1302L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-required-zero");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-zero", true, "approveNode"))
+                .thenReturn(List.of(task));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交审批"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        MesProBatchRecordExecutionDO submitted = executionMapper.selectById(execution.getId());
+        assertEquals(1, submitted.getStatus());
+        assertEquals("process-submit-required-zero", submitted.getProcessInstanceId());
     }
 
     @Test
@@ -797,8 +906,9 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(execution.getExecutionSnapshotJson(), revision.getExecutionSnapshotJson());
         assertEquals(execution.getCellValuesJson(), revision.getCellValuesJson());
         assertEquals(execution.getCellValuesHash(), revision.getCellValuesHash());
-        assertEquals(execution.getFieldAuditRevision(), revision.getFieldAuditRevision());
-        assertEquals(execution.getFieldAuditHeadHash(), revision.getFieldAuditHeadHash());
+        assertEquals(0L, revision.getFieldAuditRevision());
+        assertEquals(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH, revision.getFieldAuditHeadHash());
+        assertNull(revision.getFieldAuditLastBatchId());
         assertEquals(existingContextKey(revision.getWorkOrderId(), revision.getTaskId(), revision.getRouteProcessId(),
                 revision.getWorkstationId(), revision.getBatchCode()), revision.getActiveContextKey());
         verify(workTaskService).requireReworkAssigneeUserId(901L, execution.getId());
@@ -1902,6 +2012,93 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         return """
                 {
                   "from": "test",
+                  "rows": {
+                    "1": {
+                      "cells": {
+                        "1": {
+                          "edhrSignature": {
+                            "enabled": true,
+                            "actionType": "APPROVE",
+                            "signatureCellKey": "R1C1",
+                            "reviewSourceType": "POST",
+                            "reviewSourceId": 7001,
+                            "reviewSourceName": "QA 岗"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
+    }
+
+    private String requiredFieldExecutionSnapshotJson() {
+        return """
+                {
+                  "snapshotVersion": "EDHR_EXECUTION_V1",
+                  "from": "test",
+                  "fields": [
+                    {
+                      "fieldPath": "rows.4.cells.5.required_temperature",
+                      "fieldKey": "required_temperature",
+                      "label": "操作温度",
+                      "rowIndex": 4,
+                      "columnIndex": 5,
+                      "valueType": "NUMBER",
+                      "component": "input-number",
+                      "required": true,
+                      "readonly": false
+                    }
+                  ],
+                  "rows": {
+                    "1": {
+                      "cells": {
+                        "1": {
+                          "edhrSignature": {
+                            "enabled": true,
+                            "actionType": "APPROVE",
+                            "signatureCellKey": "R1C1",
+                            "reviewSourceType": "POST",
+                            "reviewSourceId": 7001,
+                            "reviewSourceName": "QA 岗"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
+    }
+
+    private String requiredNumberAndBooleanFieldExecutionSnapshotJson() {
+        return """
+                {
+                  "snapshotVersion": "EDHR_EXECUTION_V1",
+                  "from": "test",
+                  "fields": [
+                    {
+                      "fieldPath": "rows.4.cells.5.required_temperature",
+                      "fieldKey": "required_temperature",
+                      "label": "操作温度",
+                      "rowIndex": 4,
+                      "columnIndex": 5,
+                      "valueType": "NUMBER",
+                      "component": "input-number",
+                      "required": true,
+                      "readonly": false
+                    },
+                    {
+                      "fieldPath": "rows.6.cells.2.required_confirmed",
+                      "fieldKey": "required_confirmed",
+                      "label": "是否确认",
+                      "rowIndex": 6,
+                      "columnIndex": 2,
+                      "valueType": "BOOLEAN",
+                      "component": "checkbox",
+                      "required": true,
+                      "readonly": false
+                    }
+                  ],
                   "rows": {
                     "1": {
                       "cells": {
