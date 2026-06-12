@@ -182,3 +182,46 @@ ON DUPLICATE KEY UPDATE
     update_time = VALUES(update_time);
 
 COMMIT;
+
+START TRANSACTION;
+
+SET @edhr_approval_v1_parallel_bpmn = '<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://yudao.iocoder.cn/edhr">
+  <process id="mes-edhr-approval-v1" name="eDHR Approval V1" isExecutable="true">
+    <startEvent id="StartEvent" name="提交" />
+    <sequenceFlow id="flow_start_approve" sourceRef="StartEvent" targetRef="approveNode" />
+    <userTask id="approveNode" name="eDHR审批" flowable:candidateStrategy="35" flowable:candidateParam="">
+      <multiInstanceLoopCharacteristics isSequential="false" flowable:collection="${coll_userList}">
+        <completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition>
+      </multiInstanceLoopCharacteristics>
+    </userTask>
+    <sequenceFlow id="flow_approve_end" sourceRef="approveNode" targetRef="EndEvent" />
+    <endEvent id="EndEvent" name="结束" />
+  </process>
+</definitions>';
+
+-- Existing local/test deployments may predate this task and still use edhr_approve or USER strategy.
+-- Keep the process definition IDs stable, but replace the deployment/model BPMN bytes with the required
+-- approveNode start-user-select parallel multi-instance node. The application must be restarted after
+-- applying this seed so Flowable reloads the updated process model from ACT_GE_BYTEARRAY.
+UPDATE act_ge_bytearray bytearray
+JOIN act_re_procdef procdef ON procdef.DEPLOYMENT_ID_ = bytearray.DEPLOYMENT_ID_
+SET bytearray.BYTES_ = CONVERT(@edhr_approval_v1_parallel_bpmn USING BINARY)
+WHERE procdef.KEY_ = 'mes-edhr-approval-v1'
+  AND bytearray.NAME_ LIKE '%.bpmn';
+
+UPDATE act_ge_bytearray bytearray
+JOIN act_re_model model ON model.EDITOR_SOURCE_VALUE_ID_ = bytearray.ID_
+SET bytearray.BYTES_ = CONVERT(@edhr_approval_v1_parallel_bpmn USING BINARY)
+WHERE model.KEY_ = 'mes-edhr-approval-v1';
+
+UPDATE bpm_process_definition_info
+SET form_custom_create_path = '/mes/pro/feedback/edhr-execution',
+    form_custom_view_path = '/mes/pro/feedback/edhr-approval/detail',
+    update_time = NOW()
+WHERE process_definition_id LIKE 'mes-edhr-approval-v1:%';
+
+COMMIT;

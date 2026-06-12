@@ -79,6 +79,21 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     @Override
     public MesProEdhrWorkTaskDO validateWritableTask(Long workTaskId, Long executionId, String expectedTaskType) {
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        validateAssignedTask(workTask, executionId, expectedTaskType);
+        if (!Objects.equals(workTask.getStatus(), MesProEdhrWorkTaskStatus.TODO)) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        return workTask;
+    }
+
+    @Override
+    public MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType) {
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        validateAssignedTask(workTask, executionId, expectedTaskType);
+        return workTask;
+    }
+
+    private void validateAssignedTask(MesProEdhrWorkTaskDO workTask, Long executionId, String expectedTaskType) {
         if (workTask == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
@@ -88,11 +103,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (!Objects.equals(workTask.getAssigneeUserId(), requireLoginUserId())) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
         }
-        if (!Objects.equals(workTask.getTaskType(), expectedTaskType)
-                || !Objects.equals(workTask.getStatus(), MesProEdhrWorkTaskStatus.TODO)) {
+        if (!Objects.equals(workTask.getTaskType(), expectedTaskType)) {
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
-        return workTask;
     }
 
     @Override
