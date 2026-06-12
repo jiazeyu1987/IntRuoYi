@@ -89,6 +89,37 @@ class ErpKingdeeProductionOrderClientImplTest {
     }
 
     @Test
+    void fetchProductionOrdersModifiedBetween_usesModifyTimeWindowAndStableOrder() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        expectLogin(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andExpect(content().string(containsString("FModifyDate")))
+                .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-06-12+08%3A00%3A00%27")))
+                .andExpect(content().string(containsString("FModifyDate+%3C+%272026-06-12+09%3A00%3A00%27")))
+                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FBillNo+%3C%3E+%27%27")))
+                .andExpect(content().string(containsString("FMaterialId.FNumber+%3C%3E+%27%27")))
+                .andRespond(withSuccess("""
+                        [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","2026-06-12T08:30:00"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeProductionOrder> orders = client.fetchProductionOrdersModifiedBetween(properties,
+                LocalDateTime.of(2026, 6, 12, 8, 0),
+                LocalDateTime.of(2026, 6, 12, 9, 0));
+
+        assertEquals(1, orders.size());
+        assertEquals("123123123", orders.get(0).getBillNo());
+        assertEquals(LocalDateTime.of(2026, 6, 12, 8, 30), orders.get(0).getSourceModifyTime());
+        server.verify();
+    }
+
+    @Test
     void getProductionOrderByBillNo_queriesActiveProductionOrderByBillNo() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();

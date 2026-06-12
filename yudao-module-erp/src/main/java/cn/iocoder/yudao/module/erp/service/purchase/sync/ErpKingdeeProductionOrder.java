@@ -24,5 +24,6 @@ public class ErpKingdeeProductionOrder {
     private String sourceBillNo;
     private String documentStatus;
     private String status;
+    private LocalDateTime sourceModifyTime;
 
 }
