@@ -142,6 +142,25 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         verify(saleOrderService, never()).createSaleOrder(any(ErpSaleOrderSaveReqVO.class));
     }
 
+    @Test
+    void syncSaleOrdersModifiedBetween_usesModifyTimeWindowAndKeepsExistingSourceSkipBehavior() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
+        when(saleOrderClient.fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
+                .thenReturn(List.of(saleOrder));
+        when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
+                .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setSaleOrderId(501L));
+
+        ErpKingdeeSaleOrderSyncResult result = syncService.syncSaleOrdersModifiedBetween(windowStart, windowEnd);
+
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(1, result.getSkippedCount());
+        verify(saleOrderClient).fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd);
+        verify(saleOrderClient, never()).fetchSaleOrders(kingdeeProperties);
+        verify(saleOrderService, never()).createSaleOrder(any(ErpSaleOrderSaveReqVO.class));
+    }
+
     private static ErpKingdeeSaleOrder buildSaleOrder() {
         ErpKingdeeSaleOrder.Line line = new ErpKingdeeSaleOrder.Line();
         line.setMaterialNumber("MAT-001");
