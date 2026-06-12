@@ -641,14 +641,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return trimReportName(reportName);
     }
 
-    private String buildUploadedDocReportName(String routeKey, String sourceFileName,
-                                              String batchRecordName,
-                                              MesProBatchRecordParsedTable parsedTable) {
+    private String buildUploadedDocReportName(MesProBatchRecordParsedTable parsedTable) {
         String title = StrUtil.blankToDefault(parsedTable.getTableTitle(), "表" + parsedTable.getSourceTableIndex());
-        String safeFileName = normalizeFileName(sourceFileName).replaceAll("\\s+", " ").trim();
-        String reportName = batchRecordName + "[" + routeKey + "]-表" + parsedTable.getSourceTableIndex()
-                + "-" + title.replaceAll("\\s+", " ").trim() + "-" + safeFileName;
-        return trimReportName(reportName);
+        return trimReportName(title.replaceAll("\\s+", " ").trim());
     }
 
     private String buildReportName(GeneratedReportSource source, String routeKey, String sourceFileName,
@@ -657,7 +652,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             return buildImageReportName(routeKey, sourceFileName, parsedTable);
         }
         if (source == GeneratedReportSource.UPLOADED_DOC) {
-            return buildUploadedDocReportName(routeKey, sourceFileName, batchRecordName, parsedTable);
+            return buildUploadedDocReportName(parsedTable);
         }
         return buildPilotReportName(routeKey, parsedTable);
     }
