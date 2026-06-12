@@ -13,9 +13,17 @@ public class BatchRecordReportSignatureCellMarkerVO {
 
     private Boolean enabled;
 
+    private String signatureCellKey;
+
     private String actionType;
 
     private String label;
 
     private String displayFormat;
+
+    private String reviewSourceType;
+
+    private Long reviewSourceId;
+
+    private String reviewSourceName;
 }

@@ -72,6 +72,20 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
 
     private String activeContextKey;
 
+    private Long revisionRootExecutionId;
+
+    private Integer revisionNo;
+
+    private Long sourceRejectedExecutionId;
+
+    private Long supersededByExecutionId;
+
+    private String revisionReason;
+
+    private String revisionParentHash;
+
+    private Boolean activeRevisionFlag;
+
     private String processDefinitionKey;
 
     private String processInstanceId;

@@ -21,6 +21,18 @@ public class MesProBatchRecordExecutionApprovalSignatureCommand {
 
     private String bpmTaskName;
 
+    private String signatureCellKey;
+
+    private Integer signatureRowIndex;
+
+    private Integer signatureColumnIndex;
+
+    private String reviewSourceType;
+
+    private Long reviewSourceId;
+
+    private String reviewSourceName;
+
     private String approvalResult;
 
     private String reason;

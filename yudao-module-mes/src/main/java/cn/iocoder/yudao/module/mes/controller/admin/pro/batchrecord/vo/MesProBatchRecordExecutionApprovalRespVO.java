@@ -12,6 +12,7 @@ public class MesProBatchRecordExecutionApprovalRespVO {
 
     private Long id;
     private Long executionId;
+    private Long workTaskId;
 
     private String executionCode;
 
@@ -46,6 +47,18 @@ public class MesProBatchRecordExecutionApprovalRespVO {
 
     private String bpmTaskDefinitionKey;
     private String taskDefinitionKey;
+
+    private String signatureCellKey;
+
+    private Integer signatureRowIndex;
+
+    private Integer signatureColumnIndex;
+
+    private String reviewSourceType;
+
+    private Long reviewSourceId;
+
+    private String reviewSourceName;
 
     private Long approvalSnapshotId;
     private String approvalSnapshotHash;

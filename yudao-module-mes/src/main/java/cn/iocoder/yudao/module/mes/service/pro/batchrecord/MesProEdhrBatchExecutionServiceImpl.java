@@ -87,6 +87,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public static final int BATCH_STATUS_CREATED = 0;
     public static final int BATCH_STATUS_IN_PROGRESS = 10;
     public static final int BATCH_STATUS_READY_TO_CLOSE = 20;
+    public static final int BATCH_STATUS_REWORK_REQUIRED = 25;
     public static final int BATCH_STATUS_CLOSED = 30;
     public static final int BATCH_STATUS_ARCHIVED = 40;
     public static final int BATCH_STATUS_REJECTED = 50;
@@ -95,6 +96,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public static final int TASK_STATUS_DRAFT = 10;
     public static final int TASK_STATUS_SUBMITTED = 20;
     public static final int TASK_STATUS_REJECTED = 30;
+    public static final int TASK_STATUS_REWORK_REQUIRED = 35;
     public static final int TASK_STATUS_APPROVED = 40;
     public static final int TASK_STATUS_BLOCKED = 50;
 
@@ -263,8 +265,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                             .setTaskId(productionTask.getId())
                             .setWorkstationId(productionTask.getWorkstationId())
                             .setBatchCode(batch.getBatchCode()));
+            MesProBatchRecordExecutionDO openedExecution = executionMapper.selectById(single.getId());
             task.setExecutionId(single.getId())
-                    .setStatus(mapExecutionStatus(single.getStatus()))
+                    .setStatus(mapExecutionStatus(openedExecution))
                     .setOpenedBy(currentUserId())
                     .setOpenedAt(LocalDateTime.now());
             batchTaskMapper.updateById(task);
@@ -453,7 +456,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         int blocked = 0;
         int requiredTotal = 0;
         boolean anyStarted = false;
-        boolean anyRejected = false;
+        boolean anyReworkRequired = false;
         for (MesProEdhrBatchExecutionTaskDO task : tasks) {
             boolean requiredTask = !Boolean.FALSE.equals(task.getRequiredFlag());
             if (requiredTask) {
@@ -462,7 +465,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (requiredTask && task.getExecutionId() != null) {
                 MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
                 if (execution != null) {
-                    task.setStatus(mapExecutionStatus(execution.getStatus()));
+                    task.setStatus(mapExecutionStatus(execution));
                     if (Objects.equals(task.getStatus(), TASK_STATUS_SUBMITTED)) {
                         task.setSubmittedAt(execution.getSubmittedAt());
                     }
@@ -481,12 +484,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             if (requiredTask && !Objects.equals(task.getStatus(), TASK_STATUS_WAITING)) {
                 anyStarted = true;
             }
-            if (requiredTask && Objects.equals(task.getStatus(), TASK_STATUS_REJECTED)) {
-                anyRejected = true;
+            if (requiredTask && Objects.equals(task.getStatus(), TASK_STATUS_REWORK_REQUIRED)) {
+                anyReworkRequired = true;
             }
         }
         int status = blocked > 0 ? BATCH_STATUS_IN_PROGRESS
-                : anyRejected ? BATCH_STATUS_REJECTED
+                : anyReworkRequired ? BATCH_STATUS_REWORK_REQUIRED
                 : approved == requiredTotal && requiredTotal > 0 ? BATCH_STATUS_READY_TO_CLOSE
                 : anyStarted ? BATCH_STATUS_IN_PROGRESS : BATCH_STATUS_CREATED;
         if (Objects.equals(batch.getStatus(), BATCH_STATUS_CLOSED) || Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED)) {
@@ -514,6 +517,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 blockers.add(task.getProcessName() + ": " + task.getBlockerMessage());
                 continue;
             }
+            if (Objects.equals(task.getStatus(), TASK_STATUS_REWORK_REQUIRED)) {
+                blockers.add(task.getProcessName() + ": 需返工修订");
+                continue;
+            }
             if (task.getExecutionId() == null) {
                 blockers.add(task.getProcessName() + ": 未打开电子批记录");
                 continue;
@@ -539,13 +546,16 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return blockers;
     }
 
-    private int mapExecutionStatus(Integer executionStatus) {
-        if (executionStatus == null) {
+    private int mapExecutionStatus(MesProBatchRecordExecutionDO execution) {
+        if (execution == null || execution.getStatus() == null) {
             return TASK_STATUS_DRAFT;
         }
-        return switch (executionStatus) {
+        if (Objects.equals(execution.getStatus(), 2)
+                || (Objects.equals(execution.getStatus(), 0) && execution.getSourceRejectedExecutionId() != null)) {
+            return TASK_STATUS_REWORK_REQUIRED;
+        }
+        return switch (execution.getStatus()) {
             case 1 -> TASK_STATUS_SUBMITTED;
-            case 2 -> TASK_STATUS_REJECTED;
             case 3 -> TASK_STATUS_APPROVED;
             default -> TASK_STATUS_DRAFT;
         };

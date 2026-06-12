@@ -21,6 +21,8 @@ public class MesProEdhrWorkTaskRespVO {
 
     private Long executionId;
 
+    private Long sourceExecutionId;
+
     private Long workOrderId;
 
     private String workOrderCode;
@@ -35,6 +37,20 @@ public class MesProEdhrWorkTaskRespVO {
 
     private Long sourceUserId;
 
+    private String signatureCellKey;
+
+    private Integer signatureRowIndex;
+
+    private Integer signatureColumnIndex;
+
+    private String reviewSourceType;
+
+    private Long reviewSourceId;
+
+    private String reviewSourceName;
+
+    private String bpmTaskId;
+
     private String status;
 
     private LocalDateTime dueTime;
@@ -42,6 +58,8 @@ public class MesProEdhrWorkTaskRespVO {
     private LocalDateTime completedAt;
 
     private String actionUrl;
+
+    private String reason;
 
     private String remark;
 

@@ -1,5 +1,9 @@
 START TRANSACTION;
 
+-- approveNode must remain the eDHR start-user-select parallel approval node:
+-- flowable:candidateStrategy="35"
+-- <multiInstanceLoopCharacteristics isSequential="false"><completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition></multiInstanceLoopCharacteristics>
+
 INSERT INTO act_re_deployment (
     ID_, NAME_, CATEGORY_, KEY_, TENANT_ID_, DEPLOY_TIME_, DERIVED_FROM_, DERIVED_FROM_ROOT_,
     PARENT_DEPLOYMENT_ID_, ENGINE_VERSION_
@@ -25,10 +29,16 @@ SELECT
     1,
     'source',
     NULL,
-    CONVERT(REPLACE(
+    CONVERT(REPLACE(REPLACE(REPLACE(
         CONVERT(BYTES_ USING utf8mb4),
         'flowable:candidateParam="113"',
-        'flowable:candidateParam="1"'
+        'flowable:candidateStrategy="35" flowable:candidateParam=""'
+    ),
+        'flowable:candidateParam="1"',
+        'flowable:candidateStrategy="35" flowable:candidateParam=""'
+    ),
+        '</bpmn2:userTask>',
+        '<multiInstanceLoopCharacteristics isSequential="false"><completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition></multiInstanceLoopCharacteristics></bpmn2:userTask>'
     ) USING BINARY),
     GENERATED_
 FROM act_ge_bytearray
@@ -69,10 +79,16 @@ SELECT
     1,
     'mes-edhr-approval-v1.bpmn',
     '6b667314-70f9-4bc0-8f15-eb27d3ab5556',
-    CONVERT(REPLACE(
+    CONVERT(REPLACE(REPLACE(REPLACE(
         CONVERT(BYTES_ USING utf8mb4),
         'flowable:candidateParam="113"',
-        'flowable:candidateParam="1"'
+        'flowable:candidateStrategy="35" flowable:candidateParam=""'
+    ),
+        'flowable:candidateParam="1"',
+        'flowable:candidateStrategy="35" flowable:candidateParam=""'
+    ),
+        '</bpmn2:userTask>',
+        '<multiInstanceLoopCharacteristics isSequential="false"><completionCondition>${nrOfCompletedInstances == nrOfInstances}</completionCondition></multiInstanceLoopCharacteristics></bpmn2:userTask>'
     ) USING BINARY),
     GENERATED_
 FROM act_ge_bytearray

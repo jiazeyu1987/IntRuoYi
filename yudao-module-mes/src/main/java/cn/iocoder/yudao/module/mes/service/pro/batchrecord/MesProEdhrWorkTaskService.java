@@ -8,6 +8,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWork
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 
+import java.util.List;
+
 public interface MesProEdhrWorkTaskService {
 
     String TASK_TYPE_FILL = "FILL";
@@ -26,11 +28,23 @@ public interface MesProEdhrWorkTaskService {
 
     void bindExecution(Long batchTaskId, Long executionId);
 
-    void completeSubmitAndCreateReview(Long workTaskId, Long executionId);
+    List<MesProEdhrWorkTaskDO> createReviewTasks(Long workTaskId, Long executionId,
+                                                 List<MesProEdhrReviewTaskCreateCommand> reviewTasks);
 
-    void completeReviewAndCreateNextFill(Long executionId);
+    MesProEdhrWorkTaskDO completeOneReviewTask(Long workTaskId, Long executionId);
 
-    void completeReviewAndCreateRework(Long workTaskId, Long executionId, String reason);
+    void cancelPendingReviewTasks(Long executionId, Long excludingWorkTaskId, String reason);
+
+    boolean hasActiveReviewTasks(Long executionId);
+
+    boolean hasActiveReviewTasksByBpmTaskId(Long executionId, String bpmTaskId);
+
+    void createNextFillAfterReview(MesProEdhrWorkTaskDO completedReviewTask);
+
+    Long requireReworkAssigneeUserId(Long workTaskId, Long executionId);
+
+    MesProEdhrWorkTaskDO completeReviewAndCreateRework(Long workTaskId, Long rejectedExecutionId,
+                                                       Long revisionExecutionId, String reason);
 
     MesProEdhrWorkTaskDO getActiveByExecutionAndType(Long executionId, String taskType);
 }
