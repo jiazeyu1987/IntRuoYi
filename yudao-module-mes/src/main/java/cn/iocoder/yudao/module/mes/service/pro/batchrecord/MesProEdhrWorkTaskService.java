@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWork
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface MesProEdhrWorkTaskService {
@@ -15,6 +16,7 @@ public interface MesProEdhrWorkTaskService {
     String TASK_TYPE_FILL = "FILL";
     String TASK_TYPE_REVIEW = "REVIEW";
     String TASK_TYPE_REWORK = "REWORK";
+    String TASK_TYPE_ARCHIVE = "ARCHIVE";
 
     PageResult<MesProEdhrWorkTaskRespVO> getMyPage(MesProEdhrWorkTaskPageReqVO reqVO);
 
@@ -27,6 +29,12 @@ public interface MesProEdhrWorkTaskService {
     MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType);
 
     void createInitialFillTask(MesProEdhrBatchExecutionDO batch);
+
+    void createArchiveTaskAfterBatchClose(MesProEdhrBatchExecutionDO batch);
+
+    MesProEdhrWorkTaskDO validateArchiveTask(Long workTaskId, Long batchExecutionId);
+
+    void completeArchiveTask(Long workTaskId, Long batchExecutionId);
 
     void bindExecution(Long batchTaskId, Long executionId);
 
@@ -51,4 +59,8 @@ public interface MesProEdhrWorkTaskService {
                                                        Long revisionExecutionId, String reason);
 
     MesProEdhrWorkTaskDO getActiveByExecutionAndType(Long executionId, String taskType);
+
+    int processOverdueTasks(LocalDateTime now, int limit);
+
+    MesProEdhrWorkTaskOverdueProcessResult processOverdueTasksWithSummary(LocalDateTime now, int limit);
 }

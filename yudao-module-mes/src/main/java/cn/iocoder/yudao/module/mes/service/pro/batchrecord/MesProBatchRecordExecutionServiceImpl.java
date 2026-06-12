@@ -115,6 +115,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_SIGNATURE_CELL_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_ROUTE_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
@@ -602,9 +603,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .executionSnapshotJson(rejected.getExecutionSnapshotJson())
                 .cellValuesJson(rejected.getCellValuesJson())
                 .cellValuesHash(rejected.getCellValuesHash())
-                .fieldAuditRevision(rejected.getFieldAuditRevision())
-                .fieldAuditHeadHash(rejected.getFieldAuditHeadHash())
-                .fieldAuditLastBatchId(rejected.getFieldAuditLastBatchId())
+                .fieldAuditRevision(0L)
+                .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
+                .fieldAuditLastBatchId(null)
                 .activeContextKey(activeContextKey)
                 .revisionRootExecutionId(revisionRootExecutionId)
                 .revisionNo(nextRevisionNo)
@@ -931,6 +932,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private ApprovalExecutionContext validateApprovalSubmissionPrerequisites(MesProBatchRecordExecutionDO execution) {
         String executionSnapshotJson = validateApprovalEvidenceJson(execution.getExecutionSnapshotJson());
         String cellValuesJson = validateApprovalEvidenceJson(execution.getCellValuesJson());
+        validateRequiredFieldsCompleted(executionSnapshotJson, cellValuesJson);
         FieldAuditEvidence fieldAuditEvidence = validateFieldAuditEvidence(execution);
         if (execution.getId() == null || StrUtil.isBlank(execution.getExecutionCode())
                 || execution.getWorkOrderId() == null || StrUtil.isBlank(execution.getWorkOrderCode())
@@ -1022,6 +1024,108 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
         }
         return trimmed;
+    }
+
+    private void validateRequiredFieldsCompleted(String executionSnapshotJson, String cellValuesJson) {
+        JSONArray requiredFields = requiredEditableFields(executionSnapshotJson);
+        if (requiredFields.isEmpty()) {
+            return;
+        }
+        Map<String, JSONObject> valuesByCell = cellValuesByCell(cellValuesJson);
+        List<String> missing = new ArrayList<>();
+        for (int i = 0; i < requiredFields.size(); i++) {
+            JSONObject field = requiredFields.getJSONObject(i);
+            JSONObject cellValue = valuesByCell.get(requiredCellKey(field));
+            if (cellValue == null || isRequiredCellValueMissing(cellValue.get("value"))) {
+                missing.add(requiredFieldLabel(field));
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING,
+                    String.join("、", missing.stream().limit(5).toList()));
+        }
+    }
+
+    private JSONArray requiredEditableFields(String executionSnapshotJson) {
+        JSONObject snapshot;
+        try {
+            snapshot = JSON.parseObject(executionSnapshotJson);
+        } catch (RuntimeException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+        JSONArray fields = snapshot == null ? null : snapshot.getJSONArray("fields");
+        JSONArray requiredFields = new JSONArray();
+        if (fields == null || fields.isEmpty()) {
+            return requiredFields;
+        }
+        for (int i = 0; i < fields.size(); i++) {
+            JSONObject field = fields.getJSONObject(i);
+            if (field == null || !Boolean.TRUE.equals(field.getBoolean("required"))) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(field.getBoolean("readonly"))
+                    || Boolean.TRUE.equals(field.getBoolean("disabled"))
+                    || "SIGNATURE".equalsIgnoreCase(field.getString("valueType"))
+                    || "signature".equalsIgnoreCase(field.getString("component"))) {
+                continue;
+            }
+            if (field.getInteger("rowIndex") == null || field.getInteger("columnIndex") == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+            }
+            requiredFields.add(field);
+        }
+        return requiredFields;
+    }
+
+    private Map<String, JSONObject> cellValuesByCell(String cellValuesJson) {
+        JSONArray cellValues;
+        try {
+            cellValues = JSON.parseArray(cellValuesJson);
+        } catch (RuntimeException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
+        Map<String, JSONObject> values = new HashMap<>();
+        if (cellValues == null || cellValues.isEmpty()) {
+            return values;
+        }
+        for (int i = 0; i < cellValues.size(); i++) {
+            JSONObject cellValue = cellValues.getJSONObject(i);
+            if (cellValue == null || cellValue.getInteger("rowIndex") == null
+                    || cellValue.getInteger("columnIndex") == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+            }
+            values.put(requiredCellKey(cellValue), cellValue);
+        }
+        return values;
+    }
+
+    private String requiredCellKey(JSONObject value) {
+        return value.getInteger("rowIndex") + ":" + value.getInteger("columnIndex");
+    }
+
+    private boolean isRequiredCellValueMissing(Object value) {
+        if (value == null) {
+            return true;
+        }
+        if (value instanceof CharSequence text) {
+            return StrUtil.isBlank(text);
+        }
+        if (value instanceof JSONArray array) {
+            return array.isEmpty();
+        }
+        if (value instanceof JSONObject object) {
+            return object.isEmpty();
+        }
+        return false;
+    }
+
+    private String requiredFieldLabel(JSONObject field) {
+        String label = StrUtil.blankToDefault(field.getString("label"), field.getString("fieldKey"));
+        if (StrUtil.isBlank(label)) {
+            label = "R" + (field.getIntValue("rowIndex") + 1) + "C" + (field.getIntValue("columnIndex") + 1);
+        }
+        return label + "（第 " + (field.getIntValue("rowIndex") + 1)
+                + " 行第 " + (field.getIntValue("columnIndex") + 1) + " 列）";
     }
 
     private List<ReviewSignatureAssignment> resolveReviewSignatureAssignments(MesProBatchRecordExecutionDO execution) {
