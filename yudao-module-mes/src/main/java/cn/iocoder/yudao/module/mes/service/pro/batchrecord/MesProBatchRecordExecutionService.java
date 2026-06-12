@@ -54,7 +54,11 @@ public interface MesProBatchRecordExecutionService {
 
     PageResult<MesProBatchRecordExecutionApprovalRespVO> getApprovalDonePage(MesProBatchRecordExecutionApprovalPageReqVO pageReqVO);
 
-    MesProBatchRecordExecutionApprovalRespVO getApprovalDetail(Long id, String bpmTaskId);
+    default MesProBatchRecordExecutionApprovalRespVO getApprovalDetail(Long id, String bpmTaskId) {
+        return getApprovalDetail(id, bpmTaskId, null);
+    }
+
+    MesProBatchRecordExecutionApprovalRespVO getApprovalDetail(Long id, String bpmTaskId, Long workTaskId);
 
     PageResult<MesProBatchRecordExecutionTrackingRespVO> getTrackingPage(MesProBatchRecordExecutionTrackingPageReqVO pageReqVO);
 

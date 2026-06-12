@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.List;
+
 @Mapper
 public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTaskDO> {
 
@@ -39,6 +41,23 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eq(MesProEdhrWorkTaskDO::getTaskType, taskType)
                 .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
                 .orderByDesc(MesProEdhrWorkTaskDO::getId));
+    }
+
+    default List<MesProEdhrWorkTaskDO> selectActiveListByExecutionAndType(Long executionId, String taskType) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
+                .eq(MesProEdhrWorkTaskDO::getTaskType, taskType)
+                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+    }
+
+    default List<MesProEdhrWorkTaskDO> selectActiveListByExecutionAndBpmTaskId(Long executionId, String bpmTaskId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
+                .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
+                .eq(MesProEdhrWorkTaskDO::getBpmTaskId, bpmTaskId)
+                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 
     private LambdaQueryWrapperX<MesProEdhrWorkTaskDO> baseMyWrapper(MesProEdhrWorkTaskPageReqVO reqVO,

@@ -10,7 +10,9 @@ public class MesProBatchRecordExecutionTrackingRespVO {
 
     private Long executionId;
     private String executionCode;
+    private Long workOrderId;
     private String workOrderCode;
+    private Long batchId;
     private String batchCode;
     private String processName;
     private String workstationName;

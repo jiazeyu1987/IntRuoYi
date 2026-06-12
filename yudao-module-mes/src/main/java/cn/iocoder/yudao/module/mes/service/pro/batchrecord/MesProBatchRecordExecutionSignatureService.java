@@ -65,7 +65,9 @@ public class MesProBatchRecordExecutionSignatureService {
         String actionType = ACTION_APPROVE.equals(command.getApprovalResult()) ? ACTION_APPROVE : ACTION_REJECT;
         return recordSignature(command.getExecutionId(), command.getPassword(), command.getComment(), actionType,
                 command.getProcessInstanceId(), command.getBpmTaskId(), command.getBpmTaskDefinitionKey(),
-                command.getBpmTaskName(), command.getApprovalResult(), command.getReason(),
+                command.getBpmTaskName(), command.getSignatureCellKey(), command.getSignatureRowIndex(),
+                command.getSignatureColumnIndex(), command.getReviewSourceType(), command.getReviewSourceId(),
+                command.getReviewSourceName(), command.getApprovalResult(), command.getReason(),
                 command.getFieldAuditRevision(), command.getFieldAuditHeadHash(), command.getCellValuesHash());
     }
 
@@ -81,7 +83,7 @@ public class MesProBatchRecordExecutionSignatureService {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
         return recordSignature(executionId, password, comment, ACTION_FORM_REVIEW,
-                null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null,
                 fieldAuditRevision, fieldAuditHeadHash, cellValuesHash);
     }
 
@@ -170,12 +172,14 @@ public class MesProBatchRecordExecutionSignatureService {
 
     private Long recordSignature(Long executionId, String password, String comment, String actionType) {
         return recordSignature(executionId, password, comment, actionType,
-                null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private Long recordSignature(Long executionId, String password, String comment, String actionType,
                                  String processInstanceId, String bpmTaskId, String bpmTaskDefinitionKey,
-                                 String bpmTaskName, String approvalResult, String reason,
+                                 String bpmTaskName, String signatureCellKey, Integer signatureRowIndex,
+                                 Integer signatureColumnIndex, String reviewSourceType, Long reviewSourceId,
+                                 String reviewSourceName, String approvalResult, String reason,
                                  Long fieldAuditRevision, String fieldAuditHeadHash, String cellValuesHash) {
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
         if (actorId == null || !authorizationService.isElectronicSignatureEnabled(actorId)) {
@@ -198,6 +202,12 @@ public class MesProBatchRecordExecutionSignatureService {
                 .bpmTaskId(bpmTaskId)
                 .bpmTaskDefinitionKey(bpmTaskDefinitionKey)
                 .bpmTaskName(bpmTaskName)
+                .signatureCellKey(signatureCellKey)
+                .signatureRowIndex(signatureRowIndex)
+                .signatureColumnIndex(signatureColumnIndex)
+                .reviewSourceType(reviewSourceType)
+                .reviewSourceId(reviewSourceId)
+                .reviewSourceName(reviewSourceName)
                 .approvalResult(approvalResult)
                 .reason(StrUtil.blankToDefault(StrUtil.trim(reason), null))
                 .actorName(user.getNickname())

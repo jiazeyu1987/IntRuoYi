@@ -30,6 +30,7 @@ import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +48,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     static final int EXPECTED_ROUTE_REPORT_COUNT = 15;
     static final int JIMU_REPORT_NAME_MAX_LENGTH = 50;
     private static final Set<String> SIGNATURE_ACTION_TYPES = Set.of("FORM_REVIEW", "SUBMIT", "APPROVE");
+    private static final Set<String> REVIEW_SOURCE_TYPES = Set.of("POST", "ROLE");
     private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
 
     @Resource
@@ -175,18 +177,31 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         requireMetadata(reqVO.getReportId());
         JSONObject root = parseReportJson(reqVO.getReportId());
         clearSignatureMarkers(root);
+        Set<String> signatureCellKeys = new LinkedHashSet<>();
         for (BatchRecordReportSignatureCellMarkerVO marker : reqVO.getMarkers()) {
             if (!Boolean.TRUE.equals(marker.getEnabled())) {
                 continue;
             }
             validateSignatureMarker(marker);
             JSONObject cell = requireCell(root, marker.getRowIndex(), marker.getColumnIndex());
+            String signatureCellKey = buildSignatureCellKey(marker);
+            if (!signatureCellKeys.add(signatureCellKey)) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_DUPLICATE,
+                        signatureCellKey);
+            }
             JSONObject signature = new JSONObject(true);
             signature.put("enabled", true);
+            signature.put("signatureCellKey", signatureCellKey);
             signature.put("actionType", marker.getActionType());
             signature.put("label", StrUtil.blankToDefault(marker.getLabel(), marker.getActionType()));
             signature.put("displayFormat", StrUtil.blankToDefault(marker.getDisplayFormat(),
                     DEFAULT_SIGNATURE_DISPLAY_FORMAT));
+            if (Objects.equals("APPROVE", marker.getActionType())) {
+                signature.put("reviewSourceType", marker.getReviewSourceType());
+                signature.put("reviewSourceId", marker.getReviewSourceId());
+                signature.put("reviewSourceName", StrUtil.blankToDefault(StrUtil.trim(marker.getReviewSourceName()),
+                        marker.getReviewSourceType() + ":" + marker.getReviewSourceId()));
+            }
             cell.put("edhrSignature", signature);
         }
         jimuReportGateway.updateReportJson(reqVO.getReportId(), root.toJSONString());
@@ -561,10 +576,15 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                         .setRowIndex(Integer.valueOf(rowKey))
                         .setColumnIndex(Integer.valueOf(columnKey))
                         .setEnabled(true)
+                        .setSignatureCellKey(StrUtil.blankToDefault(signature.getString("signatureCellKey"),
+                                buildSignatureCellKey(Integer.valueOf(rowKey), Integer.valueOf(columnKey))))
                         .setActionType(signature.getString("actionType"))
                         .setLabel(signature.getString("label"))
                         .setDisplayFormat(StrUtil.blankToDefault(signature.getString("displayFormat"),
-                                DEFAULT_SIGNATURE_DISPLAY_FORMAT)));
+                                DEFAULT_SIGNATURE_DISPLAY_FORMAT))
+                        .setReviewSourceType(signature.getString("reviewSourceType"))
+                        .setReviewSourceId(signature.getLong("reviewSourceId"))
+                        .setReviewSourceName(signature.getString("reviewSourceName")));
             }
         }
         markers.sort(Comparator.comparing(BatchRecordReportSignatureCellMarkerVO::getRowIndex)
@@ -616,6 +636,28 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_MISSING,
                     marker.getRowIndex(), marker.getColumnIndex());
         }
+        if (Objects.equals("APPROVE", marker.getActionType())) {
+            if (StrUtil.isBlank(marker.getReviewSourceType()) || marker.getReviewSourceId() == null) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED,
+                        buildSignatureCellKey(marker));
+            }
+            if (!REVIEW_SOURCE_TYPES.contains(marker.getReviewSourceType())) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_INVALID,
+                        marker.getReviewSourceType());
+            }
+        }
+    }
+
+    private String buildSignatureCellKey(BatchRecordReportSignatureCellMarkerVO marker) {
+        String requestKey = StrUtil.trim(marker.getSignatureCellKey());
+        if (StrUtil.isNotBlank(requestKey)) {
+            return requestKey;
+        }
+        return buildSignatureCellKey(marker.getRowIndex(), marker.getColumnIndex());
+    }
+
+    private String buildSignatureCellKey(Integer rowIndex, Integer columnIndex) {
+        return "R" + rowIndex + "C" + columnIndex;
     }
 
     private JSONObject requireCell(JSONObject root, Integer rowIndex, Integer columnIndex) {

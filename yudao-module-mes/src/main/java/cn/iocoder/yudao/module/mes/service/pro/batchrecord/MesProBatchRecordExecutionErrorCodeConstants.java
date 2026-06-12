@@ -74,4 +74,12 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_244, "批记录模板填写规则无效：{}");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION =
             new ErrorCode(1_040_750_245, "字段值不符合模板填写规则：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_SIGNATURE_CELL_MISSING =
+            new ErrorCode(1_040_750_246, "eDHR 模板缺少审批签名单元格");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID =
+            new ErrorCode(1_040_750_247, "eDHR 审批签字格来源无效：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_NOT_UNIQUE =
+            new ErrorCode(1_040_750_248, "eDHR 审批来源必须解析为唯一启用用户：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH =
+            new ErrorCode(1_040_750_249, "eDHR BPM 并行审核任务数量与模板审核人不一致");
 }

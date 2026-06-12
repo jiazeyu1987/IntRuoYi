@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskStatsRespVO;
@@ -21,9 +22,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.UNAUTHORIZED;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -31,6 +36,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWork
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_REVIEW_USER_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_STATUS_INVALID;
 
 @Service
@@ -122,14 +128,22 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void completeSubmitAndCreateReview(Long workTaskId, Long executionId) {
+    public List<MesProEdhrWorkTaskDO> createReviewTasks(Long workTaskId, Long executionId,
+                                                        List<MesProEdhrReviewTaskCreateCommand> reviewTasks) {
         MesProEdhrWorkTaskDO workTask = validateSubmitTask(workTaskId, executionId);
-        MesProEdhrWorkTaskAssignmentRuleDO fillRule = requireRule(workTask.getRouteProcessId(), TASK_TYPE_FILL);
-        if (fillRule.getReviewUserId() == null) {
+        if (reviewTasks == null || reviewTasks.isEmpty()) {
             throw exception(PRO_EDHR_WORK_TASK_REVIEW_USER_MISSING);
         }
+        Set<String> signatureCellKeys = new LinkedHashSet<>();
+        for (MesProEdhrReviewTaskCreateCommand reviewTask : reviewTasks) {
+            validateReviewTaskCreateCommand(reviewTask, signatureCellKeys);
+        }
         completeTask(workTask);
-        createTask(TASK_TYPE_REVIEW, workTask, fillRule.getReviewUserId(), requireLoginUserId(), null);
+        List<MesProEdhrWorkTaskDO> createdTasks = new ArrayList<>();
+        for (MesProEdhrReviewTaskCreateCommand reviewTask : reviewTasks) {
+            createdTasks.add(createReviewTask(workTask, reviewTask));
+        }
+        return createdTasks;
     }
 
     private MesProEdhrWorkTaskDO validateSubmitTask(Long workTaskId, Long executionId) {
@@ -150,13 +164,46 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void completeReviewAndCreateNextFill(Long executionId) {
-        MesProEdhrWorkTaskDO reviewTask = getActiveByExecutionAndType(executionId, TASK_TYPE_REVIEW);
-        if (reviewTask == null) {
+    public MesProEdhrWorkTaskDO completeOneReviewTask(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO reviewTask = validateWritableTask(workTaskId, executionId, TASK_TYPE_REVIEW);
+        completeTask(reviewTask);
+        return reviewTask;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelPendingReviewTasks(Long executionId, Long excludingWorkTaskId, String reason) {
+        List<MesProEdhrWorkTaskDO> reviewTasks = workTaskMapper.selectActiveListByExecutionAndType(executionId, TASK_TYPE_REVIEW);
+        for (MesProEdhrWorkTaskDO reviewTask : reviewTasks) {
+            if (Objects.equals(reviewTask.getId(), excludingWorkTaskId)) {
+                continue;
+            }
+            workTaskMapper.updateById(new MesProEdhrWorkTaskDO()
+                    .setId(reviewTask.getId())
+                    .setStatus(MesProEdhrWorkTaskStatus.CANCELED)
+                    .setReason(reason)
+                    .setRemark(reason)
+                    .setCompletedAt(LocalDateTime.now()));
+        }
+    }
+
+    @Override
+    public boolean hasActiveReviewTasks(Long executionId) {
+        return !workTaskMapper.selectActiveListByExecutionAndType(executionId, TASK_TYPE_REVIEW).isEmpty();
+    }
+
+    @Override
+    public boolean hasActiveReviewTasksByBpmTaskId(Long executionId, String bpmTaskId) {
+        return StrUtil.isNotBlank(bpmTaskId)
+                && !workTaskMapper.selectActiveListByExecutionAndBpmTaskId(executionId, bpmTaskId).isEmpty();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void createNextFillAfterReview(MesProEdhrWorkTaskDO reviewTask) {
+        if (reviewTask == null || reviewTask.getBatchTaskId() == null || reviewTask.getBatchExecutionId() == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
-        validateWritableTask(reviewTask.getId(), executionId, TASK_TYPE_REVIEW);
-        completeTask(reviewTask);
         MesProEdhrBatchExecutionTaskDO currentBatchTask = batchTaskMapper.selectById(reviewTask.getBatchTaskId());
         if (currentBatchTask == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
@@ -183,20 +230,42 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void completeReviewAndCreateRework(Long workTaskId, Long executionId, String reason) {
+    public Long requireReworkAssigneeUserId(Long workTaskId, Long executionId) {
         MesProEdhrWorkTaskDO reviewTask = validateWritableTask(workTaskId, executionId, TASK_TYPE_REVIEW);
-        completeTask(reviewTask);
         MesProEdhrWorkTaskAssignmentRuleDO fillRule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_FILL);
-        createTask(TASK_TYPE_REWORK, reviewTask, fillRule.getAssigneeUserId(), requireLoginUserId(), reason);
+        return fillRule.getAssigneeUserId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrWorkTaskDO completeReviewAndCreateRework(Long workTaskId, Long rejectedExecutionId,
+                                                              Long revisionExecutionId, String reason) {
+        MesProEdhrWorkTaskDO reviewTask = validateWritableTask(workTaskId, rejectedExecutionId, TASK_TYPE_REVIEW);
+        MesProEdhrWorkTaskAssignmentRuleDO fillRule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_FILL);
+        completeTask(reviewTask);
+        cancelPendingReviewTasks(rejectedExecutionId, reviewTask.getId(), reason);
+        return createTask(TASK_TYPE_REWORK, reviewTask, revisionExecutionId, rejectedExecutionId,
+                fillRule.getAssigneeUserId(), requireLoginUserId(), reason, reason);
     }
 
     @Override
     public MesProEdhrWorkTaskDO getActiveByExecutionAndType(Long executionId, String taskType) {
-        return workTaskMapper.selectOne(new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
-                .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
-                .eq(MesProEdhrWorkTaskDO::getTaskType, taskType)
-                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
-                .orderByDesc(MesProEdhrWorkTaskDO::getId));
+        List<MesProEdhrWorkTaskDO> tasks = workTaskMapper.selectActiveListByExecutionAndType(executionId, taskType);
+        return tasks.isEmpty() ? null : tasks.get(0);
+    }
+
+    private void validateReviewTaskCreateCommand(MesProEdhrReviewTaskCreateCommand command,
+                                                 Set<String> signatureCellKeys) {
+        if (command == null || StrUtil.isBlank(command.getSignatureCellKey())
+                || command.getSignatureRowIndex() == null || command.getSignatureColumnIndex() == null
+                || StrUtil.isBlank(command.getReviewSourceType()) || command.getReviewSourceId() == null
+                || command.getAssigneeUserId() == null || StrUtil.isBlank(command.getBpmTaskId())) {
+            throw exception(PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID, "缺少签字格、来源、审核人或 BPM 任务");
+        }
+        if (!signatureCellKeys.add(command.getSignatureCellKey())) {
+            throw exception(PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID,
+                    "签字格重复：" + command.getSignatureCellKey());
+        }
     }
 
     private void createFillTask(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO batchTask, Long sourceUserId) {
@@ -220,8 +289,13 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private void createTask(String taskType, MesProEdhrWorkTaskDO sourceTask, Long assigneeUserId,
                             Long sourceUserId, String remark) {
+        createTask(taskType, sourceTask, sourceTask.getExecutionId(), null, assigneeUserId, sourceUserId, null, remark);
+    }
+
+    private MesProEdhrWorkTaskDO createReviewTask(MesProEdhrWorkTaskDO sourceTask,
+                                                  MesProEdhrReviewTaskCreateCommand command) {
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
-                .setTaskType(taskType)
+                .setTaskType(TASK_TYPE_REVIEW)
                 .setBatchExecutionId(sourceTask.getBatchExecutionId())
                 .setBatchTaskId(sourceTask.getBatchTaskId())
                 .setExecutionId(sourceTask.getExecutionId())
@@ -232,14 +306,45 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setRouteProcessId(sourceTask.getRouteProcessId())
                 .setProcessId(sourceTask.getProcessId())
                 .setProcessName(sourceTask.getProcessName())
-                .setAssigneeUserId(assigneeUserId)
-                .setSourceUserId(sourceUserId)
-                .setRemark(remark);
-        createTask(task);
+                .setAssigneeUserId(command.getAssigneeUserId())
+                .setSourceUserId(requireLoginUserId())
+                .setSignatureCellKey(command.getSignatureCellKey())
+                .setSignatureRowIndex(command.getSignatureRowIndex())
+                .setSignatureColumnIndex(command.getSignatureColumnIndex())
+                .setReviewSourceType(command.getReviewSourceType())
+                .setReviewSourceId(command.getReviewSourceId())
+                .setReviewSourceName(command.getReviewSourceName())
+                .setBpmTaskId(command.getBpmTaskId())
+                .setRemark("eDHR审核任务");
+        return createTask(task);
     }
 
-    private void createTask(MesProEdhrWorkTaskDO task) {
+    private MesProEdhrWorkTaskDO createTask(String taskType, MesProEdhrWorkTaskDO sourceTask, Long executionId,
+                                            Long sourceExecutionId, Long assigneeUserId, Long sourceUserId,
+                                            String reason, String remark) {
+        MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
+                .setTaskType(taskType)
+                .setBatchExecutionId(sourceTask.getBatchExecutionId())
+                .setBatchTaskId(sourceTask.getBatchTaskId())
+                .setExecutionId(executionId)
+                .setSourceExecutionId(sourceExecutionId)
+                .setWorkOrderId(sourceTask.getWorkOrderId())
+                .setWorkOrderCode(sourceTask.getWorkOrderCode())
+                .setBatchCode(sourceTask.getBatchCode())
+                .setRouteId(sourceTask.getRouteId())
+                .setRouteProcessId(sourceTask.getRouteProcessId())
+                .setProcessId(sourceTask.getProcessId())
+                .setProcessName(sourceTask.getProcessName())
+                .setAssigneeUserId(assigneeUserId)
+                .setSourceUserId(sourceUserId)
+                .setReason(reason)
+                .setRemark(remark);
+        return createTask(task);
+    }
+
+    private MesProEdhrWorkTaskDO createTask(MesProEdhrWorkTaskDO task) {
         task.setStatus(MesProEdhrWorkTaskStatus.TODO)
+                .setSignatureCellKey(StrUtil.blankToDefault(task.getSignatureCellKey(), ""))
                 .setTaskCode("EDHRT-" + System.currentTimeMillis())
                 .setActionUrl("");
         workTaskMapper.insert(task);
@@ -248,6 +353,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setId(task.getId())
                 .setActionUrl(task.getActionUrl()));
         sendNotify(task);
+        return task;
     }
 
     private void completeTask(MesProEdhrWorkTaskDO workTask) {
@@ -275,6 +381,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 "batchCode", Objects.toString(task.getBatchCode(), ""),
                 "processName", Objects.toString(task.getProcessName(), ""),
                 "actionUrl", task.getActionUrl(),
+                "reason", Objects.toString(task.getReason(), ""),
                 "workTaskId", task.getId()));
         notifyMessageSendApi.sendSingleMessageToAdmin(reqDTO);
     }

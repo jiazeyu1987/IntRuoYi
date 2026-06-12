@@ -21,4 +21,10 @@ public interface MesProEdhrBatchExecutionTaskMapper extends BaseMapperX<MesProEd
 
     @Select("SELECT * FROM mes_pro_edhr_batch_execution_task WHERE id = #{id} FOR UPDATE")
     MesProEdhrBatchExecutionTaskDO selectByIdForUpdate(@Param("id") Long id);
+
+    default MesProEdhrBatchExecutionTaskDO selectByExecutionId(Long executionId) {
+        return selectOne(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
+                .eq(MesProEdhrBatchExecutionTaskDO::getExecutionId, executionId)
+                .orderByDesc(MesProEdhrBatchExecutionTaskDO::getId));
+    }
 }

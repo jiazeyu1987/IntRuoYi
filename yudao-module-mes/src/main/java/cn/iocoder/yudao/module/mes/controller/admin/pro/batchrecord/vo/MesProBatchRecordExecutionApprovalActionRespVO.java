@@ -11,6 +11,10 @@ public class MesProBatchRecordExecutionApprovalActionRespVO {
 
     private Long executionId;
 
+    private Long revisionExecutionId;
+
+    private Long reworkTaskId;
+
     private Integer status;
 
     private String processInstanceId;

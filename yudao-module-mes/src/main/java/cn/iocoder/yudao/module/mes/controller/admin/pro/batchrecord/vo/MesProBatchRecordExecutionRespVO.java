@@ -57,6 +57,20 @@ public class MesProBatchRecordExecutionRespVO {
 
     private String activeContextKey;
 
+    private Long revisionRootExecutionId;
+
+    private Integer revisionNo;
+
+    private Long sourceRejectedExecutionId;
+
+    private Long supersededByExecutionId;
+
+    private String revisionReason;
+
+    private String revisionParentHash;
+
+    private Boolean activeRevisionFlag;
+
     private Boolean bindingResolved;
 
     private Boolean canOpen;

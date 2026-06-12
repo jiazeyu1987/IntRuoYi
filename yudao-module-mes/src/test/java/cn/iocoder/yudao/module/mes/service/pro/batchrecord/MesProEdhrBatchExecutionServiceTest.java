@@ -39,6 +39,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,6 +100,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
     @MockitoBean
     private MesProBatchRecordExecutionService singleExecutionService;
+    @MockitoBean
+    private MesProBatchRecordJimuReportGateway jimuReportGateway;
+    @MockitoBean
+    private MesProEdhrWorkTaskService workTaskService;
 
     @BeforeEach
     void setTenant() {
@@ -287,6 +292,69 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void syncStatus_revisionDraftFromRejectedExecutionKeepsBatchInReworkRequired() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-REWORK-REVISION")
+                .setRouteId(fixture.routeId()));
+        Long taskId = batch.getTasks().get(0).getId();
+
+        executionMapper.insert(new MesProBatchRecordExecutionDO()
+                .setId(7301L)
+                .setExecutionCode("BRE-REJECTED-7301")
+                .setWorkOrderId(fixture.workOrderId())
+                .setWorkOrderCode("WO")
+                .setBatchCode("BATCH-REWORK-REVISION")
+                .setStatus(2)
+                .setSheetLayoutJson("{}")
+                .setMetaJson("{}")
+                .setExecutionSnapshotJson("{}")
+                .setCellValuesJson("[]")
+                .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .setFieldAuditRevision(1L)
+                .setFieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+                .setRevisionRootExecutionId(7301L)
+                .setRevisionNo(1)
+                .setSupersededByExecutionId(7302L)
+                .setActiveRevisionFlag(false)
+                .setDomainTraceStatus("VERIFIED"));
+        executionMapper.insert(new MesProBatchRecordExecutionDO()
+                .setId(7302L)
+                .setExecutionCode("BRE-REVISION-7302")
+                .setWorkOrderId(fixture.workOrderId())
+                .setWorkOrderCode("WO")
+                .setBatchCode("BATCH-REWORK-REVISION")
+                .setStatus(0)
+                .setSheetLayoutJson("{}")
+                .setMetaJson("{}")
+                .setExecutionSnapshotJson("{}")
+                .setCellValuesJson("[]")
+                .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .setFieldAuditRevision(1L)
+                .setFieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+                .setRevisionRootExecutionId(7301L)
+                .setRevisionNo(2)
+                .setSourceRejectedExecutionId(7301L)
+                .setRevisionReason("补充记录")
+                .setRevisionParentHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .setActiveRevisionFlag(true)
+                .setDomainTraceStatus("VERIFIED"));
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(taskId)
+                .setExecutionId(7302L)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT));
+
+        EdhrBatchExecutionRespVO result = batchExecutionService.syncStatus(batch.getId());
+
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REWORK_REQUIRED, result.getStatus());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_REWORK_REQUIRED,
+                result.getTasks().get(0).getStatus());
+        assertFalse(result.getCanClose());
+        assertTrue(result.getCloseBlockers().stream().anyMatch(item -> item.contains("需返工修订")));
+    }
+
+    @Test
     void generateArchive_requiresClosedBatch() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -325,6 +393,9 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-REVIEW")
                 .setRouteId(fixture.routeId()));
+        when(jimuReportGateway.getReportJson(fixture.reportId1())).thenReturn("""
+                {"rows":{"0":{"cells":{"0":{"edhrSignature":{"enabled":true,"actionType":"APPROVE","signatureCellKey":"R0C0","reviewSourceType":"POST","reviewSourceId":7001,"reviewSourceName":"QA"}}}}}}
+                """);
         bindApprovedExecution(batch.getTasks().get(0).getId(), 8001L, true, true, true);
         batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                 .setId(batch.getId())
