@@ -15,6 +15,7 @@ public class ErpKingdeeSaleOrder {
     private String fid;
     private String billNo;
     private LocalDateTime billDate;
+    private LocalDateTime sourceModifyTime;
     private String documentStatus;
     private String customerNumber;
     private String customerName;
