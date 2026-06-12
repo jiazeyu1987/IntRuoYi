@@ -53,7 +53,7 @@ class MesProRouteUseConfigServiceImplTest {
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
 
     @Test
-    void getRouteUseProcessConfigList_shouldFallbackToBaseRouteProcessWhenNoUseConfigExists() {
+    void getRouteUseProcessConfigList_shouldDeriveBatchDefaultsFromBaseRouteProcessWhenNoUseConfigExists() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .id(100L).routeId(10L).processId(1000L).sort(1).batchRecordReportId("BASE-REPORT").build();
@@ -72,6 +72,47 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals("B010", list.get(0).getProcessCode());
         assertEquals(Boolean.TRUE, list.get(0).getEnabled());
         assertEquals("BASE-REPORT", list.get(0).getBatchRecordReportId());
+    }
+
+    @Test
+    void getRouteUseProcessConfigList_shouldDeriveFromCurrentRouteProcessesAndIgnoreStaleConfig() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO firstProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).batchRecordReportId("BASE-REPORT-1").build();
+        MesProRouteProcessDO secondProcess = MesProRouteProcessDO.builder()
+                .id(101L).routeId(10L).processId(1001L).sort(2).batchRecordReportId("BASE-REPORT-2").build();
+        MesProProcessDO processA = MesProProcessDO.builder().id(1000L).code("B010").name("吹球囊成型").build();
+        MesProProcessDO processB = MesProProcessDO.builder().id(1001L).code("B020").name("焊接").build();
+        MesProRouteUseProcessConfigDO existingConfig = MesProRouteUseProcessConfigDO.builder()
+                .routeProcessId(100L)
+                .enabled(Boolean.FALSE)
+                .batchRecordReportId("BATCH-REPORT-1")
+                .remark("隐藏首道工序")
+                .build();
+        MesProRouteUseProcessConfigDO staleConfig = MesProRouteUseProcessConfigDO.builder()
+                .routeProcessId(999L)
+                .enabled(Boolean.FALSE)
+                .batchRecordReportId("STALE")
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(firstProcess, secondProcess));
+        doReturn(List.of(processA, processB)).when(processMapper).selectBatchIds(anyCollection());
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(existingConfig, staleConfig));
+
+        List<MesProRouteUseProcessConfigRespVO> list =
+                service.getRouteUseProcessConfigList(10L, MesProRouteUseTypeEnum.BATCH.getType());
+
+        assertEquals(2, list.size());
+        assertEquals(100L, list.get(0).getRouteProcessId());
+        assertEquals("B010", list.get(0).getProcessCode());
+        assertEquals(Boolean.FALSE, list.get(0).getEnabled());
+        assertEquals("BATCH-REPORT-1", list.get(0).getBatchRecordReportId());
+        assertEquals("隐藏首道工序", list.get(0).getRemark());
+        assertEquals(101L, list.get(1).getRouteProcessId());
+        assertEquals("B020", list.get(1).getProcessCode());
+        assertEquals(Boolean.TRUE, list.get(1).getEnabled());
+        assertEquals("BASE-REPORT-2", list.get(1).getBatchRecordReportId());
     }
 
     @Test

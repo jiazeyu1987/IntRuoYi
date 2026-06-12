@@ -127,7 +127,7 @@ public class MesProRouteController {
 
     @GetMapping("/page")
     @Operation(summary = "获得工艺路线分页")
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
     public CommonResult<PageResult<MesProRouteRespVO>> getRoutePage(@Valid MesProRoutePageReqVO pageReqVO) {
         return success(routeService.getRoutePageRespVO(pageReqVO));
     }
