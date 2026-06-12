@@ -16,6 +16,9 @@ import org.springframework.web.client.RestTemplate;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +49,8 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
             "FBaseUnitId.FName",
             "FStockOrgId.FNumber",
             "FStockOrgId.FName");
+    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
+    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final RestTemplate restTemplate;
 
@@ -70,6 +75,31 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                 break;
             }
             startRow += PAGE_LIMIT;
+        }
+        return rows;
+    }
+
+    @Override
+    public List<ErpKingdeeInventoryRow> fetchInventoryRowsModifiedBetween(ErpKingdeeProperties properties,
+                                                                          LocalDateTime windowStart,
+                                                                          LocalDateTime windowEnd) {
+        properties.validateBaseConfig();
+        String cookieHeader = login(properties);
+        int startRow = 0;
+        List<ErpKingdeeInventoryRow> rows = new ArrayList<>();
+        while (true) {
+            JsonNode responseRows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd,
+                    startRow);
+            if (!responseRows.isArray()) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "STK_Inventory response is not an array");
+            }
+            if (responseRows.isEmpty()) {
+                break;
+            }
+            for (JsonNode row : responseRows) {
+                rows.add(buildIncrementalRow(row));
+            }
+            startRow += responseRows.size();
         }
         return rows;
     }
@@ -119,6 +149,31 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
         return responseJson;
     }
 
+    private JsonNode executeIncrementalBillQuery(ErpKingdeeProperties properties,
+                                                 String cookieHeader,
+                                                 LocalDateTime windowStart,
+                                                 LocalDateTime windowEnd,
+                                                 int startRow) {
+        ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
+                .formId(ErpKingdeeInventoryRow.FORM_ID)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .startRow(startRow)
+                .limit(PAGE_LIMIT)
+                .build();
+
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(spec.toQuery(windowStart, windowEnd)));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "STK_Inventory incremental ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
     private ErpKingdeeInventoryRow buildRow(JsonNode row) {
         if (!row.isArray() || row.size() < 10) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "STK_Inventory row field count mismatch");
@@ -134,6 +189,16 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
         inventoryRow.setUnitName(optionalText(row, 7));
         inventoryRow.setStockOrgNumber(requiredText(row, 8, "FStockOrgId.FNumber"));
         inventoryRow.setStockOrgName(requiredText(row, 9, "FStockOrgId.FName"));
+        return inventoryRow;
+    }
+
+    private ErpKingdeeInventoryRow buildIncrementalRow(JsonNode row) {
+        if (!row.isArray() || row.size() < 11) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "STK_Inventory incremental row field count mismatch");
+        }
+        ErpKingdeeInventoryRow inventoryRow = buildRow(row);
+        inventoryRow.setSourceModifyTime(parseDateTime(requiredText(row, 10, "FModifyDate"), "FModifyDate"));
         return inventoryRow;
     }
 
@@ -195,6 +260,14 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
             return new BigDecimal(text);
         } catch (NumberFormatException ex) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is not a decimal");
+        }
+    }
+
+    private LocalDateTime parseDateTime(String value, String fieldName) {
+        try {
+            return LocalDateTime.parse(value, DATE_TIME_FORMATTER);
+        } catch (DateTimeParseException ex) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is invalid");
         }
     }
 
