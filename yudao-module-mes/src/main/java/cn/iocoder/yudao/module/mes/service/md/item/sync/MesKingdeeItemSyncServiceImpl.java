@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -50,6 +51,20 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
     @Transactional(rollbackFor = Exception.class)
     public MesKingdeeItemSyncResult syncItems() {
         List<ErpProductDO> products = productMapper.selectList();
+        return syncProducts(products, true);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesKingdeeItemSyncResult syncItemsByProductCodes(Collection<String> productCodes) {
+        LinkedHashSet<String> normalizedCodes = normalizeProductCodes(productCodes);
+        if (normalizedCodes.isEmpty()) {
+            return new MesKingdeeItemSyncResult();
+        }
+        return syncProducts(productMapper.selectListByBarCodes(normalizedCodes), false);
+    }
+
+    private MesKingdeeItemSyncResult syncProducts(List<ErpProductDO> products, boolean disableMissingItems) {
         Map<Long, ErpProductUnitDO> productUnitMap = productUnitService.getProductUnitMap(products.stream()
                 .map(ErpProductDO::getUnitId)
                 .filter(Objects::nonNull)
@@ -68,7 +83,8 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
             }
         }
 
-        List<MesMdItemDO> existingItems = itemMapper.selectListAll();
+        List<MesMdItemDO> existingItems = disableMissingItems ? itemMapper.selectListAll()
+                : itemMapper.selectListByCodes(productMap.keySet());
         Map<String, MesMdItemDO> existingItemMap = new LinkedHashMap<>();
         for (MesMdItemDO item : existingItems) {
             existingItemMap.putIfAbsent(item.getCode(), item);
@@ -95,6 +111,9 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
             result.addUpdated();
         }
 
+        if (!disableMissingItems) {
+            return result;
+        }
         Set<String> syncedCodes = new LinkedHashSet<>(productMap.keySet());
         for (MesMdItemDO existingItem : existingItemMap.values()) {
             if (!Objects.equals(existingItem.getItemTypeId(), itemTypeId)) {
@@ -113,6 +132,22 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
             result.addDisabled();
         }
         return result;
+    }
+
+    private LinkedHashSet<String> normalizeProductCodes(Collection<String> productCodes) {
+        if (productCodes == null || productCodes.isEmpty()) {
+            return new LinkedHashSet<>();
+        }
+        LinkedHashSet<String> normalizedCodes = new LinkedHashSet<>();
+        for (String productCode : productCodes) {
+            String normalizedCode = StrUtil.trimToNull(productCode);
+            if (normalizedCode == null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                        "erp product code is blank");
+            }
+            normalizedCodes.add(normalizedCode);
+        }
+        return normalizedCodes;
     }
 
     private MesMdItemDO buildCreateItem(ErpProductDO product, Long itemTypeId,
