@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.erp.service.purchase.sync;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Data
 public class ErpKingdeeInventoryRow {
@@ -19,5 +20,6 @@ public class ErpKingdeeInventoryRow {
     private String stockOrgName;
     private String unitName;
     private String lotNumber;
+    private LocalDateTime sourceModifyTime;
 
 }
