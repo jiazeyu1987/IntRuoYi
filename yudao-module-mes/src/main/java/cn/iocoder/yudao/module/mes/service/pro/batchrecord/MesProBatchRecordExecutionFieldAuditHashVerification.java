@@ -27,6 +27,16 @@ public class MesProBatchRecordExecutionFieldAuditHashVerification {
 
     private LocalDateTime checkedAt;
 
+    private String attachmentChainStatus;
+
+    private Integer checkedAttachmentCount;
+
+    private String attachmentChainHeadHash;
+
+    private Integer attachmentChainIssueCount;
+
+    private String attachmentChainFailedReason;
+
     public static MesProBatchRecordExecutionFieldAuditHashVerification valid(String calculatedHeadHash,
                                                                              String storedHeadHash,
                                                                              long checkedBatchCount,

@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardScenarioRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeNightlyReleaseStatusRespVO;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeBackupDrillService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsAlertService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsBusinessHealthService;
@@ -42,6 +43,7 @@ import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsProbeServi
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsResponsibilityService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeControlService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeIncidentService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeNightlyReleaseService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeStorageGuardService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeRemoteRootDiskService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -94,12 +96,21 @@ public class RuntimeControlController {
     private RuntimeIncidentService runtimeIncidentService;
     @Resource
     private RuntimeRemoteRootDiskService runtimeRemoteRootDiskService;
+    @Resource
+    private RuntimeNightlyReleaseService runtimeNightlyReleaseService;
 
     @GetMapping("/overview")
     @Operation(summary = "获得运行控制台总览")
     @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
     public CommonResult<RuntimeControlOverviewRespVO> getOverview() {
         return success(runtimeControlService.getOverview());
+    }
+
+    @GetMapping("/nightly-release")
+    @Operation(summary = "获得运行控制台夜间定时发布状态")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<RuntimeNightlyReleaseStatusRespVO> getNightlyReleaseStatus() {
+        return success(runtimeNightlyReleaseService.getStatus());
     }
 
     @PostMapping("/restart")

@@ -17,11 +17,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import com.alibaba.fastjson.JSON;
@@ -44,6 +46,8 @@ import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_CHECKSUM_MISMATCH;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_METADATA_INCOMPLETE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED;
@@ -91,6 +95,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     @Resource
     private MesProBatchRecordExecutionArchiveEventMapper archiveEventMapper;
     @Resource
+    private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
+    @Resource
     private FileService fileService;
     @Resource
     private MesEdhrArchiveProtectedStorage protectedStorage;
@@ -98,6 +104,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private MesProBatchRecordExecutionSignatureService signatureService;
     @Resource
     private MesProBatchRecordDomainTraceService domainTraceService;
+    @Resource
+    private MesProBatchRecordExecutionAttachmentService attachmentService;
 
     @Override
     public MesProBatchRecordExecutionArchiveRespVO generateExecutionArchive(
@@ -297,14 +305,55 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         }
         String domainTraceHash = requireLockedDomainTraceHash(approvalSnapshot);
         domainTraceService.verifyForArchive(execution.getId(), domainTraceHash);
+        MesProBatchRecordExecutionAttachmentChainVerifyResult attachmentChain =
+                attachmentService.verifyAttachmentChain(execution.getId());
+        if (attachmentChain == null || !attachmentChain.isValid()) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID);
+        }
+        List<MesProBatchRecordExecutionAttachmentDO> attachments =
+                attachmentMapper.selectListByExecutionId(execution.getId());
+        validateActiveAttachmentArchiveMetadata(attachments);
         return new SourceData(execution, executionSnapshot, cellValues, signatures,
                 sourceHashFromJson(execution.getExecutionSnapshotJson()),
                 execution.getCellValuesHash(),
                 execution.getFieldAuditRevision(),
                 execution.getFieldAuditHeadHash(),
                 sourceHashFromSignatures(signatures),
+                attachments,
+                attachmentChain.getHeadHash(),
                 approvalSnapshot.getId(),
                 approvalSnapshot.getSnapshotHash());
+    }
+
+    private void validateActiveAttachmentArchiveMetadata(List<MesProBatchRecordExecutionAttachmentDO> attachments) {
+        if (CollUtil.isEmpty(attachments)) {
+            return;
+        }
+        for (MesProBatchRecordExecutionAttachmentDO attachment : attachments) {
+            if (!isActiveAttachmentEvent(attachment)) {
+                continue;
+            }
+            if (attachment.getFileId() == null
+                    || attachment.getStorageConfigId() == null
+                    || StrUtil.isBlank(attachment.getStoragePath())
+                    || StrUtil.isBlank(attachment.getFileName())
+                    || StrUtil.isBlank(attachment.getContentType())
+                    || attachment.getFileSize() == null
+                    || attachment.getFileSize() <= 0
+                    || StrUtil.isBlank(attachment.getSha256())
+                    || StrUtil.isBlank(attachment.getStorageRetentionHash())
+                    || StrUtil.isBlank(attachment.getAttachmentHash())
+                    || attachment.getAuditBatchId() == null
+                    || attachment.getSignatureId() == null) {
+                throw exception(PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_METADATA_INCOMPLETE);
+            }
+        }
+    }
+
+    private boolean isActiveAttachmentEvent(MesProBatchRecordExecutionAttachmentDO attachment) {
+        return attachment != null
+                && ("ADD".equals(attachment.getAttachmentAction())
+                || "REPLACE".equals(attachment.getAttachmentAction()));
     }
 
     private String requireLockedDomainTraceHash(MesProBatchRecordApprovalSnapshotDO snapshot) {
@@ -374,6 +423,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                     .fieldAuditRevision(sourceData.fieldAuditRevision)
                     .fieldAuditHeadHash(sourceData.fieldAuditHeadHash)
                     .signatureHash(sourceData.signatureHash)
+                    .attachments(sourceData.attachments)
+                    .attachmentManifestHeadHash(sourceData.attachmentManifestHeadHash)
                     .approvalSnapshotId(sourceData.approvalSnapshotId)
                     .approvalSnapshotHash(sourceData.approvalSnapshotHash)
                     .generatedBy(actorId)
@@ -498,8 +549,39 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         respVO.setSealSignatureId(archive.getSealSignatureId());
         respVO.setFailureReason(archive.getFailureReason());
         respVO.setRemark(archive.getRemark());
+        populateAttachmentManifest(respVO, archive.getExecutionId());
         respVO.setCreated(created);
         return respVO;
+    }
+
+    private void populateAttachmentManifest(MesProBatchRecordExecutionArchiveRespVO respVO, Long executionId) {
+        MesProBatchRecordExecutionAttachmentChainVerifyResult attachmentChain =
+                attachmentService.verifyAttachmentChain(executionId);
+        if (attachmentChain == null || !attachmentChain.isValid()) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID);
+        }
+        List<MesProBatchRecordExecutionAttachmentDO> attachments = attachmentMapper.selectListByExecutionId(executionId);
+        respVO.setAttachmentManifestCount(attachments.size());
+        respVO.setAttachmentManifestHeadHash(attachmentChain.getHeadHash());
+        respVO.setAttachmentManifest(attachments.stream()
+                .map(this::toAttachmentManifestItem)
+                .toList());
+    }
+
+    private MesProBatchRecordExecutionArchiveRespVO.AttachmentManifestItem toAttachmentManifestItem(
+            MesProBatchRecordExecutionAttachmentDO attachment) {
+        MesProBatchRecordExecutionArchiveRespVO.AttachmentManifestItem item =
+                new MesProBatchRecordExecutionArchiveRespVO.AttachmentManifestItem();
+        item.setId(attachment.getId());
+        item.setFieldKey(attachment.getFieldKey());
+        item.setAttachmentType(attachment.getAttachmentType());
+        item.setAttachmentGroupKey(attachment.getAttachmentGroupKey());
+        item.setFileName(attachment.getFileName());
+        item.setContentType(attachment.getContentType());
+        item.setFileSize(attachment.getFileSize());
+        item.setSha256(attachment.getSha256());
+        item.setAttachmentHash(attachment.getAttachmentHash());
+        return item;
     }
 
     private StorageRetentionMetadata requireDownloadStorageRetentionEvidence(
@@ -791,6 +873,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                               Long fieldAuditRevision,
                               String fieldAuditHeadHash,
                               String signatureHash,
+                              List<MesProBatchRecordExecutionAttachmentDO> attachments,
+                              String attachmentManifestHeadHash,
                               Long approvalSnapshotId,
                               String approvalSnapshotHash) {
     }

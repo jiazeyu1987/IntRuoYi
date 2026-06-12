@@ -22,6 +22,8 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
 
     private List<EdhrBatchExecutionArchiveRespVO> archiveVersions;
 
+    private List<DossierItem> dossierItems;
+
     private List<ExecutionReview> executionReviews;
 
     @Data
@@ -56,6 +58,14 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private String batchRecordReportId;
 
         private String batchRecordReportName;
+
+        private Integer batchRecordSort;
+
+        private String executionMode;
+
+        private Boolean available;
+
+        private String gateMessage;
 
         private Long executionId;
 
@@ -97,6 +107,39 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private String aggregateHash;
 
         private LocalDateTime signedAt;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class DossierItem {
+
+        private Long id;
+
+        private String itemType;
+
+        private String itemKey;
+
+        private String itemName;
+
+        private Boolean requiredFlag;
+
+        private String itemStatus;
+
+        private String sourceDocType;
+
+        private Long sourceDocId;
+
+        private String sourceDocCode;
+
+        private String sourceDocStatus;
+
+        private String sourceDocResult;
+
+        private String sourceDocHash;
+
+        private LocalDateTime completedAt;
+
+        private LocalDateTime verifiedAt;
     }
 
     @Data
@@ -161,6 +204,71 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private ApprovalSummary approvalSummary;
 
         private DomainTraceSummary domainTraceSummary;
+
+        private Integer attachmentCount;
+
+        private List<AttachmentSummary> attachmentSummaries;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class AttachmentSummary {
+
+        private Long id;
+
+        private Long executionId;
+
+        private Long batchTaskId;
+
+        private Long workTaskId;
+
+        private Integer rowIndex;
+
+        private Integer columnIndex;
+
+        private String fieldKey;
+
+        private String fieldPath;
+
+        private String fieldLabel;
+
+        private String attachmentType;
+
+        private String attachmentGroupKey;
+
+        private String attachmentAction;
+
+        private Integer versionNo;
+
+        private Long fileId;
+
+        private String fileUrl;
+
+        private Long storageConfigId;
+
+        private String storagePath;
+
+        private String fileName;
+
+        private String contentType;
+
+        private Long fileSize;
+
+        private String sha256;
+
+        private String storageRetentionHash;
+
+        private Long auditBatchId;
+
+        private Long signatureId;
+
+        private String attachmentHash;
+
+        private Long operatorId;
+
+        private String operatorName;
+
+        private LocalDateTime operatedAt;
     }
 
     @Data

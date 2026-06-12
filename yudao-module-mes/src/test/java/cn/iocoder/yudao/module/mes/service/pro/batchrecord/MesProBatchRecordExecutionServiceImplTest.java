@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionTrackingPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionTrackingRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordTemplateDO;
@@ -48,6 +49,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.batch.MesWmBatchDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordTemplateMapper;
@@ -143,6 +145,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordApprovalSnapshotMapper approvalSnapshotMapper;
     @Resource
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
+    @Resource
+    private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
     @Resource
     private MesWmBatchMapper batchMapper;
 
@@ -910,7 +914,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH, revision.getFieldAuditHeadHash());
         assertNull(revision.getFieldAuditLastBatchId());
         assertEquals(existingContextKey(revision.getWorkOrderId(), revision.getTaskId(), revision.getRouteProcessId(),
-                revision.getWorkstationId(), revision.getBatchCode()), revision.getActiveContextKey());
+                revision.getWorkstationId(), revision.getBatchRecordReportId(), revision.getBatchCode()), revision.getActiveContextKey());
         verify(workTaskService).requireReworkAssigneeUserId(901L, execution.getId());
         verify(workTaskService).completeReviewAndCreateRework(901L, execution.getId(), revision.getId(), "批记录填写不完整");
     }
@@ -1507,6 +1511,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         requireGetter(openReqClass, "getRouteProcessId");
         requireGetter(openReqClass, "getTaskId");
         requireGetter(openReqClass, "getWorkstationId");
+        requireGetter(openReqClass, "getBatchRecordReportId");
         requireGetter(openReqClass, "getBatchCode");
         requireMethod(MesProBatchRecordExecutionService.class, "openOrCreateByContext", openReqClass);
 
@@ -1537,6 +1542,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
         requireGetter(reqClass, "getWorkOrderId");
         requireGetter(reqClass, "getRouteProcessId");
+        requireGetter(reqClass, "getBatchRecordReportId");
         requireGetter(respClass, "getRouteProcessId");
         requireGetter(respClass, "getTaskId");
         requireGetter(respClass, "getWorkstationId");
@@ -1603,6 +1609,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         Object reqVO = reqClass.getDeclaredConstructor().newInstance();
         setValue(reqVO, "setWorkOrderId", Long.class, workOrder.getId());
         setValue(reqVO, "setRouteProcessId", Long.class, routeProcess.getId());
+        setValue(reqVO, "setBatchRecordReportId", String.class, "report-2002");
         setValue(reqVO, "setBatchCode", String.class, "BATCH-CTX-FAIL");
 
         InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
@@ -1633,6 +1640,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         Object reqVO = reqClass.getDeclaredConstructor().newInstance();
         setValue(reqVO, "setWorkOrderId", Long.class, workOrder.getId());
         setValue(reqVO, "setRouteProcessId", Long.class, routeProcess.getId());
+        setValue(reqVO, "setBatchRecordReportId", String.class, "report-unreviewed-cell-rule");
         setValue(reqVO, "setBatchCode", String.class, "BATCH-RULE-MISSING");
 
         InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
@@ -1668,6 +1676,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         Object openReqVO = openReqClass.getDeclaredConstructor().newInstance();
         setValue(openReqVO, "setWorkOrderId", Long.class, workOrder.getId());
         setValue(openReqVO, "setRouteProcessId", Long.class, routeProcess.getId());
+        setValue(openReqVO, "setBatchRecordReportId", String.class, "report-snapshot");
         setValue(openReqVO, "setBatchCode", String.class, "BATCH-SNAPSHOT-01");
 
         Object openResp = openMethod.invoke(executionService, openReqVO);
@@ -1720,6 +1729,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         Object reqVO = reqClass.getDeclaredConstructor().newInstance();
         setValue(reqVO, "setWorkOrderId", Long.class, workOrder.getId());
         setValue(reqVO, "setRouteProcessId", Long.class, routeProcess.getId());
+        setValue(reqVO, "setBatchRecordReportId", String.class, "report-reviewed-cell-rule");
         setValue(reqVO, "setBatchCode", String.class, "BATCH-RULE-FROZEN");
 
         Object openResp = openMethod.invoke(executionService, reqVO);
@@ -1760,6 +1770,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         Object openReqVO = openReqClass.getDeclaredConstructor().newInstance();
         setValue(openReqVO, "setWorkOrderId", Long.class, workOrder.getId());
         setValue(openReqVO, "setRouteProcessId", Long.class, routeProcess.getId());
+        setValue(openReqVO, "setBatchRecordReportId", String.class, "report-with-len");
         setValue(openReqVO, "setBatchCode", String.class, "BATCH-LEN-01");
 
         Object openResp = openMethod.invoke(executionService, openReqVO);
@@ -1803,6 +1814,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         setValue(entryReqVO, "setRouteProcessId", Long.class, routeProcess.getId());
         setValue(entryReqVO, "setTaskId", Long.class, 3003L);
         setValue(entryReqVO, "setWorkstationId", Long.class, workstation.getId());
+        setValue(entryReqVO, "setBatchRecordReportId", String.class, "report-2002");
         setValue(entryReqVO, "setBatchCode", String.class, "BATCH-CTX-01");
 
         Object entryResp = entryMethod.invoke(executionService, entryReqVO);
@@ -1821,7 +1833,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("BATCH-CTX-01", invokeGetter(entryResp, "getBatchCode"));
         assertEquals(Boolean.TRUE, invokeGetter(entryResp, "getCanOpen"));
         assertEquals(Boolean.TRUE, invokeGetter(entryResp, "getBindingResolved"));
-        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "BATCH-CTX-01"),
+        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "report-2002", "BATCH-CTX-01"),
                 invokeGetter(entryResp, "getActiveContextKey"));
 
         MesProBatchRecordExecutionDO existing = MesProBatchRecordExecutionDO.builder()
@@ -1850,13 +1862,14 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         setValue(openReqVO, "setRouteProcessId", Long.class, routeProcess.getId());
         setValue(openReqVO, "setTaskId", Long.class, 3003L);
         setValue(openReqVO, "setWorkstationId", Long.class, workstation.getId());
+        setValue(openReqVO, "setBatchRecordReportId", String.class, "report-2002");
         setValue(openReqVO, "setBatchCode", String.class, "BATCH-CTX-01");
 
         Object openResp = openMethod.invoke(executionService, openReqVO);
         assertEquals(existing.getId(), invokeGetter(openResp, "getId"));
         assertEquals(existing.getExecutionCode(), invokeGetter(openResp, "getExecutionCode"));
         assertEquals(Boolean.FALSE, invokeGetter(openResp, "getCreated"));
-        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "BATCH-CTX-01"),
+        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "report-2002", "BATCH-CTX-01"),
                 invokeGetter(openResp, "getActiveContextKey"));
         assertEquals(1L, executionMapper.selectCount());
     }
@@ -1918,14 +1931,14 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("执行报表", detail.getBatchRecordReportName());
         assertEquals(Boolean.TRUE, detail.getBindingResolved());
         assertEquals(Boolean.TRUE, detail.getCanOpen());
-        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "BATCH-DETAIL-01"),
+        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "report-detail", "BATCH-DETAIL-01"),
                 detail.getActiveContextKey());
 
         MesProBatchRecordExecutionPageReqVO pageReqVO = new MesProBatchRecordExecutionPageReqVO();
         pageReqVO.setPageNo(1);
         pageReqVO.setPageSize(10);
         pageReqVO.setActiveContextKey(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(),
-                workstation.getId(), "BATCH-DETAIL-01"));
+                workstation.getId(), "report-detail", "BATCH-DETAIL-01"));
         PageResult<MesProBatchRecordExecutionRespVO> page = executionService.getBatchRecordExecutionPage(pageReqVO);
         assertEquals(1L, page.getTotal());
         assertEquals(execution.getId(), page.getList().get(0).getId());
@@ -1959,6 +1972,60 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("kg", cellValue.getUnit());
     }
 
+    @Test
+    void getBatchRecordExecution_includesAttachmentSummaries() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-DETAIL-ATT-001", "BATCH-DETAIL-ATT");
+        attachmentMapper.insert(MesProBatchRecordExecutionAttachmentDO.builder()
+                .executionId(execution.getId())
+                .batchExecutionId(601L)
+                .batchTaskId(execution.getTaskId())
+                .workTaskId(701L)
+                .rowIndex(1)
+                .columnIndex(2)
+                .fieldKey("visualEvidence")
+                .fieldPath("sheet[0].rows[1].cells[2].visualEvidence")
+                .fieldLabel("现场图片")
+                .attachmentType("IMAGE")
+                .attachmentGroupKey("R1C2-IMG-1")
+                .attachmentAction("ADD")
+                .versionNo(1)
+                .fileId(901L)
+                .fileUrl("http://127.0.0.1:9000/yudao/edhr/501/evidence.png")
+                .storageConfigId(28L)
+                .storagePath("edhr/501/evidence.png")
+                .fileName("evidence.png")
+                .contentType("image/png")
+                .fileSize(2048L)
+                .sha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                .storageRetentionJson("{\"fileId\":901,\"retention\":\"batch-record\"}")
+                .storageRetentionHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .auditBatchId(7001L)
+                .signatureId(8001L)
+                .previousAttachmentHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
+                .attachmentHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .operatorId(99L)
+                .operatorName("QA")
+                .operatedAt(LocalDateTime.of(2026, 6, 12, 10, 30))
+                .reasonCategory("CORRECTION")
+                .reasonText("现场上传")
+                .build());
+
+        MesProBatchRecordExecutionRespVO detail = executionService.getBatchRecordExecution(execution.getId());
+
+        assertEquals(1, detail.getAttachmentSummaries().size());
+        MesProBatchRecordExecutionRespVO.AttachmentSummary attachment = detail.getAttachmentSummaries().get(0);
+        assertEquals("ADD", attachment.getAttachmentAction());
+        assertEquals("visualEvidence", attachment.getFieldKey());
+        assertEquals("现场图片", attachment.getFieldLabel());
+        assertEquals("evidence.png", attachment.getFileName());
+        assertEquals("image/png", attachment.getContentType());
+        assertEquals(2048L, attachment.getFileSize());
+        assertEquals("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                attachment.getSha256());
+        assertEquals(7001L, attachment.getAuditBatchId());
+        assertEquals(8001L, attachment.getSignatureId());
+    }
+
     private MesProBatchRecordExecutionDO insertExecution(int status, String executionCode, String batchCode) {
         ensureDefaultApprovalContext();
         MesProWorkOrderDO workOrder = insertWorkOrder();
@@ -1988,7 +2055,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .fieldAuditRevision(0L)
                 .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
                 .remark(null)
-                .activeContextKey(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), 4004L, batchCode))
+                .activeContextKey(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), 4004L,
+                        "report-" + executionCode, batchCode))
                 .build();
         executionMapper.insert(execution);
         return execution;
@@ -2378,6 +2446,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         setValue(openReqVO, "setRouteProcessId", Long.class, routeProcess.getId());
         setValue(openReqVO, "setTaskId", Long.class, 3003L);
         setValue(openReqVO, "setWorkstationId", Long.class, 4004L);
+        setValue(openReqVO, "setBatchRecordReportId", String.class, "report-active-" + status);
         setValue(openReqVO, "setBatchCode", String.class, "BATCH-ACTIVE-" + status);
 
         Object openResp = openMethod.invoke(executionService, openReqVO);
@@ -2427,6 +2496,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         setValue(openReqVO, "setRouteProcessId", Long.class, routeProcess.getId());
         setValue(openReqVO, "setTaskId", Long.class, 3003L);
         setValue(openReqVO, "setWorkstationId", Long.class, 4004L);
+        setValue(openReqVO, "setBatchRecordReportId", String.class, "report-inactive-rejected");
         setValue(openReqVO, "setBatchCode", String.class, "BATCH-ACTIVE-2");
 
         Object openResp = openMethod.invoke(executionService, openReqVO);
@@ -2435,10 +2505,11 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(2L, executionMapper.selectCount());
     }
 
-    private String existingContextKey(Long workOrderId, Long taskId, Long routeProcessId, Long workstationId, String batchCode) {
+    private String existingContextKey(Long workOrderId, Long taskId, Long routeProcessId, Long workstationId,
+                                      String batchRecordReportId, String batchCode) {
         Long tenantId = TenantContextHolder.getTenantId();
         return (tenantId == null ? "0" : tenantId) + ":" + workOrderId + ":" + taskId + ":" + routeProcessId
-                + ":" + workstationId + ":" + batchCode;
+                + ":" + workstationId + ":" + batchRecordReportId + ":" + batchCode;
     }
 
     private String sampleEditableReportJson() {

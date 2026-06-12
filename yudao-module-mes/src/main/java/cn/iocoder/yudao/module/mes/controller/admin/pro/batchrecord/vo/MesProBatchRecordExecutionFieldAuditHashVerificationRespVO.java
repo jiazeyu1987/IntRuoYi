@@ -18,4 +18,9 @@ public class MesProBatchRecordExecutionFieldAuditHashVerificationRespVO {
     private Long brokenItemId;
     private String failedReason;
     private LocalDateTime checkedAt;
+    private String attachmentChainStatus;
+    private Integer checkedAttachmentCount;
+    private String attachmentChainHeadHash;
+    private Integer attachmentChainIssueCount;
+    private String attachmentChainFailedReason;
 }

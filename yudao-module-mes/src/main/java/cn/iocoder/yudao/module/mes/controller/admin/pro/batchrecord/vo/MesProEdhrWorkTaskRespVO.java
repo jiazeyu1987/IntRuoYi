@@ -55,6 +55,10 @@ public class MesProEdhrWorkTaskRespVO {
 
     private LocalDateTime dueTime;
 
+    private LocalDateTime overdueAt;
+
+    private String overdueReason;
+
     private LocalDateTime completedAt;
 
     private String actionUrl;

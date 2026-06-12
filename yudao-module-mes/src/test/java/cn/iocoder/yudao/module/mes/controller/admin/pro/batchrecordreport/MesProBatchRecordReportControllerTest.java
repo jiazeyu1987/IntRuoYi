@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,6 +57,7 @@ class MesProBatchRecordReportControllerTest {
                 .createdCount(1)
                 .updatedCount(0)
                 .reports(List.of(MesProBatchRecordReportView.builder()
+                        .batchRecordName("测试批记录")
                         .sourceTableIndex(1)
                         .reportId("report-1")
                         .reportCode("CODE-1")
@@ -65,8 +67,11 @@ class MesProBatchRecordReportControllerTest {
                 .build();
         when(reportService.importPilotDoc(any())).thenReturn(importResult);
         when(reportService.importImage(any())).thenReturn(importResult);
+        when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq(true))).thenReturn(importResult);
+        when(reportService.existsBatchRecordName("B", "测试批记录")).thenReturn(true);
         when(reportService.getGeneratedReportPage(any()))
                 .thenReturn(new PageResult<>(List.of(MesProBatchRecordReportView.builder()
+                        .batchRecordName("测试批记录")
                         .sourceTableIndex(1)
                         .reportId("report-1")
                         .reportCode("CODE-1")
@@ -75,11 +80,17 @@ class MesProBatchRecordReportControllerTest {
                         .build()), 1L));
         when(reportService.getDesignerPath("report-1")).thenReturn("/jmreport/view/report-1?tenantId=1");
         when(reportService.getEditPath("report-1")).thenReturn("/jmreport/index/report-1?tenantId=1");
-        when(reportService.deleteAllGeneratedReports())
-                .thenReturn(new BatchRecordReportDeleteAllRespVO().setDeletedReportCount(3).setDeletedMetadataCount(2));
+        when(reportService.deleteAllGeneratedReports("PROD"))
+                .thenReturn(new BatchRecordReportDeleteAllRespVO()
+                        .setDeletedReportCount(3)
+                        .setDeletedMetadataCount(2)
+                        .setSkippedBoundReportCount(1));
 
         CommonResult<BatchRecordReportImportRespVO> docResult = controller.importPilotDoc(docFile);
         CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
+        CommonResult<BatchRecordReportImportRespVO> uploadedRouteResult =
+                controller.recognizeUploadedRoute(docFile, "B", "测试批记录", true);
+        CommonResult<Boolean> existsResult = controller.existsBatchRecordName("B", "测试批记录");
         CommonResult<PageResult<BatchRecordReportRespVO>> pageResult =
                 controller.getGeneratedReportPage(new BatchRecordReportPageReqVO());
         CommonResult<cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO>
@@ -91,27 +102,34 @@ class MesProBatchRecordReportControllerTest {
             setReportName("新名称");
         }});
         CommonResult<Boolean> deleteResult = controller.deleteGeneratedReport("report-1");
-        CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllResult = controller.deleteAllGeneratedReports();
+        CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllResult = controller.deleteAllGeneratedReports("PROD");
 
         assertTrue(docResult.isSuccess());
         assertTrue(imageResult.isSuccess());
+        assertTrue(uploadedRouteResult.isSuccess());
         assertEquals(1, docResult.getData().getCreatedCount());
         assertEquals(1, imageResult.getData().getCreatedCount());
+        assertEquals(1, uploadedRouteResult.getData().getCreatedCount());
+        assertTrue(existsResult.getData());
         assertEquals(1L, pageResult.getData().getTotal());
+        assertEquals("测试批记录", pageResult.getData().getList().get(0).getBatchRecordName());
         assertEquals("/jmreport/view/report-1?tenantId=1", designerPathResult.getData().getPath());
         assertEquals("/jmreport/index/report-1?tenantId=1", editPathResult.getData().getPath());
         assertTrue(renameResult.getData());
         assertTrue(deleteResult.getData());
         assertEquals(3, deleteAllResult.getData().getDeletedReportCount());
         assertEquals(2, deleteAllResult.getData().getDeletedMetadataCount());
+        assertEquals(1, deleteAllResult.getData().getSkippedBoundReportCount());
         verify(reportService).importPilotDoc(docFile);
         verify(reportService).importImage(docFile);
+        verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", true);
+        verify(reportService).existsBatchRecordName("B", "测试批记录");
         verify(reportService).getGeneratedReportPage(any());
         verify(reportService).getDesignerPath("report-1");
         verify(reportService).getEditPath("report-1");
         verify(reportService).renameGeneratedReport("report-1", "新名称");
         verify(reportService).deleteGeneratedReport("report-1");
-        verify(reportService).deleteAllGeneratedReports();
+        verify(reportService).deleteAllGeneratedReports("PROD");
     }
 
     @Test
@@ -142,8 +160,10 @@ class MesProBatchRecordReportControllerTest {
                 BatchRecordReportRenameReqVO.class);
         assertArrayEquals(new String[]{"/rename"}, renameMethod.getAnnotation(PutMapping.class).value());
 
-        Method deleteAllMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteAllGeneratedReports");
+        Method deleteAllMethod = MesProBatchRecordReportController.class.getDeclaredMethod("deleteAllGeneratedReports",
+                String.class);
         assertArrayEquals(new String[]{"/delete-all"}, deleteAllMethod.getAnnotation(DeleteMapping.class).value());
+        assertEquals("confirm", deleteAllMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
     }
 
     @Test
@@ -156,6 +176,23 @@ class MesProBatchRecordReportControllerTest {
         Method pageMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getGeneratedReportPage",
                 BatchRecordReportPageReqVO.class);
         assertSame(BatchRecordReportPageReqVO.class, pageMethod.getParameters()[0].getType());
+    }
+
+    @Test
+    void contractMappings_exposeUploadedRouteRecognitionEndpoint() throws Exception {
+        Method recognizeMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "recognizeUploadedRoute", MultipartFile.class, String.class, String.class, Boolean.class);
+        assertArrayEquals(new String[]{"/recognize-uploaded"}, recognizeMethod.getAnnotation(PostMapping.class).value());
+        assertEquals("file", recognizeMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("routeKey", recognizeMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals("batchRecordName", recognizeMethod.getParameters()[2].getAnnotation(RequestParam.class).value());
+        assertEquals("upgrade", recognizeMethod.getParameters()[3].getAnnotation(RequestParam.class).value());
+
+        Method existsMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "existsBatchRecordName", String.class, String.class);
+        assertArrayEquals(new String[]{"/exists"}, existsMethod.getAnnotation(GetMapping.class).value());
+        assertEquals("routeKey", existsMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("batchRecordName", existsMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
     }
 
     @Test

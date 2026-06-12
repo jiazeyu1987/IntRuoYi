@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import com.alibaba.fastjson.JSONObject;
 import lombok.Builder;
@@ -22,6 +23,8 @@ public class MesProBatchRecordExecutionArchiveRenderContext {
     private Long fieldAuditRevision;
     private String fieldAuditHeadHash;
     private String signatureHash;
+    private List<MesProBatchRecordExecutionAttachmentDO> attachments;
+    private String attachmentManifestHeadHash;
     private Long approvalSnapshotId;
     private String approvalSnapshotHash;
     private Long generatedBy;

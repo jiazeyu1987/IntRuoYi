@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskStatsRespVO;
@@ -12,7 +14,10 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -44,5 +49,19 @@ public class MesProEdhrWorkTaskController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task:query')")
     public CommonResult<MesProEdhrWorkTaskStatsRespVO> getStats() {
         return success(workTaskService.getStats());
+    }
+
+    @GetMapping("/route-archive-rule")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task-rule:query')")
+    public CommonResult<MesProEdhrWorkTaskAssignmentRuleRespVO> getArchiveRuleByRoute(
+            @RequestParam("routeId") Long routeId) {
+        return success(workTaskService.getArchiveRuleByRoute(routeId));
+    }
+
+    @PostMapping("/route-archive-rule")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task-rule:update')")
+    public CommonResult<MesProEdhrWorkTaskAssignmentRuleRespVO> saveArchiveRule(
+            @Valid @RequestBody MesProEdhrWorkTaskArchiveRuleReqVO reqVO) {
+        return success(workTaskService.saveArchiveRule(reqVO));
     }
 }

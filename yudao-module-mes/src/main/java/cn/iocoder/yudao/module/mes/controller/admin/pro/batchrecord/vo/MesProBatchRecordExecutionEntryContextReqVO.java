@@ -21,5 +21,8 @@ public class MesProBatchRecordExecutionEntryContextReqVO {
 
     private Long workstationId;
 
+    @NotNull(message = "batchRecordReportId 不能为空")
+    private String batchRecordReportId;
+
     private String batchCode;
 }

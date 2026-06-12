@@ -7,10 +7,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceVerifyReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordDomainTraceItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -35,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -52,9 +56,24 @@ class MesProBatchRecordDomainTraceServiceTest {
     private MesProBatchRecordDomainTraceSnapshotMapper snapshotMapper;
     @Mock
     private MesProBatchRecordDomainTraceItemMapper itemMapper;
+    @Mock
+    private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
+    @Mock
+    private MesProBatchRecordExecutionAttachmentService attachmentService;
 
     @InjectMocks
     private MesProBatchRecordDomainTraceServiceImpl domainTraceService;
+
+    @BeforeEach
+    void setUp() {
+        lenient().when(attachmentService.verifyAttachmentChain(anyLong()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(0)
+                        .headHash(null)
+                        .build());
+        lenient().when(attachmentMapper.selectListByExecutionId(anyLong())).thenReturn(List.of());
+    }
 
     @Test
     void getTracePage_existingSnapshotReturnsItemCountFromPersistedItemsAndBlockerCountFromSnapshot() {
@@ -191,6 +210,75 @@ class MesProBatchRecordDomainTraceServiceTest {
         assertEquals(1, detail.getBlockers().size());
         assertEquals("MATERIAL_LOT", detail.getBlockers().get(0).getItemType());
         assertEquals("EDHR_DOMAIN_TRACE_MATERIAL_LOT_REQUIRED", detail.getBlockers().get(0).getBlockerCode());
+    }
+
+    @Test
+    void getTraceDetail_includesAttachmentSummariesAndChainStatus() {
+        LocalDateTime verifiedAt = LocalDateTime.of(2026, 6, 12, 17, 30);
+        when(executionMapper.selectById(1L)).thenReturn(baseExecution()
+                .setDomainTraceSnapshotId(11L)
+                .setDomainTraceHash("hash-11")
+                .setDomainTraceStatus("VERIFIED")
+                .setDomainTraceVerifiedAt(verifiedAt));
+        when(snapshotMapper.selectLatestByExecutionId(1L)).thenReturn(MesProBatchRecordDomainTraceSnapshotDO.builder()
+                .id(11L)
+                .executionId(1L)
+                .snapshotVersion("EDHR_DOMAIN_TRACE_V1")
+                .snapshotHash("hash-11")
+                .completenessStatus("VERIFIED")
+                .blockerCount(0)
+                .verifiedAt(verifiedAt)
+                .build());
+        when(itemMapper.selectListBySnapshotId(11L)).thenReturn(List.of());
+        when(attachmentService.verifyAttachmentChain(1L))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(1)
+                        .headHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                        .build());
+        when(attachmentMapper.selectListByExecutionId(1L)).thenReturn(List.of(MesProBatchRecordExecutionAttachmentDO.builder()
+                .id(1001L)
+                .executionId(1L)
+                .workTaskId(31L)
+                .rowIndex(1)
+                .columnIndex(2)
+                .fieldKey("visualEvidence")
+                .fieldPath("sheet.main.rows[1].cells[2]")
+                .fieldLabel("现场图片")
+                .attachmentType("IMAGE")
+                .attachmentGroupKey("R1C2-IMG-1")
+                .attachmentAction("ADD")
+                .versionNo(1)
+                .fileId(6001L)
+                .fileName("evidence.png")
+                .contentType("image/png")
+                .fileSize(2048L)
+                .sha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .attachmentHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .operatorId(101L)
+                .operatorName("QA")
+                .operatedAt(verifiedAt.minusMinutes(10))
+                .build()));
+
+        MesProBatchRecordDomainTraceDetailRespVO detail = domainTraceService.getTraceDetail(1L);
+
+        assertEquals(1, detail.getAttachmentCount());
+        assertEquals("VALID", detail.getAttachmentChainStatus());
+        assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                detail.getAttachmentChainHeadHash());
+        assertEquals(1, detail.getAttachmentSummaries().size());
+        MesProBatchRecordDomainTraceDetailRespVO.AttachmentSummary attachment =
+                detail.getAttachmentSummaries().get(0);
+        assertEquals(1001L, attachment.getId());
+        assertEquals("visualEvidence", attachment.getFieldKey());
+        assertEquals("现场图片", attachment.getFieldLabel());
+        assertEquals("IMAGE", attachment.getAttachmentType());
+        assertEquals("R1C2-IMG-1", attachment.getAttachmentGroupKey());
+        assertEquals("ADD", attachment.getAttachmentAction());
+        assertEquals("evidence.png", attachment.getFileName());
+        assertEquals("image/png", attachment.getContentType());
+        assertEquals(2048L, attachment.getFileSize());
+        assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", attachment.getSha256());
     }
 
     @Test

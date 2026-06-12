@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `sample_key` varchar(64) NOT NULL COMMENT '样本标识',
+  `batch_record_name` varchar(100) NOT NULL DEFAULT '棘突球囊' COMMENT '批记录名称',
   `route_key` varchar(32) NOT NULL DEFAULT 'LEGACY' COMMENT '识别路线',
   `source_file_name` varchar(255) NOT NULL COMMENT '来源文件名',
   `source_file_sha256` char(64) NOT NULL COMMENT '来源文件 SHA-256',

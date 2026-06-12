@@ -103,6 +103,7 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
         putRequired(root, "reasonCategory", command.getReasonCategory());
         putRequired(root, "reasonText", StrUtil.trim(command.getReasonText()));
         root.set("changes", CANONICAL_MAPPER.valueToTree(command.getChanges()));
+        root.set("attachmentChanges", CANONICAL_MAPPER.valueToTree(command.getAttachmentChanges()));
         ObjectNode signature = JsonNodeFactory.instance.objectNode();
         signature.put("passwordPresent", command.getSignature() != null && StrUtil.isNotBlank(command.getSignature().getPassword()));
         root.set("signature", signature);
@@ -118,6 +119,7 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
         root.put("baseFieldAuditRevision", requireNonNull(command.getBaseFieldAuditRevision(), "baseFieldAuditRevision"));
         putRequired(root, "baseFieldAuditHeadHash", command.getBaseFieldAuditHeadHash());
         root.set("changes", CANONICAL_MAPPER.valueToTree(command.getChanges()));
+        root.set("attachmentChanges", CANONICAL_MAPPER.valueToTree(command.getAttachmentChanges()));
         putRequired(root, "reasonCategory", command.getReasonCategory());
         putRequired(root, "reasonText", StrUtil.trim(command.getReasonText()));
         if (actorId != null) {

@@ -16,4 +16,10 @@ public interface MesProEdhrWorkTaskErrorCodeConstants {
             new ErrorCode(1_040_751_404, "eDHR 填写任务缺少审核人配置");
     ErrorCode PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID =
             new ErrorCode(1_040_751_405, "eDHR 审核任务签字格上下文无效：{}");
+    ErrorCode PRO_EDHR_WORK_TASK_DUE_RULE_MISSING =
+            new ErrorCode(1_040_751_406, "eDHR 工作任务缺少处理时限规则");
+    ErrorCode PRO_EDHR_WORK_TASK_OVERDUE_JOB_PARAM_INVALID =
+            new ErrorCode(1_040_751_407, "eDHR 逾期处理任务参数无效：{}");
+    ErrorCode PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID =
+            new ErrorCode(1_040_751_408, "eDHR 工作任务责任人不存在或已禁用");
 }

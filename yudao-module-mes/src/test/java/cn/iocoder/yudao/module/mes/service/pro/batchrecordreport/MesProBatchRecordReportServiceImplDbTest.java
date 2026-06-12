@@ -32,20 +32,26 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BATCH_NAME_EMPTY;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BATCH_NAME_TOO_LONG;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_DELETE_CONFIRM_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import(MesProBatchRecordReportServiceImpl.class)
@@ -316,6 +322,143 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_usesUploadedWordBytesAndRouteScopedMetadata() {
+        List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 15)
+                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Uploaded Route B Table " + index))
+                .toList();
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger counter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            int index = counter.incrementAndGet();
+            return TestBatchRecordFixtures.generatedReport(
+                    "uploaded-route-b-report-" + index,
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "user-selected.doc", "application/msword",
+                "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false);
+
+        ArgumentCaptor<byte[]> bytesCaptor = ArgumentCaptor.forClass(byte[].class);
+        ArgumentCaptor<String> fileNameCaptor = ArgumentCaptor.forClass(String.class);
+        verify(routeRecognizer).recognize(any(), bytesCaptor.capture(), fileNameCaptor.capture());
+        assertEquals("uploaded-word-bytes", new String(bytesCaptor.getValue(), StandardCharsets.UTF_8));
+        assertEquals("user-selected.doc", fileNameCaptor.getValue());
+        assertEquals(15, result.importedCount());
+        assertEquals(15L, reportMapper.selectCount());
+        MesProBatchRecordReportDO saved = reportMapper.selectList().get(0);
+        assertEquals("user-selected.doc", saved.getSourceFileName());
+        assertEquals("测试批记录", saved.getBatchRecordName());
+        assertEquals(MesProBatchRecordRecognitionRouteKeys.B, saved.getRouteKey());
+        assertTrue(saved.getReportCode().matches("EBR_(TN\\d+_)?B_DOC_.*"));
+        assertTrue(saved.getSampleKey().startsWith("BATCH_"));
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenSameNameAndRouteExistsWithoutUpgrade_failsFastBeforeGatewaySave() {
+        MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                31L, "BATCH_OLD", 1, "existing-report-1", "EBR_B_T01", "既有表1", "old.doc");
+        existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+        existing.setBatchRecordName("测试批记录");
+        reportMapper.insert(existing);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "user-selected.doc", "application/msword",
+                "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        assertServiceException(() -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false),
+                PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS, "测试批记录");
+
+        assertEquals(1L, reportMapper.selectCount());
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenSameNameAndRouteExistsWithUpgrade_reusesExistingReports() {
+        List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 15)
+                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Upgrade Table " + index))
+                .toList();
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        for (int index = 1; index <= 15; index++) {
+            MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                    (long) index, "BATCH_OLD", index, "existing-report-" + index,
+                    "EBR_B_T" + String.format("%02d", index), "既有表" + index, "old.doc");
+            existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+            existing.setBatchRecordName("测试批记录");
+            reportMapper.insert(existing);
+        }
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    saveReq.existingReportId(), saveReq.reportCode(), saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "new.doc", "application/msword",
+                "new-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", true);
+
+        assertEquals(15, result.updatedCount());
+        assertEquals(0, result.createdCount());
+        assertEquals(15L, reportMapper.selectCount());
+        MesProBatchRecordReportDO first = reportMapper.selectByReportId("existing-report-1");
+        assertEquals("测试批记录", first.getBatchRecordName());
+        assertEquals("new.doc", first.getSourceFileName());
+        ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
+        verify(jimuReportGateway, times(15)).saveOrUpdateReport(saveCaptor.capture());
+        assertEquals("existing-report-1", saveCaptor.getAllValues().get(0).existingReportId());
+    }
+
+    @Test
+    void recognizeUploadedRoute_rejectsBlankOrTooLongBatchRecordNameWithoutWritingMetadata() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "user-selected.doc", "application/msword",
+                "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        assertServiceException(() -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, " ", false),
+                PRO_BATCH_RECORD_REPORT_BATCH_NAME_EMPTY);
+        assertServiceException(() -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "批".repeat(101), false),
+                PRO_BATCH_RECORD_REPORT_BATCH_NAME_TOO_LONG);
+        assertEquals(0L, reportMapper.selectCount());
+        verifyNoInteractions(jimuReportGateway);
+    }
+
+    @Test
+    void recognizeUploadedRoute_rejectsInvalidRouteWithoutWritingMetadata() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "user-selected.doc", "application/msword",
+                "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(file, "Z", "测试批记录", false));
+        assertEquals(PRO_BATCH_RECORD_REPORT_ROUTE_INVALID.getCode(), exception.getCode());
+        assertEquals("电子批记录识别路线无效：Z", exception.getMessage());
+        assertEquals(0L, reportMapper.selectCount());
+    }
+
+    @Test
+    void recognizeUploadedRoute_rejectsNonWordFileWithoutWritingMetadata() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "user-selected.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        assertServiceException(() -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false),
+                PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID);
+        assertEquals(0L, reportMapper.selectCount());
+    }
+
+    @Test
     void deleteGeneratedReport_removesMetadataAndDelegatesJimuReportDelete() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 1L, "sample-key", 1, "delete-report-1", "EBR_RE_PP_ID_01_T01", "表1", "pilot.doc");
@@ -354,7 +497,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void deleteAllGeneratedReports_deletesCategoryReportsAndMetadataTogether() {
+    void deleteAllGeneratedReports_requiresProdConfirmationBeforeGateway() {
+        assertServiceException(() -> reportService.deleteAllGeneratedReports(null),
+                PRO_BATCH_RECORD_REPORT_DELETE_CONFIRM_INVALID);
+        assertServiceException(() -> reportService.deleteAllGeneratedReports("DEV"),
+                PRO_BATCH_RECORD_REPORT_DELETE_CONFIRM_INVALID);
+
+        verifyNoInteractions(jimuReportGateway);
+    }
+
+    @Test
+    void deleteAllGeneratedReports_deletesUnboundCategoryReportsAndMetadataTogether() {
         MesProBatchRecordReportDO first = TestBatchRecordFixtures.metadataReport(
                 1L, "sample-a", 1, "delete-all-report-1", "EBR_A_T01", "表1", "pilot.doc");
         first.setReportCategoryId("category-ebrr");
@@ -364,22 +517,28 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         reportMapper.insert(first);
         reportMapper.insert(second);
         when(jimuReportGateway.findElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
-        when(jimuReportGateway.deleteReportsByCategoryId("category-ebrr")).thenReturn(4);
 
-        BatchRecordReportDeleteAllRespVO result = reportService.deleteAllGeneratedReports();
+        BatchRecordReportDeleteAllRespVO result = reportService.deleteAllGeneratedReports("PROD");
 
-        assertEquals(4, result.getDeletedReportCount());
-        assertEquals(0, result.getDeletedMetadataCount());
-        assertEquals(2L, reportMapper.selectCount());
-        verify(jimuReportGateway).deleteReportsByCategoryId("category-ebrr");
+        assertEquals(2, result.getDeletedReportCount());
+        assertEquals(2, result.getDeletedMetadataCount());
+        assertEquals(0, result.getSkippedBoundReportCount());
+        assertEquals(0L, reportMapper.selectCount());
+        verify(jimuReportGateway).deleteReport("delete-all-report-1");
+        verify(jimuReportGateway).deleteReport("delete-all-report-2");
+        verify(jimuReportGateway, never()).deleteReportsByCategoryId("category-ebrr");
     }
 
     @Test
-    void deleteAllGeneratedReports_whenCategoryContainsBoundReport_keepsMetadataForRebind() {
-        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+    void deleteAllGeneratedReports_whenCategoryContainsBoundReport_skipsBoundAndDeletesUnbound() {
+        MesProBatchRecordReportDO boundReport = TestBatchRecordFixtures.metadataReport(
                 21L, "sample-bind-all", 1, "bound-all-report-1", "EBR_A_T21", "目录绑定报表", "pilot.doc");
-        report.setReportCategoryId("category-ebrr");
-        reportMapper.insert(report);
+        boundReport.setReportCategoryId("category-ebrr");
+        MesProBatchRecordReportDO unboundReport = TestBatchRecordFixtures.metadataReport(
+                22L, "sample-bind-all", 2, "unbound-all-report-2", "EBR_A_T22", "目录未绑定报表", "pilot.doc");
+        unboundReport.setReportCategoryId("category-ebrr");
+        reportMapper.insert(boundReport);
+        reportMapper.insert(unboundReport);
         new org.springframework.jdbc.core.JdbcTemplate(dataSource).update("""
                 INSERT INTO mes_pro_route_process
                 (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
@@ -389,21 +548,24 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 910101L, 910110L, 910120L, 1, null, 3, 0, 0, "#00AEF3",
                 false, false, "bound-all", "bound-all-report-1", "tester", "tester", false, 1L);
         when(jimuReportGateway.findElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
-        when(jimuReportGateway.deleteReportsByCategoryId("category-ebrr")).thenReturn(1);
 
-        BatchRecordReportDeleteAllRespVO result = reportService.deleteAllGeneratedReports();
+        BatchRecordReportDeleteAllRespVO result = reportService.deleteAllGeneratedReports("PROD");
 
         assertEquals(1, result.getDeletedReportCount());
-        assertEquals(0, result.getDeletedMetadataCount());
+        assertEquals(1, result.getDeletedMetadataCount());
+        assertEquals(1, result.getSkippedBoundReportCount());
         assertEquals(1L, reportMapper.selectCount());
-        verify(jimuReportGateway).deleteReportsByCategoryId("category-ebrr");
+        assertEquals("bound-all-report-1", reportMapper.selectByReportId("bound-all-report-1").getReportId());
+        verify(jimuReportGateway).deleteReport("unbound-all-report-2");
+        verify(jimuReportGateway, never()).deleteReport("bound-all-report-1");
+        verify(jimuReportGateway, never()).deleteReportsByCategoryId("category-ebrr");
     }
 
     @Test
     void deleteAllGeneratedReports_whenCategoryMissing_failsFast() {
         when(jimuReportGateway.findElectronicBatchRecordCategoryId()).thenReturn(null);
 
-        assertServiceException(() -> reportService.deleteAllGeneratedReports(),
+        assertServiceException(() -> reportService.deleteAllGeneratedReports("PROD"),
                 PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS);
     }
 

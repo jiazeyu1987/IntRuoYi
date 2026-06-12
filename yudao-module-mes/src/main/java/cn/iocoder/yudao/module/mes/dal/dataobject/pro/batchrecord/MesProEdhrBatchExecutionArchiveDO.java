@@ -55,4 +55,12 @@ public class MesProEdhrBatchExecutionArchiveDO extends BaseDO {
     private Long sealedSignatureId;
 
     private String failureReason;
+
+    private Long supersededByArchiveId;
+
+    private Long invalidatedByChangeEventId;
+
+    private Boolean archiveValidFlag;
+
+    private String archiveValidStatus;
 }

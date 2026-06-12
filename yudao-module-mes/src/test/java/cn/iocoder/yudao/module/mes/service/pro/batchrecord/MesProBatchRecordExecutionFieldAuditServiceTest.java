@@ -4,14 +4,22 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionFieldAuditItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
@@ -42,7 +50,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@Import(MesProBatchRecordExecutionFieldAuditServiceImpl.class)
+@Import({MesProBatchRecordExecutionFieldAuditServiceImpl.class,
+        MesProBatchRecordExecutionAttachmentServiceImpl.class})
 class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
 
     private static final Long TENANT_ID = 122L;
@@ -58,9 +67,17 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionFieldAuditItemMapper itemMapper;
     @Resource
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
+    @Resource
+    private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
+    @Resource
+    private MesProBatchRecordExecutionAttachmentService attachmentService;
+    @Resource
+    private MesProEdhrWorkTaskMapper workTaskMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
+    @MockitoBean
+    private FileService fileService;
 
     @BeforeEach
     void setUpTenant() {
@@ -399,6 +416,233 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         verify(signatureService, never()).recordFieldChangeSignature(any());
     }
 
+    @Test
+    void saveChanges_bindsAttachmentChangesToSameAuditBatchAndSignature() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionForAttachment(beforeJson);
+        MesProEdhrWorkTaskDO workTask = insertAttachmentWorkTask(execution, 99L);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        mockFieldChangeSignature();
+
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-field-attachment-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        command.setAttachmentChanges(List.of(new MesProBatchRecordExecutionFieldAuditAttachmentChange()
+                .setWorkTaskId(workTask.getId())
+                .setRowIndex(1)
+                .setColumnIndex(2)
+                .setFieldKey("visualEvidence")
+                .setFieldPath("sheet[0].rows[1].cells[2].visualEvidence")
+                .setFieldLabel("现场图片")
+                .setAttachmentType("IMAGE")
+                .setAttachmentGroupKey("R1C2-IMG-1")
+                .setFileId(901L)
+                .setFileUrl("http://127.0.0.1:9000/yudao/edhr/501/evidence.png")
+                .setStorageConfigId(28L)
+                .setStoragePath("edhr/501/evidence.png")
+                .setFileName("evidence.png")
+                .setContentType("image/png")
+                .setFileSize(2048L)
+                .setSha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                .setStorageRetentionJson("{\"fileId\":901,\"retention\":\"batch-record\"}")));
+
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(command);
+
+        List<MesProBatchRecordExecutionAttachmentDO> attachments =
+                attachmentMapper.selectListByExecutionId(execution.getId());
+        assertEquals(1, attachments.size());
+        MesProBatchRecordExecutionAttachmentDO attachment = attachments.get(0);
+        assertEquals(result.getAuditBatchId(), attachment.getAuditBatchId());
+        assertEquals(result.getSignatureId(), attachment.getSignatureId());
+        assertEquals(1, attachment.getVersionNo());
+        assertEquals("ADD", attachment.getAttachmentAction());
+        assertEquals("IMAGE", attachment.getAttachmentType());
+        assertEquals("visualEvidence", attachment.getFieldKey());
+        assertEquals("QA", attachment.getOperatorName());
+        assertEquals("CORRECTION", attachment.getReasonCategory());
+        assertEquals("operator correction", attachment.getReasonText());
+    }
+
+    @Test
+    void saveChanges_bindsAttachmentOnlyChangeToAuditBatchAndSignature() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionForAttachment(beforeJson);
+        MesProEdhrWorkTaskDO workTask = insertAttachmentWorkTask(execution, 99L);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        mockFieldChangeSignature();
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-field-attachment-only-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        command.setChanges(List.of());
+        command.setAttachmentChanges(List.of(baseAttachmentChange(workTask)));
+
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(command);
+
+        assertNotNull(result.getAuditBatchId());
+        assertEquals(501L, result.getSignatureId());
+        assertEquals(0, result.getChangedFieldCount());
+        assertEquals(1, batchMapper.selectListByExecutionId(execution.getId()).size());
+        List<MesProBatchRecordExecutionAttachmentDO> attachments =
+                attachmentMapper.selectListByExecutionId(execution.getId());
+        assertEquals(1, attachments.size());
+        assertEquals(result.getAuditBatchId(), attachments.get(0).getAuditBatchId());
+        assertEquals(result.getSignatureId(), attachments.get(0).getSignatureId());
+        assertEquals("ADD", attachments.get(0).getAttachmentAction());
+    }
+
+    @Test
+    void saveChanges_signatureChallengeIncludesAttachmentMetadata() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionForAttachment(beforeJson);
+        MesProEdhrWorkTaskDO workTask = insertAttachmentWorkTask(execution, 99L);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand first =
+                saveCommand(execution, beforeHash, "idem-field-attachment-challenge-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        first.setAttachmentChanges(List.of(baseAttachmentChange(workTask)));
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand second =
+                saveCommand(execution, beforeHash, "idem-field-attachment-challenge-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        second.setAttachmentChanges(List.of(baseAttachmentChange(workTask)
+                .setFileId(902L)
+                .setStoragePath("edhr/501/evidence-replaced.png")
+                .setFileName("evidence-replaced.png")
+                .setSha256("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")));
+
+        String firstChallenge = MesProBatchRecordExecutionFieldAuditHasher.hashSignatureChallenge(first, 99L);
+        String secondChallenge = MesProBatchRecordExecutionFieldAuditHasher.hashSignatureChallenge(second, 99L);
+
+        assertNotEquals(firstChallenge, secondChallenge);
+    }
+
+    @Test
+    void saveChanges_rejectsAttachmentReplaceWhenExpectedPreviousHashMismatch() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionForAttachment(beforeJson);
+        MesProEdhrWorkTaskDO workTask = insertAttachmentWorkTask(execution, 99L);
+        attachmentService.bindAttachment(baseAttachmentCommand(execution, workTask));
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        mockFieldChangeSignature();
+
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-field-attachment-replace-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        command.setAttachmentChanges(List.of(baseAttachmentChange(workTask)
+                .setAttachmentAction("REPLACE")
+                .setFileId(902L)
+                .setStoragePath("edhr/501/evidence-replaced.png")
+                .setFileName("evidence-replaced.png")
+                .setExpectedPreviousAttachmentHash("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")));
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> fieldAuditService.saveChanges(command));
+
+        assertEquals(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT.getCode(), exception.getCode());
+        List<MesProBatchRecordExecutionAttachmentDO> attachments =
+                attachmentMapper.selectListByExecutionId(execution.getId());
+        assertEquals(1, attachments.size());
+        assertEquals("ADD", attachments.get(0).getAttachmentAction());
+    }
+
+    @Test
+    void detail_includesAttachmentSummariesForAuditBatch() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionForAttachment(beforeJson);
+        MesProEdhrWorkTaskDO workTask = insertAttachmentWorkTask(execution, 99L);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        mockFieldChangeSignature();
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-field-attachment-detail-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        command.setAttachmentChanges(List.of(baseAttachmentChange(workTask)));
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(command);
+
+        MesProBatchRecordExecutionFieldAuditDetailRespVO detail = fieldAuditService.getDetail(
+                new MesProBatchRecordExecutionFieldAuditDetailReqVO()
+                        .setExecutionId(execution.getId())
+                        .setAuditBatchId(result.getAuditBatchId()));
+
+        assertEquals(1, detail.getAttachmentSummaries().size());
+        MesProBatchRecordExecutionFieldAuditDetailRespVO.AttachmentSummary attachment =
+                detail.getAttachmentSummaries().get(0);
+        assertEquals(result.getAuditBatchId(), attachment.getAuditBatchId());
+        assertEquals(result.getSignatureId(), attachment.getSignatureId());
+        assertEquals("ADD", attachment.getAttachmentAction());
+        assertEquals("visualEvidence", attachment.getFieldKey());
+        assertEquals("现场图片", attachment.getFieldLabel());
+        assertEquals("evidence.png", attachment.getFileName());
+        assertEquals("image/png", attachment.getContentType());
+        assertEquals(2048L, attachment.getFileSize());
+        assertEquals("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                attachment.getSha256());
+        assertNotNull(attachment.getAttachmentHash());
+    }
+
+    @Test
+    void verifyChain_includesAttachmentChainStatus() {
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionForAttachment("[]");
+        MesProEdhrWorkTaskDO workTask = insertAttachmentWorkTask(execution, 99L);
+        attachmentService.bindAttachment(baseAttachmentCommand(execution, workTask));
+        MesProBatchRecordExecutionAttachmentDO attachment =
+                attachmentMapper.selectListByExecutionId(execution.getId()).get(0);
+
+        MesProBatchRecordExecutionFieldAuditHashVerification verification =
+                fieldAuditService.verifyChain(execution.getId());
+
+        assertEquals(MesProBatchRecordExecutionFieldAuditHashVerificationStatus.VALID,
+                verification.getStatus());
+        assertEquals("VALID", verification.getAttachmentChainStatus());
+        assertEquals(1, verification.getCheckedAttachmentCount());
+        assertEquals(attachment.getAttachmentHash(), verification.getAttachmentChainHeadHash());
+        assertEquals(0, verification.getAttachmentChainIssueCount());
+    }
+
+    @Test
+    void verifyChain_invalidAttachmentChainMarksFieldAuditVerificationFailed() {
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionForAttachment("[]");
+        MesProEdhrWorkTaskDO workTask = insertAttachmentWorkTask(execution, 99L);
+        attachmentService.bindAttachment(baseAttachmentCommand(execution, workTask));
+        MesProBatchRecordExecutionAttachmentDO attachment =
+                attachmentMapper.selectListByExecutionId(execution.getId()).get(0);
+        attachmentMapper.updateById(new MesProBatchRecordExecutionAttachmentDO()
+                .setId(attachment.getId())
+                .setAttachmentHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"));
+
+        MesProBatchRecordExecutionFieldAuditHashVerification verification =
+                fieldAuditService.verifyChain(execution.getId());
+
+        assertEquals(MesProBatchRecordExecutionFieldAuditHashVerificationStatus.CHAIN_BROKEN,
+                verification.getStatus());
+        assertEquals("INVALID", verification.getAttachmentChainStatus());
+        assertEquals(1, verification.getAttachmentChainIssueCount());
+        assertTrue(verification.getAttachmentChainFailedReason().contains("Attachment hash"));
+    }
+
     private MesProBatchRecordExecutionFieldAuditSaveChangesCommand saveCommand(
             MesProBatchRecordExecutionDO execution, String beforeHash, String idempotencyKey,
             Object expectedOldValueJson, String expectedOldValueHash) {
@@ -546,6 +790,128 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                 .build();
         executionMapper.insert(execution);
         return execution;
+    }
+
+    private MesProBatchRecordExecutionDO insertDraftExecutionForAttachment(String cellValuesJson) {
+        MesProBatchRecordExecutionDO execution = insertDraftExecution(cellValuesJson);
+        String snapshotJson = attachmentExecutionSnapshotJson();
+        execution.setTaskId(701L);
+        execution.setActiveRevisionFlag(true);
+        execution.setExecutionSnapshotJson(snapshotJson);
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setTaskId(701L)
+                .setActiveRevisionFlag(true)
+                .setExecutionSnapshotJson(snapshotJson));
+        return execution;
+    }
+
+    private MesProEdhrWorkTaskDO insertAttachmentWorkTask(MesProBatchRecordExecutionDO execution,
+                                                         Long assigneeUserId) {
+        MesProEdhrWorkTaskDO workTask = MesProEdhrWorkTaskDO.builder()
+                .taskCode("WT-FIELD-ATT-1")
+                .taskType("FILL")
+                .batchExecutionId(601L)
+                .batchTaskId(701L)
+                .executionId(execution.getId())
+                .workOrderId(execution.getWorkOrderId())
+                .workOrderCode(execution.getWorkOrderCode())
+                .batchCode(execution.getBatchCode())
+                .routeId(801L)
+                .routeProcessId(2001L)
+                .processId(901L)
+                .processName("附件工序")
+                .assigneeUserId(assigneeUserId)
+                .status(MesProEdhrWorkTaskStatus.DOING)
+                .actionUrl("/mes/pro/edhr/executions/" + execution.getId())
+                .build();
+        workTaskMapper.insert(workTask);
+        return workTask;
+    }
+
+    private MesProBatchRecordExecutionAttachmentBindCommand baseAttachmentCommand(
+            MesProBatchRecordExecutionDO execution, MesProEdhrWorkTaskDO workTask) {
+        MesProBatchRecordExecutionFieldAuditAttachmentChange change = baseAttachmentChange(workTask);
+        return new MesProBatchRecordExecutionAttachmentBindCommand()
+                .setExecutionId(execution.getId())
+                .setWorkTaskId(change.getWorkTaskId())
+                .setAuditBatchId(7001L)
+                .setSignatureId(501L)
+                .setRowIndex(change.getRowIndex())
+                .setColumnIndex(change.getColumnIndex())
+                .setFieldKey(change.getFieldKey())
+                .setFieldPath(change.getFieldPath())
+                .setFieldLabel(change.getFieldLabel())
+                .setAttachmentType(change.getAttachmentType())
+                .setAttachmentGroupKey(change.getAttachmentGroupKey())
+                .setFileId(change.getFileId())
+                .setFileUrl(change.getFileUrl())
+                .setStorageConfigId(change.getStorageConfigId())
+                .setStoragePath(change.getStoragePath())
+                .setFileName(change.getFileName())
+                .setContentType(change.getContentType())
+                .setFileSize(change.getFileSize())
+                .setSha256(change.getSha256())
+                .setStorageRetentionJson(change.getStorageRetentionJson())
+                .setOperatorId(99L)
+                .setOperatorName("QA")
+                .setReasonCategory("CORRECTION")
+                .setReasonText("operator correction");
+    }
+
+    private MesProBatchRecordExecutionFieldAuditAttachmentChange baseAttachmentChange(MesProEdhrWorkTaskDO workTask) {
+        return new MesProBatchRecordExecutionFieldAuditAttachmentChange()
+                .setWorkTaskId(workTask.getId())
+                .setRowIndex(1)
+                .setColumnIndex(2)
+                .setFieldKey("visualEvidence")
+                .setFieldPath("sheet[0].rows[1].cells[2].visualEvidence")
+                .setFieldLabel("现场图片")
+                .setAttachmentType("IMAGE")
+                .setAttachmentGroupKey("R1C2-IMG-1")
+                .setFileId(901L)
+                .setFileUrl("http://127.0.0.1:9000/yudao/edhr/501/evidence.png")
+                .setStorageConfigId(28L)
+                .setStoragePath("edhr/501/evidence.png")
+                .setFileName("evidence.png")
+                .setContentType("image/png")
+                .setFileSize(2048L)
+                .setSha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                .setStorageRetentionJson("{\"fileId\":901,\"retention\":\"batch-record\"}");
+    }
+
+    private String attachmentExecutionSnapshotJson() {
+        Map<String, Object> temperatureField = new java.util.LinkedHashMap<>();
+        temperatureField.put("fieldPath", FIELD_PATH);
+        temperatureField.put("fieldKey", "temperature");
+        temperatureField.put("label", "Temperature");
+        temperatureField.put("rowIndex", 1);
+        temperatureField.put("columnIndex", 2);
+        temperatureField.put("component", "input-number");
+
+        Map<String, Object> constraints = new java.util.LinkedHashMap<>();
+        constraints.put("allowedContentTypes", List.of("image/png"));
+        constraints.put("maxFileSize", 4096);
+        Map<String, Object> attachmentRule = new java.util.LinkedHashMap<>();
+        attachmentRule.put("rowIndex", 1);
+        attachmentRule.put("columnIndex", 2);
+        attachmentRule.put("valueType", "STRING");
+        attachmentRule.put("componentFlag", "upload-image");
+        attachmentRule.put("required", false);
+        attachmentRule.put("label", "现场图片");
+        attachmentRule.put("constraints", constraints);
+        attachmentRule.put("reviewed", true);
+        Map<String, Object> attachmentField = new java.util.LinkedHashMap<>();
+        attachmentField.put("fieldPath", "sheet[0].rows[1].cells[2].visualEvidence");
+        attachmentField.put("fieldKey", "visualEvidence");
+        attachmentField.put("label", "现场图片");
+        attachmentField.put("rowIndex", 1);
+        attachmentField.put("columnIndex", 2);
+        attachmentField.put("component", "upload-image");
+        attachmentField.put("valueType", "STRING");
+        attachmentField.put("constraints", constraints);
+        attachmentField.put("edhrCellRule", attachmentRule);
+        return JsonUtils.toJsonString(Map.of("fields", List.of(temperatureField, attachmentField)));
     }
 
     private MesProBatchRecordExecutionDO insertDraftExecutionWithCellRule(

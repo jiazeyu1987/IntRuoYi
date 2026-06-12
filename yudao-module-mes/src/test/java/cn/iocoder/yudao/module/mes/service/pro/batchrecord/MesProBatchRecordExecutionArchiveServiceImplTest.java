@@ -13,11 +13,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordApprovalSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import com.alibaba.fastjson.JSON;
@@ -44,6 +46,8 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_CHECKSUM_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_FILE_PERSIST_FAILED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_METADATA_INCOMPLETE;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_RENDERER_UNAVAILABLE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionArchiveErrorCodeConstants.PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID;
@@ -104,6 +108,8 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionArchiveEventMapper archiveEventMapper;
     @Resource
     private MesProBatchRecordApprovalSnapshotMapper approvalSnapshotMapper;
+    @Resource
+    private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionArchiveRenderer renderer;
@@ -115,10 +121,18 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordExecutionSignatureService signatureService;
     @MockitoBean
     private MesProBatchRecordDomainTraceService domainTraceService;
+    @MockitoBean
+    private MesProBatchRecordExecutionAttachmentService attachmentService;
 
     @BeforeEach
     void setUp() {
         when(renderer.getArtifactType()).thenReturn(ARTIFACT_TYPE);
+        when(attachmentService.verifyAttachmentChain(anyLong()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(0)
+                        .headHash(null)
+                        .build());
     }
 
     @Test
@@ -129,6 +143,12 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordApprovalSnapshotDO approvalSnapshot = insertApprovalSnapshot(execution);
         insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
         insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        when(attachmentService.verifyAttachmentChain(execution.getId()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(0)
+                        .headHash(null)
+                        .build());
         String expectedSignatureHash = approvedSignatureHash(execution.getId());
         mockSuccessfulRenderAndSeal(execution.getId(), 8801L);
         StorageRetentionEvidence storageEvidence = storageEvidence(5001L);
@@ -198,6 +218,102 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
                 execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash());
+    }
+
+    @Test
+    @DisplayName("BDD: archive response includes attachment manifest for active attachment ledger")
+    void generateExecutionArchive_includesAttachmentManifest() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        MesProBatchRecordExecutionAttachmentDO attachment = insertAttachment(execution);
+        when(attachmentService.verifyAttachmentChain(execution.getId()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(1)
+                        .headHash(attachment.getAttachmentHash())
+                        .build());
+        mockSuccessfulRenderAndSeal(execution.getId(), 8801L);
+        mockArchiveStorageRetention(storageEvidence(5001L));
+
+        MesProBatchRecordExecutionArchiveRespVO response;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            response = archiveService.generateExecutionArchive(generateReq(execution.getId(), false));
+        }
+
+        assertEquals(1, response.getAttachmentManifestCount());
+        assertEquals(attachment.getAttachmentHash(), response.getAttachmentManifestHeadHash());
+        assertNotNull(response.getAttachmentManifest());
+        assertEquals(1, response.getAttachmentManifest().size());
+        MesProBatchRecordExecutionArchiveRespVO.AttachmentManifestItem item =
+                response.getAttachmentManifest().get(0);
+        assertEquals(attachment.getId(), item.getId());
+        assertEquals("visualEvidence", item.getFieldKey());
+        assertEquals("IMAGE", item.getAttachmentType());
+        assertEquals("R1C2-IMG-1", item.getAttachmentGroupKey());
+        assertEquals("evidence.png", item.getFileName());
+        assertEquals("image/png", item.getContentType());
+        assertEquals(2048L, item.getFileSize());
+        assertEquals(attachment.getSha256(), item.getSha256());
+        assertEquals(attachment.getAttachmentHash(), item.getAttachmentHash());
+    }
+
+    @Test
+    @DisplayName("BDD: archive rejects invalid attachment ledger before renderer and file side effects")
+    void generateExecutionArchive_invalidAttachmentChain_rejectsBeforeRenderer() {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        when(attachmentService.verifyAttachmentChain(execution.getId()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(false)
+                        .checkedEventCount(1)
+                        .issues(List.of(MesProBatchRecordExecutionAttachmentChainVerifyResult.Issue.builder()
+                                .issueCode("ATTACHMENT_HASH_MISMATCH")
+                                .message("Attachment hash does not match ledger content")
+                                .build()))
+                        .build());
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
+                    PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID);
+        }
+
+        assertEquals(0L, countArchives(execution.getId()));
+        verify(renderer, never()).render(any());
+        verifyNoInteractions(fileService);
+        verifyNoInteractions(signatureService);
+    }
+
+    @Test
+    @DisplayName("BDD: valid attachment chain but incomplete ACTIVE metadata is rejected before archive side effects")
+    void generateExecutionArchive_activeAttachmentMissingMetadata_rejectsBeforeRenderer() {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        MesProBatchRecordExecutionAttachmentDO attachment = insertAttachment(execution);
+        attachmentMapper.updateById(new MesProBatchRecordExecutionAttachmentDO()
+                .setId(attachment.getId())
+                .setFileSize(0L));
+        when(attachmentService.verifyAttachmentChain(execution.getId()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(1)
+                        .headHash(attachment.getAttachmentHash())
+                        .build());
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            assertServiceException(() -> archiveService.generateExecutionArchive(generateReq(execution.getId(), false)),
+                    PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_METADATA_INCOMPLETE);
+        }
+
+        assertEquals(0L, countArchives(execution.getId()));
+        verify(renderer, never()).render(any());
+        verifyNoInteractions(fileService);
+        verifyNoInteractions(signatureService);
     }
 
     @Test
@@ -818,6 +934,44 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 .build();
         approvalSnapshotMapper.insert(snapshot);
         return snapshot;
+    }
+
+    private MesProBatchRecordExecutionAttachmentDO insertAttachment(MesProBatchRecordExecutionDO execution) {
+        MesProBatchRecordExecutionAttachmentDO attachment = MesProBatchRecordExecutionAttachmentDO.builder()
+                .executionId(execution.getId())
+                .batchExecutionId(41L)
+                .batchTaskId(42L)
+                .workTaskId(31L)
+                .rowIndex(1)
+                .columnIndex(2)
+                .fieldKey("visualEvidence")
+                .fieldPath("sheet.main.rows[1].cells[2]")
+                .fieldLabel("现场图片")
+                .attachmentType("IMAGE")
+                .attachmentGroupKey("R1C2-IMG-1")
+                .attachmentAction("ADD")
+                .versionNo(1)
+                .fileId(6001L)
+                .fileUrl("http://127.0.0.1:9000/yudao/edhr/evidence.png")
+                .storageConfigId(28L)
+                .storagePath("edhr/evidence.png")
+                .fileName("evidence.png")
+                .contentType("image/png")
+                .fileSize(2048L)
+                .sha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .storageRetentionHash("retention-hash")
+                .auditBatchId(7001L)
+                .signatureId(8001L)
+                .previousAttachmentHash(null)
+                .attachmentHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .operatorId(ACTOR_ID)
+                .operatorName("QA")
+                .operatedAt(LocalDateTime.now().minusMinutes(30))
+                .reasonCategory("CORRECTION")
+                .reasonText("operator correction")
+                .build();
+        attachmentMapper.insert(attachment);
+        return attachment;
     }
 
     private void removeDomainTraceHashFromApprovalSnapshot(Long executionId) {

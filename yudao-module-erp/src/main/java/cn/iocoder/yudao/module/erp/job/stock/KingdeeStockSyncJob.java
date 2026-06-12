@@ -32,8 +32,9 @@ public class KingdeeStockSyncJob implements JobHandler {
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .windowEnd(windowEnd)
                 .build(), context -> {
-            ErpKingdeeStockSyncResult stockResult = stockSyncService.syncStocksModifiedBetween(
-                    context.getWindowStart(), context.getWindowEnd());
+            ErpKingdeeStockSyncResult stockResult = context.getWindowStart() == null
+                    ? stockSyncService.syncStocks()
+                    : stockSyncService.syncStocksModifiedBetween(context.getWindowStart(), context.getWindowEnd());
             stockResultReference.set(stockResult);
             return ErpKingdeeSyncRunResult.success(context.getWindowEnd(),
                     stockResult.getSyncedCount(), 0, 0, 0);

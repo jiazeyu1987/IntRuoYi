@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditChange;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditAttachmentChange;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHashVerification;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSaveChangesCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSaveResult;
@@ -88,7 +89,7 @@ public class MesProBatchRecordExecutionFieldAuditController {
                 .setReasonText(reqVO.getReasonText())
                 .setSignature(new MesProBatchRecordExecutionFieldAuditSaveChangesCommand.Signature()
                         .setPassword(reqVO.getSignature().getPassword()))
-                .setChanges(reqVO.getChanges().stream()
+                .setChanges((reqVO.getChanges() == null ? java.util.List.<MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.Change>of() : reqVO.getChanges()).stream()
                         .map(change -> new MesProBatchRecordExecutionFieldAuditChange()
                                 .setFieldPath(change.getFieldPath())
                                 .setFieldKey(change.getFieldKey())
@@ -99,6 +100,30 @@ public class MesProBatchRecordExecutionFieldAuditController {
                                 .setNewValueDisplay(change.getNewValueDisplay())
                                 .setExpectedOldValueJson(change.getExpectedOldValueJson())
                                 .setExpectedOldValueHash(change.getExpectedOldValueHash()))
+                        .toList())
+                .setAttachmentChanges((reqVO.getAttachmentChanges() == null
+                        ? java.util.List.<MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.AttachmentChange>of()
+                        : reqVO.getAttachmentChanges()).stream()
+                        .map(change -> new MesProBatchRecordExecutionFieldAuditAttachmentChange()
+                                .setWorkTaskId(change.getWorkTaskId())
+                                .setFieldPath(change.getFieldPath())
+                                .setFieldKey(change.getFieldKey())
+                                .setFieldLabel(change.getFieldLabel())
+                                .setRowIndex(change.getRowIndex())
+                                .setColumnIndex(change.getColumnIndex())
+                                .setAttachmentType(change.getAttachmentType())
+                                .setAttachmentAction(change.getAttachmentAction())
+                                .setAttachmentGroupKey(change.getAttachmentGroupKey())
+                                .setFileId(change.getFileId())
+                                .setFileUrl(change.getFileUrl())
+                                .setStorageConfigId(change.getStorageConfigId())
+                                .setStoragePath(change.getStoragePath())
+                                .setFileName(change.getFileName())
+                                .setContentType(change.getContentType())
+                                .setFileSize(change.getFileSize())
+                                .setSha256(change.getSha256())
+                                .setStorageRetentionJson(change.getStorageRetentionJson())
+                                .setExpectedPreviousAttachmentHash(change.getExpectedPreviousAttachmentHash()))
                         .toList());
     }
 

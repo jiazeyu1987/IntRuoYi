@@ -23,7 +23,6 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID = new ErrorCode(1_040_509_016, "电子批记录识别路线 {} 未能生成 15 份报表，当前为：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS = new ErrorCode(1_040_509_017, "电子批记录报表目录不存在");
     ErrorCode PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS = new ErrorCode(1_040_509_018, "电子批记录报表已被工艺路线工序绑定，不能删除：{}");
-    ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_BOUND_EXISTS = new ErrorCode(1_040_509_019, "电子批记录目录下仍有已绑定到工艺路线工序的报表，不能全部删除");
     ErrorCode PRO_BATCH_RECORD_REPORT_NAME_EMPTY = new ErrorCode(1_040_509_020, "电子批记录报表名称不能为空");
     ErrorCode PRO_BATCH_RECORD_REPORT_NAME_TOO_LONG = new ErrorCode(1_040_509_021, "电子批记录报表名称长度不能超过 50 个字符");
     ErrorCode PRO_BATCH_RECORD_REPORT_JSON_INVALID = new ErrorCode(1_040_509_022, "电子批记录报表 JSON 无效：{}");
@@ -37,4 +36,14 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_028, "审批签名单元格必须选择岗位或角色来源：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_INVALID =
             new ErrorCode(1_040_509_029, "审批签名单元格来源类型无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_DELETE_CONFIRM_INVALID =
+            new ErrorCode(1_040_509_030, "删除全部批记录模板必须输入 PROD 确认");
+    ErrorCode PRO_BATCH_RECORD_REPORT_BATCH_NAME_EMPTY =
+            new ErrorCode(1_040_509_031, "批记录名称不能为空");
+    ErrorCode PRO_BATCH_RECORD_REPORT_BATCH_NAME_TOO_LONG =
+            new ErrorCode(1_040_509_032, "批记录名称长度不能超过 100 个字符");
+    ErrorCode PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS =
+            new ErrorCode(1_040_509_033, "批记录名称已存在，请确认是否升级：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_BATCH_NAME_DUPLICATE =
+            new ErrorCode(1_040_509_034, "批记录名称在同一路线同一表序号下存在重复数据，无法自动升级：{} / {} / 表{}");
 }

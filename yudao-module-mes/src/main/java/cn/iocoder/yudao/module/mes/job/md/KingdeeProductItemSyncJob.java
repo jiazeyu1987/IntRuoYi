@@ -39,8 +39,9 @@ public class KingdeeProductItemSyncJob implements JobHandler {
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .windowEnd(windowEnd)
                 .build(), context -> {
-            ErpKingdeeProductSyncResult productResult = productSyncService.syncProductsModifiedBetween(
-                    context.getWindowStart(), context.getWindowEnd());
+            ErpKingdeeProductSyncResult productResult = context.getWindowStart() == null
+                    ? productSyncService.syncProducts()
+                    : productSyncService.syncProductsModifiedBetween(context.getWindowStart(), context.getWindowEnd());
             productResultReference.set(productResult);
             List<String> changedProductCodes = changedProductCodes(productResult);
             MesKingdeeItemSyncResult itemResult = itemSyncService.syncItemsByProductCodes(changedProductCodes);

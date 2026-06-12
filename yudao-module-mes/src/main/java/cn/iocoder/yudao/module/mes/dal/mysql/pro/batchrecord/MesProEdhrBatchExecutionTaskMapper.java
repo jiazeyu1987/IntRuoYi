@@ -16,6 +16,8 @@ public interface MesProEdhrBatchExecutionTaskMapper extends BaseMapperX<MesProEd
         return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
                 .eq(MesProEdhrBatchExecutionTaskDO::getBatchExecutionId, batchExecutionId)
                 .orderByAsc(MesProEdhrBatchExecutionTaskDO::getRouteProcessSort)
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getRouteProcessId)
+                .orderByAsc(MesProEdhrBatchExecutionTaskDO::getBatchRecordSort)
                 .orderByAsc(MesProEdhrBatchExecutionTaskDO::getId));
     }
 

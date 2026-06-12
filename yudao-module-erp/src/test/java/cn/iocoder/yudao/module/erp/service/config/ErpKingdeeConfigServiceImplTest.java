@@ -38,7 +38,9 @@ class ErpKingdeeConfigServiceImplTest {
         defaultProperties.setPassword("default-password");
         defaultProperties.setLcid(2052);
         defaultProperties.getProduct().setQueryLimit(5000);
+        defaultProperties.getBom().setQueryLimit(1000);
         defaultProperties.getProductionOrder().setQueryLimit(1000);
+        defaultProperties.getProductionOrder().setTemplateBillNo("881MO090756");
         defaultProperties.getPurchaseOrder().setPurchaseOrgNumber("881");
         defaultProperties.getPurchaseOrder().setQueryDays(365);
         defaultProperties.getPurchaseOrder().setQueryLimit(1000);
@@ -57,6 +59,7 @@ class ErpKingdeeConfigServiceImplTest {
         assertEquals("6977227150362f", config.getAcctId());
         assertEquals("贾泽宇", config.getUsername());
         assertEquals(5000, config.getProduct().getQueryLimit());
+        assertEquals(1000, config.getBom().getQueryLimit());
         assertEquals(1000, config.getProductionOrder().getQueryLimit());
         assertEquals("881", config.getPurchaseOrder().getPurchaseOrgNumber());
     }
@@ -82,6 +85,7 @@ class ErpKingdeeConfigServiceImplTest {
         verify(configService, never()).updateConfig(any());
         assertEquals(ErpKingdeeConfigServiceImpl.CONFIG_KEY, captor.getValue().getKey());
         assertEquals(Boolean.FALSE, captor.getValue().getVisible());
+        org.junit.jupiter.api.Assertions.assertTrue(captor.getValue().getValue().contains("\"bom\":{\"queryLimit\":1000}"));
     }
 
     @Test
@@ -89,7 +93,7 @@ class ErpKingdeeConfigServiceImplTest {
         ConfigDO configDO = new ConfigDO();
         configDO.setId(1L);
         configDO.setConfigKey(ErpKingdeeConfigServiceImpl.CONFIG_KEY);
-        configDO.setValue("{\"baseUrl\":\"http://custom/K3Cloud\",\"acctId\":\"acct-new\",\"username\":\"sync-user\",\"password\":\"sync-pass\",\"lcid\":2052,\"product\":{\"queryLimit\":9000},\"productionOrder\":{\"queryLimit\":1500},\"purchaseOrder\":{\"purchaseOrgNumber\":\"990\",\"queryDays\":30,\"queryLimit\":1500},\"saleOrder\":{\"queryDays\":45,\"queryLimit\":1800}}");
+        configDO.setValue("{\"baseUrl\":\"http://custom/K3Cloud\",\"acctId\":\"acct-new\",\"username\":\"sync-user\",\"password\":\"sync-pass\",\"lcid\":2052,\"product\":{\"queryLimit\":9000},\"bom\":{\"queryLimit\":800},\"productionOrder\":{\"queryLimit\":1500},\"purchaseOrder\":{\"purchaseOrgNumber\":\"990\",\"queryDays\":30,\"queryLimit\":1500},\"saleOrder\":{\"queryDays\":45,\"queryLimit\":1800}}");
         when(configService.getConfigByKey(ErpKingdeeConfigServiceImpl.CONFIG_KEY)).thenReturn(configDO);
 
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -98,6 +102,7 @@ class ErpKingdeeConfigServiceImplTest {
         assertEquals("acct-new", properties.getAcctId());
         assertEquals("sync-user", properties.getUsername());
         assertEquals(9000, properties.getProduct().getQueryLimit());
+        assertEquals(800, properties.getBom().getQueryLimit());
         assertEquals(1500, properties.getProductionOrder().getQueryLimit());
         assertEquals("990", properties.getPurchaseOrder().getPurchaseOrgNumber());
         assertEquals(45, properties.getSaleOrder().getQueryDays());
@@ -115,9 +120,14 @@ class ErpKingdeeConfigServiceImplTest {
         productConfig.setQueryLimit(5000);
         reqVO.setProduct(productConfig);
 
+        ErpKingdeeConfigSaveReqVO.BomConfig bomConfig = new ErpKingdeeConfigSaveReqVO.BomConfig();
+        bomConfig.setQueryLimit(1000);
+        reqVO.setBom(bomConfig);
+
         ErpKingdeeConfigSaveReqVO.ProductionOrderConfig productionOrderConfig =
                 new ErpKingdeeConfigSaveReqVO.ProductionOrderConfig();
         productionOrderConfig.setQueryLimit(1000);
+        productionOrderConfig.setTemplateBillNo("881MO090756");
         reqVO.setProductionOrder(productionOrderConfig);
 
         ErpKingdeeConfigSaveReqVO.PurchaseOrderConfig purchaseOrderConfig =

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -91,6 +92,7 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
         lines.add("Execution Snapshot Hash: " + data.context().getExecutionSnapshotHash());
         lines.add("Cell Values Hash: " + data.context().getCellValuesHash());
         lines.add("Signature Hash: " + data.context().getSignatureHash());
+        lines.add("Attachment Manifest Head Hash: " + value(data.context().getAttachmentManifestHeadHash()));
         lines.add("Approval Snapshot ID: " + data.context().getApprovalSnapshotId());
         lines.add("Approval Snapshot Hash: " + data.context().getApprovalSnapshotHash());
         lines.add("");
@@ -110,6 +112,24 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
                     + ", PasswordVerified=" + value(signature.getPasswordVerified())
                     + ", SignedAt=" + value(signature.getSignedAt())
                     + ", Comment=" + value(signature.getComment()));
+        }
+        lines.add("");
+        lines.add("Attachments:");
+        if (data.attachments().isEmpty()) {
+            lines.add("None");
+        }
+        for (MesProBatchRecordExecutionAttachmentDO attachment : data.attachments()) {
+            lines.add("ID=" + value(attachment.getId())
+                    + ", Field=" + value(attachment.getFieldKey())
+                    + ", Path=" + value(attachment.getFieldPath())
+                    + ", Label=" + value(attachment.getFieldLabel())
+                    + ", Type=" + value(attachment.getAttachmentType())
+                    + ", Group=" + value(attachment.getAttachmentGroupKey())
+                    + ", File=" + value(attachment.getFileName())
+                    + ", ContentType=" + value(attachment.getContentType())
+                    + ", Size=" + value(attachment.getFileSize())
+                    + ", SHA256=" + value(attachment.getSha256())
+                    + ", AttachmentHash=" + value(attachment.getAttachmentHash()));
         }
         lines.add("");
         lines.add("Source Payload Hash: " + sha256(ExecutionArchiveRendererSupport.utf8(sourceJson(data))));

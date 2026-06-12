@@ -1,8 +1,11 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+
+import java.util.List;
 
 @Schema(description = "管理后台 - MES 工艺路线工序用途配置保存 Request VO")
 @Data
@@ -16,8 +19,12 @@ public class MesProRouteUseProcessConfigSaveReqVO {
     @NotNull(message = "启用状态不能为空")
     private Boolean enabled;
 
-    @Schema(description = "用途内默认批记录报表ID", example = "report-001")
-    private String batchRecordReportId;
+    @Schema(description = "批记录执行模式：SEQUENTIAL/PARALLEL", example = "SEQUENTIAL")
+    private String executionMode;
+
+    @Schema(description = "用途内批记录报表列表")
+    @Valid
+    private List<MesProRouteUseBatchRecordSaveReqVO> batchRecordReports;
 
     @Schema(description = "备注")
     private String remark;
