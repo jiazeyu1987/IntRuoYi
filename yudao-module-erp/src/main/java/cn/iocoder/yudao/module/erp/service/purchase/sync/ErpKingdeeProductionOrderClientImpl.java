@@ -61,6 +61,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FStatus",
             "FUnitId.FNumber",
             "FUnitId.FName");
+    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final String KINGDEE_FINISHED_STATUS = "5";
     private static final int INDEX_FID = 0;
     private static final int INDEX_BILL_NO = 1;
@@ -76,6 +77,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     private static final int INDEX_STATUS = 11;
     private static final int INDEX_UNIT_CODE = 12;
     private static final int INDEX_UNIT_NAME = 13;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 14;
     private static final int FIELD_COUNT = 14;
     private static final int PAGE_LIMIT = 1000;
     private static final int BILL_NO_QUERY_BATCH_SIZE = 50;
@@ -106,6 +108,30 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO sync date range is invalid");
         }
         return fetchProductionOrders(properties, fromDate, toDate, true);
+    }
+
+    @Override
+    public List<ErpKingdeeProductionOrder> fetchProductionOrdersModifiedBetween(ErpKingdeeProperties properties,
+                                                                                LocalDateTime windowStart,
+                                                                                LocalDateTime windowEnd) {
+        properties.validateProductionOrderSyncConfig();
+        String cookieHeader = login(properties);
+        ErpKingdeeIncrementalQuerySpec querySpec = ErpKingdeeIncrementalQuerySpec.builder()
+                .formId(ErpKingdeeProductionOrder.FORM_ID)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .baseFilter(buildFilterString(null, null, false))
+                .startRow(0)
+                .limit(properties.getProductionOrder().getQueryLimit())
+                .build();
+        JsonNode rows = executeBillQuery(properties, cookieHeader, querySpec.toQuery(windowStart, windowEnd));
+        if (!rows.isArray()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
+        }
+        List<ErpKingdeeProductionOrder> orders = new ArrayList<>(rows.size());
+        for (JsonNode row : rows) {
+            orders.add(buildOrder(row));
+        }
+        return orders;
     }
 
     @Override
@@ -250,6 +276,17 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         query.put("StartRow", startRow);
         query.put("Limit", limit);
 
+        JsonNode responseJson = postJsonData(properties, cookieHeader, QUERY_SERVICE,
+                query, "PRD_MO ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
+    private JsonNode executeBillQuery(ErpKingdeeProperties properties,
+                                      String cookieHeader,
+                                      Map<String, Object> query) {
         JsonNode responseJson = postJsonData(properties, cookieHeader, QUERY_SERVICE,
                 query, "PRD_MO ExecuteBillQuery response");
         if (responseJson.isObject()) {
@@ -458,6 +495,9 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         order.setStatus(requiredText(row, INDEX_STATUS, "FStatus"));
         order.setUnitCode(optionalText(row, INDEX_UNIT_CODE));
         order.setUnitName(optionalText(row, INDEX_UNIT_NAME));
+        if (row.size() > INDEX_SOURCE_MODIFY_TIME) {
+            order.setSourceModifyTime(parseDateTime(optionalText(row, INDEX_SOURCE_MODIFY_TIME), "FModifyDate"));
+        }
         return order;
     }
 

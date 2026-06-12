@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.erp.service.purchase.sync;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Data
 public class ErpKingdeeBomLine {
@@ -20,5 +21,6 @@ public class ErpKingdeeBomLine {
     private String childUnitName;
     private BigDecimal numerator;
     private BigDecimal denominator;
+    private LocalDateTime sourceModifyTime;
 
 }

@@ -16,6 +16,9 @@ import org.springframework.web.client.RestTemplate;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +49,11 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
             "FMATERIALIDCHILD.FSpecification",
             "FNUMERATOR",
             "FDENOMINATOR");
+    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
+    private static final int FIELD_COUNT = 11;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 11;
+    private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final RestTemplate restTemplate;
 
@@ -58,6 +66,30 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         }
         String cookieHeader = login(properties);
         JsonNode responseJson = executeBillQuery(properties, cookieHeader, parentMaterialNumber);
+        if (!responseJson.isArray()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM response is not an array");
+        }
+        List<ErpKingdeeBomLine> result = new ArrayList<>(responseJson.size());
+        for (JsonNode row : responseJson) {
+            result.add(buildLine(row));
+        }
+        return result;
+    }
+
+    @Override
+    public List<ErpKingdeeBomLine> fetchBomLinesModifiedBetween(ErpKingdeeProperties properties,
+                                                                LocalDateTime windowStart,
+                                                                LocalDateTime windowEnd) {
+        properties.validateBomSyncConfig();
+        String cookieHeader = login(properties);
+        ErpKingdeeIncrementalQuerySpec querySpec = ErpKingdeeIncrementalQuerySpec.builder()
+                .formId(ErpKingdeeBomLine.FORM_ID)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .baseFilter("FDocumentStatus = 'C'")
+                .startRow(0)
+                .limit(properties.getBom().getQueryLimit())
+                .build();
+        JsonNode responseJson = executeBillQuery(properties, cookieHeader, querySpec.toQuery(windowStart, windowEnd));
         if (!responseJson.isArray()) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM response is not an array");
         }
@@ -116,8 +148,24 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         return responseJson;
     }
 
+    private JsonNode executeBillQuery(ErpKingdeeProperties properties,
+                                      String cookieHeader,
+                                      Map<String, Object> query) {
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(query));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "ENG_BOM ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
     private ErpKingdeeBomLine buildLine(JsonNode row) {
-        if (!row.isArray() || row.size() < 11) {
+        if (!row.isArray() || row.size() < FIELD_COUNT) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM row field count mismatch");
         }
         ErpKingdeeBomLine line = new ErpKingdeeBomLine();
@@ -132,6 +180,9 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         line.setChildUnitName(null);
         line.setNumerator(parsePositiveDecimal(requiredText(row, 9, "FNUMERATOR"), "FNUMERATOR"));
         line.setDenominator(parsePositiveDecimal(requiredText(row, 10, "FDENOMINATOR"), "FDENOMINATOR"));
+        if (row.size() > INDEX_SOURCE_MODIFY_TIME) {
+            line.setSourceModifyTime(parseDateTime(optionalText(row, INDEX_SOURCE_MODIFY_TIME), "FModifyDate"));
+        }
         return line;
     }
 
@@ -197,6 +248,23 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
             return value;
         } catch (NumberFormatException ex) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is not a decimal");
+        }
+    }
+
+    private LocalDateTime parseDateTime(String text, String fieldName) {
+        if (StrUtil.isBlank(text)) {
+            return null;
+        }
+        try {
+            if (text.length() == 10) {
+                return LocalDate.parse(text).atStartOfDay();
+            }
+            if (text.contains("T")) {
+                return LocalDateTime.parse(text);
+            }
+            return LocalDateTime.parse(text, KINGDEE_DATE_TIME_FORMAT);
+        } catch (RuntimeException ex) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is not a datetime");
         }
     }
 
