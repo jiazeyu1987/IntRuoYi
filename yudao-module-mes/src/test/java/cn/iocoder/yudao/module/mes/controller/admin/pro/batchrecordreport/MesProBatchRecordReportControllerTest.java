@@ -69,6 +69,7 @@ class MesProBatchRecordReportControllerTest {
         when(reportService.importImage(any())).thenReturn(importResult);
         when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq(true))).thenReturn(importResult);
         when(reportService.existsBatchRecordName("B", "测试批记录")).thenReturn(true);
+        when(reportService.getBatchRecordNameOptions()).thenReturn(List.of("测试批记录", "棘突球囊"));
         when(reportService.getGeneratedReportPage(any()))
                 .thenReturn(new PageResult<>(List.of(MesProBatchRecordReportView.builder()
                         .batchRecordName("测试批记录")
@@ -91,6 +92,7 @@ class MesProBatchRecordReportControllerTest {
         CommonResult<BatchRecordReportImportRespVO> uploadedRouteResult =
                 controller.recognizeUploadedRoute(docFile, "B", "测试批记录", true);
         CommonResult<Boolean> existsResult = controller.existsBatchRecordName("B", "测试批记录");
+        CommonResult<List<String>> namesResult = controller.getBatchRecordNameOptions();
         CommonResult<PageResult<BatchRecordReportRespVO>> pageResult =
                 controller.getGeneratedReportPage(new BatchRecordReportPageReqVO());
         CommonResult<cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDesignerPathRespVO>
@@ -111,6 +113,7 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(1, imageResult.getData().getCreatedCount());
         assertEquals(1, uploadedRouteResult.getData().getCreatedCount());
         assertTrue(existsResult.getData());
+        assertEquals(List.of("测试批记录", "棘突球囊"), namesResult.getData());
         assertEquals(1L, pageResult.getData().getTotal());
         assertEquals("测试批记录", pageResult.getData().getList().get(0).getBatchRecordName());
         assertEquals("/jmreport/view/report-1?tenantId=1", designerPathResult.getData().getPath());
@@ -124,6 +127,7 @@ class MesProBatchRecordReportControllerTest {
         verify(reportService).importImage(docFile);
         verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", true);
         verify(reportService).existsBatchRecordName("B", "测试批记录");
+        verify(reportService).getBatchRecordNameOptions();
         verify(reportService).getGeneratedReportPage(any());
         verify(reportService).getDesignerPath("report-1");
         verify(reportService).getEditPath("report-1");
@@ -176,6 +180,7 @@ class MesProBatchRecordReportControllerTest {
         Method pageMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getGeneratedReportPage",
                 BatchRecordReportPageReqVO.class);
         assertSame(BatchRecordReportPageReqVO.class, pageMethod.getParameters()[0].getType());
+        assertEquals(String.class, BatchRecordReportPageReqVO.class.getDeclaredField("batchRecordName").getType());
     }
 
     @Test
@@ -193,6 +198,9 @@ class MesProBatchRecordReportControllerTest {
         assertArrayEquals(new String[]{"/exists"}, existsMethod.getAnnotation(GetMapping.class).value());
         assertEquals("routeKey", existsMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("batchRecordName", existsMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
+
+        Method namesMethod = MesProBatchRecordReportController.class.getDeclaredMethod("getBatchRecordNameOptions");
+        assertArrayEquals(new String[]{"/batch-record-names"}, namesMethod.getAnnotation(GetMapping.class).value());
     }
 
     @Test
