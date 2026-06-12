@@ -99,4 +99,12 @@ public interface MesProWorkOrderBomService {
      */
     void generateWorkOrderBom(Long workOrderId, MesProWorkOrderSaveReqVO reqVO, boolean updated);
 
+    /**
+     * 根据已变更的产品 BOM 重算未关闭工单 BOM。
+     *
+     * @param productIds 产品物料编号集合
+     * @return 重算的工单数量
+     */
+    int regenerateOpenWorkOrderBomByProductIds(Collection<Long> productIds);
+
 }

@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdProductBomMapper;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,12 +17,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,6 +41,8 @@ class MesKingdeeProductBomSyncServiceImplTest {
     private MesMdItemMapper itemMapper;
     @Mock
     private MesMdProductBomMapper productBomMapper;
+    @Mock
+    private MesProWorkOrderBomService workOrderBomService;
 
     private ErpKingdeeProperties kingdeeProperties;
     private MesKingdeeProductBomSyncServiceImpl syncService;
@@ -51,7 +57,7 @@ class MesKingdeeProductBomSyncServiceImplTest {
         kingdeeProperties.setLcid(2052);
         kingdeeProperties.getBom().setQueryLimit(200);
         syncService = new MesKingdeeProductBomSyncServiceImpl(
-                bomClient, kingdeeConfigService, itemMapper, productBomMapper);
+                bomClient, kingdeeConfigService, itemMapper, productBomMapper, workOrderBomService);
     }
 
     @Test
@@ -148,6 +154,50 @@ class MesKingdeeProductBomSyncServiceImplTest {
         ArgumentCaptor<List<MesMdProductBomDO>> rows = ArgumentCaptor.forClass(List.class);
         verify(productBomMapper).insertBatch(rows.capture());
         assertEquals(new BigDecimal("0.375"), rows.getValue().get(0).getQuantity());
+    }
+
+    @Test
+    void syncBomLinesModifiedBetween_replacesChangedParentBom() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
+        when(bomClient.fetchBomLinesModifiedBetween(kingdeeProperties, windowStart, windowEnd)).thenReturn(List.of(
+                buildBomLine("V1", "SUB-001", "2", "1")
+        ));
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(10L).setCode("MAT-001"));
+        when(itemMapper.selectByCode("SUB-001")).thenReturn(new MesMdItemDO().setId(200L).setCode("SUB-001"));
+        when(productBomMapper.selectByItemId(200L)).thenReturn(List.of());
+        when(workOrderBomService.regenerateOpenWorkOrderBomByProductIds(anyCollection())).thenReturn(2);
+
+        MesKingdeeProductBomSyncResult result = syncService.syncBomLinesModifiedBetween(windowStart, windowEnd);
+
+        assertEquals(1, result.getSyncedParentCount());
+        assertEquals(1, result.getSyncedBomCount());
+        assertEquals(2, result.getRecalculatedWorkOrderCount());
+        verify(productBomMapper).deleteByItemId(10L);
+        ArgumentCaptor<List<MesMdProductBomDO>> rows = ArgumentCaptor.forClass(List.class);
+        verify(productBomMapper).insertBatch(rows.capture());
+        assertEquals(10L, rows.getValue().get(0).getItemId());
+        assertEquals(200L, rows.getValue().get(0).getBomItemId());
+        verify(workOrderBomService).regenerateOpenWorkOrderBomByProductIds(argThat(ids ->
+                ids.size() == 1 && ids.contains(10L)));
+    }
+
+    @Test
+    void syncBomLinesModifiedBetween_blocksWhenParentItemIsMissing() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
+        when(bomClient.fetchBomLinesModifiedBetween(kingdeeProperties, windowStart, windowEnd)).thenReturn(List.of(
+                buildBomLine("V1", "SUB-001", "2", "1")
+        ));
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(null);
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> syncService.syncBomLinesModifiedBetween(windowStart, windowEnd));
+
+        assertTrue(exception.getMessage().contains("ERP BOM \u7236\u9879\u7269\u6599\u672a\u6620\u5c04\u5230\u672c\u5730 MES \u7269\u6599"));
+        verify(productBomMapper, never()).deleteByItemId(any());
     }
 
     private static ErpKingdeeBomLine buildBomLine(String version, String childCode,

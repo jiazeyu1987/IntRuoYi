@@ -8,5 +8,7 @@ public class MesKingdeeProductBomSyncResult {
     private Long itemId;
     private String erpBomVersion;
     private Integer syncedBomCount;
+    private Integer syncedParentCount;
+    private Integer recalculatedWorkOrderCount;
 
 }

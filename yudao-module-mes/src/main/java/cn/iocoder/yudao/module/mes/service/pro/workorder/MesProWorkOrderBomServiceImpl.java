@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdProductBomService;
 import jakarta.annotation.Resource;
@@ -44,6 +46,8 @@ public class MesProWorkOrderBomServiceImpl implements MesProWorkOrderBomService 
 
     @Resource
     private MesProWorkOrderBomMapper workOrderBomMapper;
+    @Resource
+    private MesProWorkOrderMapper workOrderMapper;
 
     @Resource
     @Lazy // 延迟加载，避免循环依赖
@@ -185,6 +189,28 @@ public class MesProWorkOrderBomServiceImpl implements MesProWorkOrderBomService 
                     .setQuantity(reqVO.getQuantity().multiply(productBom.getQuantity())));
         }
         workOrderBomMapper.insertBatch(bomList);
+    }
+
+    @Override
+    public int regenerateOpenWorkOrderBomByProductIds(Collection<Long> productIds) {
+        if (CollUtil.isEmpty(productIds)) {
+            return 0;
+        }
+        List<MesProWorkOrderDO> workOrders = workOrderMapper.selectListByProductIdsAndStatuses(productIds, List.of(
+                MesProWorkOrderStatusEnum.PREPARE.getStatus(),
+                MesProWorkOrderStatusEnum.CONFIRMED.getStatus()));
+        if (CollUtil.isEmpty(workOrders)) {
+            return 0;
+        }
+        int recalculatedCount = 0;
+        for (MesProWorkOrderDO workOrder : workOrders) {
+            MesProWorkOrderSaveReqVO reqVO = new MesProWorkOrderSaveReqVO();
+            reqVO.setProductId(workOrder.getProductId());
+            reqVO.setQuantity(workOrder.getQuantity());
+            generateWorkOrderBom(workOrder.getId(), reqVO, true);
+            recalculatedCount++;
+        }
+        return recalculatedCount;
     }
 
     private Map<Long, BigDecimal> buildWorkOrderMaterialDemand(List<MesProWorkOrderBomDO> bomList) {
