@@ -20,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collection;
 import java.util.List;
+import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -111,6 +112,41 @@ class ErpKingdeeProductSyncServiceImplTest {
         assertEquals("Material Updated", updatedProduct.getName());
         assertEquals(CommonStatusEnum.DISABLE.getStatus(), updatedProduct.getStatus());
         assertEquals("Spec B", updatedProduct.getStandard());
+    }
+
+    @Test
+    void syncProductsModifiedBetween_usesIncrementalMaterialClientAndUpsertsProducts() {
+        ErpKingdeeMaterial createMaterial = buildMaterial("MAT-NEW", "Material New", "Spec A",
+                "CHLB_NEW", "New Category", "BOX", "A");
+        createMaterial.setSourceModifyTime(LocalDateTime.of(2026, 6, 12, 8, 30));
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        when(materialClient.fetchMaterialsModifiedBetween(kingdeeProperties, windowStart, windowEnd))
+                .thenReturn(List.of(createMaterial));
+        when(productMapper.selectListByBarCodes(any(Collection.class))).thenReturn(List.of());
+        when(productCategoryMapper.selectByCode("CHLB_NEW")).thenReturn(null);
+        when(productUnitMapper.selectByName("BOX")).thenReturn(null);
+        doAnswer(invocation -> {
+            ErpProductCategoryDO category = invocation.getArgument(0);
+            category.setId(20L);
+            return 1;
+        }).when(productCategoryMapper).insert(any(ErpProductCategoryDO.class));
+        doAnswer(invocation -> {
+            ErpProductUnitDO unit = invocation.getArgument(0);
+            unit.setId(30L);
+            return 1;
+        }).when(productUnitMapper).insert(any(ErpProductUnitDO.class));
+        when(productMapper.insertBatch(any(Collection.class), eq(1000))).thenReturn(true);
+
+        ErpKingdeeProductSyncResult result = syncService.syncProductsModifiedBetween(windowStart, windowEnd);
+
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(0, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
+        verify(materialClient).fetchMaterialsModifiedBetween(kingdeeProperties, windowStart, windowEnd);
+        ArgumentCaptor<Collection<ErpProductDO>> createCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(productMapper).insertBatch(createCaptor.capture(), eq(1000));
+        assertEquals("MAT-NEW", createCaptor.getValue().iterator().next().getBarCode());
     }
 
     private static ErpKingdeeMaterial buildMaterial(String materialNumber,
