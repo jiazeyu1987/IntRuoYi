@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
@@ -44,6 +45,20 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductSyncConfig();
         List<ErpKingdeeMaterial> materials = materialClient.fetchMaterials(kingdeeProperties);
+        return syncMaterials(materials);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ErpKingdeeProductSyncResult syncProductsModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
+        kingdeeProperties.validateProductSyncConfig();
+        List<ErpKingdeeMaterial> materials =
+                materialClient.fetchMaterialsModifiedBetween(kingdeeProperties, windowStart, windowEnd);
+        return syncMaterials(materials);
+    }
+
+    private ErpKingdeeProductSyncResult syncMaterials(List<ErpKingdeeMaterial> materials) {
         Map<String, ErpKingdeeMaterial> materialsByNumber = new LinkedHashMap<>();
         for (ErpKingdeeMaterial material : materials) {
             materialsByNumber.putIfAbsent(material.getMaterialNumber(), material);
