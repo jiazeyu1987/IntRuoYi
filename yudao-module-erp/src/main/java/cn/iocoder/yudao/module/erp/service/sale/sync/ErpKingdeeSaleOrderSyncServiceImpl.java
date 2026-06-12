@@ -80,25 +80,60 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
     private ErpKingdeeSaleOrderSyncResult syncSaleOrders(ErpKingdeeProperties kingdeeProperties,
                                                          List<ErpKingdeeSaleOrder> saleOrders) {
         Map<String, ErpKingdeeMaterialDetail> materialDetails = new HashMap<>();
-        ErpKingdeeSaleOrderSyncResult result = new ErpKingdeeSaleOrderSyncResult();
+            ErpKingdeeSaleOrderSyncResult result = new ErpKingdeeSaleOrderSyncResult();
         for (ErpKingdeeSaleOrder saleOrder : saleOrders) {
-            if (syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, saleOrder.getFid()) != null) {
-                result.addSkipped(saleOrder.getFid());
-                continue;
+            ErpKingdeeSaleOrderSyncRecordDO syncRecord =
+                    syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, saleOrder.getFid());
+            if (syncRecord != null) {
+                updateExistingSaleOrder(kingdeeProperties, saleOrder, syncRecord, materialDetails);
+                result.addUpdated(syncRecord.getSaleOrderId());
+            } else {
+                Long saleOrderId = saleOrderService.createSaleOrder(buildCreateReqVO(kingdeeProperties, saleOrder, materialDetails));
+                if (isApproved(saleOrder)) {
+                    saleOrderService.updateSaleOrderStatus(saleOrderId, ErpAuditStatus.APPROVE.getStatus());
+                }
+                syncRecordMapper.insert(new ErpKingdeeSaleOrderSyncRecordDO()
+                        .setSourceFormId(ErpKingdeeSaleOrder.FORM_ID)
+                        .setSourceFid(saleOrder.getFid())
+                        .setSourceBillNo(saleOrder.getBillNo())
+                        .setSaleOrderId(saleOrderId)
+                        .setRawPayload(JsonUtils.toJsonString(saleOrder)));
+                result.addCreated(saleOrderId);
             }
-            Long saleOrderId = saleOrderService.createSaleOrder(buildCreateReqVO(kingdeeProperties, saleOrder, materialDetails));
-            if ("C".equalsIgnoreCase(saleOrder.getDocumentStatus())) {
-                saleOrderService.updateSaleOrderStatus(saleOrderId, ErpAuditStatus.APPROVE.getStatus());
-            }
-            syncRecordMapper.insert(new ErpKingdeeSaleOrderSyncRecordDO()
-                    .setSourceFormId(ErpKingdeeSaleOrder.FORM_ID)
-                    .setSourceFid(saleOrder.getFid())
-                    .setSourceBillNo(saleOrder.getBillNo())
-                    .setSaleOrderId(saleOrderId)
-                    .setRawPayload(JsonUtils.toJsonString(saleOrder)));
-            result.addCreated(saleOrderId);
         }
         return result;
+    }
+
+    private void updateExistingSaleOrder(ErpKingdeeProperties kingdeeProperties,
+                                         ErpKingdeeSaleOrder saleOrder,
+                                         ErpKingdeeSaleOrderSyncRecordDO syncRecord,
+                                         Map<String, ErpKingdeeMaterialDetail> materialDetails) {
+        Long saleOrderId = syncRecord.getSaleOrderId();
+        ErpSaleOrderDO localOrder = saleOrderService.getSaleOrder(saleOrderId);
+        if (localOrder == null) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "local sale order is missing for source fid " + saleOrder.getFid());
+        }
+        boolean wasApproved = ErpAuditStatus.APPROVE.getStatus().equals(localOrder.getStatus());
+        if (wasApproved) {
+            saleOrderService.updateSaleOrderStatus(saleOrderId, ErpAuditStatus.PROCESS.getStatus());
+        }
+
+        ErpSaleOrderSaveReqVO updateReqVO = buildCreateReqVO(kingdeeProperties, saleOrder, materialDetails);
+        updateReqVO.setId(saleOrderId);
+        saleOrderService.updateSaleOrder(updateReqVO);
+
+        if (isApproved(saleOrder)) {
+            saleOrderService.updateSaleOrderStatus(saleOrderId, ErpAuditStatus.APPROVE.getStatus());
+        }
+        syncRecordMapper.updateById(new ErpKingdeeSaleOrderSyncRecordDO()
+                .setId(syncRecord.getId())
+                .setSourceBillNo(saleOrder.getBillNo())
+                .setRawPayload(JsonUtils.toJsonString(saleOrder)));
+    }
+
+    private boolean isApproved(ErpKingdeeSaleOrder saleOrder) {
+        return "C".equalsIgnoreCase(saleOrder.getDocumentStatus());
     }
 
     private ErpSaleOrderSaveReqVO buildCreateReqVO(ErpKingdeeProperties kingdeeProperties,

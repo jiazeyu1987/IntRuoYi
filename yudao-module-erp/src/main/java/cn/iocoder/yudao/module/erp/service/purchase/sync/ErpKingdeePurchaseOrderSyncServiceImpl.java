@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductCategoryDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpKingdeePurchaseOrderSyncRecordDO;
+import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpPurchaseOrderDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpKingdeeSupplierSyncRecordDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpSupplierDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductCategoryMapper;
@@ -18,6 +19,7 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductUnitMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeePurchaseOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeeSupplierSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpSupplierMapper;
+import cn.iocoder.yudao.module.erp.enums.ErpAuditStatus;
 import cn.iocoder.yudao.module.erp.service.purchase.ErpPurchaseOrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -75,17 +77,56 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
 
         ErpKingdeePurchaseOrderSyncResult result = new ErpKingdeePurchaseOrderSyncResult();
         for (ErpKingdeePurchaseOrder purchaseOrder : purchaseOrders) {
-            if (syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, purchaseOrder.getFid()) != null) {
-                result.addSkipped(purchaseOrder.getFid());
-                continue;
+            ErpKingdeePurchaseOrderSyncRecordDO syncRecord =
+                    syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, purchaseOrder.getFid());
+            if (syncRecord != null) {
+                updateExistingPurchaseOrder(kingdeeProperties, purchaseOrder, syncRecord, materialDetails);
+                result.addUpdated(syncRecord.getPurchaseOrderId());
+            } else {
+                ErpPurchaseOrderSaveReqVO createReqVO = buildCreateReqVO(kingdeeProperties, purchaseOrder, materialDetails);
+                Long purchaseOrderId = purchaseOrderService.createPurchaseOrder(createReqVO);
+                if (isApproved(purchaseOrder)) {
+                    purchaseOrderService.updatePurchaseOrderStatus(purchaseOrderId, ErpAuditStatus.APPROVE.getStatus());
+                }
+                syncRecordMapper.insert(buildSyncRecord(purchaseOrder, purchaseOrderId));
+                result.addCreated(purchaseOrderId);
             }
-
-            ErpPurchaseOrderSaveReqVO createReqVO = buildCreateReqVO(kingdeeProperties, purchaseOrder, materialDetails);
-            Long purchaseOrderId = purchaseOrderService.createPurchaseOrder(createReqVO);
-            syncRecordMapper.insert(buildSyncRecord(purchaseOrder, purchaseOrderId));
-            result.addCreated(purchaseOrderId);
         }
         return result;
+    }
+
+    private void updateExistingPurchaseOrder(ErpKingdeeProperties kingdeeProperties,
+                                             ErpKingdeePurchaseOrder purchaseOrder,
+                                             ErpKingdeePurchaseOrderSyncRecordDO syncRecord,
+                                             Map<String, ErpKingdeeMaterialDetail> materialDetails) {
+        Long purchaseOrderId = syncRecord.getPurchaseOrderId();
+        ErpPurchaseOrderDO localOrder = purchaseOrderService.getPurchaseOrder(purchaseOrderId);
+        if (localOrder == null) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "local purchase order is missing for source fid " + purchaseOrder.getFid());
+        }
+        boolean wasApproved = ErpAuditStatus.APPROVE.getStatus().equals(localOrder.getStatus());
+        if (wasApproved) {
+            purchaseOrderService.updatePurchaseOrderStatus(purchaseOrderId, ErpAuditStatus.PROCESS.getStatus());
+        }
+
+        ErpPurchaseOrderSaveReqVO updateReqVO = buildCreateReqVO(kingdeeProperties, purchaseOrder, materialDetails);
+        updateReqVO.setId(purchaseOrderId);
+        purchaseOrderService.updatePurchaseOrder(updateReqVO);
+
+        if (isApproved(purchaseOrder)) {
+            purchaseOrderService.updatePurchaseOrderStatus(purchaseOrderId, ErpAuditStatus.APPROVE.getStatus());
+        }
+        syncRecordMapper.updateById(new ErpKingdeePurchaseOrderSyncRecordDO()
+                .setId(syncRecord.getId())
+                .setSourceBillNo(purchaseOrder.getBillNo())
+                .setSyncStatus(ErpKingdeePurchaseOrderSyncRecordDO.SYNC_STATUS_SUCCESS)
+                .setFailureMessage(null)
+                .setRawPayload(JsonUtils.toJsonString(purchaseOrder)));
+    }
+
+    private boolean isApproved(ErpKingdeePurchaseOrder purchaseOrder) {
+        return "C".equalsIgnoreCase(purchaseOrder.getDocumentStatus());
     }
 
     private ErpPurchaseOrderSaveReqVO buildCreateReqVO(ErpKingdeeProperties kingdeeProperties,
