@@ -216,10 +216,6 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             for (int index = 0; index < parsedTables.size(); index++) {
                 parsedTables.get(index).setSourceTableIndex(index + 1);
             }
-            if (parsedTables.size() != PILOT_TEMPLATE_TARGET) {
-                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
-                        "route_b_expected_15_templates_actual_" + parsedTables.size());
-            }
             return parsedTables;
         } catch (RuntimeException ex) {
             throw ex;

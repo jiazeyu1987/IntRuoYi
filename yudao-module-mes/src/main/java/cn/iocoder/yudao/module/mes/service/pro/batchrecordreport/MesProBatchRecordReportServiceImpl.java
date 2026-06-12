@@ -46,7 +46,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordReportService {
 
     static final String FIXED_SAMPLE_KEY = "FIXED_DOC";
-    static final int EXPECTED_ROUTE_REPORT_COUNT = 15;
+    static final int EXPECTED_FIXED_ROUTE_REPORT_COUNT = 15;
     static final int JIMU_REPORT_NAME_MAX_LENGTH = 50;
     static final String DEFAULT_BATCH_RECORD_NAME = "棘突球囊";
     static final int BATCH_RECORD_NAME_MAX_LENGTH = 100;
@@ -134,7 +134,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(
                 samplePath, bytes, samplePath.getFileName().toString());
-        if (parsedTables.size() != EXPECTED_ROUTE_REPORT_COUNT) {
+        if (parsedTables.size() != EXPECTED_FIXED_ROUTE_REPORT_COUNT) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID,
                     normalizedRouteKey, parsedTables.size());
         }
@@ -165,10 +165,6 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     normalizedRouteKey);
         }
         List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(null, bytes, sourceFileName);
-        if (parsedTables.size() != EXPECTED_ROUTE_REPORT_COUNT) {
-            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID,
-                    normalizedRouteKey, parsedTables.size());
-        }
         String sha256 = sha256(bytes);
         return saveGeneratedReports(parsedTables, sourceFileName, sha256,
                 scopeSampleKeyByTenant(buildBatchRecordNameSampleKey(normalizedBatchRecordName)), normalizedRouteKey,
