@@ -355,8 +355,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("user-selected.doc", saved.getSourceFileName());
         assertEquals("测试批记录", saved.getBatchRecordName());
         assertEquals(MesProBatchRecordRecognitionRouteKeys.B, saved.getRouteKey());
+        assertEquals("Uploaded Route B Table 1", saved.getReportName());
         assertTrue(saved.getReportCode().matches("EBR_(TN\\d+_)?B_DOC_.*"));
         assertTrue(saved.getSampleKey().startsWith("BATCH_"));
+        ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
+        verify(jimuReportGateway, times(15)).saveOrUpdateReport(saveCaptor.capture());
+        assertEquals("Uploaded Route B Table 1", saveCaptor.getAllValues().get(0).reportName());
+        assertTrue(saveCaptor.getAllValues().stream().noneMatch(saveReq ->
+                saveReq.reportName().contains("测试批记录")
+                        || saveReq.reportName().contains("[B]")
+                        || saveReq.reportName().contains("user-selected.doc")));
     }
 
     @Test
