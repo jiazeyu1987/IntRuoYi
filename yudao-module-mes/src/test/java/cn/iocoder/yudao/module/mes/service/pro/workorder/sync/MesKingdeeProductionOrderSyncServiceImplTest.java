@@ -145,7 +145,6 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         order.setBillDate(LocalDateTime.of(2026, 3, 19, 0, 0));
         when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310121", "A001.01.053.001")).thenReturn(null);
-        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310121", "A001.01.053.001")).thenReturn(null);
         when(itemMapper.selectByCode("A001.01.053.001")).thenReturn(new MesMdItemDO().setId(20L));
         when(workOrderService.createWorkOrder(any(MesProWorkOrderSaveReqVO.class))).thenReturn(502L);
 
@@ -202,8 +201,6 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 .thenReturn(List.of(existingOrder, newOrder));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
         when(syncRecordMapper.selectBySourceKey("310120", "MAT-002")).thenReturn(null);
-        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310119", "MAT-001")).thenReturn(null);
-        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310120", "MAT-002")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049"))
                 .thenReturn(new MesProWorkOrderDO().setId(900L).setCode("881MO091049").setName("Old A")
                         .setProductId(19L).setQuantity(BigDecimal.ONE)
@@ -234,7 +231,6 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         order.setStatus("6");
         when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
-        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310119", "MAT-001")).thenReturn(null);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         when(workOrderService.createWorkOrder(any(MesProWorkOrderSaveReqVO.class))).thenReturn(501L);
 
@@ -264,7 +260,6 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any()))
                 .thenReturn(List.of(firstOrder, secondOrder));
         when(syncRecordMapper.selectBySourceKey("310110", "WQ12F1017501")).thenReturn(null);
-        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310110", "WQ12F1017501")).thenReturn(null);
         when(workOrderService.getWorkOrder("908MO000020")).thenReturn(null);
         when(itemMapper.selectByCode("WQ12F1017501")).thenReturn(new MesMdItemDO().setId(21L));
         when(workOrderService.createWorkOrder(any(MesProWorkOrderSaveReqVO.class))).thenReturn(601L);
@@ -299,7 +294,6 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 .build();
         when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
-        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310119", "MAT-001")).thenReturn(null);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
         when(scheduleOrderMapper.selectEffectiveByWorkOrderId(501L)).thenReturn(scheduleOrder);
@@ -321,7 +315,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     }
 
     @Test
-    void syncWorkOrders_skipsSyncRecordInsertWhenSameSourceAlreadyExistsInAnotherTenant() {
+    void syncWorkOrders_insertsSyncRecordWhenSameSourceExistsInAnotherTenant() {
         ErpKingdeeProductionOrder order = buildOrder();
         MesProWorkOrderDO existing = MesProWorkOrderDO.builder()
                 .id(501L)
@@ -332,19 +326,20 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 .requestDate(LocalDateTime.of(2026, 3, 24, 0, 0))
                 .remark("old")
                 .build();
-        MesKingdeeProductionOrderSyncRecordDO foreignTenantRecord = new MesKingdeeProductionOrderSyncRecordDO()
-                .setId(2505L)
-                .setWorkOrderId(902585L);
         when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
         when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
-        when(syncRecordMapper.selectBySourceKeyIgnoreTenant("310119", "MAT-001")).thenReturn(foreignTenantRecord);
         when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
         when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
 
         MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
 
         assertEquals(1, result.getUpdatedCount());
-        verify(syncRecordMapper, never()).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+        ArgumentCaptor<MesKingdeeProductionOrderSyncRecordDO> recordCaptor =
+                ArgumentCaptor.forClass(MesKingdeeProductionOrderSyncRecordDO.class);
+        verify(syncRecordMapper).insert(recordCaptor.capture());
+        assertEquals("310119", recordCaptor.getValue().getSourceFid());
+        assertEquals("MAT-001", recordCaptor.getValue().getSourceMaterialNumber());
+        assertEquals(501L, recordCaptor.getValue().getWorkOrderId());
         verify(syncRecordMapper, never()).updateById(any(MesKingdeeProductionOrderSyncRecordDO.class));
     }
 

@@ -310,10 +310,6 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                                         ErpKingdeeProductionOrder productionOrder,
                                         Long workOrderId) {
         if (syncRecord == null) {
-            if (syncRecordMapper.selectBySourceKeyIgnoreTenant(
-                    productionOrder.getFid(), productionOrder.getMaterialNumber()) != null) {
-                return;
-            }
             syncRecordMapper.insert(new MesKingdeeProductionOrderSyncRecordDO()
                     .setSourceFid(productionOrder.getFid())
                     .setSourceBillNo(productionOrder.getBillNo())

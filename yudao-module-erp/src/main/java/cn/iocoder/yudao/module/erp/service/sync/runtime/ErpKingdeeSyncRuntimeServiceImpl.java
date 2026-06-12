@@ -17,6 +17,8 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeService {
 
+    private static final int FAILURE_MESSAGE_MAX_LENGTH = 1000;
+
     private final ErpKingdeeSyncWatermarkMapper watermarkMapper;
     private final ErpKingdeeSyncRunMapper runMapper;
 
@@ -82,8 +84,15 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
             update.setFailedCount(result.getFailedCount());
             update.setWindowEndTime(result.getWatermarkTime() != null ? result.getWatermarkTime() : run.getWindowEndTime());
         }
-        update.setFailureMessage(failureMessage);
+        update.setFailureMessage(truncateFailureMessage(failureMessage));
         runMapper.updateById(update);
+    }
+
+    private String truncateFailureMessage(String failureMessage) {
+        if (failureMessage == null || failureMessage.length() <= FAILURE_MESSAGE_MAX_LENGTH) {
+            return failureMessage;
+        }
+        return failureMessage.substring(0, FAILURE_MESSAGE_MAX_LENGTH);
     }
 
 }
