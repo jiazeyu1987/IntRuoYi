@@ -41,8 +41,8 @@ class ErpKingdeePurchaseOrderClientImplTest {
                         containsString("FPurchaseOrgId.FNumber"),
                         containsString("FCreateDate"))))
                 .andRespond(withSuccess("""
-                        [[10001,"PO20260512001","2026-05-12T09:30:00","C","881","SUP-001","Supplier A","MAT-001","Material A",3.5,15.2,13,"Line remark"],
-                         [10001,"PO20260512001","2026-05-12T09:30:00","C","881","SUP-001","Supplier A","MAT-002","Material B",1,20,0,"Second line"]]
+                        [[10001,"PO20260512001","2026-05-12T09:30:00","C","A","A","881","SUP-001","Supplier A","MAT-001","Material A",3.5,15.2,13,"Line remark"],
+                         [10001,"PO20260512001","2026-05-12T09:30:00","C","A","A","881","SUP-001","Supplier A","MAT-002","Material B",1,20,0,"Second line"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeePurchaseOrder> orders = client.fetchPurchaseOrders(properties);
@@ -94,12 +94,14 @@ class ErpKingdeePurchaseOrderClientImplTest {
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(content().string(containsString("FModifyDate")))
+                .andExpect(content().string(containsString("FCloseStatus")))
+                .andExpect(content().string(containsString("FCancelStatus")))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
                 .andExpect(content().string(containsString("FPurchaseOrgId.FNumber+%3D+%27881%27")))
                 .andRespond(withSuccess("""
-                        [[10001,"PO20260512001","2026-05-12T09:30:00","C","881","SUP-001","Supplier A","MAT-001","Material A",3.5,15.2,13,"Line remark","2026-01-01 09:00:00"]]
+                        [[10001,"PO20260512001","2026-05-12T09:30:00","C","B","A","881","SUP-001","Supplier A","MAT-001","Material A",3.5,15.2,13,"Line remark","2026-01-01 09:00:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeePurchaseOrder> orders = client.fetchPurchaseOrdersModifiedBetween(properties,
@@ -108,6 +110,8 @@ class ErpKingdeePurchaseOrderClientImplTest {
 
         assertEquals(1, orders.size());
         assertEquals("10001", orders.get(0).getFid());
+        assertEquals("B", orders.get(0).getCloseStatus());
+        assertEquals("A", orders.get(0).getCancelStatus());
         assertEquals(LocalDateTime.of(2026, 1, 1, 9, 0, 0), orders.get(0).getSourceModifyTime());
         server.verify();
     }

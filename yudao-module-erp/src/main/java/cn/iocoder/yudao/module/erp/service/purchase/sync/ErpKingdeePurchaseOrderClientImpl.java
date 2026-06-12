@@ -47,6 +47,8 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
             "FBillNo",
             "FDate",
             "FDocumentStatus",
+            "FCloseStatus",
+            "FCancelStatus",
             "FPurchaseOrgId.FNumber",
             "FSupplierId.FNumber",
             "FSupplierId.FName",
@@ -62,17 +64,19 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
     private static final int INDEX_BILL_NO = 1;
     private static final int INDEX_BILL_DATE = 2;
     private static final int INDEX_DOCUMENT_STATUS = 3;
-    private static final int INDEX_SUPPLIER_NUMBER = 5;
-    private static final int INDEX_SUPPLIER_NAME = 6;
-    private static final int INDEX_MATERIAL_NUMBER = 7;
-    private static final int INDEX_MATERIAL_NAME = 8;
-    private static final int INDEX_QTY = 9;
-    private static final int INDEX_PRICE = 10;
-    private static final int INDEX_TAX_RATE = 11;
-    private static final int INDEX_LINE_REMARK = 12;
-    private static final int FIELD_COUNT = 13;
-    private static final int INDEX_SOURCE_MODIFY_TIME = 13;
-    private static final int INCREMENTAL_FIELD_COUNT = 14;
+    private static final int INDEX_CLOSE_STATUS = 4;
+    private static final int INDEX_CANCEL_STATUS = 5;
+    private static final int INDEX_SUPPLIER_NUMBER = 7;
+    private static final int INDEX_SUPPLIER_NAME = 8;
+    private static final int INDEX_MATERIAL_NUMBER = 9;
+    private static final int INDEX_MATERIAL_NAME = 10;
+    private static final int INDEX_QTY = 11;
+    private static final int INDEX_PRICE = 12;
+    private static final int INDEX_TAX_RATE = 13;
+    private static final int INDEX_LINE_REMARK = 14;
+    private static final int FIELD_COUNT = 15;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 15;
+    private static final int INCREMENTAL_FIELD_COUNT = 16;
 
     private final RestTemplate restTemplate;
 
@@ -279,6 +283,8 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
         order.setBillNo(requiredText(row, INDEX_BILL_NO, "FBillNo"));
         order.setBillDate(parseDateTime(requiredText(row, INDEX_BILL_DATE, "FDate"), "FDate"));
         order.setDocumentStatus(requiredText(row, INDEX_DOCUMENT_STATUS, "FDocumentStatus"));
+        order.setCloseStatus(optionalText(row, INDEX_CLOSE_STATUS));
+        order.setCancelStatus(optionalText(row, INDEX_CANCEL_STATUS));
         order.setSupplierNumber(requiredText(row, INDEX_SUPPLIER_NUMBER, "FSupplierId.FNumber"));
         order.setSupplierName(optionalText(row, INDEX_SUPPLIER_NAME));
         return order;
