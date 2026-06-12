@@ -129,36 +129,92 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
     }
 
     @Test
-    void syncSaleOrders_skipsExistingSourceRecord() {
+    void syncSaleOrders_updatesExistingSourceRecord() {
         ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
         when(saleOrderClient.fetchSaleOrders(kingdeeProperties)).thenReturn(List.of(saleOrder));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
-                .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setSaleOrderId(501L));
+                .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setId(301L).setSaleOrderId(501L));
+        when(saleOrderService.getSaleOrder(501L))
+                .thenReturn(new cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpSaleOrderDO()
+                        .setId(501L)
+                        .setStatus(ErpAuditStatus.PROCESS.getStatus()));
+        when(customerSyncRecordMapper.selectBySourceCustomerNumber("C000637"))
+                .thenReturn(new ErpKingdeeCustomerSyncRecordDO().setCustomerId(10L));
+        when(productMapper.selectByBarCode("MAT-001")).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));
+        when(productMapper.selectById(20L)).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));
 
         ErpKingdeeSaleOrderSyncResult result = syncService.syncSaleOrders();
 
         assertEquals(0, result.getCreatedCount());
-        assertEquals(1, result.getSkippedCount());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
         verify(saleOrderService, never()).createSaleOrder(any(ErpSaleOrderSaveReqVO.class));
+        verify(saleOrderService).updateSaleOrder(any(ErpSaleOrderSaveReqVO.class));
     }
 
     @Test
-    void syncSaleOrdersModifiedBetween_usesModifyTimeWindowAndKeepsExistingSourceSkipBehavior() {
+    void syncSaleOrdersModifiedBetween_usesModifyTimeWindowAndUpdatesExistingSourceRecord() {
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
         when(saleOrderClient.fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
                 .thenReturn(List.of(saleOrder));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
-                .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setSaleOrderId(501L));
+                .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setId(301L).setSaleOrderId(501L));
+        when(saleOrderService.getSaleOrder(501L))
+                .thenReturn(new cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpSaleOrderDO()
+                        .setId(501L)
+                        .setStatus(ErpAuditStatus.PROCESS.getStatus()));
+        when(customerSyncRecordMapper.selectBySourceCustomerNumber("C000637"))
+                .thenReturn(new ErpKingdeeCustomerSyncRecordDO().setCustomerId(10L));
+        when(productMapper.selectByBarCode("MAT-001")).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));
+        when(productMapper.selectById(20L)).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));
 
         ErpKingdeeSaleOrderSyncResult result = syncService.syncSaleOrdersModifiedBetween(windowStart, windowEnd);
 
         assertEquals(0, result.getCreatedCount());
-        assertEquals(1, result.getSkippedCount());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
         verify(saleOrderClient).fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd);
         verify(saleOrderClient, never()).fetchSaleOrders(kingdeeProperties);
         verify(saleOrderService, never()).createSaleOrder(any(ErpSaleOrderSaveReqVO.class));
+        verify(saleOrderService).updateSaleOrder(any(ErpSaleOrderSaveReqVO.class));
+    }
+
+    @Test
+    void syncSaleOrdersModifiedBetween_updatesExistingSourceRecordAndRestoresApprovedStatus() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
+        when(saleOrderClient.fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
+                .thenReturn(List.of(saleOrder));
+        when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
+                .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO()
+                        .setId(301L)
+                        .setSaleOrderId(501L));
+        when(saleOrderService.getSaleOrder(501L))
+                .thenReturn(new cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpSaleOrderDO()
+                        .setId(501L)
+                        .setStatus(ErpAuditStatus.APPROVE.getStatus()));
+        when(customerSyncRecordMapper.selectBySourceCustomerNumber("C000637"))
+                .thenReturn(new ErpKingdeeCustomerSyncRecordDO().setCustomerId(10L));
+        when(productMapper.selectByBarCode("MAT-001")).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));
+        when(productMapper.selectById(20L)).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));
+
+        ErpKingdeeSaleOrderSyncResult result = syncService.syncSaleOrdersModifiedBetween(windowStart, windowEnd);
+
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
+        ArgumentCaptor<ErpSaleOrderSaveReqVO> orderCaptor = ArgumentCaptor.forClass(ErpSaleOrderSaveReqVO.class);
+        verify(saleOrderService).updateSaleOrder(orderCaptor.capture());
+        assertEquals(501L, orderCaptor.getValue().getId());
+        assertEquals(10L, orderCaptor.getValue().getCustomerId());
+        assertEquals(20L, orderCaptor.getValue().getItems().get(0).getProductId());
+        verify(saleOrderService).updateSaleOrderStatus(501L, ErpAuditStatus.PROCESS.getStatus());
+        verify(saleOrderService).updateSaleOrderStatus(501L, ErpAuditStatus.APPROVE.getStatus());
+        verify(syncRecordMapper).updateById(any(ErpKingdeeSaleOrderSyncRecordDO.class));
+        verify(syncRecordMapper, never()).insert(any(ErpKingdeeSaleOrderSyncRecordDO.class));
     }
 
     private static ErpKingdeeSaleOrder buildSaleOrder() {

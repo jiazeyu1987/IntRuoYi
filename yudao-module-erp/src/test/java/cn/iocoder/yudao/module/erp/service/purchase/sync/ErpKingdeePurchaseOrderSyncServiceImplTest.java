@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpKingdeePurchaseOrderSyncRecordDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpKingdeeSupplierSyncRecordDO;
+import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpPurchaseOrderDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpSupplierDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductCategoryMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductMapper;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductUnitMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeePurchaseOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeeSupplierSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpSupplierMapper;
+import cn.iocoder.yudao.module.erp.enums.ErpAuditStatus;
 import cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.ErpPurchaseOrderService;
@@ -108,38 +110,75 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     }
 
     @Test
-    void syncPurchaseOrders_skipsExistingSourceRecord() {
+    void syncPurchaseOrders_updatesExistingSourceRecord() {
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
         when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)).thenReturn(List.of(kingdeeOrder));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
-                .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setPurchaseOrderId(501L));
+                .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setId(301L).setPurchaseOrderId(501L));
+        when(purchaseOrderService.getPurchaseOrder(501L))
+                .thenReturn(new ErpPurchaseOrderDO().setId(501L).setStatus(ErpAuditStatus.PROCESS.getStatus()));
 
         ErpKingdeePurchaseOrderSyncResult result = syncService.syncPurchaseOrders();
 
         assertEquals(0, result.getCreatedCount());
-        assertEquals(1, result.getSkippedCount());
-        assertEquals(List.of("10001"), result.getSkippedSourceFids());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
         verify(purchaseOrderService, never()).createPurchaseOrder(any());
+        verify(purchaseOrderService).updatePurchaseOrder(any(ErpPurchaseOrderSaveReqVO.class));
         verify(syncRecordMapper, never()).insert(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
     }
 
     @Test
-    void syncPurchaseOrdersModifiedBetween_usesModifyTimeWindowAndKeepsExistingSourceSkipBehavior() {
+    void syncPurchaseOrdersModifiedBetween_usesModifyTimeWindowAndUpdatesExistingSourceRecord() {
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
         when(kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
                 .thenReturn(List.of(kingdeeOrder));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
-                .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setPurchaseOrderId(501L));
+                .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setId(301L).setPurchaseOrderId(501L));
+        when(purchaseOrderService.getPurchaseOrder(501L))
+                .thenReturn(new ErpPurchaseOrderDO().setId(501L).setStatus(ErpAuditStatus.PROCESS.getStatus()));
 
         ErpKingdeePurchaseOrderSyncResult result = syncService.syncPurchaseOrdersModifiedBetween(windowStart, windowEnd);
 
         assertEquals(0, result.getCreatedCount());
-        assertEquals(1, result.getSkippedCount());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
         verify(kingdeePurchaseOrderClient).fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd);
         verify(kingdeePurchaseOrderClient, never()).fetchPurchaseOrders(kingdeeProperties);
         verify(purchaseOrderService, never()).createPurchaseOrder(any());
+        verify(purchaseOrderService).updatePurchaseOrder(any(ErpPurchaseOrderSaveReqVO.class));
+        verify(syncRecordMapper, never()).insert(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
+    }
+
+    @Test
+    void syncPurchaseOrdersModifiedBetween_updatesExistingSourceRecordAndRestoresApprovedStatus() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
+                .thenReturn(List.of(kingdeeOrder));
+        when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
+                .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO()
+                        .setId(301L)
+                        .setPurchaseOrderId(501L));
+        when(purchaseOrderService.getPurchaseOrder(501L))
+                .thenReturn(new ErpPurchaseOrderDO().setId(501L).setStatus(ErpAuditStatus.APPROVE.getStatus()));
+
+        ErpKingdeePurchaseOrderSyncResult result = syncService.syncPurchaseOrdersModifiedBetween(windowStart, windowEnd);
+
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
+        ArgumentCaptor<ErpPurchaseOrderSaveReqVO> orderCaptor = ArgumentCaptor.forClass(ErpPurchaseOrderSaveReqVO.class);
+        verify(purchaseOrderService).updatePurchaseOrder(orderCaptor.capture());
+        assertEquals(501L, orderCaptor.getValue().getId());
+        assertEquals(10L, orderCaptor.getValue().getSupplierId());
+        assertEquals(20L, orderCaptor.getValue().getItems().get(0).getProductId());
+        verify(purchaseOrderService).updatePurchaseOrderStatus(501L, ErpAuditStatus.PROCESS.getStatus());
+        verify(purchaseOrderService).updatePurchaseOrderStatus(501L, ErpAuditStatus.APPROVE.getStatus());
+        verify(syncRecordMapper).updateById(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
         verify(syncRecordMapper, never()).insert(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
     }
 

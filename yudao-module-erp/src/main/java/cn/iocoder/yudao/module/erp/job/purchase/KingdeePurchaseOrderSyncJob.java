@@ -36,11 +36,11 @@ public class KingdeePurchaseOrderSyncJob implements JobHandler {
                     context.getWindowStart(), context.getWindowEnd());
             resultReference.set(result);
             return ErpKingdeeSyncRunResult.success(context.getWindowEnd(),
-                    result.getCreatedCount(), 0, result.getSkippedCount(), 0);
+                    result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);
         });
         ErpKingdeePurchaseOrderSyncResult result = resultReference.get();
-        return String.format("ERP purchase order sync: created=%d, skipped=%d",
-                result.getCreatedCount(), result.getSkippedCount());
+        return String.format("ERP purchase order sync: created=%d, updated=%d, skipped=%d",
+                result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount());
     }
 
 }

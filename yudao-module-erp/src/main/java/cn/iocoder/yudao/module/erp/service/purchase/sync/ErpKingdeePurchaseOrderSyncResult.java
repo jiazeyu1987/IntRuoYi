@@ -9,13 +9,20 @@ import java.util.List;
 public class ErpKingdeePurchaseOrderSyncResult {
 
     private Integer createdCount = 0;
+    private Integer updatedCount = 0;
     private Integer skippedCount = 0;
     private List<Long> createdPurchaseOrderIds = new ArrayList<>();
+    private List<Long> updatedPurchaseOrderIds = new ArrayList<>();
     private List<String> skippedSourceFids = new ArrayList<>();
 
     public void addCreated(Long purchaseOrderId) {
         createdPurchaseOrderIds.add(purchaseOrderId);
         createdCount = createdPurchaseOrderIds.size();
+    }
+
+    public void addUpdated(Long purchaseOrderId) {
+        updatedPurchaseOrderIds.add(purchaseOrderId);
+        updatedCount = updatedPurchaseOrderIds.size();
     }
 
     public void addSkipped(String sourceFid) {
