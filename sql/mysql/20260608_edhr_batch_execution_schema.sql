@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_batch_execution` (
   `close_signature_id` bigint DEFAULT NULL COMMENT '关闭签名ID',
   `closed_by` bigint DEFAULT NULL COMMENT '关闭人',
   `closed_at` datetime DEFAULT NULL COMMENT '关闭时间',
+  `reject_signature_id` bigint DEFAULT NULL COMMENT '质量终态拒收签名ID',
+  `rejected_by` bigint DEFAULT NULL COMMENT '质量终态拒收人',
+  `rejected_at` datetime DEFAULT NULL COMMENT '质量终态拒收时间',
+  `reject_reason` varchar(500) DEFAULT NULL COMMENT '质量终态拒收原因',
   `remark` varchar(500) DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) DEFAULT '' COMMENT '创建者',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -38,8 +42,10 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_batch_execution_task` (
   `process_id` bigint DEFAULT NULL COMMENT '工序ID',
   `process_code` varchar(64) DEFAULT NULL COMMENT '工序编码快照',
   `process_name` varchar(255) DEFAULT NULL COMMENT '工序名称快照',
-  `batch_record_report_id` varchar(64) DEFAULT NULL COMMENT '默认批记录报表ID',
-  `batch_record_report_name` varchar(255) DEFAULT NULL COMMENT '默认批记录报表名称',
+  `batch_record_report_id` varchar(64) DEFAULT NULL COMMENT '批记录报表ID',
+  `batch_record_report_name` varchar(255) DEFAULT NULL COMMENT '批记录报表名称',
+  `batch_record_sort` int NOT NULL DEFAULT 1 COMMENT '同工序批记录执行顺序',
+  `execution_mode` varchar(16) NOT NULL DEFAULT 'SEQUENTIAL' COMMENT '同工序执行模式：SEQUENTIAL/PARALLEL',
   `execution_id` bigint DEFAULT NULL COMMENT '单张批记录执行ID',
   `status` int NOT NULL DEFAULT 0 COMMENT '任务状态',
   `required_flag` bit(1) NOT NULL DEFAULT b'1' COMMENT '是否必需',
@@ -56,7 +62,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_batch_execution_task` (
   `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
   `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_mes_pro_edhr_batch_task_process` (`tenant_id`, `batch_execution_id`, `route_process_id`, `deleted`),
+  UNIQUE KEY `uk_mes_pro_edhr_batch_task_process_report` (`tenant_id`, `batch_execution_id`, `route_process_id`, `batch_record_sort`, `deleted`),
   KEY `idx_mes_pro_edhr_batch_task_execution` (`tenant_id`, `execution_id`),
   KEY `idx_mes_pro_edhr_batch_task_status` (`tenant_id`, `batch_execution_id`, `status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='MES eDHR批次工序任务';
@@ -109,6 +115,29 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_batch_execution_archive` (
   KEY `idx_mes_pro_edhr_batch_archive_batch` (`tenant_id`, `batch_execution_id`, `archive_version`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='MES eDHR批次最终归档';
 
+DROP PROCEDURE IF EXISTS ensure_mes_edhr_batch_execution_quality_reject_columns;
+DELIMITER $$
+CREATE PROCEDURE ensure_mes_edhr_batch_execution_quality_reject_columns()
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mes_pro_edhr_batch_execution' AND COLUMN_NAME = 'reject_signature_id') THEN
+    ALTER TABLE `mes_pro_edhr_batch_execution` ADD COLUMN `reject_signature_id` bigint DEFAULT NULL COMMENT '质量终态拒收签名ID' AFTER `closed_at`;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mes_pro_edhr_batch_execution' AND COLUMN_NAME = 'rejected_by') THEN
+    ALTER TABLE `mes_pro_edhr_batch_execution` ADD COLUMN `rejected_by` bigint DEFAULT NULL COMMENT '质量终态拒收人' AFTER `reject_signature_id`;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mes_pro_edhr_batch_execution' AND COLUMN_NAME = 'rejected_at') THEN
+    ALTER TABLE `mes_pro_edhr_batch_execution` ADD COLUMN `rejected_at` datetime DEFAULT NULL COMMENT '质量终态拒收时间' AFTER `rejected_by`;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mes_pro_edhr_batch_execution' AND COLUMN_NAME = 'reject_reason') THEN
+    ALTER TABLE `mes_pro_edhr_batch_execution` ADD COLUMN `reject_reason` varchar(500) DEFAULT NULL COMMENT '质量终态拒收原因' AFTER `rejected_at`;
+  END IF;
+END$$
+DELIMITER ;
+
+CALL ensure_mes_edhr_batch_execution_quality_reject_columns();
+
+DROP PROCEDURE IF EXISTS ensure_mes_edhr_batch_execution_quality_reject_columns;
+
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 900033, 'eDHR批次执行', 'mes:pro-edhr-batch-execution:query', 2, 995, 5700, 'feedback/edhr-batch-execution', 'ep:document-checked', 'mes/pro/edhr-batch/BatchExecutionListPage', 'MesProEdhrBatchExecutionListPage', 0, b'1', b'1', b'1', 'edhr-batch-execution', NOW(), 'edhr-batch-execution', NOW(), b'0'
@@ -128,6 +157,11 @@ INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 900036, 'eDHR批次执行更新', 'mes:pro-edhr-batch-execution:update', 3, 3, 900033, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-batch-execution', NOW(), 'edhr-batch-execution', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-batch-execution:update');
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900041, 'eDHR批次质量终态拒收', 'mes:pro-edhr-batch-execution:quality-reject', 3, 8, 900033, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-batch-execution', NOW(), 'edhr-batch-execution', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-batch-execution:quality-reject');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_work_task_assignment_rule` (
   `task_type` varchar(32) NOT NULL COMMENT '任务类型：FILL/REVIEW/REWORK',
   `assignee_user_id` bigint NOT NULL COMMENT '任务责任人用户ID',
   `review_user_id` bigint DEFAULT NULL COMMENT '审核人用户ID；填写规则可指定提交后的审核人',
+  `due_minutes` int DEFAULT NULL COMMENT '任务处理时限分钟；为空表示必须由业务在创建前补齐正式规则',
   `enabled` bit(1) NOT NULL DEFAULT b'1' COMMENT '是否启用',
   `remark` varchar(500) DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) DEFAULT '' COMMENT '创建者',
@@ -35,6 +36,8 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_work_task` (
   `source_user_id` bigint DEFAULT NULL COMMENT '来源用户ID，例如提交人或审核人',
   `status` varchar(32) NOT NULL COMMENT '状态：TODO/DOING/DONE/CANCELED/OVERDUE',
   `due_time` datetime DEFAULT NULL COMMENT '到期时间',
+  `overdue_at` datetime DEFAULT NULL COMMENT '逾期标记时间',
+  `overdue_reason` varchar(500) DEFAULT NULL COMMENT '逾期原因',
   `started_at` datetime DEFAULT NULL COMMENT '开始处理时间',
   `completed_at` datetime DEFAULT NULL COMMENT '完成时间',
   `action_url` varchar(500) NOT NULL COMMENT '处理入口URL',
@@ -48,9 +51,64 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_work_task` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_mes_pro_edhr_work_task_active` (`tenant_id`, `batch_task_id`, `task_type`, `status`, `deleted`),
   KEY `idx_mes_pro_edhr_work_task_my` (`tenant_id`, `assignee_user_id`, `status`, `create_time`),
+  KEY `idx_mes_pro_edhr_work_task_due` (`tenant_id`, `status`, `due_time`, `deleted`),
   KEY `idx_mes_pro_edhr_work_task_execution` (`tenant_id`, `execution_id`),
   KEY `idx_mes_pro_edhr_work_task_batch` (`tenant_id`, `batch_execution_id`, `batch_task_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='MES eDHR工作任务';
+
+DROP PROCEDURE IF EXISTS ensure_mes_edhr_work_task_flow_schema;
+DELIMITER $$
+CREATE PROCEDURE ensure_mes_edhr_work_task_flow_schema()
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `information_schema`.`COLUMNS`
+    WHERE `TABLE_SCHEMA` = DATABASE()
+      AND `TABLE_NAME` = 'mes_pro_edhr_work_task_assignment_rule'
+      AND `COLUMN_NAME` = 'due_minutes'
+  ) THEN
+    ALTER TABLE `mes_pro_edhr_work_task_assignment_rule`
+      ADD COLUMN `due_minutes` int DEFAULT NULL COMMENT '任务处理时限分钟；为空表示必须由业务在创建前补齐正式规则' AFTER `review_user_id`;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `information_schema`.`STATISTICS`
+    WHERE `TABLE_SCHEMA` = DATABASE()
+      AND `TABLE_NAME` = 'mes_pro_edhr_work_task'
+      AND `INDEX_NAME` = 'idx_mes_pro_edhr_work_task_due'
+  ) THEN
+    ALTER TABLE `mes_pro_edhr_work_task`
+      ADD INDEX `idx_mes_pro_edhr_work_task_due` (`tenant_id`, `status`, `due_time`, `deleted`);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `information_schema`.`COLUMNS`
+    WHERE `TABLE_SCHEMA` = DATABASE()
+      AND `TABLE_NAME` = 'mes_pro_edhr_work_task'
+      AND `COLUMN_NAME` = 'overdue_at'
+  ) THEN
+    ALTER TABLE `mes_pro_edhr_work_task`
+      ADD COLUMN `overdue_at` datetime DEFAULT NULL COMMENT '逾期标记时间' AFTER `due_time`;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `information_schema`.`COLUMNS`
+    WHERE `TABLE_SCHEMA` = DATABASE()
+      AND `TABLE_NAME` = 'mes_pro_edhr_work_task'
+      AND `COLUMN_NAME` = 'overdue_reason'
+  ) THEN
+    ALTER TABLE `mes_pro_edhr_work_task`
+      ADD COLUMN `overdue_reason` varchar(500) DEFAULT NULL COMMENT '逾期原因' AFTER `overdue_at`;
+  END IF;
+END$$
+DELIMITER ;
+
+CALL ensure_mes_edhr_work_task_flow_schema();
+
+DROP PROCEDURE IF EXISTS ensure_mes_edhr_work_task_flow_schema;
 
 INSERT INTO `system_notify_template`
 (`name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
@@ -75,6 +133,23 @@ SELECT 'eDHR驳回修改任务通知', 'MES_EDHR_REWORK_TASK_ASSIGNED', 2, 'eDHR
        '["workOrderCode","batchCode","processName","actionUrl","workTaskId"]', 0, 'eDHR工作任务流转',
        'edhr-work-task-flow', NOW(), 'edhr-work-task-flow', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'MES_EDHR_REWORK_TASK_ASSIGNED' AND `deleted` = b'0');
+
+INSERT INTO `system_notify_template`
+(`name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 'eDHR工作任务逾期提醒', 'MES_EDHR_WORK_TASK_OVERDUE', 2, 'eDHR任务中心',
+       '工作任务已逾期：工单{workOrderCode}批次{batchCode}的{processName}批记录应于{dueTime}前处理。入口：{actionUrl}',
+       '["workOrderCode","batchCode","processName","dueTime","actionUrl","workTaskId"]', 0, 'eDHR工作任务逾期自动处理',
+       'edhr-work-task-flow', NOW(), 'edhr-work-task-flow', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'MES_EDHR_WORK_TASK_OVERDUE' AND `deleted` = b'0');
+
+INSERT INTO `infra_job`
+(`id`, `name`, `status`, `handler_name`, `handler_param`, `cron_expression`, `retry_count`, `retry_interval`, `monitor_timeout`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 5610, 'eDHR工作任务逾期处理 Job', 1, 'mesEdhrWorkTaskOverdueJob', '{"limit":200}', '0 0/5 * * * ?', 0, 0, 0, 'edhr-work-task-flow', NOW(), 'edhr-work-task-flow', NOW(), b'0'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `infra_job`
+  WHERE (`id` = 5610 OR `handler_name` = 'mesEdhrWorkTaskOverdueJob')
+    AND `deleted` = b'0'
+);
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)

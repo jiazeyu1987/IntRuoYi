@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "管理后台 - MES 批记录执行归档 Response VO")
 @Data
@@ -35,5 +36,21 @@ public class MesProBatchRecordExecutionArchiveRespVO {
     private Long sealSignatureId;
     private String failureReason;
     private String remark;
+    private Integer attachmentManifestCount;
+    private String attachmentManifestHeadHash;
+    private List<AttachmentManifestItem> attachmentManifest;
     private Boolean created;
+
+    @Data
+    public static class AttachmentManifestItem {
+        private Long id;
+        private String fieldKey;
+        private String attachmentType;
+        private String attachmentGroupKey;
+        private String fileName;
+        private String contentType;
+        private Long fileSize;
+        private String sha256;
+        private String attachmentHash;
+    }
 }

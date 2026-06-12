@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.List;
+
 @Mapper
 public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBatchExecutionDO> {
 
@@ -29,6 +31,13 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                 .likeIfPresent(MesProEdhrBatchExecutionDO::getRouteCode, reqVO.getRouteCode())
                 .eqIfPresent(MesProEdhrBatchExecutionDO::getStatus, reqVO.getStatus())
                 .betweenIfPresent(MesProEdhrBatchExecutionDO::getCreateTime, reqVO.getCreateTime())
+                .orderByDesc(MesProEdhrBatchExecutionDO::getId));
+    }
+
+    default List<MesProEdhrBatchExecutionDO> selectUnarchivedListByBatchCode(String batchCode) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>()
+                .eq(MesProEdhrBatchExecutionDO::getBatchCode, batchCode)
+                .notIn(MesProEdhrBatchExecutionDO::getStatus, 40, 50)
                 .orderByDesc(MesProEdhrBatchExecutionDO::getId));
     }
 }

@@ -50,5 +50,11 @@ public class EdhrBatchExecutionRespVO {
 
     private LocalDateTime closedAt;
 
+    private Long rejectedBy;
+
+    private LocalDateTime rejectedAt;
+
+    private String rejectReason;
+
     private String aggregateHash;
 }

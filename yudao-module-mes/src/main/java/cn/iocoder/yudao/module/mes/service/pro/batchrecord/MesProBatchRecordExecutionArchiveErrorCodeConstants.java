@@ -34,4 +34,8 @@ public interface MesProBatchRecordExecutionArchiveErrorCodeConstants {
             new ErrorCode(1_040_750_313, "只有审批关闭后的批记录执行记录才允许归档");
     ErrorCode PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED =
             new ErrorCode(1_040_750_314, "归档文件存储侧 Retention/Object Lock/legal hold 证据校验失败，拒绝封存或下载");
+    ErrorCode PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID =
+            new ErrorCode(1_040_750_315, "批记录附件审计链校验失败，拒绝生成受控归档");
+    ErrorCode PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_METADATA_INCOMPLETE =
+            new ErrorCode(1_040_750_316, "批记录附件归档元数据不完整，拒绝生成受控归档");
 }

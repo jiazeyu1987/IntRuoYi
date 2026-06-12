@@ -2,7 +2,7 @@ package cn.iocoder.yudao.framework.security.config;
 
 import cn.iocoder.yudao.framework.web.config.WebProperties;
 import jakarta.annotation.Resource;
-import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
@@ -13,8 +13,9 @@ import org.springframework.security.config.annotation.web.configurers.AuthorizeH
  *
  * @author 瑛泰源码
  */
+@Order(0)
 public abstract class AuthorizeRequestsCustomizer
-        implements Customizer<AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry>, Ordered {
+        implements Customizer<AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry> {
 
     @Resource
     private WebProperties webProperties;
@@ -25,11 +26,6 @@ public abstract class AuthorizeRequestsCustomizer
 
     protected String buildAppApi(String url) {
         return webProperties.getAppApi().getPrefix() + url;
-    }
-
-    @Override
-    public int getOrder() {
-        return 0;
     }
 
 }

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -65,6 +66,38 @@ class ExecutionArchiveRendererTest {
             String text = new PDFTextStripper().getText(document);
             assertTrue(text.contains("Action=FORM_REVIEW"));
             assertTrue(text.contains("Meaning=表单复核"));
+        }
+    }
+
+    @Test
+    void pdfRenderer_printsAttachmentManifestInFinalArchive() throws Exception {
+        MesProBatchRecordExecutionArchiveRenderContext context = validContext();
+        context.setAttachmentManifestHeadHash("attachment-head-hash");
+        context.setAttachments(List.of(MesProBatchRecordExecutionAttachmentDO.builder()
+                .id(201L)
+                .fieldKey("visualEvidence")
+                .fieldPath("sheet.main.rows[1].cells[2]")
+                .fieldLabel("现场图片")
+                .attachmentType("IMAGE")
+                .attachmentGroupKey("R1C2-IMG-1")
+                .fileName("evidence.png")
+                .contentType("image/png")
+                .fileSize(2048L)
+                .sha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .attachmentHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .build()));
+
+        MesProBatchRecordExecutionArchiveRenderResult result = new PdfExecutionArchiveRenderer().render(context);
+
+        try (PDDocument document = PDDocument.load(result.getContent())) {
+            String text = new PDFTextStripper().getText(document);
+            assertTrue(text.contains("Attachment Manifest Head Hash: attachment-head-hash"));
+            assertTrue(text.contains("Field=visualEvidence"));
+            assertTrue(text.contains("File=evidence.png"));
+            assertTrue(text.contains("ContentType=image/png"));
+            assertTrue(text.contains("Size=2048"));
+            assertTrue(text.contains("SHA256=aaaaaaaa"));
+            assertTrue(text.contains("AttachmentHash=bbbbbbbb"));
         }
     }
 
@@ -147,6 +180,8 @@ class ExecutionArchiveRendererTest {
                 .executionSnapshotHash("snapshot-hash")
                 .cellValuesHash("cell-hash")
                 .signatureHash("signature-hash")
+                .attachments(List.of())
+                .attachmentManifestHeadHash("")
                 .approvalSnapshotId(77L)
                 .approvalSnapshotHash("approval-snapshot-hash")
                 .generatedBy(8L)

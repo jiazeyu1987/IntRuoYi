@@ -77,4 +77,12 @@ public class MesProBatchRecordExecutionArchiveDO extends BaseDO {
     private String failureReason;
 
     private String remark;
+
+    private Long supersededByArchiveId;
+
+    private Long invalidatedByChangeEventId;
+
+    private Boolean archiveValidFlag;
+
+    private String archiveValidStatus;
 }

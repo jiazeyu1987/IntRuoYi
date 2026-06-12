@@ -17,6 +17,11 @@ public interface MesProBatchRecordReportService {
 
     MesProBatchRecordImportResult recognizeFixedRoute(String routeKey);
 
+    MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
+                                                         String batchRecordName, Boolean upgrade);
+
+    Boolean existsBatchRecordName(String routeKey, String batchRecordName);
+
     PageResult<MesProBatchRecordReportView> getGeneratedReportPage(BatchRecordReportPageReqVO pageReqVO);
 
     String getDesignerPath(String reportId);
@@ -35,5 +40,5 @@ public interface MesProBatchRecordReportService {
 
     void deleteGeneratedReport(String reportId);
 
-    BatchRecordReportDeleteAllRespVO deleteAllGeneratedReports();
+    BatchRecordReportDeleteAllRespVO deleteAllGeneratedReports(String confirm);
 }

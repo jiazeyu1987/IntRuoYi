@@ -9,9 +9,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordDomainTraceVerifyReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordDomainTraceItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordDomainTraceSnapshotMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -48,6 +50,10 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
     private MesProBatchRecordDomainTraceSnapshotMapper snapshotMapper;
     @Resource
     private MesProBatchRecordDomainTraceItemMapper itemMapper;
+    @Resource
+    private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
+    @Resource
+    private MesProBatchRecordExecutionAttachmentService attachmentService;
 
     @Override
     public MesProBatchRecordDomainTraceDetailRespVO getTraceDetail(Long executionId) {
@@ -362,7 +368,52 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
                 .filter(item -> STATUS_BLOCKED.equals(item.getStatus()))
                 .map(this::toBlocker)
                 .toList());
+        populateAttachmentSummary(detail, execution.getId());
         return detail;
+    }
+
+    private void populateAttachmentSummary(MesProBatchRecordDomainTraceDetailRespVO detail, Long executionId) {
+        MesProBatchRecordExecutionAttachmentChainVerifyResult verifyResult =
+                attachmentService.verifyAttachmentChain(executionId);
+        List<MesProBatchRecordExecutionAttachmentDO> attachments =
+                attachmentMapper.selectListByExecutionId(executionId);
+        detail.setAttachmentCount(attachments.size());
+        detail.setAttachmentChainStatus(verifyResult != null && verifyResult.isValid() ? "VALID" : "INVALID");
+        detail.setAttachmentChainHeadHash(verifyResult == null ? null : verifyResult.getHeadHash());
+        detail.setAttachmentSummaries(attachments.stream()
+                .map(this::toAttachmentSummary)
+                .toList());
+    }
+
+    private MesProBatchRecordDomainTraceDetailRespVO.AttachmentSummary toAttachmentSummary(
+            MesProBatchRecordExecutionAttachmentDO attachment) {
+        return new MesProBatchRecordDomainTraceDetailRespVO.AttachmentSummary()
+                .setId(attachment.getId())
+                .setAuditBatchId(attachment.getAuditBatchId())
+                .setSignatureId(attachment.getSignatureId())
+                .setWorkTaskId(attachment.getWorkTaskId())
+                .setRowIndex(attachment.getRowIndex())
+                .setColumnIndex(attachment.getColumnIndex())
+                .setFieldKey(attachment.getFieldKey())
+                .setFieldPath(attachment.getFieldPath())
+                .setFieldLabel(attachment.getFieldLabel())
+                .setAttachmentType(attachment.getAttachmentType())
+                .setAttachmentGroupKey(attachment.getAttachmentGroupKey())
+                .setAttachmentAction(attachment.getAttachmentAction())
+                .setVersionNo(attachment.getVersionNo())
+                .setFileId(attachment.getFileId())
+                .setFileName(attachment.getFileName())
+                .setContentType(attachment.getContentType())
+                .setFileSize(attachment.getFileSize())
+                .setSha256(attachment.getSha256())
+                .setStorageRetentionHash(attachment.getStorageRetentionHash())
+                .setPreviousAttachmentHash(attachment.getPreviousAttachmentHash())
+                .setAttachmentHash(attachment.getAttachmentHash())
+                .setOperatorId(attachment.getOperatorId())
+                .setOperatorName(attachment.getOperatorName())
+                .setOperatedAt(attachment.getOperatedAt())
+                .setReasonCategory(attachment.getReasonCategory())
+                .setReasonText(attachment.getReasonText());
     }
 
     private Map<Long, MesProBatchRecordDomainTraceSnapshotDO> selectLatestSnapshotsByExecutionId(

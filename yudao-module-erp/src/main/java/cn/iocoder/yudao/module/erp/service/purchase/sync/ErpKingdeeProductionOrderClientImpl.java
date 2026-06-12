@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -93,6 +94,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FAuxPropId");
     private static final List<String> ENTRY_KEYS = List.of("FTreeEntity", "FEntity", "FMoEntry");
 
+    @Qualifier("erpKingdeeRestTemplate")
     private final RestTemplate restTemplate;
 
     @Override

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,6 +75,41 @@ class KingdeeProductItemSyncJobTest {
         ArgumentCaptor<Collection<String>> codesCaptor = ArgumentCaptor.forClass(Collection.class);
         verify(itemSyncService).syncItemsByProductCodes(codesCaptor.capture());
         assertEquals(List.of("MAT-NEW", "MAT-UPD"), List.copyOf(codesCaptor.getValue()));
+    }
+
+    @Test
+    void execute_shouldRunFullProductSyncWhenRuntimeWindowStartIsNull() {
+        ErpKingdeeProductSyncService productSyncService = mock(ErpKingdeeProductSyncService.class);
+        MesKingdeeItemSyncService itemSyncService = mock(MesKingdeeItemSyncService.class);
+        ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeeProductSyncResult productResult = new ErpKingdeeProductSyncResult();
+        productResult.addCreated("MAT-NEW");
+        MesKingdeeItemSyncResult itemResult = new MesKingdeeItemSyncResult();
+        itemResult.addCreated();
+        when(productSyncService.syncProducts()).thenReturn(productResult);
+        when(itemSyncService.syncItemsByProductCodes(any(Collection.class))).thenReturn(itemResult);
+        when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
+                .thenAnswer(invocation -> {
+                    ErpKingdeeSyncTask task = invocation.getArgument(1);
+                    return task.run(ErpKingdeeSyncContext.builder()
+                            .syncType(ErpKingdeeSyncTypeEnum.PRODUCT)
+                            .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
+                            .windowStart(null)
+                            .windowEnd(windowEnd)
+                            .build());
+                });
+        KingdeeProductItemSyncJob job = new KingdeeProductItemSyncJob(
+                productSyncService, itemSyncService, runtimeService);
+
+        String output = job.execute("");
+
+        assertTrue(output.contains("productsCreated=1"));
+        verify(productSyncService).syncProducts();
+        verify(productSyncService, never()).syncProductsModifiedBetween(any(), any());
+        ArgumentCaptor<Collection<String>> codesCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(itemSyncService).syncItemsByProductCodes(codesCaptor.capture());
+        assertEquals(List.of("MAT-NEW"), List.copyOf(codesCaptor.getValue()));
     }
 
     @Test

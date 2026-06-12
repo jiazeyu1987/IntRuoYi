@@ -36,6 +36,10 @@ public class MesProEdhrWorkTaskDO extends BaseDO {
 
     private Long batchTaskId;
 
+    private String businessScopeType;
+
+    private Long businessScopeId;
+
     private Long executionId;
 
     private Long sourceExecutionId;
@@ -75,6 +79,10 @@ public class MesProEdhrWorkTaskDO extends BaseDO {
     private String status;
 
     private LocalDateTime dueTime;
+
+    private LocalDateTime overdueAt;
+
+    private String overdueReason;
 
     private LocalDateTime startedAt;
 

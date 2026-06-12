@@ -5,8 +5,10 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -35,6 +37,29 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eqIfPresent(MesProEdhrWorkTaskDO::getStatus, status));
     }
 
+    default List<MesProEdhrWorkTaskDO> selectDueActiveTasks(LocalDateTime now, int limit) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .isNotNull(MesProEdhrWorkTaskDO::getDueTime)
+                .le(MesProEdhrWorkTaskDO::getDueTime, now)
+                .orderByAsc(MesProEdhrWorkTaskDO::getDueTime)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId)
+                .last("LIMIT " + limit));
+    }
+
+    default int updateToOverdueIfActive(Long id, LocalDateTime now, String reason) {
+        return update(new MesProEdhrWorkTaskDO()
+                        .setStatus(MesProEdhrWorkTaskStatus.OVERDUE)
+                        .setOverdueAt(now)
+                        .setOverdueReason(reason)
+                        .setReason(reason)
+                        .setRemark(reason),
+                new LambdaUpdateWrapper<MesProEdhrWorkTaskDO>()
+                        .eq(MesProEdhrWorkTaskDO::getId, id)
+                        .in(MesProEdhrWorkTaskDO::getStatus,
+                                MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING));
+    }
+
     default MesProEdhrWorkTaskDO selectActiveByBatchTaskAndType(Long batchTaskId, String taskType) {
         return selectOne(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getBatchTaskId, batchTaskId)
@@ -48,6 +73,29 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
                 .eq(MesProEdhrWorkTaskDO::getTaskType, taskType)
                 .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+    }
+
+    default MesProEdhrWorkTaskDO selectActiveByBusinessScopeAndType(String businessScopeType, Long businessScopeId,
+                                                                    String taskType) {
+        return selectOne(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getBusinessScopeType, businessScopeType)
+                .eq(MesProEdhrWorkTaskDO::getBusinessScopeId, businessScopeId)
+                .eq(MesProEdhrWorkTaskDO::getTaskType, taskType)
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
+                .orderByDesc(MesProEdhrWorkTaskDO::getId));
+    }
+
+    default List<MesProEdhrWorkTaskDO> selectActiveListByBatchExecutionId(Long batchExecutionId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getBatchExecutionId, batchExecutionId)
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 

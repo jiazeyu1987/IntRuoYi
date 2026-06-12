@@ -14,4 +14,7 @@ public class BatchRecordReportDeleteAllRespVO {
 
     @Schema(description = "删除的元数据数量", example = "106")
     private Integer deletedMetadataCount;
+
+    @Schema(description = "因已绑定工艺路线工序而保留的报表数量", example = "3")
+    private Integer skippedBoundReportCount;
 }

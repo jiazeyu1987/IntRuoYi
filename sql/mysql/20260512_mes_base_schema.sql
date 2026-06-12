@@ -869,6 +869,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_feedback_import_record` (
 CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `sample_key` varchar(64) NOT NULL,
+  `batch_record_name` varchar(100) NOT NULL DEFAULT '棘突球囊' COMMENT '批记录名称',
   `route_key` varchar(32) NOT NULL DEFAULT 'LEGACY',
   `source_file_name` varchar(255) NOT NULL,
   `source_file_sha256` char(64) NOT NULL,

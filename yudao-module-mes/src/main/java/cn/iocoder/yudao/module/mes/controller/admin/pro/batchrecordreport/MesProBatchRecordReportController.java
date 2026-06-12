@@ -64,6 +64,24 @@ public class MesProBatchRecordReportController {
         return success(toImportRespVO(batchRecordReportService.recognizeFixedRoute(routeKey)));
     }
 
+    @PostMapping("/recognize-uploaded")
+    @Operation(summary = "上传电子批记录 DOC 并指定识别路线生成报表")
+    public CommonResult<BatchRecordReportImportRespVO> recognizeUploadedRoute(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("routeKey") String routeKey,
+            @RequestParam("batchRecordName") String batchRecordName,
+            @RequestParam("upgrade") Boolean upgrade) {
+        return success(toImportRespVO(batchRecordReportService.recognizeUploadedRoute(
+                file, routeKey, batchRecordName, upgrade)));
+    }
+
+    @GetMapping("/exists")
+    @Operation(summary = "检查批记录名称在指定识别路线下是否已存在")
+    public CommonResult<Boolean> existsBatchRecordName(@RequestParam("routeKey") String routeKey,
+                                                       @RequestParam("batchRecordName") String batchRecordName) {
+        return success(batchRecordReportService.existsBatchRecordName(routeKey, batchRecordName));
+    }
+
     @GetMapping("/page")
     @Operation(summary = "分页查询电子批记录生成报表")
     public CommonResult<PageResult<BatchRecordReportRespVO>> getGeneratedReportPage(@Valid BatchRecordReportPageReqVO pageReqVO) {
@@ -139,8 +157,10 @@ public class MesProBatchRecordReportController {
 
     @DeleteMapping("/delete-all")
     @Operation(summary = "删除电子批记录目录下全部生成报表")
-    public CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllGeneratedReports() {
-        return success(batchRecordReportService.deleteAllGeneratedReports());
+    @Parameter(name = "confirm", description = "删除确认码，必须为 PROD", required = true)
+    public CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllGeneratedReports(
+            @RequestParam("confirm") String confirm) {
+        return success(batchRecordReportService.deleteAllGeneratedReports(confirm));
     }
 
     private BatchRecordReportImportRespVO toImportRespVO(MesProBatchRecordImportResult result) {

@@ -115,6 +115,8 @@ public class MesProBatchRecordExecutionRespVO {
 
     private List<MesProBatchRecordExecutionSignatureRespVO> signatureSummaries;
 
+    private List<AttachmentSummary> attachmentSummaries;
+
     private String sheetLayoutJson;
 
     private String metaJson;
@@ -138,4 +140,39 @@ public class MesProBatchRecordExecutionRespVO {
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
+
+    @Data
+    public static class AttachmentSummary {
+
+        private Long id;
+        private Long auditBatchId;
+        private Long signatureId;
+        private Long executionId;
+        private Long workTaskId;
+        private Integer rowIndex;
+        private Integer columnIndex;
+        private String fieldKey;
+        private String fieldPath;
+        private String fieldLabel;
+        private String attachmentType;
+        private String attachmentGroupKey;
+        private String attachmentAction;
+        private Integer versionNo;
+        private Long fileId;
+        private String fileUrl;
+        private Long storageConfigId;
+        private String storagePath;
+        private String fileName;
+        private String contentType;
+        private Long fileSize;
+        private String sha256;
+        private String storageRetentionHash;
+        private String previousAttachmentHash;
+        private String attachmentHash;
+        private Long operatorId;
+        private String operatorName;
+        private LocalDateTime operatedAt;
+        private String reasonCategory;
+        private String reasonText;
+    }
 }

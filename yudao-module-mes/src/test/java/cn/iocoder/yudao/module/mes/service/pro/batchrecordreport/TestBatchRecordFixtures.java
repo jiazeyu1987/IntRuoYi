@@ -39,6 +39,7 @@ final class TestBatchRecordFixtures {
         MesProBatchRecordReportDO dataObject = new MesProBatchRecordReportDO();
         dataObject.setId(id);
         dataObject.setSampleKey(sampleKey);
+        dataObject.setBatchRecordName("棘突球囊");
         dataObject.setRouteKey(MesProBatchRecordRecognitionRouteKeys.LEGACY);
         dataObject.setSourceFileName(sourceFileName);
         dataObject.setSourceFileSha256("sha256");

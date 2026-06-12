@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionCloseReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionOpenOrCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionQualityRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
@@ -71,5 +72,11 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:close')")
     public CommonResult<EdhrBatchExecutionRespVO> close(@Valid @RequestBody EdhrBatchExecutionCloseReqVO reqVO) {
         return success(batchExecutionService.close(reqVO));
+    }
+
+    @PostMapping("/quality-reject")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:quality-reject')")
+    public CommonResult<EdhrBatchExecutionRespVO> qualityReject(@Valid @RequestBody EdhrBatchExecutionQualityRejectReqVO reqVO) {
+        return success(batchExecutionService.qualityReject(reqVO));
     }
 }

@@ -15,6 +15,8 @@ public class MesProEdhrWorkTaskStatsRespVO {
 
     private Long reworkCount;
 
+    private Long archiveCount;
+
     private Long overdueCount;
 
     private Long doneCount;

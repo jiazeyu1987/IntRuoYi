@@ -70,6 +70,7 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
                 .likeIfPresent(MesProBatchRecordExecutionDO::getWorkOrderCode, reqVO.getWorkOrderCode())
                 .likeIfPresent(MesProBatchRecordExecutionDO::getBatchCode, reqVO.getBatchCode())
                 .eqIfPresent(MesProBatchRecordExecutionDO::getDomainTraceStatus, reqVO.getStatus())
+                .ne(MesProBatchRecordExecutionDO::getStatus, 4)
                 .orderByDesc(MesProBatchRecordExecutionDO::getDomainTraceVerifiedAt)
                 .orderByDesc(MesProBatchRecordExecutionDO::getId));
     }
@@ -104,11 +105,13 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
     }
 
     default MesProBatchRecordExecutionDO selectActiveByContext(Long workOrderId, Long taskId, Long routeProcessId,
-                                                               Long workstationId, String batchCode,
+                                                               Long workstationId, String batchRecordReportId,
+                                                               String batchCode,
                                                                Collection<Integer> activeStatuses) {
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
                 .eq(MesProBatchRecordExecutionDO::getWorkOrderId, workOrderId)
                 .eq(MesProBatchRecordExecutionDO::getRouteProcessId, routeProcessId)
+                .eq(MesProBatchRecordExecutionDO::getBatchRecordReportId, batchRecordReportId)
                 .eq(MesProBatchRecordExecutionDO::getBatchCode, batchCode)
                 .in(MesProBatchRecordExecutionDO::getStatus, activeStatuses)
                 .eq(taskId != null, MesProBatchRecordExecutionDO::getTaskId, taskId)

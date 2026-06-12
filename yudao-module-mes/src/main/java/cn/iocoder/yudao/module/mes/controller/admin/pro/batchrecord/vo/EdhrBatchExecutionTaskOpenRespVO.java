@@ -17,6 +17,10 @@ public class EdhrBatchExecutionTaskOpenRespVO {
 
     private String batchRecordReportId;
 
+    private Integer batchRecordSort;
+
+    private String executionMode;
+
     private Integer status;
 
     private Map<String, Object> executionPageQuery;

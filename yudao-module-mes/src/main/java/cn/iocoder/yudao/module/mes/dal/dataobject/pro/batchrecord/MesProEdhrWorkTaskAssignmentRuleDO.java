@@ -28,11 +28,17 @@ public class MesProEdhrWorkTaskAssignmentRuleDO extends BaseDO {
 
     private Long routeProcessId;
 
+    private String scopeType;
+
+    private Long scopeId;
+
     private String taskType;
 
     private Long assigneeUserId;
 
     private Long reviewUserId;
+
+    private Integer dueMinutes;
 
     private Boolean enabled;
 

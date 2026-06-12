@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskStatsRespVO;
@@ -24,6 +26,10 @@ public interface MesProEdhrWorkTaskService {
 
     MesProEdhrWorkTaskStatsRespVO getStats();
 
+    MesProEdhrWorkTaskAssignmentRuleRespVO getArchiveRuleByRoute(Long routeId);
+
+    MesProEdhrWorkTaskAssignmentRuleRespVO saveArchiveRule(MesProEdhrWorkTaskArchiveRuleReqVO reqVO);
+
     MesProEdhrWorkTaskDO validateWritableTask(Long workTaskId, Long executionId, String expectedTaskType);
 
     MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType);
@@ -44,6 +50,8 @@ public interface MesProEdhrWorkTaskService {
     MesProEdhrWorkTaskDO completeOneReviewTask(Long workTaskId, Long executionId);
 
     void cancelPendingReviewTasks(Long executionId, Long excludingWorkTaskId, String reason);
+
+    void cancelActiveTasksByBatch(Long batchExecutionId, String reason);
 
     boolean hasActiveReviewTasks(Long executionId);
 

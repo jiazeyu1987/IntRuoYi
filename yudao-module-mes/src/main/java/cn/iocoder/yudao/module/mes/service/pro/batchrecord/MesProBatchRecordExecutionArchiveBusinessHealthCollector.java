@@ -31,6 +31,7 @@ public class MesProBatchRecordExecutionArchiveBusinessHealthCollector implements
     private static final String HEALTH_NAME = "eDHR 归档完整性";
     private static final String STATUS_SEALED = "SEALED";
     private static final String STATUS_FAILED = "FAILED";
+    private static final Set<String> CONTROLLED_INVALID_STATUSES = Set.of("VOIDED", "SUPERSEDED");
     private static final String EVENT_ARCHIVE_SEAL = "ARCHIVE_SEAL";
     private static final String EVENT_GENERATE_SUCCESS = "GENERATE_SUCCESS";
     private static final String METADATA_STORAGE_RETENTION = "storageRetention";
@@ -48,9 +49,15 @@ public class MesProBatchRecordExecutionArchiveBusinessHealthCollector implements
             requireMapper(archiveMapper, "archiveMapper");
             requireMapper(archiveEventMapper, "archiveEventMapper");
 
-            List<MesProBatchRecordExecutionArchiveDO> sealedArchives = selectArchivesByStatus(STATUS_SEALED);
+            List<MesProBatchRecordExecutionArchiveDO> allSealedArchives = selectArchivesByStatus(STATUS_SEALED);
+            List<MesProBatchRecordExecutionArchiveDO> controlledInvalidArchives = allSealedArchives.stream()
+                    .filter(this::isControlledInvalidArchive)
+                    .toList();
+            List<MesProBatchRecordExecutionArchiveDO> sealedArchives = allSealedArchives.stream()
+                    .filter(archive -> !isControlledInvalidArchive(archive))
+                    .toList();
             List<MesProBatchRecordExecutionArchiveDO> failedArchives = selectArchivesByStatus(STATUS_FAILED);
-            String countEvidence = countEvidence(sealedArchives.size(), failedArchives.size());
+            String countEvidence = countEvidence(sealedArchives.size(), failedArchives.size(), controlledInvalidArchives);
 
             List<String> retentionSignals = new ArrayList<>();
             for (MesProBatchRecordExecutionArchiveDO archive : sealedArchives) {
@@ -239,8 +246,34 @@ public class MesProBatchRecordExecutionArchiveBusinessHealthCollector implements
                 + metadata.retentionSignal(new RetentionMetadataSource(event.getEventType(), event.getId(), metadata)));
     }
 
-    private String countEvidence(int sealedCount, int failedCount) {
-        return "sealed=" + sealedCount + ", failed=" + failedCount;
+    private boolean isControlledInvalidArchive(MesProBatchRecordExecutionArchiveDO archive) {
+        return Boolean.FALSE.equals(archive.getArchiveValidFlag())
+                && CONTROLLED_INVALID_STATUSES.contains(archive.getArchiveValidStatus())
+                && archive.getInvalidatedByChangeEventId() != null;
+    }
+
+    private String countEvidence(int sealedCount, int failedCount,
+                                 List<MesProBatchRecordExecutionArchiveDO> controlledInvalidArchives) {
+        String evidence = "sealed=" + sealedCount + ", failed=" + failedCount
+                + ", controlledInvalid=" + controlledInvalidArchives.size();
+        if (controlledInvalidArchives.isEmpty()) {
+            return evidence;
+        }
+        String statusCounts = controlledInvalidArchives.stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        MesProBatchRecordExecutionArchiveDO::getArchiveValidStatus,
+                        java.util.LinkedHashMap::new,
+                        java.util.stream.Collectors.counting()))
+                .entrySet().stream()
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .collect(java.util.stream.Collectors.joining("|"));
+        String changeEventIds = controlledInvalidArchives.stream()
+                .map(MesProBatchRecordExecutionArchiveDO::getInvalidatedByChangeEventId)
+                .filter(Objects::nonNull)
+                .map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining("|"));
+        return evidence + ", controlledInvalidStatusCounts=" + statusCounts
+                + ", changeEventIds=" + changeEventIds;
     }
 
     private String retentionEvidence(List<String> retentionSignals) {

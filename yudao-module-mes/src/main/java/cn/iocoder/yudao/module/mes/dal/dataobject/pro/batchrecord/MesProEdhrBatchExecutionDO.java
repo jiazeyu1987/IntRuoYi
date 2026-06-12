@@ -64,5 +64,13 @@ public class MesProEdhrBatchExecutionDO extends BaseDO {
 
     private LocalDateTime closedAt;
 
+    private Long rejectSignatureId;
+
+    private Long rejectedBy;
+
+    private LocalDateTime rejectedAt;
+
+    private String rejectReason;
+
     private String remark;
 }

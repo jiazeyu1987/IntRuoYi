@@ -1,18 +1,25 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseBatchRecordRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseBatchRecordSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseProcessConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseProcessConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import jakarta.annotation.Resource;
@@ -21,20 +28,33 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_ROUTE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
 
 @Service
 @Validated
 public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigService {
+
+    public static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
+    public static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -46,6 +66,10 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     private MesProRouteUseConfigMapper routeUseConfigMapper;
     @Resource
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Resource
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    @Resource
+    private MesProBatchRecordReportMapper batchRecordReportMapper;
 
     @Override
     public List<MesProRouteUseProcessConfigRespVO> getRouteUseProcessConfigList(Long routeId, String useType) {
@@ -58,6 +82,17 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
         Map<Long, MesProRouteUseProcessConfigDO> useProcessConfigMap = convertMap(
                 routeUseProcessConfigMapper.selectListByRouteIdAndUseType(routeId, routeUseType.getType()),
                 MesProRouteUseProcessConfigDO::getRouteProcessId);
+        List<MesProRouteUseProcessBatchRecordDO> batchRecords =
+                routeUseType == MesProRouteUseTypeEnum.BATCH
+                        ? routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, routeUseType.getType())
+                        : Collections.emptyList();
+        Map<Long, List<MesProRouteUseProcessBatchRecordDO>> batchRecordMap = batchRecords.stream()
+                .collect(Collectors.groupingBy(MesProRouteUseProcessBatchRecordDO::getRouteProcessId,
+                        LinkedHashMap::new, Collectors.toList()));
+        Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(batchRecords.stream()
+                .map(MesProRouteUseProcessBatchRecordDO::getBatchRecordReportId)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
         List<MesProRouteUseProcessConfigRespVO> result = new ArrayList<>(routeProcesses.size());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteUseProcessConfigRespVO vo = new MesProRouteUseProcessConfigRespVO();
@@ -73,13 +108,15 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             MesProRouteUseProcessConfigDO config = useProcessConfigMap.get(routeProcess.getId());
             if (config == null) {
                 vo.setEnabled(Boolean.TRUE);
-                vo.setBatchRecordReportId(routeUseType == MesProRouteUseTypeEnum.BATCH
-                        ? routeProcess.getBatchRecordReportId() : null);
+                vo.setExecutionMode(routeUseType == MesProRouteUseTypeEnum.BATCH ? EXECUTION_MODE_SEQUENTIAL : null);
+                vo.setBatchRecordReports(Collections.emptyList());
                 result.add(vo);
                 continue;
             }
             vo.setEnabled(config.getEnabled());
-            vo.setBatchRecordReportId(config.getBatchRecordReportId());
+            vo.setExecutionMode(config.getExecutionMode());
+            vo.setBatchRecordReports(toBatchRecordRespList(
+                    batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList()), reportMap));
             vo.setRemark(config.getRemark());
             result.add(vo);
         }
@@ -127,29 +164,137 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             if (saveConfig == null) {
                 continue;
             }
+            validateBatchProcessConfig(routeUseType, saveConfig);
             MesProRouteUseProcessConfigDO existingConfig =
                     routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcess.getId(), routeUseType.getType());
             if (existingConfig == null) {
-                routeUseProcessConfigMapper.insert(MesProRouteUseProcessConfigDO.builder()
+                MesProRouteUseProcessConfigDO newConfig = MesProRouteUseProcessConfigDO.builder()
                         .routeUseConfigId(useConfig.getId())
                         .routeId(route.getId())
                         .routeProcessId(routeProcess.getId())
                         .useType(routeUseType.getType())
                         .enabled(saveConfig.getEnabled())
-                        .batchRecordReportId(routeUseType == MesProRouteUseTypeEnum.BATCH
-                                ? saveConfig.getBatchRecordReportId() : null)
+                        .executionMode(resolveExecutionMode(routeUseType, saveConfig.getExecutionMode()))
+                        .batchRecordReportId(null)
+                        .remark(saveConfig.getRemark())
+                        .build();
+                routeUseProcessConfigMapper.insert(newConfig);
+                replaceBatchRecordReports(route, routeUseType, newConfig, saveConfig);
+            } else {
+                routeUseProcessConfigMapper.updateById(MesProRouteUseProcessConfigDO.builder()
+                        .id(existingConfig.getId())
+                        .enabled(saveConfig.getEnabled())
+                        .executionMode(resolveExecutionMode(routeUseType, saveConfig.getExecutionMode()))
+                        .batchRecordReportId(null)
                         .remark(saveConfig.getRemark())
                         .build());
-                continue;
+                existingConfig.setRouteId(route.getId());
+                existingConfig.setExecutionMode(resolveExecutionMode(routeUseType, saveConfig.getExecutionMode()));
+                replaceBatchRecordReports(route, routeUseType, existingConfig, saveConfig);
             }
-            routeUseProcessConfigMapper.updateById(MesProRouteUseProcessConfigDO.builder()
-                    .id(existingConfig.getId())
-                    .enabled(saveConfig.getEnabled())
-                    .batchRecordReportId(routeUseType == MesProRouteUseTypeEnum.BATCH
-                            ? saveConfig.getBatchRecordReportId() : null)
-                    .remark(saveConfig.getRemark())
+        }
+    }
+
+    private void validateBatchProcessConfig(MesProRouteUseTypeEnum routeUseType,
+                                            MesProRouteUseProcessConfigSaveReqVO saveConfig) {
+        if (routeUseType != MesProRouteUseTypeEnum.BATCH) {
+            return;
+        }
+        resolveExecutionMode(routeUseType, saveConfig.getExecutionMode());
+        if (!Boolean.TRUE.equals(saveConfig.getEnabled())) {
+            return;
+        }
+        List<MesProRouteUseBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
+        if (reports.isEmpty()) {
+            throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED);
+        }
+        Set<String> reportIds = new LinkedHashSet<>();
+        for (MesProRouteUseBatchRecordSaveReqVO report : reports) {
+            String reportId = StrUtil.trim(report.getBatchRecordReportId());
+            if (StrUtil.isBlank(reportId) || report.getReportSort() == null || report.getReportSort() <= 0) {
+                throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED);
+            }
+            if (!reportIds.add(reportId)) {
+                throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE);
+            }
+        }
+        if (loadReportMap(reportIds).size() != reportIds.size()) {
+            throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS);
+        }
+    }
+
+    private String resolveExecutionMode(MesProRouteUseTypeEnum routeUseType, String executionMode) {
+        if (routeUseType != MesProRouteUseTypeEnum.BATCH) {
+            return null;
+        }
+        String resolved = StrUtil.blankToDefault(StrUtil.trim(executionMode), EXECUTION_MODE_SEQUENTIAL);
+        if (!EXECUTION_MODE_SEQUENTIAL.equals(resolved) && !EXECUTION_MODE_PARALLEL.equals(resolved)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID);
+        }
+        return resolved;
+    }
+
+    private void replaceBatchRecordReports(MesProRouteDO route, MesProRouteUseTypeEnum routeUseType,
+                                           MesProRouteUseProcessConfigDO processConfig,
+                                           MesProRouteUseProcessConfigSaveReqVO saveConfig) {
+        routeUseProcessBatchRecordMapper.deleteByRouteProcessIdAndUseType(
+                processConfig.getRouteProcessId(), routeUseType.getType());
+        if (routeUseType != MesProRouteUseTypeEnum.BATCH || !Boolean.TRUE.equals(saveConfig.getEnabled())) {
+            return;
+        }
+        List<MesProRouteUseBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
+        for (MesProRouteUseBatchRecordSaveReqVO report : reports) {
+            routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
+                    .routeUseProcessConfigId(processConfig.getId())
+                    .routeId(route.getId())
+                    .routeProcessId(processConfig.getRouteProcessId())
+                    .useType(routeUseType.getType())
+                    .batchRecordReportId(StrUtil.trim(report.getBatchRecordReportId()))
+                    .reportSort(report.getReportSort())
+                    .remark(report.getRemark())
                     .build());
         }
+    }
+
+    private List<MesProRouteUseBatchRecordSaveReqVO> normalizeBatchRecordReports(
+            MesProRouteUseProcessConfigSaveReqVO saveConfig) {
+        if (CollUtil.isEmpty(saveConfig.getBatchRecordReports())) {
+            return Collections.emptyList();
+        }
+        return saveConfig.getBatchRecordReports().stream()
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(MesProRouteUseBatchRecordSaveReqVO::getReportSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .toList();
+    }
+
+    private Map<String, MesProBatchRecordReportDO> loadReportMap(Set<String> reportIds) {
+        if (CollUtil.isEmpty(reportIds)) {
+            return Collections.emptyMap();
+        }
+        return convertMap(batchRecordReportMapper.selectListByReportIds(reportIds), MesProBatchRecordReportDO::getReportId);
+    }
+
+    private List<MesProRouteUseBatchRecordRespVO> toBatchRecordRespList(
+            List<MesProRouteUseProcessBatchRecordDO> records,
+            Map<String, MesProBatchRecordReportDO> reportMap) {
+        if (CollUtil.isEmpty(records)) {
+            return Collections.emptyList();
+        }
+        return records.stream()
+                .sorted(Comparator.comparing(MesProRouteUseProcessBatchRecordDO::getReportSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .map(record -> {
+                    MesProBatchRecordReportDO report = reportMap.get(record.getBatchRecordReportId());
+                    MesProRouteUseBatchRecordRespVO vo = new MesProRouteUseBatchRecordRespVO();
+                    vo.setBatchRecordReportId(record.getBatchRecordReportId());
+                    vo.setBatchRecordReportCode(report == null ? null : report.getReportCode());
+                    vo.setBatchRecordReportName(report == null ? null : report.getReportName());
+                    vo.setReportSort(record.getReportSort());
+                    vo.setRemark(record.getRemark());
+                    return vo;
+                })
+                .toList();
     }
 
     private MesProRouteUseTypeEnum validateUseType(String useType) {

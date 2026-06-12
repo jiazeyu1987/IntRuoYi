@@ -37,6 +37,8 @@ public class MesProRouteUseProcessConfigDO extends BaseDO {
 
     private Boolean enabled;
 
+    private String executionMode;
+
     private String batchRecordReportId;
 
     private String remark;

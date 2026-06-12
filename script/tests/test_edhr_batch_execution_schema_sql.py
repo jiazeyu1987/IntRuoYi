@@ -30,6 +30,10 @@ def test_edhr_batch_execution_schema_declares_batch_flow_tables() -> None:
         "`aggregate_hash` char(64) DEFAULT NULL",
         "`close_signature_id` bigint DEFAULT NULL",
         "`closed_at` datetime DEFAULT NULL",
+        "`reject_signature_id` bigint DEFAULT NULL",
+        "`rejected_by` bigint DEFAULT NULL",
+        "`rejected_at` datetime DEFAULT NULL",
+        "`reject_reason` varchar(500) DEFAULT NULL",
     ]:
         assert column in text
 
@@ -37,6 +41,11 @@ def test_edhr_batch_execution_schema_declares_batch_flow_tables() -> None:
         "UNIQUE KEY `uk_mes_pro_edhr_batch_execution_context` "
         "(`tenant_id`, `work_order_id`, `batch_code`, `route_id`, `deleted`)"
     ) in text
+    assert "ensure_mes_edhr_batch_execution_quality_reject_columns" in text
+    assert "ADD COLUMN `reject_signature_id` bigint DEFAULT NULL" in text
+    assert "ADD COLUMN `rejected_by` bigint DEFAULT NULL" in text
+    assert "ADD COLUMN `rejected_at` datetime DEFAULT NULL" in text
+    assert "ADD COLUMN `reject_reason` varchar(500) DEFAULT NULL" in text
 
 
 def test_edhr_batch_execution_schema_declares_task_signature_archive_contracts() -> None:
@@ -80,6 +89,7 @@ def test_edhr_batch_execution_permissions_and_tenant_package_merge_are_fail_fast
         "mes:pro-edhr-batch-execution:create",
         "mes:pro-edhr-batch-execution:update",
         "mes:pro-edhr-batch-execution:close",
+        "mes:pro-edhr-batch-execution:quality-reject",
         "mes:pro-edhr-batch-execution-archive:query",
         "mes:pro-edhr-batch-execution-archive:create",
         "mes:pro-edhr-batch-execution-archive:download",

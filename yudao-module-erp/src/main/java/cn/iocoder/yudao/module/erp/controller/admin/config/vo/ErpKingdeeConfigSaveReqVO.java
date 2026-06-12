@@ -41,6 +41,11 @@ public class ErpKingdeeConfigSaveReqVO {
     @NotNull(message = "生产工单同步配置不能为空")
     private ProductionOrderConfig productionOrder;
 
+    @Schema(description = "BOM 同步配置", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Valid
+    @NotNull(message = "BOM 同步配置不能为空")
+    private BomConfig bom;
+
     @Schema(description = "采购订单同步配置", requiredMode = Schema.RequiredMode.REQUIRED)
     @Valid
     @NotNull(message = "采购订单同步配置不能为空")
@@ -74,6 +79,17 @@ public class ErpKingdeeConfigSaveReqVO {
         @Schema(description = "生产订单模板单号", requiredMode = Schema.RequiredMode.REQUIRED, example = "MO-TEMPLATE-001")
         @NotBlank(message = "生产订单模板单号不能为空")
         private String templateBillNo;
+
+    }
+
+    @Schema(description = "BOM 同步配置")
+    @Data
+    public static class BomConfig {
+
+        @Schema(description = "BOM 同步查询上限", requiredMode = Schema.RequiredMode.REQUIRED, example = "1000")
+        @NotNull(message = "BOM 同步查询上限不能为空")
+        @Positive(message = "BOM 同步查询上限必须大于 0")
+        private Integer queryLimit;
 
     }
 

@@ -86,6 +86,18 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
 
     private Boolean activeRevisionFlag;
 
+    private Long voidedByChangeEventId;
+
+    private Long reopenedByChangeEventId;
+
+    private Long supplementSourceExecutionId;
+
+    private String supplementReason;
+
+    private Boolean supplementFlag;
+
+    private Long effectiveReplacedByExecutionId;
+
     private String processDefinitionKey;
 
     private String processInstanceId;

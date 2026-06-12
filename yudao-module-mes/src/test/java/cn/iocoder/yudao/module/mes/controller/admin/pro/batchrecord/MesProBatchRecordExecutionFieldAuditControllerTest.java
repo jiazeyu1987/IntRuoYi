@@ -103,6 +103,53 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
     }
 
     @Test
+    void saveChanges_delegatesAttachmentChangesWithoutOrdinaryFieldChanges() {
+        when(fieldAuditService.saveChanges(any())).thenReturn(new MesProBatchRecordExecutionFieldAuditSaveResult()
+                .setFieldAuditRevision(6L)
+                .setFieldAuditHeadHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
+                .setCellValuesHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .setAuditBatchId(1002L)
+                .setSignatureId(2003L)
+                .setChangedAt(LocalDateTime.of(2026, 5, 26, 12, 30))
+                .setHashVerification(MesProBatchRecordExecutionFieldAuditHashVerification.valid(
+                        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                        1L, 0L)));
+        MesProBatchRecordExecutionFieldAuditSaveChangesReqVO reqVO = saveRequest("STRING", "same", "same")
+                .setChanges(List.of())
+                .setAttachmentChanges(List.of(new MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.AttachmentChange()
+                        .setWorkTaskId(31L)
+                        .setFieldPath("sheet[0].rows[1].cells[2].visualEvidence")
+                        .setFieldKey("visualEvidence")
+                        .setFieldLabel("现场图片")
+                        .setRowIndex(1)
+                        .setColumnIndex(2)
+                        .setAttachmentType("IMAGE")
+                        .setAttachmentAction("ADD")
+                        .setAttachmentGroupKey("R1C2-IMG-1")
+                        .setFileId(901L)
+                        .setStorageConfigId(28L)
+                        .setStoragePath("edhr/501/evidence.png")
+                        .setFileUrl("http://127.0.0.1:9000/yudao/edhr/501/evidence.png")
+                        .setFileName("evidence.png")
+                        .setContentType("image/png")
+                        .setFileSize(2048L)
+                        .setSha256("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+                        .setStorageRetentionJson("{\"fileId\":901,\"retention\":\"batch-record\"}")));
+
+        CommonResult<MesProBatchRecordExecutionFieldAuditSaveRespVO> response = controller.saveChanges(reqVO);
+
+        assertEquals(1002L, response.getData().getAuditBatchId());
+        ArgumentCaptor<cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSaveChangesCommand> captor =
+                ArgumentCaptor.forClass(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSaveChangesCommand.class);
+        verify(fieldAuditService).saveChanges(captor.capture());
+        assertEquals(0, captor.getValue().getChanges().size());
+        assertEquals(1, captor.getValue().getAttachmentChanges().size());
+        assertEquals("visualEvidence", captor.getValue().getAttachmentChanges().get(0).getFieldKey());
+        assertEquals("ADD", captor.getValue().getAttachmentChanges().get(0).getAttachmentAction());
+    }
+
+    @Test
     void saveChangesValidation_allowsNullNewValueOnlyForNullValueType() {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
@@ -189,6 +236,7 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
         requireGetter(MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class, "getBaseFieldAuditRevision");
         requireGetter(MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class, "getBaseFieldAuditHeadHash");
         requireGetter(MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class, "getChanges");
+        requireGetter(MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class, "getAttachmentChanges");
         requireGetter(MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class, "getSignature");
         requireGetter(MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.Change.class, "getFieldPath");
         requireGetter(MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.Change.class, "getNewValueJson");

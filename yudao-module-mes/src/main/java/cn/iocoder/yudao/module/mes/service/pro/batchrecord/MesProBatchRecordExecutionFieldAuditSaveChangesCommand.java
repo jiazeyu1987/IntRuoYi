@@ -21,6 +21,8 @@ public class MesProBatchRecordExecutionFieldAuditSaveChangesCommand {
 
     private List<MesProBatchRecordExecutionFieldAuditChange> changes;
 
+    private List<MesProBatchRecordExecutionFieldAuditAttachmentChange> attachmentChanges;
+
     private Signature signature;
 
     private String reasonCategory;

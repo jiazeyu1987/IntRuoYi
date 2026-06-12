@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,6 +57,33 @@ class KingdeePurchaseOrderSyncJobTest {
         assertEquals(ErpKingdeeSyncTriggerTypeEnum.AUTO, commandCaptor.getValue().getTriggerType());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
         verify(purchaseOrderSyncService).syncPurchaseOrdersModifiedBetween(windowStart, windowEnd);
+    }
+
+    @Test
+    void execute_shouldRunFullPurchaseOrderSyncWhenRuntimeWindowStartIsNull() {
+        ErpKingdeePurchaseOrderSyncService purchaseOrderSyncService = mock(ErpKingdeePurchaseOrderSyncService.class);
+        ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeePurchaseOrderSyncResult syncResult = new ErpKingdeePurchaseOrderSyncResult();
+        syncResult.addCreated(1001L);
+        when(purchaseOrderSyncService.syncPurchaseOrders()).thenReturn(syncResult);
+        when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
+                .thenAnswer(invocation -> {
+                    ErpKingdeeSyncTask task = invocation.getArgument(1);
+                    return task.run(ErpKingdeeSyncContext.builder()
+                            .syncType(ErpKingdeeSyncTypeEnum.PURCHASE_ORDER)
+                            .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
+                            .windowStart(null)
+                            .windowEnd(windowEnd)
+                            .build());
+                });
+        KingdeePurchaseOrderSyncJob job = new KingdeePurchaseOrderSyncJob(purchaseOrderSyncService, runtimeService);
+
+        String output = job.execute("");
+
+        assertTrue(output.contains("created=1"));
+        verify(purchaseOrderSyncService).syncPurchaseOrders();
+        verify(purchaseOrderSyncService, never()).syncPurchaseOrdersModifiedBetween(any(), any());
     }
 
     @Test

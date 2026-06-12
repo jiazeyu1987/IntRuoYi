@@ -180,6 +180,25 @@ class MesProBatchRecordExecutionArchiveBusinessHealthCollectorTest extends BaseD
     }
 
     @Test
+    @DisplayName("BDD: controlled voided sealed archive is counted but not revalidated as active sealed archive")
+    void collect_voidedSealedArchive_countsControlledInvalidArchive() {
+        MesProBatchRecordExecutionArchiveDO voided = insertArchive("SEALED", 5011L, VALID_SHA256);
+        archiveMapper.updateById(new MesProBatchRecordExecutionArchiveDO()
+                .setId(voided.getId())
+                .setArchiveValidFlag(Boolean.FALSE)
+                .setArchiveValidStatus("VOIDED")
+                .setInvalidatedByChangeEventId(91001L));
+
+        RuntimeOpsBusinessHealthCheckResult result = collectWithoutMutatingArchiveTables();
+
+        assertEquals(RuntimeOpsInspectionStatus.PASS, result.getStatus());
+        assertSignalContains(result, "sealed=0");
+        assertSignalContains(result, "controlledInvalid=1");
+        assertSignalContains(result, "VOIDED=1");
+        assertSignalContains(result, "changeEventIds=91001");
+    }
+
+    @Test
     @DisplayName("BDD: empty archive data passes with explicit sealed and failed evidence")
     void collect_emptyArchiveData_passesWithExplicitEvidence() {
         RuntimeOpsBusinessHealthCheckResult result = collectWithoutMutatingArchiveTables();

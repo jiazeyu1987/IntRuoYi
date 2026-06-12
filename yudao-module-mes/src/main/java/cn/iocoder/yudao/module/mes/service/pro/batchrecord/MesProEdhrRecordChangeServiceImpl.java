@@ -1,0 +1,508 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeApproveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRequestReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrRecordChangeRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionArchiveMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionArchiveMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import jakarta.annotation.Resource;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Set;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_DUPLICATED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
+
+@Service
+public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChangeService {
+
+    private static final int STATUS_APPROVED = 3;
+    private static final int STATUS_VOIDED = 4;
+    private static final int STATUS_REOPENED = 5;
+    private static final int BATCH_STATUS_CLOSED = 30;
+    private static final int BATCH_STATUS_ARCHIVED = 40;
+    private static final int BATCH_STATUS_REOPENED = 70;
+    private static final String CHANGE_TYPE_VOID = "VOID";
+    private static final String CHANGE_TYPE_REOPEN = "REOPEN";
+    private static final String CHANGE_TYPE_SUPPLEMENT = "SUPPLEMENT";
+    private static final String CHANGE_STATUS_SUBMITTED = "SUBMITTED";
+    private static final String CHANGE_STATUS_DRAFT = "DRAFT";
+    private static final String CHANGE_STATUS_EFFECTIVE = "EFFECTIVE";
+    private static final String TARGET_SCOPE_EXECUTION = "EXECUTION";
+    private static final String TARGET_SCOPE_BATCH = "BATCH";
+    private static final Set<String> OPEN_CHANGE_STATUSES = Set.of("DRAFT", "SUBMITTED", "APPROVED");
+
+    @Resource
+    private MesProBatchRecordExecutionMapper executionMapper;
+    @Resource
+    private MesProBatchRecordExecutionArchiveMapper archiveMapper;
+    @Resource
+    private MesProEdhrBatchExecutionMapper batchExecutionMapper;
+    @Resource
+    private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
+    @Resource
+    private MesProEdhrRecordChangeEventMapper changeEventMapper;
+    @Resource
+    private MesProBatchRecordExecutionSignatureService signatureService;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO requestVoidExecution(EdhrRecordChangeRequestReqVO reqVO) {
+        validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
+        if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        assertNoOpenChange(execution.getId(), CHANGE_TYPE_VOID);
+
+        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
+        MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
+        MesProEdhrRecordChangeEventDO event = MesProEdhrRecordChangeEventDO.builder()
+                .changeCode("EDHR-VOID-" + execution.getId() + "-" + System.currentTimeMillis())
+                .changeType(CHANGE_TYPE_VOID)
+                .targetScope(TARGET_SCOPE_EXECUTION)
+                .batchExecutionId(reqVO.getBatchExecutionId())
+                .executionId(execution.getId())
+                .sourceArchiveId(archive == null ? null : archive.getId())
+                .changeStatus(CHANGE_STATUS_SUBMITTED)
+                .reasonCategory(StrUtil.trim(reqVO.getReasonCategory()))
+                .reasonText(StrUtil.trim(reqVO.getReasonText()))
+                .requestedBy(SecurityFrameworkUtils.getLoginUserId())
+                .requestedAt(now())
+                .requestSignatureId(signatureId)
+                .previousStatus(String.valueOf(execution.getStatus()))
+                .newStatus(String.valueOf(STATUS_VOIDED))
+                .previousHeadHash(execution.getFieldAuditHeadHash())
+                .newHeadHash(execution.getFieldAuditHeadHash())
+                .previousArchiveHash(archive == null ? null : archive.getSha256())
+                .newArchiveHash(archive == null ? null : archive.getSha256())
+                .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), null))
+                .build();
+        changeEventMapper.insert(event);
+        return toResp(event);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO approveVoidExecution(EdhrRecordChangeApproveReqVO reqVO) {
+        MesProEdhrRecordChangeEventDO event = requireChangeEvent(reqVO.getChangeEventId());
+        if (!CHANGE_TYPE_VOID.equals(event.getChangeType()) || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
+        }
+        MesProBatchRecordExecutionDO execution = requireExecution(event.getExecutionId());
+        if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+
+        Long approvalSignatureId = signatureService.recordApprovalSignature(
+                new MesProBatchRecordExecutionApprovalSignatureCommand()
+                        .setExecutionId(execution.getId())
+                        .setPassword(reqVO.getPassword())
+                        .setComment(reqVO.getComment())
+                        .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
+                        .setReason(event.getReasonText())
+                        .setFieldAuditRevision(execution.getFieldAuditRevision())
+                        .setFieldAuditHeadHash(execution.getFieldAuditHeadHash())
+                        .setCellValuesHash(execution.getCellValuesHash()));
+
+        LocalDateTime now = now();
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setStatus(STATUS_VOIDED)
+                .setVoidedByChangeEventId(event.getId()));
+        MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
+        if (archive != null) {
+            archiveMapper.updateById(new MesProBatchRecordExecutionArchiveDO()
+                    .setId(archive.getId())
+                    .setArchiveValidFlag(Boolean.FALSE)
+                    .setArchiveValidStatus("VOIDED")
+                    .setInvalidatedByChangeEventId(event.getId()));
+        }
+        changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                .setId(event.getId())
+                .setChangeStatus(CHANGE_STATUS_EFFECTIVE)
+                .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
+                .setApprovedAt(now)
+                .setApprovalSignatureId(approvalSignatureId)
+                .setEffectiveAt(now)
+                .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getSha256())
+                .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getSha256()));
+        return toResp(changeEventMapper.selectById(event.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO requestReopenBatch(EdhrRecordChangeRequestReqVO reqVO) {
+        validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        MesProEdhrBatchExecutionDO batch = requireBatchExecution(reqVO.getBatchExecutionId());
+        if (!Integer.valueOf(BATCH_STATUS_CLOSED).equals(batch.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        assertNoOpenBatchChange(batch.getId(), CHANGE_TYPE_REOPEN);
+
+        Long signatureId = signatureService.recordSubmitSignature(0L, reqVO.getPassword(), reqVO.getComment());
+        MesProEdhrBatchExecutionArchiveDO archive = latestBatchArchive(batch.getId());
+        MesProEdhrRecordChangeEventDO event = MesProEdhrRecordChangeEventDO.builder()
+                .changeCode("EDHR-REOPEN-" + batch.getId() + "-" + System.currentTimeMillis())
+                .changeType(CHANGE_TYPE_REOPEN)
+                .targetScope(TARGET_SCOPE_BATCH)
+                .batchExecutionId(batch.getId())
+                .sourceArchiveId(archive == null ? null : archive.getId())
+                .changeStatus(CHANGE_STATUS_SUBMITTED)
+                .reasonCategory(StrUtil.trim(reqVO.getReasonCategory()))
+                .reasonText(StrUtil.trim(reqVO.getReasonText()))
+                .requestedBy(SecurityFrameworkUtils.getLoginUserId())
+                .requestedAt(now())
+                .requestSignatureId(signatureId)
+                .previousStatus(String.valueOf(batch.getStatus()))
+                .newStatus(String.valueOf(BATCH_STATUS_REOPENED))
+                .previousHeadHash(batch.getAggregateHash())
+                .newHeadHash(batch.getAggregateHash())
+                .previousArchiveHash(archive == null ? null : archive.getContentHash())
+                .newArchiveHash(archive == null ? null : archive.getContentHash())
+                .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), null))
+                .build();
+        changeEventMapper.insert(event);
+        return toResp(event);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO approveReopenBatch(EdhrRecordChangeApproveReqVO reqVO) {
+        MesProEdhrRecordChangeEventDO event = requireChangeEvent(reqVO.getChangeEventId());
+        if (!CHANGE_TYPE_REOPEN.equals(event.getChangeType()) || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
+        }
+        MesProEdhrBatchExecutionDO batch = requireBatchExecution(event.getBatchExecutionId());
+        if (!Integer.valueOf(BATCH_STATUS_CLOSED).equals(batch.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+
+        Long approvalSignatureId = signatureService.recordApprovalSignature(
+                new MesProBatchRecordExecutionApprovalSignatureCommand()
+                        .setExecutionId(0L)
+                        .setPassword(reqVO.getPassword())
+                        .setComment(reqVO.getComment())
+                        .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
+                        .setReason(event.getReasonText()));
+
+        LocalDateTime now = now();
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(BATCH_STATUS_REOPENED));
+        MesProEdhrBatchExecutionArchiveDO archive = latestBatchArchive(batch.getId());
+        if (archive != null) {
+            batchArchiveMapper.updateById(new MesProEdhrBatchExecutionArchiveDO()
+                    .setId(archive.getId())
+                    .setArchiveValidFlag(Boolean.FALSE)
+                    .setArchiveValidStatus("SUPERSEDED")
+                    .setInvalidatedByChangeEventId(event.getId()));
+        }
+        changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                .setId(event.getId())
+                .setChangeStatus(CHANGE_STATUS_EFFECTIVE)
+                .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
+                .setApprovedAt(now)
+                .setApprovalSignatureId(approvalSignatureId)
+                .setEffectiveAt(now)
+                .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getContentHash())
+                .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getContentHash()));
+        return toResp(changeEventMapper.selectById(event.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO requestReopenExecution(EdhrRecordChangeRequestReqVO reqVO) {
+        validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
+        if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        assertNoOpenChange(execution.getId(), CHANGE_TYPE_REOPEN);
+
+        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
+        MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
+        MesProEdhrRecordChangeEventDO event = buildExecutionChangeEvent(reqVO, execution, archive,
+                CHANGE_TYPE_REOPEN, CHANGE_STATUS_SUBMITTED, STATUS_REOPENED, signatureId);
+        changeEventMapper.insert(event);
+        return toResp(event);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO approveReopenExecution(EdhrRecordChangeApproveReqVO reqVO) {
+        MesProEdhrRecordChangeEventDO event = requireChangeEvent(reqVO.getChangeEventId());
+        if (!CHANGE_TYPE_REOPEN.equals(event.getChangeType()) || !TARGET_SCOPE_EXECUTION.equals(event.getTargetScope())
+                || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
+        }
+        MesProBatchRecordExecutionDO execution = requireExecution(event.getExecutionId());
+        if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        Long approvalSignatureId = signatureService.recordApprovalSignature(
+                new MesProBatchRecordExecutionApprovalSignatureCommand()
+                        .setExecutionId(execution.getId())
+                        .setPassword(reqVO.getPassword())
+                        .setComment(reqVO.getComment())
+                        .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
+                        .setReason(event.getReasonText())
+                        .setFieldAuditRevision(execution.getFieldAuditRevision())
+                        .setFieldAuditHeadHash(execution.getFieldAuditHeadHash())
+                        .setCellValuesHash(execution.getCellValuesHash()));
+
+        LocalDateTime now = now();
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setStatus(STATUS_REOPENED)
+                .setReopenedByChangeEventId(event.getId()));
+        MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
+        if (archive != null) {
+            archiveMapper.updateById(new MesProBatchRecordExecutionArchiveDO()
+                    .setId(archive.getId())
+                    .setArchiveValidFlag(Boolean.FALSE)
+                    .setArchiveValidStatus("SUPERSEDED")
+                    .setInvalidatedByChangeEventId(event.getId()));
+        }
+        changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                .setId(event.getId())
+                .setChangeStatus(CHANGE_STATUS_EFFECTIVE)
+                .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
+                .setApprovedAt(now)
+                .setApprovalSignatureId(approvalSignatureId)
+                .setEffectiveAt(now)
+                .setPreviousArchiveHash(archive == null ? event.getPreviousArchiveHash() : archive.getSha256())
+                .setNewArchiveHash(archive == null ? event.getNewArchiveHash() : archive.getSha256()));
+        return toResp(changeEventMapper.selectById(event.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO requestSupplement(EdhrRecordChangeRequestReqVO reqVO) {
+        validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
+        if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        assertNoOpenChange(execution.getId(), CHANGE_TYPE_SUPPLEMENT);
+
+        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
+        MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
+        MesProEdhrRecordChangeEventDO event = MesProEdhrRecordChangeEventDO.builder()
+                .changeCode("EDHR-SUPPLEMENT-" + execution.getId() + "-" + System.currentTimeMillis())
+                .changeType(CHANGE_TYPE_SUPPLEMENT)
+                .targetScope(TARGET_SCOPE_EXECUTION)
+                .batchExecutionId(reqVO.getBatchExecutionId())
+                .executionId(execution.getId())
+                .sourceArchiveId(archive == null ? null : archive.getId())
+                .changeStatus(CHANGE_STATUS_SUBMITTED)
+                .reasonCategory(StrUtil.trim(reqVO.getReasonCategory()))
+                .reasonText(StrUtil.trim(reqVO.getReasonText()))
+                .requestedBy(SecurityFrameworkUtils.getLoginUserId())
+                .requestedAt(now())
+                .requestSignatureId(signatureId)
+                .previousStatus(String.valueOf(execution.getStatus()))
+                .newStatus(String.valueOf(execution.getStatus()))
+                .previousHeadHash(execution.getFieldAuditHeadHash())
+                .newHeadHash(execution.getFieldAuditHeadHash())
+                .previousArchiveHash(archive == null ? null : archive.getSha256())
+                .newArchiveHash(archive == null ? null : archive.getSha256())
+                .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), null))
+                .build();
+        changeEventMapper.insert(event);
+        return toResp(event);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO saveSupplementDraft(EdhrRecordChangeRequestReqVO reqVO) {
+        validateReason(reqVO.getReasonCategory(), reqVO.getReasonText());
+        MesProBatchRecordExecutionDO execution = requireExecution(reqVO.getExecutionId());
+        if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+        assertNoOpenChange(execution.getId(), CHANGE_TYPE_SUPPLEMENT);
+        MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
+        MesProEdhrRecordChangeEventDO event = buildExecutionChangeEvent(reqVO, execution, archive,
+                CHANGE_TYPE_SUPPLEMENT, CHANGE_STATUS_DRAFT, execution.getStatus(), null);
+        changeEventMapper.insert(event);
+        return toResp(event);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO submitSupplement(EdhrRecordChangeApproveReqVO reqVO) {
+        MesProEdhrRecordChangeEventDO event = requireChangeEvent(reqVO.getChangeEventId());
+        if (!CHANGE_TYPE_SUPPLEMENT.equals(event.getChangeType()) || !CHANGE_STATUS_DRAFT.equals(event.getChangeStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
+        }
+        MesProBatchRecordExecutionDO execution = requireExecution(event.getExecutionId());
+        Long signatureId = signatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
+        changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                .setId(event.getId())
+                .setChangeStatus(CHANGE_STATUS_SUBMITTED)
+                .setRequestedBy(SecurityFrameworkUtils.getLoginUserId())
+                .setRequestedAt(now())
+                .setRequestSignatureId(signatureId)
+                .setRemark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), event.getRemark())));
+        return toResp(changeEventMapper.selectById(event.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrRecordChangeRespVO approveSupplement(EdhrRecordChangeApproveReqVO reqVO) {
+        MesProEdhrRecordChangeEventDO event = requireChangeEvent(reqVO.getChangeEventId());
+        if (!CHANGE_TYPE_SUPPLEMENT.equals(event.getChangeType()) || !CHANGE_STATUS_SUBMITTED.equals(event.getChangeStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_STATUS_INVALID);
+        }
+        MesProBatchRecordExecutionDO execution = requireExecution(event.getExecutionId());
+        if (!Integer.valueOf(STATUS_APPROVED).equals(execution.getStatus())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
+        }
+
+        Long approvalSignatureId = signatureService.recordApprovalSignature(
+                new MesProBatchRecordExecutionApprovalSignatureCommand()
+                        .setExecutionId(execution.getId())
+                        .setPassword(reqVO.getPassword())
+                        .setComment(reqVO.getComment())
+                        .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
+                        .setReason(event.getReasonText())
+                        .setFieldAuditRevision(execution.getFieldAuditRevision())
+                        .setFieldAuditHeadHash(execution.getFieldAuditHeadHash())
+                        .setCellValuesHash(execution.getCellValuesHash()));
+
+        LocalDateTime now = now();
+        changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
+                .setId(event.getId())
+                .setChangeStatus(CHANGE_STATUS_EFFECTIVE)
+                .setApprovedBy(SecurityFrameworkUtils.getLoginUserId())
+                .setApprovedAt(now)
+                .setApprovalSignatureId(approvalSignatureId)
+                .setEffectiveAt(now));
+        return toResp(changeEventMapper.selectById(event.getId()));
+    }
+
+    @Override
+    public PageResult<EdhrRecordChangeRespVO> getPage(EdhrRecordChangePageReqVO reqVO) {
+        return BeanUtils.toBean(changeEventMapper.selectPage(reqVO), EdhrRecordChangeRespVO.class);
+    }
+
+    @Override
+    public EdhrRecordChangeRespVO get(Long id) {
+        return toResp(requireChangeEvent(id));
+    }
+
+    private MesProBatchRecordExecutionDO requireExecution(Long executionId) {
+        MesProBatchRecordExecutionDO execution = executionId == null ? null : executionMapper.selectById(executionId);
+        if (execution == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        return execution;
+    }
+
+    private MesProEdhrRecordChangeEventDO requireChangeEvent(Long id) {
+        MesProEdhrRecordChangeEventDO event = id == null ? null : changeEventMapper.selectById(id);
+        if (event == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_NOT_EXISTS);
+        }
+        return event;
+    }
+
+    private MesProEdhrBatchExecutionDO requireBatchExecution(Long batchExecutionId) {
+        MesProEdhrBatchExecutionDO batch = batchExecutionId == null ? null : batchExecutionMapper.selectById(batchExecutionId);
+        if (batch == null) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        return batch;
+    }
+
+    private void validateReason(String reasonCategory, String reasonText) {
+        if (StrUtil.isBlank(reasonCategory) || StrUtil.isBlank(reasonText)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_REASON_REQUIRED);
+        }
+    }
+
+    private void assertNoOpenChange(Long executionId, String changeType) {
+        Long count = changeEventMapper.selectCount(new LambdaQueryWrapperX<MesProEdhrRecordChangeEventDO>()
+                .eq(MesProEdhrRecordChangeEventDO::getExecutionId, executionId)
+                .eq(MesProEdhrRecordChangeEventDO::getChangeType, changeType)
+                .in(MesProEdhrRecordChangeEventDO::getChangeStatus, OPEN_CHANGE_STATUSES));
+        if (count != null && count > 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_DUPLICATED);
+        }
+    }
+
+    private void assertNoOpenBatchChange(Long batchExecutionId, String changeType) {
+        Long count = changeEventMapper.selectCount(new LambdaQueryWrapperX<MesProEdhrRecordChangeEventDO>()
+                .eq(MesProEdhrRecordChangeEventDO::getBatchExecutionId, batchExecutionId)
+                .eq(MesProEdhrRecordChangeEventDO::getChangeType, changeType)
+                .in(MesProEdhrRecordChangeEventDO::getChangeStatus, OPEN_CHANGE_STATUSES));
+        if (count != null && count > 0) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_CHANGE_DUPLICATED);
+        }
+    }
+
+    private MesProEdhrBatchExecutionArchiveDO latestBatchArchive(Long batchExecutionId) {
+        return batchArchiveMapper.selectListByBatchExecutionId(batchExecutionId).stream().findFirst().orElse(null);
+    }
+
+    private MesProEdhrRecordChangeEventDO buildExecutionChangeEvent(EdhrRecordChangeRequestReqVO reqVO,
+                                                                    MesProBatchRecordExecutionDO execution,
+                                                                    MesProBatchRecordExecutionArchiveDO archive,
+                                                                    String changeType,
+                                                                    String changeStatus,
+                                                                    Integer newStatus,
+                                                                    Long requestSignatureId) {
+        return MesProEdhrRecordChangeEventDO.builder()
+                .changeCode("EDHR-" + changeType + "-" + execution.getId() + "-" + System.currentTimeMillis())
+                .changeType(changeType)
+                .targetScope(TARGET_SCOPE_EXECUTION)
+                .batchExecutionId(reqVO.getBatchExecutionId())
+                .executionId(execution.getId())
+                .sourceArchiveId(archive == null ? null : archive.getId())
+                .changeStatus(changeStatus)
+                .reasonCategory(StrUtil.trim(reqVO.getReasonCategory()))
+                .reasonText(StrUtil.trim(reqVO.getReasonText()))
+                .requestedBy(requestSignatureId == null ? null : SecurityFrameworkUtils.getLoginUserId())
+                .requestedAt(requestSignatureId == null ? null : now())
+                .requestSignatureId(requestSignatureId)
+                .previousStatus(String.valueOf(execution.getStatus()))
+                .newStatus(String.valueOf(newStatus))
+                .previousHeadHash(execution.getFieldAuditHeadHash())
+                .newHeadHash(execution.getFieldAuditHeadHash())
+                .previousArchiveHash(archive == null ? null : archive.getSha256())
+                .newArchiveHash(archive == null ? null : archive.getSha256())
+                .remark(StrUtil.blankToDefault(StrUtil.trim(reqVO.getComment()), null))
+                .build();
+    }
+
+    private EdhrRecordChangeRespVO toResp(MesProEdhrRecordChangeEventDO event) {
+        return BeanUtils.toBean(event, EdhrRecordChangeRespVO.class);
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+    }
+}
