@@ -60,6 +60,15 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 
+    default MesProEdhrWorkTaskDO selectActiveReviewByExecutionAndBpmTaskId(Long executionId, String bpmTaskId) {
+        return selectOne(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
+                .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
+                .eq(MesProEdhrWorkTaskDO::getBpmTaskId, bpmTaskId)
+                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+    }
+
     private LambdaQueryWrapperX<MesProEdhrWorkTaskDO> baseMyWrapper(MesProEdhrWorkTaskPageReqVO reqVO,
                                                                     Long assigneeUserId) {
         return new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()

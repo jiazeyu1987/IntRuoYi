@@ -41,6 +41,8 @@ public interface MesProEdhrWorkTaskService {
 
     boolean hasActiveReviewTasksByBpmTaskId(Long executionId, String bpmTaskId);
 
+    MesProEdhrWorkTaskDO getActiveReviewTaskByBpmTaskId(Long executionId, String bpmTaskId);
+
     void createNextFillAfterReview(MesProEdhrWorkTaskDO completedReviewTask);
 
     Long requireReworkAssigneeUserId(Long workTaskId, Long executionId);

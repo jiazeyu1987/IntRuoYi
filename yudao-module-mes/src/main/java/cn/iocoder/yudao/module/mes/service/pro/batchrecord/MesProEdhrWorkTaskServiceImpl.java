@@ -212,6 +212,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public MesProEdhrWorkTaskDO getActiveReviewTaskByBpmTaskId(Long executionId, String bpmTaskId) {
+        if (executionId == null || StrUtil.isBlank(bpmTaskId)) {
+            return null;
+        }
+        return workTaskMapper.selectActiveReviewByExecutionAndBpmTaskId(executionId, bpmTaskId);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void createNextFillAfterReview(MesProEdhrWorkTaskDO reviewTask) {
         if (reviewTask == null || reviewTask.getBatchTaskId() == null || reviewTask.getBatchExecutionId() == null) {
