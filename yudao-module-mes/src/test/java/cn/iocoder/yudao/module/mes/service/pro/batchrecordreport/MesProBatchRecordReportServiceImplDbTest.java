@@ -369,6 +369,40 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_acceptsUploadedWordWithSixteenParsedTemplates() {
+        List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 16)
+                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Uploaded Route B Table " + index))
+                .toList();
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger counter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            int index = counter.incrementAndGet();
+            return TestBatchRecordFixtures.generatedReport(
+                    "uploaded-route-b-report-" + index,
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "press-balloon-pump.doc", "application/msword",
+                "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false);
+
+        assertEquals(16, result.importedCount());
+        assertEquals(16, result.createdCount());
+        assertEquals(0, result.updatedCount());
+        assertEquals(16L, reportMapper.selectCount());
+        ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
+        verify(jimuReportGateway, times(16)).saveOrUpdateReport(saveCaptor.capture());
+        assertEquals("Uploaded Route B Table 16", saveCaptor.getAllValues().get(15).reportName());
+        assertTrue(saveCaptor.getAllValues().get(15).reportCode().endsWith("_T16"));
+    }
+
+    @Test
     void recognizeUploadedRoute_whenSameNameAndRouteExistsWithoutUpgrade_failsFastBeforeGatewaySave() {
         MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
                 31L, "BATCH_OLD", 1, "existing-report-1", "EBR_B_T01", "既有表1", "old.doc");

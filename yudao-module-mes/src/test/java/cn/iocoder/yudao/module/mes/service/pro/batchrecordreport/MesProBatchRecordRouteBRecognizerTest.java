@@ -21,6 +21,8 @@ class MesProBatchRecordRouteBRecognizerTest {
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc");
     private static final Path FIXED_SAMPLE = Path.of(
             "D:\\ProjectPackage\\Int\\IntRuoyi\\resource\\\u6279\u8bb0\u5f55\u6a21\u677f.doc");
+    private static final Path PRESS_BALLOON_PUMP_SAMPLE = Path.of(
+            "E:\\\u6279\u8BB0\u5F55\\RE-PP-IDPR-01\uFF08A 1\uFF09 \u6309\u538B\u5F0F\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55--2026.02.02\u751F\u6548.doc");
 
     private static final List<String> EXPECTED_TITLES = List.of(
             "\u4ea7\u54c1\u4fe1\u606f",
@@ -52,6 +54,24 @@ class MesProBatchRecordRouteBRecognizerTest {
             "\u7ec4\u88c5\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u68c0\u6d4b\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u5149\u56fa\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u5355\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u4e2d\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u5927\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55"
+    );
+    private static final List<String> PRESS_BALLOON_PUMP_EXPECTED_TITLES = List.of(
+            "\u4ea7\u54c1\u4fe1\u606f",
+            "\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7cbe\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u6e05\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7ec4\u88c5\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7845\u5316\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7ec4\u88c5\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u5149\u56fa\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7845\u5316\u2161\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7845\u5316\u2162\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u7ec4\u88c5\u2162\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
+            "\u68c0\u6d4b\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u5355\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u4e2d\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55",
             "\u5927\u5305\u88c5\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55"
@@ -104,6 +124,25 @@ class MesProBatchRecordRouteBRecognizerTest {
         assertContainsText(tables.get(0), "\u88c5\u914d\u53ca\u5305\u88c5\u4fe1\u606f");
         assertContainsText(tables.get(0), "\u8fc7\u7a0b\u653e\u884c\u4fe1\u606f");
         assertTrue(tables.stream().noneMatch(table -> "\u751f\u4ea7\u6279\u91cf\u6c47\u603b".equals(table.getTableTitle())));
+    }
+
+    @Test
+    void recognizePressBalloonPumpSample_returnsFifteenTemplatesViaWordCom() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PRESS_BALLOON_PUMP_SAMPLE),
+                "press balloon pump sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PRESS_BALLOON_PUMP_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                PRESS_BALLOON_PUMP_SAMPLE,
+                bytes,
+                PRESS_BALLOON_PUMP_SAMPLE.getFileName().toString());
+
+        assertEquals(16, tables.size());
+        assertIterableEquals(PRESS_BALLOON_PUMP_EXPECTED_TITLES,
+                tables.stream().map(MesProBatchRecordParsedTable::getTableTitle).toList());
+        assertEquals(1, tables.get(0).getSourceTableIndex());
+        assertEquals(16, tables.get(15).getSourceTableIndex());
+        assertTrue(tables.stream().allMatch(table -> !table.getRows().isEmpty()));
     }
 
     @Test
