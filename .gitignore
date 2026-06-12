@@ -57,6 +57,12 @@ application-my.yaml
 /output/
 
 ######################################################################
+# Runtime snapshots
+
+/runtime/runtime-control/runtime-ops/alerts.json
+/runtime/runtime-control/runtime-ops/capacity-status.json
+
+######################################################################
 # Local task noise
 
 .review-fix-loop/
