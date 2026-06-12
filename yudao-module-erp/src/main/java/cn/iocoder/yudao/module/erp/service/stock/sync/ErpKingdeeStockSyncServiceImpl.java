@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -56,6 +57,20 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
         List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRows(kingdeeProperties);
+        return syncRows(rows);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ErpKingdeeStockSyncResult syncStocksModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
+        kingdeeProperties.validateBaseConfig();
+        List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRowsModifiedBetween(
+                kingdeeProperties, windowStart, windowEnd);
+        return syncRows(rows);
+    }
+
+    private ErpKingdeeStockSyncResult syncRows(List<ErpKingdeeInventoryRow> rows) {
         Map<String, Long> warehouseIds = new HashMap<>();
         Map<String, ErpKingdeeInventoryRow> rowsByMaterial = new LinkedHashMap<>();
         for (ErpKingdeeInventoryRow row : rows) {
@@ -77,13 +92,29 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
                     key -> new ErpStockDO().setProductId(productId).setWarehouseId(warehouseId).setCount(BigDecimal.ZERO));
             stock.setCount(stock.getCount().add(row.getQuantity()));
         }
-        stockMapper.delete(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>());
-        if (!aggregated.isEmpty()) {
-            stockMapper.insertBatch(new ArrayList<>(aggregated.values()));
-        }
+        upsertStocks(aggregated);
         ErpKingdeeStockSyncResult result = new ErpKingdeeStockSyncResult();
         result.setSyncedCount(aggregated.size());
         return result;
+    }
+
+    private void upsertStocks(Map<String, ErpStockDO> aggregated) {
+        List<ErpStockDO> stocksToCreate = new ArrayList<>();
+        for (ErpStockDO stock : aggregated.values()) {
+            ErpStockDO existing = stockMapper.selectByProductIdAndWarehouseId(stock.getProductId(), stock.getWarehouseId());
+            if (existing == null) {
+                stocksToCreate.add(stock);
+                continue;
+            }
+            stockMapper.updateById(new ErpStockDO()
+                    .setId(existing.getId())
+                    .setProductId(existing.getProductId())
+                    .setWarehouseId(existing.getWarehouseId())
+                    .setCount(stock.getCount()));
+        }
+        if (!stocksToCreate.isEmpty()) {
+            stockMapper.insertBatch(stocksToCreate);
+        }
     }
 
     private Long ensureWarehouse(ErpKingdeeInventoryRow row) {
