@@ -22,6 +22,9 @@ public class RuntimeControlProperties implements InitializingBean {
     private static final String DEFAULT_REMOTE_DATA_DISK_MOUNT = "/var/lib/docker";
     private static final String DEFAULT_REMOTE_DATA_DISK_DEVICE = "/dev/vdb";
     private static final String DEFAULT_REMOTE_MINIO_CONTAINER = "ragflow_compose-minio-1";
+    public static final String TEST_SERVER_HOST = "172.30.30.58";
+    public static final String PROD_SERVER_HOST = "172.30.30.57";
+    public static final String BACKUP_SERVER_HOST = "172.30.30.59";
 
     private String repoRoot = "D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro";
     private String stateDir = "E:/Int/CacheData/IntRuoyi/runtime-control";
@@ -36,9 +39,6 @@ public class RuntimeControlProperties implements InitializingBean {
         RuntimeControlProperties properties = new RuntimeControlProperties();
         properties.setStateDir(stateDir.toString());
         properties.setRepoRoot("D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro");
-        setRemoteEnvironmentHost(properties.getEnvironments().get("test"), "172.30.30.58");
-        setRemoteEnvironmentHost(properties.getEnvironments().get("prod"), "172.30.30.57");
-        setRemoteEnvironmentHost(properties.getEnvironments().get("backup"), "172.30.30.59");
         properties.afterPropertiesSet();
         return properties;
     }
@@ -51,7 +51,7 @@ public class RuntimeControlProperties implements InitializingBean {
     private static Map<String, Environment> defaultEnvironments() {
         Map<String, Environment> result = new LinkedHashMap<>();
         result.put("local", localEnvironment());
-        result.put("test", remoteEnvironment("Test", ""));
+        result.put("test", remoteEnvironment("Test", TEST_SERVER_HOST));
         result.put("prod", disabledProductionEnvironment());
         result.put("backup", backupEnvironment());
         return result;
@@ -89,7 +89,7 @@ public class RuntimeControlProperties implements InitializingBean {
     }
 
     private static Environment backupEnvironment() {
-        Environment env = remoteEnvironment("Backup", "");
+        Environment env = remoteEnvironment("Backup", BACKUP_SERVER_HOST);
         env.setRemoteReleaseRoot("/mnt/intruoyi-data/intruoyi-releases");
         env.setRemoteDataRoot("/mnt/intruoyi-data/runtime-data");
         env.setRemoteDataDiskMount("/mnt/intruoyi-data");
@@ -99,7 +99,7 @@ public class RuntimeControlProperties implements InitializingBean {
     }
 
     private static Environment disabledProductionEnvironment() {
-        Environment env = remoteEnvironment("Production", "");
+        Environment env = remoteEnvironment("Production", PROD_SERVER_HOST);
         env.setAccessEnabled(false);
         env.setAccessDisabledReason("正式环境写动作未授权，当前任务禁止写入、重启、发布、回滚或恢复正式服务器");
         return env;
@@ -175,6 +175,9 @@ public class RuntimeControlProperties implements InitializingBean {
 
         if (configured.getLabel() == null || configured.getLabel().isBlank()) {
             configured.setLabel(defaults.getLabel());
+        }
+        if (configured.getHost() == null || configured.getHost().isBlank()) {
+            configured.setHost(defaults.getHost());
         }
         if (configured.getServerUser() == null || configured.getServerUser().isBlank()) {
             configured.setServerUser(defaults.getServerUser());

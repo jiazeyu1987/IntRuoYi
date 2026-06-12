@@ -80,6 +80,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         RuntimeControlProperties defaults = new RuntimeControlProperties();
         assertEquals("E:/Int/CacheData/IntRuoyi/runtime-control", defaults.getStateDir());
         assertEquals("E:/Int/CacheData/IntRuoyi/runtime", defaults.getStorageGuard().getLogDir());
+        assertEquals("172.30.30.58", defaults.getEnvironments().get("test").getHost());
+        assertEquals("172.30.30.57", defaults.getEnvironments().get("prod").getHost());
+        assertEquals("172.30.30.59", defaults.getEnvironments().get("backup").getHost());
 
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
 
@@ -1684,11 +1687,18 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         try {
             Path manifest = tempDir.resolve("nas-backup-points").resolve(backupId).resolve("manifest");
             java.nio.file.Files.writeString(manifest.resolve("checksums.txt"), "sha256  deploy/runtime.env");
+            java.nio.file.Files.writeString(manifest.resolve("dcc-backup-manifest.json"), dccBackupManifest(backupId));
             java.nio.file.Files.writeString(manifest.resolve("rehearsal-report.json"), "{\"status\":\"PASSED\"}");
             java.nio.file.Files.writeString(manifest.resolve("现场快照.md"), "snapshot");
         } catch (java.io.IOException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    private String dccBackupManifest(String backupId) {
+        return """
+                {"schemaVersion":"dcc-backup-manifest-v1","backupId":"%s","targetEnvironment":"test","backupMode":"incremental","chainStatus":"COMPLETE","changeSummary":{"addedRecords":1,"changedRecords":0,"deletedRecords":0,"invalidatedRecords":0,"addedObjects":1,"changedObjects":0,"reusedObjects":2,"tombstoneObjects":0}}
+                """.formatted(backupId);
     }
 
     private RuntimeControlRestoreCandidateRespVO createAvailableRecoverySetCandidate(RuntimeControlProperties properties) {

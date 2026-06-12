@@ -163,9 +163,9 @@ public class RuntimeRemoteRootDiskServiceImpl implements RuntimeRemoteRootDiskSe
 
     private static Map<String, String> targetHosts() {
         Map<String, String> hosts = new LinkedHashMap<>();
-        hosts.put("test", "172.30.30.58");
-        hosts.put("prod", "172.30.30.57");
-        hosts.put("backup", "172.30.30.59");
+        hosts.put("test", RuntimeControlProperties.TEST_SERVER_HOST);
+        hosts.put("prod", RuntimeControlProperties.PROD_SERVER_HOST);
+        hosts.put("backup", RuntimeControlProperties.BACKUP_SERVER_HOST);
         return hosts;
     }
 

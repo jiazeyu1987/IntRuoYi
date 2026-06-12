@@ -59,6 +59,23 @@ class RuntimeRemoteRootDiskServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getStatusShouldUseDefaultFixedTestHostWithoutProfileSpecificOverride() {
+        RuntimeControlProperties defaultProperties = new RuntimeControlProperties();
+        defaultProperties.setRepoRoot(tempDir.toString());
+        defaultProperties.afterPropertiesSet();
+        RuntimeRemoteRootDiskService defaultService =
+                new RuntimeRemoteRootDiskServiceImpl(defaultProperties, commandExecutor);
+        when(commandExecutor.executeForOutput(argThat(command ->
+                command.getArguments().containsAll(List.of("-Mode", "status", "-TargetEnvironment", "test",
+                        "-ServerHost", "172.30.30.58"))), any(Duration.class)))
+                .thenReturn(statusJson("172.30.30.58"));
+
+        RuntimeControlRemoteRootDiskStatusRespVO status = defaultService.getStatus("test");
+
+        assertEquals("172.30.30.58", status.getServerHost());
+    }
+
+    @Test
     void cleanupShouldRequireExplicitTestTargetAndReturnBeforeAfterEvidence() {
         RuntimeControlRemoteRootCleanupReqVO reqVO = new RuntimeControlRemoteRootCleanupReqVO();
         reqVO.setTargetEnvironment("test");
