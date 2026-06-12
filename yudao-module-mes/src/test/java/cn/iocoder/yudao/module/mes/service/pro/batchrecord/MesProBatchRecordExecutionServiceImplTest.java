@@ -1038,6 +1038,50 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void approvalDetail_completedReviewWorkTaskOpensReadonlyAfterApproval() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-detail-done", "task-done");
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        approvalSnapshotMapper.updateById(new MesProBatchRecordApprovalSnapshotDO()
+                .setId(snapshot.getId())
+                .setApprovalStatus("APPROVED")
+                .setApprovedBy(88L)
+                .setApprovedAt(LocalDateTime.of(2026, 5, 26, 12, 0))
+                .setClosedAt(LocalDateTime.of(2026, 5, 26, 12, 0)));
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setStatus(3)
+                .setClosedAt(LocalDateTime.of(2026, 5, 26, 12, 0)));
+        MesProEdhrWorkTaskDO reviewTask = new MesProEdhrWorkTaskDO()
+                .setId(9100L)
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)
+                .setExecutionId(execution.getId())
+                .setBpmTaskId("task-done")
+                .setSignatureCellKey("R19C18-REVIEW-A")
+                .setSignatureRowIndex(19)
+                .setSignatureColumnIndex(18)
+                .setReviewSourceType("ROLE")
+                .setReviewSourceId(910212L)
+                .setReviewSourceName("eDHR矩阵-审批人");
+        when(workTaskService.getAssignedTaskForDetail(9100L, execution.getId(),
+                MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)).thenReturn(reviewTask);
+
+        MesProBatchRecordExecutionApprovalRespVO detail;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            detail = executionService.getApprovalDetail(execution.getId(), null, 9100L);
+        }
+
+        assertEquals(Boolean.FALSE, detail.getCanApprove());
+        assertEquals(Boolean.FALSE, detail.getCanReject());
+        assertEquals("APPROVED", detail.getApprovalSnapshotStatus());
+        assertEquals("R19C18-REVIEW-A", detail.getSignatureCellKey());
+        assertEquals(19, detail.getSignatureRowIndex());
+        assertEquals(18, detail.getSignatureColumnIndex());
+        verify(workTaskService, never()).validateWritableTask(anyLong(), anyLong(), any());
+        verify(bpmTaskService, never()).validateTask(anyLong(), any());
+    }
+
+    @Test
     void approvalDetail_missingTaskId_failsFastWithoutDefaultingToSnapshotCurrentTask() {
         MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-detail-required", "task-required");
 

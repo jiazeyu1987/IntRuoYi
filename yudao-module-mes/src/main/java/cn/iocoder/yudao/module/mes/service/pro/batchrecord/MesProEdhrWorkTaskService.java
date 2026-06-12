@@ -24,6 +24,8 @@ public interface MesProEdhrWorkTaskService {
 
     MesProEdhrWorkTaskDO validateWritableTask(Long workTaskId, Long executionId, String expectedTaskType);
 
+    MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType);
+
     void createInitialFillTask(MesProEdhrBatchExecutionDO batch);
 
     void bindExecution(Long batchTaskId, Long executionId);

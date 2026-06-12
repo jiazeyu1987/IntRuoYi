@@ -685,19 +685,19 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         validateApprovalEvidenceJson(execution.getCellValuesJson());
         MesProBatchRecordApprovalSnapshotDO snapshot = getApprovalSnapshot(execution.getId());
         MesProBatchRecordExecutionApprovalRespVO respVO = buildApprovalResp(execution, snapshot);
+        MesProEdhrWorkTaskDO reviewTask = null;
+        if (workTaskId != null) {
+            reviewTask = workTaskService.getAssignedTaskForDetail(workTaskId, execution.getId(),
+                    MesProEdhrWorkTaskService.TASK_TYPE_REVIEW);
+            fillWorkTaskFields(respVO, reviewTask);
+        }
         if (Integer.valueOf(EXECUTION_STATUS_SUBMITTED).equals(execution.getStatus())) {
-            MesProEdhrWorkTaskDO reviewTask = null;
             String expectedBpmTaskId = bpmTaskId;
-            if (workTaskId != null) {
-                reviewTask = workTaskService.validateWritableTask(workTaskId, execution.getId(),
-                        MesProEdhrWorkTaskService.TASK_TYPE_REVIEW);
+            if (reviewTask != null) {
                 expectedBpmTaskId = reviewTask.getBpmTaskId();
             }
             Task task = validateApprovalTask(execution, snapshot, expectedBpmTaskId, bpmTaskId);
             fillTaskFields(respVO, task);
-            if (reviewTask != null) {
-                fillWorkTaskFields(respVO, reviewTask);
-            }
             respVO.setCanApprove(Boolean.TRUE);
             respVO.setCanReject(Boolean.TRUE);
         } else {

@@ -50,8 +50,11 @@ def test_edhr_bpm_seed_declares_start_user_select_parallel_approve_node() -> Non
 
     assert "flowable:candidateStrategy=\"35\"" in seed
     assert "<multiInstanceLoopCharacteristics isSequential=\"false\"" in seed
-    assert "approveNode" in seed
+    assert "id=\"approveNode\"" in seed
+    assert "targetRef=\"approveNode\"" in seed
+    assert "flowable:collection=\"${coll_userList}\"" in seed
     assert "nrOfCompletedInstances == nrOfInstances" in seed
+    assert "WHERE procdef.KEY_ = 'mes-edhr-approval-v1'" in seed
 
 
 def test_mes_test_schema_allows_parallel_review_work_tasks() -> None:
