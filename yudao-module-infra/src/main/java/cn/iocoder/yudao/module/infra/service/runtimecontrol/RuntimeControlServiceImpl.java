@@ -439,12 +439,17 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         FileNasListRespVO response = nasBrowserService.listFiles(nasConfig, releasePackagesRoot());
         return response.getItems().stream()
                 .filter(item -> Boolean.TRUE.equals(item.getDir()))
-                .sorted(Comparator.comparing(FileNasListRespVO.Item::getName).reversed())
+                .sorted(Comparator.comparingLong(this::releasePackageModifiedAt).reversed()
+                        .thenComparing(FileNasListRespVO.Item::getName, Comparator.reverseOrder()))
                 .limit(RELEASE_PACKAGE_SCAN_LIMIT)
                 .map(item -> buildReleasePackageResponse(item, nasConfig))
                 .filter(item -> RELEASE_PACKAGE_STATUS_AVAILABLE.equals(item.getStatus()))
                 .sorted(Comparator.comparing(RuntimeControlReleasePackageRespVO::getReleaseTag).reversed())
                 .toList();
+    }
+
+    private long releasePackageModifiedAt(FileNasListRespVO.Item item) {
+        return item.getModifiedAt() == null ? Long.MIN_VALUE : item.getModifiedAt();
     }
 
     private RuntimeControlReleasePackageRespVO buildReleasePackageResponse(FileNasListRespVO.Item item,

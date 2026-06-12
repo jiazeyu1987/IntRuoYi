@@ -375,6 +375,38 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getReleasePackagesShouldIncludeNewestNightlyPackageEvenWhenDirectoryNamesSortBehindLegacyNames() {
+        stubNasReleaseConfig();
+        List<FileNasListRespVO.Item> items = new java.util.ArrayList<>();
+        for (int index = 0; index < 6; index++) {
+            String releaseTag = "26-06-10_10-31-%02d".formatted(index);
+            items.add(new FileNasListRespVO.Item().setName(releaseTag)
+                    .setPath("Backup/ReleasePackage/" + releaseTag)
+                    .setDir(true).setSize(0L).setModifiedAt(1_718_000_000_000L - index));
+        }
+        items.add(new FileNasListRespVO.Item().setName("20260613_nightly_code_only_020000")
+                .setPath("Backup/ReleasePackage/20260613_nightly_code_only_020000")
+                .setDir(true).setSize(0L).setModifiedAt(1_718_000_001_000L));
+        FileNasListRespVO response = new FileNasListRespVO()
+                .setCurrentPath("Backup/ReleasePackage")
+                .setItems(items);
+        doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
+        for (int index = 0; index < 4; index++) {
+            String releaseTag = "26-06-10_10-31-%02d".formatted(index);
+            stubReleasePackageManifest("Backup/ReleasePackage/" + releaseTag, releaseTag, true);
+        }
+        stubReleasePackageManifest("Backup/ReleasePackage/20260613_nightly_code_only_020000",
+                "20260613_nightly_code_only_020000", true);
+
+        List<RuntimeControlReleasePackageRespVO> result = runtimeControlService.getReleasePackages();
+
+        assertTrue(result.stream()
+                .map(RuntimeControlReleasePackageRespVO::getPackageDirectoryName)
+                .toList()
+                .contains("20260613_nightly_code_only_020000"));
+    }
+
+    @Test
     void restartProductionShouldRequireReasonAndExactConfirmText() {
         RuntimeControlRestartReqVO reqVO = new RuntimeControlRestartReqVO();
         reqVO.setEnvironment("prod");
