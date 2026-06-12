@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProSchedu
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import jakarta.validation.Valid;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -36,5 +37,10 @@ public interface MesProScheduleOrderService {
      * 获得排产工单工序快照列表。
      */
     List<MesProScheduleOrderProcessDO> getScheduleOrderProcessList(Long scheduleOrderId);
+
+    /**
+     * 批量获得排产工单工序快照列表。
+     */
+    List<MesProScheduleOrderProcessDO> getScheduleOrderProcessListByScheduleOrderIds(Collection<Long> scheduleOrderIds);
 
 }

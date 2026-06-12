@@ -163,6 +163,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
     }
 
+    @Override
+    public List<MesProScheduleOrderProcessDO> getScheduleOrderProcessListByScheduleOrderIds(Collection<Long> scheduleOrderIds) {
+        return scheduleOrderProcessMapper.selectListByScheduleOrderIds(scheduleOrderIds);
+    }
+
     private void validateWorkOrderSchedulable(MesProWorkOrderDO workOrder) {
         if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN);

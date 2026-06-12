@@ -31,9 +31,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
@@ -107,6 +110,10 @@ public class MesProScheduleOrderController {
         }
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(convertSet(list, MesProScheduleOrderDO::getProductId));
         Map<Long, MesProRouteDO> routeMap = routeService.getRouteMap(convertSet(list, MesProScheduleOrderDO::getRouteId));
+        Map<Long, List<MesProScheduleOrderProcessDO>> processMap = scheduleOrderService
+                .getScheduleOrderProcessListByScheduleOrderIds(convertSet(list, MesProScheduleOrderDO::getId))
+                .stream()
+                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId));
         return BeanUtils.toBean(list, MesProScheduleOrderRespVO.class, vo -> {
             MesMdItemDO item = itemMap.get(vo.getProductId());
             if (item != null) {
@@ -119,7 +126,27 @@ public class MesProScheduleOrderController {
                 vo.setRouteCode(route.getCode());
                 vo.setRouteName(route.getName());
             }
+            vo.setProgressPercent(calculateProgressPercent(processMap.getOrDefault(vo.getId(), Collections.emptyList())));
         });
+    }
+
+    private Integer calculateProgressPercent(List<MesProScheduleOrderProcessDO> processes) {
+        BigDecimal plannedQuantity = BigDecimal.ZERO;
+        BigDecimal reportedQuantity = BigDecimal.ZERO;
+        for (MesProScheduleOrderProcessDO process : processes) {
+            plannedQuantity = plannedQuantity.add(nullToZero(process.getPlannedQuantity()));
+            reportedQuantity = reportedQuantity.add(nullToZero(process.getReportedQuantity()));
+        }
+        if (plannedQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0;
+        }
+        BigDecimal percent = reportedQuantity.multiply(BigDecimal.valueOf(100))
+                .divide(plannedQuantity, 0, RoundingMode.HALF_UP);
+        return percent.intValue();
+    }
+
+    private BigDecimal nullToZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
 }

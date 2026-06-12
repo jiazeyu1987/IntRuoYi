@@ -23,6 +23,16 @@ public interface MesProScheduleOrderProcessMapper extends BaseMapperX<MesProSche
                 .orderByAsc(MesProScheduleOrderProcessDO::getSort));
     }
 
+    default List<MesProScheduleOrderProcessDO> selectListByScheduleOrderIds(Collection<Long> scheduleOrderIds) {
+        if (scheduleOrderIds == null || scheduleOrderIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderProcessDO>()
+                .in(MesProScheduleOrderProcessDO::getScheduleOrderId, scheduleOrderIds)
+                .orderByAsc(MesProScheduleOrderProcessDO::getScheduleOrderId)
+                .orderByAsc(MesProScheduleOrderProcessDO::getSort));
+    }
+
     default List<MesProScheduleOrderProcessDO> selectListByProcessIds(Collection<Long> processIds) {
         if (processIds == null || processIds.isEmpty()) {
             return Collections.emptyList();
