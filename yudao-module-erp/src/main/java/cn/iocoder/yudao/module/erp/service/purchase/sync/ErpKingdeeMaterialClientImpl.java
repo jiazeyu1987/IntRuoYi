@@ -15,6 +15,9 @@ import org.springframework.web.client.RestTemplate;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,7 +45,9 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             "FBaseUnitId.FName",
             "FForbidStatus",
             "FDocumentStatus");
+    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final int PAGE_LIMIT = 1000;
+    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final RestTemplate restTemplate;
 
@@ -63,6 +68,32 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             }
             for (JsonNode row : rows) {
                 materials.add(buildMaterial(row));
+            }
+            startRow += rows.size();
+        }
+        return materials;
+    }
+
+    @Override
+    public List<ErpKingdeeMaterial> fetchMaterialsModifiedBetween(ErpKingdeeProperties properties,
+                                                                  LocalDateTime windowStart,
+                                                                  LocalDateTime windowEnd) {
+        properties.validateProductSyncConfig();
+        String cookieHeader = login(properties);
+        int startRow = 0;
+        int pageLimit = Math.min(PAGE_LIMIT, properties.getProduct().getQueryLimit());
+        List<ErpKingdeeMaterial> materials = new ArrayList<>();
+        while (true) {
+            JsonNode rows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, startRow,
+                    pageLimit);
+            if (!rows.isArray()) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL response is not an array");
+            }
+            if (rows.isEmpty()) {
+                break;
+            }
+            for (JsonNode row : rows) {
+                materials.add(buildIncrementalMaterial(row));
             }
             startRow += rows.size();
         }
@@ -117,6 +148,33 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         return responseJson;
     }
 
+    private JsonNode executeIncrementalBillQuery(ErpKingdeeProperties properties,
+                                                 String cookieHeader,
+                                                 LocalDateTime windowStart,
+                                                 LocalDateTime windowEnd,
+                                                 int startRow,
+                                                 int limit) {
+        ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
+                .formId(ErpKingdeeMaterial.FORM_ID)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .baseFilter("(FNumber <> '')")
+                .startRow(startRow)
+                .limit(limit)
+                .build();
+
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(spec.toQuery(windowStart, windowEnd)));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "BD_MATERIAL incremental ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
     private ErpKingdeeMaterial buildMaterial(JsonNode row) {
         if (!row.isArray() || row.size() < 8) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL row field count mismatch");
@@ -130,6 +188,16 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         material.setUnitName(requiredText(row, 5, "FBaseUnitId.FName"));
         material.setForbidStatus(requiredText(row, 6, "FForbidStatus"));
         material.setDocumentStatus(requiredText(row, 7, "FDocumentStatus"));
+        return material;
+    }
+
+    private ErpKingdeeMaterial buildIncrementalMaterial(JsonNode row) {
+        if (!row.isArray() || row.size() < 9) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+                    "BD_MATERIAL incremental row field count mismatch");
+        }
+        ErpKingdeeMaterial material = buildMaterial(row);
+        material.setSourceModifyTime(parseDateTime(requiredText(row, 8, "FModifyDate"), "FModifyDate"));
         return material;
     }
 
@@ -187,6 +255,14 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             return "";
         }
         return ErpKingdeeTextNormalizer.normalize(value.asText());
+    }
+
+    private LocalDateTime parseDateTime(String value, String fieldName) {
+        try {
+            return LocalDateTime.parse(value, DATE_TIME_FORMATTER);
+        } catch (DateTimeParseException ex) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is invalid");
+        }
     }
 
 }
