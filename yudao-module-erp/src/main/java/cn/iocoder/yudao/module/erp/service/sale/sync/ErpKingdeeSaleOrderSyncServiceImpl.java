@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.sale.ErpCustomerMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.sale.ErpKingdeeCustomerSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.sale.ErpKingdeeSaleOrderSyncRecordMapper;
+import cn.iocoder.yudao.module.erp.dal.mysql.sale.ErpSaleOrderMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductCategoryMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductUnitMapper;
@@ -50,6 +51,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
     private final ErpKingdeePurchaseOrderClient materialDetailClient;
     private final ErpKingdeeConfigService kingdeeConfigService;
     private final ErpKingdeeSaleOrderSyncRecordMapper syncRecordMapper;
+    private final ErpSaleOrderMapper saleOrderMapper;
     private final ErpSaleOrderService saleOrderService;
     private final ErpCustomerMapper customerMapper;
     private final ErpKingdeeCustomerSyncRecordMapper customerSyncRecordMapper;
@@ -89,6 +91,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
                 result.addUpdated(syncRecord.getSaleOrderId());
             } else {
                 Long saleOrderId = saleOrderService.createSaleOrder(buildCreateReqVO(kingdeeProperties, saleOrder, materialDetails));
+                updateKingdeeSourceStatus(saleOrderId, saleOrder);
                 if (isApproved(saleOrder)) {
                     saleOrderService.updateSaleOrderStatus(saleOrderId, ErpAuditStatus.APPROVE.getStatus());
                 }
@@ -122,6 +125,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         ErpSaleOrderSaveReqVO updateReqVO = buildCreateReqVO(kingdeeProperties, saleOrder, materialDetails);
         updateReqVO.setId(saleOrderId);
         saleOrderService.updateSaleOrder(updateReqVO);
+        updateKingdeeSourceStatus(saleOrderId, saleOrder);
 
         if (isApproved(saleOrder)) {
             saleOrderService.updateSaleOrderStatus(saleOrderId, ErpAuditStatus.APPROVE.getStatus());
@@ -134,6 +138,13 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
 
     private boolean isApproved(ErpKingdeeSaleOrder saleOrder) {
         return "C".equalsIgnoreCase(saleOrder.getDocumentStatus());
+    }
+
+    private void updateKingdeeSourceStatus(Long saleOrderId, ErpKingdeeSaleOrder saleOrder) {
+        saleOrderMapper.updateById(new ErpSaleOrderDO()
+                .setId(saleOrderId)
+                .setKingdeeCloseStatus(saleOrder.getCloseStatus())
+                .setKingdeeCancelStatus(saleOrder.getCancelStatus()));
     }
 
     private ErpSaleOrderSaveReqVO buildCreateReqVO(ErpKingdeeProperties kingdeeProperties,

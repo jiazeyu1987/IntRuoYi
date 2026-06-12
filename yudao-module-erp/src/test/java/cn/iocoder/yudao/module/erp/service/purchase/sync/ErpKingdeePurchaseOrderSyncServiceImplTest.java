@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductUnitMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeePurchaseOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeeSupplierSyncRecordMapper;
+import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpPurchaseOrderMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpSupplierMapper;
 import cn.iocoder.yudao.module.erp.enums.ErpAuditStatus;
 import cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants;
@@ -50,6 +51,8 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     @Mock
     private ErpKingdeePurchaseOrderSyncRecordMapper syncRecordMapper;
     @Mock
+    private ErpPurchaseOrderMapper purchaseOrderMapper;
+    @Mock
     private ErpPurchaseOrderService purchaseOrderService;
     @Mock
     private ErpSupplierMapper supplierMapper;
@@ -70,7 +73,7 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         kingdeeProperties = buildConfiguredProperties();
         when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
         syncService = new ErpKingdeePurchaseOrderSyncServiceImpl(
-                kingdeePurchaseOrderClient, kingdeeConfigService, syncRecordMapper, purchaseOrderService,
+                kingdeePurchaseOrderClient, kingdeeConfigService, syncRecordMapper, purchaseOrderMapper, purchaseOrderService,
                 supplierMapper, supplierSyncRecordMapper, productMapper, productCategoryMapper, productUnitMapper);
     }
 
@@ -178,6 +181,10 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         assertEquals(20L, orderCaptor.getValue().getItems().get(0).getProductId());
         verify(purchaseOrderService).updatePurchaseOrderStatus(501L, ErpAuditStatus.PROCESS.getStatus());
         verify(purchaseOrderService).updatePurchaseOrderStatus(501L, ErpAuditStatus.APPROVE.getStatus());
+        ArgumentCaptor<ErpPurchaseOrderDO> statusCaptor = ArgumentCaptor.forClass(ErpPurchaseOrderDO.class);
+        verify(purchaseOrderMapper).updateById(statusCaptor.capture());
+        assertEquals("B", statusCaptor.getValue().getKingdeeCloseStatus());
+        assertEquals("A", statusCaptor.getValue().getKingdeeCancelStatus());
         verify(syncRecordMapper).updateById(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
         verify(syncRecordMapper, never()).insert(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
     }
@@ -293,6 +300,8 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         order.setBillNo(billNo);
         order.setBillDate(LocalDateTime.of(2026, 5, 12, 9, 30));
         order.setDocumentStatus("C");
+        order.setCloseStatus("B");
+        order.setCancelStatus("A");
         order.setSupplierNumber("SUP-001");
         order.setSupplierName("Supplier A");
         order.setLines(List.of(line));

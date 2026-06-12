@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductUnitMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeePurchaseOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpKingdeeSupplierSyncRecordMapper;
+import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpPurchaseOrderMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpSupplierMapper;
 import cn.iocoder.yudao.module.erp.enums.ErpAuditStatus;
 import cn.iocoder.yudao.module.erp.service.purchase.ErpPurchaseOrderService;
@@ -44,6 +45,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
     private final ErpKingdeePurchaseOrderClient kingdeePurchaseOrderClient;
     private final ErpKingdeeConfigService kingdeeConfigService;
     private final ErpKingdeePurchaseOrderSyncRecordMapper syncRecordMapper;
+    private final ErpPurchaseOrderMapper purchaseOrderMapper;
     private final ErpPurchaseOrderService purchaseOrderService;
     private final ErpSupplierMapper supplierMapper;
     private final ErpKingdeeSupplierSyncRecordMapper supplierSyncRecordMapper;
@@ -85,6 +87,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
             } else {
                 ErpPurchaseOrderSaveReqVO createReqVO = buildCreateReqVO(kingdeeProperties, purchaseOrder, materialDetails);
                 Long purchaseOrderId = purchaseOrderService.createPurchaseOrder(createReqVO);
+                updateKingdeeSourceStatus(purchaseOrderId, purchaseOrder);
                 if (isApproved(purchaseOrder)) {
                     purchaseOrderService.updatePurchaseOrderStatus(purchaseOrderId, ErpAuditStatus.APPROVE.getStatus());
                 }
@@ -113,6 +116,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
         ErpPurchaseOrderSaveReqVO updateReqVO = buildCreateReqVO(kingdeeProperties, purchaseOrder, materialDetails);
         updateReqVO.setId(purchaseOrderId);
         purchaseOrderService.updatePurchaseOrder(updateReqVO);
+        updateKingdeeSourceStatus(purchaseOrderId, purchaseOrder);
 
         if (isApproved(purchaseOrder)) {
             purchaseOrderService.updatePurchaseOrderStatus(purchaseOrderId, ErpAuditStatus.APPROVE.getStatus());
@@ -127,6 +131,13 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
 
     private boolean isApproved(ErpKingdeePurchaseOrder purchaseOrder) {
         return "C".equalsIgnoreCase(purchaseOrder.getDocumentStatus());
+    }
+
+    private void updateKingdeeSourceStatus(Long purchaseOrderId, ErpKingdeePurchaseOrder purchaseOrder) {
+        purchaseOrderMapper.updateById(new ErpPurchaseOrderDO()
+                .setId(purchaseOrderId)
+                .setKingdeeCloseStatus(purchaseOrder.getCloseStatus())
+                .setKingdeeCancelStatus(purchaseOrder.getCancelStatus()));
     }
 
     private ErpPurchaseOrderSaveReqVO buildCreateReqVO(ErpKingdeeProperties kingdeeProperties,

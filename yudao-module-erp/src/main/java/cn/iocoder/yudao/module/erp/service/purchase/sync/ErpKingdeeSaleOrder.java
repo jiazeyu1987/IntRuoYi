@@ -17,6 +17,8 @@ public class ErpKingdeeSaleOrder {
     private LocalDateTime billDate;
     private LocalDateTime sourceModifyTime;
     private String documentStatus;
+    private String closeStatus;
+    private String cancelStatus;
     private String customerNumber;
     private String customerName;
     private List<Line> lines = new ArrayList<>();

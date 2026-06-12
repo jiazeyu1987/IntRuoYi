@@ -43,6 +43,8 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
             "FBillNo",
             "FDate",
             "FDocumentStatus",
+            "FCloseStatus",
+            "FCancelStatus",
             "FCustId.FNumber",
             "FCustId.FName",
             "FMaterialId.FNumber",
@@ -53,9 +55,9 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
             "FEntryTaxRate",
             "FAllAmount");
     private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
-    private static final int FIELD_COUNT = 13;
-    private static final int INDEX_SOURCE_MODIFY_TIME = 13;
-    private static final int INCREMENTAL_FIELD_COUNT = 14;
+    private static final int FIELD_COUNT = 15;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 15;
+    private static final int INCREMENTAL_FIELD_COUNT = 16;
 
     private final RestTemplate restTemplate;
 
@@ -76,7 +78,7 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
                 break;
             }
             for (JsonNode row : rows) {
-                if (!row.isArray() || row.size() < 13) {
+                if (!row.isArray() || row.size() < FIELD_COUNT) {
                     throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "SAL_SaleOrder row field count mismatch");
                 }
                 String fid = requiredText(row, 0, "FID");
@@ -225,20 +227,22 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
         order.setBillNo(requiredText(row, 1, "FBillNo"));
         order.setBillDate(parseDateTime(requiredText(row, 2, "FDate"), "FDate"));
         order.setDocumentStatus(requiredText(row, 3, "FDocumentStatus"));
-        order.setCustomerNumber(requiredText(row, 4, "FCustId.FNumber"));
-        order.setCustomerName(requiredText(row, 5, "FCustId.FName"));
+        order.setCloseStatus(optionalText(row, 4));
+        order.setCancelStatus(optionalText(row, 5));
+        order.setCustomerNumber(requiredText(row, 6, "FCustId.FNumber"));
+        order.setCustomerName(requiredText(row, 7, "FCustId.FName"));
         return order;
     }
 
     private ErpKingdeeSaleOrder.Line buildLine(JsonNode row) {
         ErpKingdeeSaleOrder.Line line = new ErpKingdeeSaleOrder.Line();
-        line.setMaterialNumber(requiredText(row, 6, "FMaterialId.FNumber"));
-        line.setMaterialName(requiredText(row, 7, "FMaterialId.FName"));
-        line.setQuantity(parseDecimal(requiredText(row, 8, "FQty"), "FQty"));
-        line.setPrice(parseDecimal(requiredText(row, 9, "FPrice"), "FPrice"));
-        line.setTaxPrice(parseDecimal(requiredText(row, 10, "FTaxPrice"), "FTaxPrice"));
-        line.setTaxPercent(parseDecimal(requiredText(row, 11, "FEntryTaxRate"), "FEntryTaxRate"));
-        line.setTotalAmount(parseDecimal(requiredText(row, 12, "FAllAmount"), "FAllAmount"));
+        line.setMaterialNumber(requiredText(row, 8, "FMaterialId.FNumber"));
+        line.setMaterialName(requiredText(row, 9, "FMaterialId.FName"));
+        line.setQuantity(parseDecimal(requiredText(row, 10, "FQty"), "FQty"));
+        line.setPrice(parseDecimal(requiredText(row, 11, "FPrice"), "FPrice"));
+        line.setTaxPrice(parseDecimal(requiredText(row, 12, "FTaxPrice"), "FTaxPrice"));
+        line.setTaxPercent(parseDecimal(requiredText(row, 13, "FEntryTaxRate"), "FEntryTaxRate"));
+        line.setTotalAmount(parseDecimal(requiredText(row, 14, "FAllAmount"), "FAllAmount"));
         return line;
     }
 

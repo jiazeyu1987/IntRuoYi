@@ -105,6 +105,14 @@ public class ErpSaleOrderDO extends BaseDO {
      * 备注
      */
     private String remark;
+    /**
+     * 金蝶关闭状态
+     */
+    private String kingdeeCloseStatus;
+    /**
+     * 金蝶作废状态
+     */
+    private String kingdeeCancelStatus;
 
     // ========== 销售出库 ==========
     /**
