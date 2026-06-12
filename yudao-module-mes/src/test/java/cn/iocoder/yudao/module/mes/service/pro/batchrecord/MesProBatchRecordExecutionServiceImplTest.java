@@ -1138,6 +1138,43 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void approvalPendingPage_fillsReviewWorkTaskContextForCurrentBpmTask() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot(
+                "process-pending-context", "task-pending-context");
+        Task task = mockTask("task-pending-context", "process-pending-context", "approveNode", "审批");
+        MesProEdhrWorkTaskDO reviewTask = new MesProEdhrWorkTaskDO()
+                .setId(91001L)
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)
+                .setExecutionId(execution.getId())
+                .setBpmTaskId("task-pending-context")
+                .setSignatureCellKey("R19C18-REVIEW-A")
+                .setSignatureRowIndex(19)
+                .setSignatureColumnIndex(18)
+                .setReviewSourceType("ROLE")
+                .setReviewSourceId(910212L)
+                .setReviewSourceName("eDHR审核-审批人");
+        when(bpmTaskService.getTaskTodoPage(eq(88L), any()))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+        when(workTaskService.getActiveReviewTaskByBpmTaskId(execution.getId(), "task-pending-context"))
+                .thenReturn(reviewTask);
+
+        PageResult<MesProBatchRecordExecutionApprovalRespVO> page;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            page = executionService.getApprovalPendingPage(pageReq());
+        }
+
+        MesProBatchRecordExecutionApprovalRespVO row = page.getList().get(0);
+        assertEquals(91001L, row.getWorkTaskId());
+        assertEquals("R19C18-REVIEW-A", row.getSignatureCellKey());
+        assertEquals(19, row.getSignatureRowIndex());
+        assertEquals(18, row.getSignatureColumnIndex());
+        assertEquals("ROLE", row.getReviewSourceType());
+        assertEquals(910212L, row.getReviewSourceId());
+        assertEquals("eDHR审核-审批人", row.getReviewSourceName());
+    }
+
+    @Test
     void trackingAndSignatureQuery_returnMesOwnedExecutionAndSignatureData() {
         MesProBatchRecordExecutionDO fillExecution = insertExecution(0, "BRE-TRACK-FILL-001", "BATCH-TRACK-FILL");
         MesProBatchRecordExecutionDO execution = insertExecution(3, "BRE-TRACK-001", "BATCH-TRACK-001");

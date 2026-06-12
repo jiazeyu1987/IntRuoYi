@@ -1274,6 +1274,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         }
         MesProBatchRecordExecutionApprovalRespVO respVO = buildApprovalResp(execution, snapshot);
         fillTaskFields(respVO, task);
+        MesProEdhrWorkTaskDO reviewTask = workTaskService.getActiveReviewTaskByBpmTaskId(execution.getId(), task.getId());
+        if (reviewTask != null) {
+            fillWorkTaskFields(respVO, reviewTask);
+        }
         return respVO;
     }
 
