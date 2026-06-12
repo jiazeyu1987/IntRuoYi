@@ -33,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,15 +64,18 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
     private RuntimeControlProperties properties;
     private RuntimeControlServiceImpl runtimeControlService;
+    private TestReleasePackageConfigService releasePackageConfigService;
 
     @BeforeEach
     void setUp() {
         properties = RuntimeControlProperties.createDefaultForTests(tempDir);
         properties.getBackupOps().setNasBackupPointsRoot("nas-backup-points");
+        releasePackageConfigService = new TestReleasePackageConfigService();
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor, operationStore,
                 createSeededResponsibilityService(properties),
                 new RuntimeOpsCandidateServiceImpl(properties, new RuntimeControlNasBrowserServiceStub(tempDir)),
+                releasePackageConfigService,
                 nasSettingsService, nasBrowserService);
     }
 
@@ -469,9 +473,15 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void executeBuildReleaseShouldPassBackendRuntimeBaseConfigFromProperties() throws Exception {
+    void executeBuildReleaseShouldPassBackendRuntimeBaseConfigFromDatabase() throws Exception {
         stubNasReleaseConfig();
         configureBackendRuntimeBase();
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseMode());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseTarPath());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseTarSha256());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseImage());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseDigest());
+        assertEquals("", properties.getReleasePackage().getBackendRuntimeBaseVersion());
         RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
         reqVO.setAction("build-release");
         reqVO.setReason("构建发布包验证");
@@ -585,7 +595,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         reqVO.setIncludeShowroomBuildPackage(false);
 
         assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
-                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-BackendRuntimeBaseMode");
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED,
+                "infra_config.runtime-control.release-package.backend-runtime-base-mode (-BackendRuntimeBaseMode)");
         verify(commandExecutor, never()).executeOperation(any(), any());
     }
 
@@ -1629,15 +1640,27 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     private void configureBackendRuntimeBase() {
-        properties.getReleasePackage().setBackendRuntimeBaseMode("offline-tar");
-        properties.getReleasePackage().setBackendRuntimeBaseTarPath(
-                "D:/ProjectPackage/Int/BaseImages/intruoyi-backend-runtime-base-20260604.tar");
-        properties.getReleasePackage().setBackendRuntimeBaseTarSha256(
-                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
-        properties.getReleasePackage().setBackendRuntimeBaseImage("intruoyi-backend-runtime-base:20260604");
-        properties.getReleasePackage().setBackendRuntimeBaseDigest(
-                "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd");
-        properties.getReleasePackage().setBackendRuntimeBaseVersion("20260604");
+        releasePackageConfigService.config = new RuntimeControlReleasePackageConfig(
+                "offline-tar",
+                "D:/ProjectPackage/Int/BaseImages/intruoyi-backend-runtime-base-20260604.tar",
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "intruoyi-backend-runtime-base:20260604",
+                "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+                "20260604");
+    }
+
+    private static class TestReleasePackageConfigService implements RuntimeControlReleasePackageConfigService {
+
+        private RuntimeControlReleasePackageConfig config;
+
+        @Override
+        public RuntimeControlReleasePackageConfig getRequiredBackendRuntimeBaseConfig() {
+            if (config == null) {
+                throw exception(ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED,
+                        "infra_config.runtime-control.release-package.backend-runtime-base-mode (-BackendRuntimeBaseMode)");
+            }
+            return config;
+        }
     }
 
     private void createRollbackCandidateFixture(RuntimeControlProperties properties, String releaseTag, String imageTag) {

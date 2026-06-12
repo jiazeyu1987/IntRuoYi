@@ -63,6 +63,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private final RuntimeControlOperationStore operationStore;
     private final RuntimeOpsResponsibilityService responsibilityService;
     private final RuntimeOpsCandidateService candidateService;
+    private final RuntimeControlReleasePackageConfigService releasePackageConfigService;
     private final NasSettingsService nasSettingsService;
     private final NasBrowserService nasBrowserService;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -74,6 +75,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                                      RuntimeControlOperationStore operationStore,
                                      RuntimeOpsResponsibilityService responsibilityService,
                                      RuntimeOpsCandidateService candidateService,
+                                     RuntimeControlReleasePackageConfigService releasePackageConfigService,
                                      NasSettingsService nasSettingsService,
                                      NasBrowserService nasBrowserService) {
         this.properties = properties;
@@ -81,6 +83,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         this.operationStore = operationStore;
         this.responsibilityService = responsibilityService;
         this.candidateService = candidateService;
+        this.releasePackageConfigService = releasePackageConfigService;
         this.nasSettingsService = nasSettingsService;
         this.nasBrowserService = nasBrowserService;
     }
@@ -90,8 +93,20 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                               RuntimeControlOperationStore operationStore,
                               RuntimeOpsResponsibilityService responsibilityService,
                               RuntimeOpsCandidateService candidateService,
+                              NasSettingsService nasSettingsService,
+                              NasBrowserService nasBrowserService) {
+        this(properties, commandExecutor, operationStore, responsibilityService, candidateService,
+                missingReleasePackageConfigService(), nasSettingsService, nasBrowserService);
+    }
+
+    RuntimeControlServiceImpl(RuntimeControlProperties properties,
+                              RuntimeControlCommandExecutor commandExecutor,
+                              RuntimeControlOperationStore operationStore,
+                              RuntimeOpsResponsibilityService responsibilityService,
+                              RuntimeOpsCandidateService candidateService,
                               NasSettingsService nasSettingsService) {
-        this(properties, commandExecutor, operationStore, responsibilityService, candidateService, nasSettingsService, null);
+        this(properties, commandExecutor, operationStore, responsibilityService, candidateService,
+                missingReleasePackageConfigService(), nasSettingsService, null);
     }
 
     RuntimeControlServiceImpl(RuntimeControlProperties properties,
@@ -99,7 +114,14 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                               RuntimeControlOperationStore operationStore,
                               RuntimeOpsResponsibilityService responsibilityService,
                               RuntimeOpsCandidateService candidateService) {
-        this(properties, commandExecutor, operationStore, responsibilityService, candidateService, null, null);
+        this(properties, commandExecutor, operationStore, responsibilityService, candidateService,
+                missingReleasePackageConfigService(), null, null);
+    }
+
+    private static RuntimeControlReleasePackageConfigService missingReleasePackageConfigService() {
+        return () -> {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "runtimeControlReleasePackageConfigService");
+        };
     }
 
     @Override
@@ -198,8 +220,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         operationStore.initializeLog(logPath);
         operationStore.save(operation);
 
+        RuntimeControlReleasePackageConfig backendRuntimeBaseConfig;
         try {
-            validateActionGuard(action, reqVO);
+            backendRuntimeBaseConfig = validateActionGuard(action, reqVO);
         } catch (RuntimeException ex) {
             String blockedMessage = StrUtil.blankToDefault(ex.getMessage(), "Operation blocked");
             appendOperationLog(logPath, "BLOCKED: " + blockedMessage + System.lineSeparator(), ex);
@@ -218,7 +241,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         RuntimeControlCommand command = new RuntimeControlCommand(operation.getEnvironment(), "ops",
                 action.resolveScriptPath(properties), action.buildArguments(reqVO, operation.getRequestedBy(), properties));
         Path nasConfigPath = appendNasReleaseArguments(action, command, operation.getOperationId());
-        appendBackendRuntimeBaseArguments(action, command);
+        appendBackendRuntimeBaseArguments(action, command, backendRuntimeBaseConfig);
         if (action.requiresDetachedLinuxLocalRunner(properties)) {
             operationExecutor.submit(() -> executeDetachedActionCommand(operation.getOperationId(), action, command, logPath,
                     nasConfigPath));
@@ -236,11 +259,11 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action == null) {
             throw exception(RUNTIME_CONTROL_INVALID_ACTION, reqVO.getAction());
         }
-        validateActionGuard(action, reqVO);
+        RuntimeControlReleasePackageConfig backendRuntimeBaseConfig = validateActionGuard(action, reqVO);
         RuntimeControlCommand command = new RuntimeControlCommand(action.resolveEnvironment(reqVO), "ops",
                 action.resolveScriptPath(properties), action.buildArguments(reqVO, operator, properties));
         appendNasReleasePreviewArguments(action, command);
-        appendBackendRuntimeBaseArguments(action, command);
+        appendBackendRuntimeBaseArguments(action, command, backendRuntimeBaseConfig);
 
         RuntimeControlActionPreviewRespVO respVO = new RuntimeControlActionPreviewRespVO();
         respVO.setAction(action.getAction());
@@ -311,23 +334,26 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 properties.getReleasePackage().getNasReleaseRoot());
     }
 
-    private void appendBackendRuntimeBaseArguments(RuntimeControlOperationAction action, RuntimeControlCommand command) {
+    private void appendBackendRuntimeBaseArguments(RuntimeControlOperationAction action, RuntimeControlCommand command,
+                                                   RuntimeControlReleasePackageConfig releasePackage) {
         if (action != RuntimeControlOperationAction.BUILD_RELEASE) {
             return;
         }
-        RuntimeControlProperties.ReleasePackage releasePackage = properties.getReleasePackage();
+        if (releasePackage == null) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "runtimeControlReleasePackageConfig");
+        }
         appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseMode",
-                releasePackage.getBackendRuntimeBaseMode());
+                releasePackage.backendRuntimeBaseMode());
         appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseTarPath",
-                releasePackage.getBackendRuntimeBaseTarPath());
+                releasePackage.backendRuntimeBaseTarPath());
         appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseTarSha256",
-                releasePackage.getBackendRuntimeBaseTarSha256());
+                releasePackage.backendRuntimeBaseTarSha256());
         appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseImage",
-                releasePackage.getBackendRuntimeBaseImage());
+                releasePackage.backendRuntimeBaseImage());
         appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseDigest",
-                releasePackage.getBackendRuntimeBaseDigest());
+                releasePackage.backendRuntimeBaseDigest());
         appendRequiredArgument(command.getArguments(), "-BackendRuntimeBaseVersion",
-                releasePackage.getBackendRuntimeBaseVersion());
+                releasePackage.backendRuntimeBaseVersion());
     }
 
     private void appendRequiredArgument(List<String> arguments, String name, String value) {
@@ -703,7 +729,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
     }
 
-    private void validateActionGuard(RuntimeControlOperationAction action, RuntimeControlActionReqVO reqVO) {
+    private RuntimeControlReleasePackageConfig validateActionGuard(RuntimeControlOperationAction action,
+                                                                   RuntimeControlActionReqVO reqVO) {
+        RuntimeControlReleasePackageConfig backendRuntimeBaseConfig = null;
         if (StrUtil.isBlank(reqVO.getReason())) {
             throw exception(RUNTIME_CONTROL_PROD_GUARD_REQUIRED);
         }
@@ -736,7 +764,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "includeShowroomBuildPackage");
             }
             if (action == RuntimeControlOperationAction.BUILD_RELEASE) {
-                validateBackendRuntimeBaseConfig();
+                backendRuntimeBaseConfig = validateBackendRuntimeBaseConfig();
                 validateReleaseTargetHostConfig();
             }
         } else if (StrUtil.isNotBlank(reqVO.getPublishScope())) {
@@ -790,6 +818,7 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         if (action == RuntimeControlOperationAction.REHEARSAL || action == RuntimeControlOperationAction.RESTORE_DATA) {
             bindRecoverySetCandidate(reqVO);
         }
+        return backendRuntimeBaseConfig;
     }
 
     private void validateReleaseTargetHostConfig() {
@@ -809,21 +838,8 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         }
     }
 
-    private void validateBackendRuntimeBaseConfig() {
-        RuntimeControlProperties.ReleasePackage releasePackage = properties.getReleasePackage();
-        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseMode", releasePackage.getBackendRuntimeBaseMode());
-        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseTarPath", releasePackage.getBackendRuntimeBaseTarPath());
-        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseTarSha256",
-                releasePackage.getBackendRuntimeBaseTarSha256());
-        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseImage", releasePackage.getBackendRuntimeBaseImage());
-        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseDigest", releasePackage.getBackendRuntimeBaseDigest());
-        requireBackendRuntimeBaseConfig("-BackendRuntimeBaseVersion", releasePackage.getBackendRuntimeBaseVersion());
-    }
-
-    private void requireBackendRuntimeBaseConfig(String name, String value) {
-        if (StrUtil.isBlank(value)) {
-            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, name);
-        }
+    private RuntimeControlReleasePackageConfig validateBackendRuntimeBaseConfig() {
+        return releasePackageConfigService.getRequiredBackendRuntimeBaseConfig();
     }
 
     private RuntimeControlReleasePackageRespVO validateReleasePackageAvailability(RuntimeControlOperationAction action,
