@@ -51,6 +51,9 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "状态", example = "0")
     private Integer status;
 
+    @Schema(description = "进度百分比", example = "50")
+    private Integer progressPercent;
+
     @Schema(description = "差异状态", example = "0")
     private Integer diffStatus;
 
