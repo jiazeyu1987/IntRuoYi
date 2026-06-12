@@ -24,6 +24,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -105,7 +107,34 @@ class ErpKingdeeStockSyncServiceImplTest {
         ArgumentCaptor<List<ErpStockDO>> stockCaptor = ArgumentCaptor.forClass(List.class);
         verify(stockMapper).insertBatch(stockCaptor.capture());
         assertEquals(new BigDecimal("8"), stockCaptor.getValue().get(0).getCount());
+        verify(stockMapper, never()).delete(any());
         verify(warehouseSyncRecordMapper).insert(any(ErpKingdeeWarehouseSyncRecordDO.class));
+    }
+
+    @Test
+    void syncStocksModifiedBetween_upsertsChangedKeysAndPreservesZeroQuantityWithoutDeletingAllStocks() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeeInventoryRow zeroRow = buildInventoryRow("LOT001", BigDecimal.ZERO);
+        when(inventoryClient.fetchInventoryRowsModifiedBetween(kingdeeProperties, windowStart, windowEnd))
+                .thenReturn(List.of(zeroRow));
+        when(warehouseSyncRecordMapper.selectBySourceKey("892", "CK001"))
+                .thenReturn(new ErpKingdeeWarehouseSyncRecordDO().setWarehouseId(30L));
+        when(productMapper.selectListByBarCodes(any(Collection.class)))
+                .thenReturn(List.of(new ErpProductDO().setId(20L).setBarCode("MAT-001")));
+        when(stockMapper.selectByProductIdAndWarehouseId(20L, 30L))
+                .thenReturn(new ErpStockDO().setId(99L).setProductId(20L).setWarehouseId(30L)
+                        .setCount(new BigDecimal("5")));
+
+        ErpKingdeeStockSyncResult result = syncService.syncStocksModifiedBetween(windowStart, windowEnd);
+
+        assertEquals(1, result.getSyncedCount());
+        ArgumentCaptor<ErpStockDO> stockCaptor = ArgumentCaptor.forClass(ErpStockDO.class);
+        verify(stockMapper).updateById(stockCaptor.capture());
+        assertEquals(99L, stockCaptor.getValue().getId());
+        assertEquals(BigDecimal.ZERO, stockCaptor.getValue().getCount());
+        verify(stockMapper, never()).delete(any());
+        verify(stockMapper, never()).insertBatch(any(Collection.class));
     }
 
     private static ErpKingdeeInventoryRow buildInventoryRow(String lotNumber, BigDecimal quantity) {
