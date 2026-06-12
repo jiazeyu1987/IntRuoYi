@@ -17,6 +17,8 @@ class KingdeeProductionOrderSyncJobTest {
         MesKingdeeProductionOrderSyncResult result = new MesKingdeeProductionOrderSyncResult();
         result.addCreated(100L);
         result.addUpdated(101L);
+        result.addFinished(102L);
+        result.addCanceled(103L);
         when(syncService.syncWorkOrders()).thenReturn(result);
         KingdeeProductionOrderSyncJob job = new KingdeeProductionOrderSyncJob(syncService);
 
@@ -24,6 +26,8 @@ class KingdeeProductionOrderSyncJobTest {
 
         assertTrue(output.contains("created=1"));
         assertTrue(output.contains("updated=1"));
+        assertTrue(output.contains("finished=1"));
+        assertTrue(output.contains("canceled=1"));
         assertTrue(output.contains("skipped=0"));
         verify(syncService).syncWorkOrders();
     }
