@@ -599,6 +599,55 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getGeneratedReportPage_filtersByBatchRecordName() {
+        MesProBatchRecordReportDO first = TestBatchRecordFixtures.metadataReport(
+                11L, "batch-name-a", 1, "batch-a-report-1", "EBR_BA_T01", "批记录A表1", PILOT_FILE_NAME);
+        first.setBatchRecordName("批记录A");
+        MesProBatchRecordReportDO second = TestBatchRecordFixtures.metadataReport(
+                12L, "batch-name-b", 1, "batch-b-report-1", "EBR_BB_T01", "批记录B表1", PILOT_FILE_NAME);
+        second.setBatchRecordName("批记录B");
+        reportMapper.insert(first);
+        reportMapper.insert(second);
+        when(jimuReportGateway.getReportInfo("batch-a-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "batch-a-report-1", "EBR_BA_T01", "批记录A表1", LocalDateTime.now()));
+        when(jimuReportGateway.getReportInfo("batch-b-report-1"))
+                .thenReturn(TestBatchRecordFixtures.reportInfo(
+                        "batch-b-report-1", "EBR_BB_T01", "批记录B表1", LocalDateTime.now()));
+
+        BatchRecordReportPageReqVO pageReqVO = new BatchRecordReportPageReqVO();
+        pageReqVO.setPageNo(1);
+        pageReqVO.setPageSize(20);
+        pageReqVO.setBatchRecordName("批记录A");
+
+        PageResult<MesProBatchRecordReportView> pageResult = reportService.getGeneratedReportPage(pageReqVO);
+
+        assertEquals(1L, pageResult.getTotal());
+        assertEquals("批记录A", pageResult.getList().get(0).batchRecordName());
+        assertEquals("batch-a-report-1", pageResult.getList().get(0).reportId());
+    }
+
+    @Test
+    void getBatchRecordNameOptions_returnsDistinctSortedNames() {
+        MesProBatchRecordReportDO defaultName = TestBatchRecordFixtures.metadataReport(
+                21L, "batch-default", 1, "batch-default-report-1", "EBR_DEF_T01", "默认表1", PILOT_FILE_NAME);
+        defaultName.setBatchRecordName("棘突球囊");
+        MesProBatchRecordReportDO nameB = TestBatchRecordFixtures.metadataReport(
+                22L, "batch-b", 1, "batch-b-report-1", "EBR_B_T01", "B表1", PILOT_FILE_NAME);
+        nameB.setBatchRecordName("批记录B");
+        MesProBatchRecordReportDO nameA = TestBatchRecordFixtures.metadataReport(
+                23L, "batch-a", 1, "batch-a-report-1", "EBR_A_T01", "A表1", PILOT_FILE_NAME);
+        nameA.setBatchRecordName("批记录A");
+        reportMapper.insert(defaultName);
+        reportMapper.insert(nameB);
+        reportMapper.insert(nameA);
+
+        List<String> names = reportService.getBatchRecordNameOptions();
+
+        assertEquals(List.of("批记录A", "批记录B", "棘突球囊"), names);
+    }
+
+    @Test
     void getGeneratedReportPage_hidesMetadataWhoseJimuReportHasBeenCleared() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 31L, "sample-cleared", 13, "cleared-report-13", "EBR_A_T13", "单包装工序生产记录", PILOT_FILE_NAME);

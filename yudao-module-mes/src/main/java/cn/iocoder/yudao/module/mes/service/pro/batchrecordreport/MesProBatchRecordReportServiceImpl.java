@@ -187,12 +187,24 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     @Override
+    public List<String> getBatchRecordNameOptions() {
+        return reportMapper.selectList()
+                .stream()
+                .map(MesProBatchRecordReportDO::getBatchRecordName)
+                .map(name -> StrUtil.blankToDefault(name, DEFAULT_BATCH_RECORD_NAME))
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    @Override
     public PageResult<MesProBatchRecordReportView> getGeneratedReportPage(BatchRecordReportPageReqVO pageReqVO) {
         List<MesProBatchRecordReportView> allReports = reportMapper.selectList()
                 .stream()
                 .map(this::toVisibleReportView)
                 .filter(Objects::nonNull)
                 .filter(report -> filterByRouteKey(report, pageReqVO.getRouteKey()))
+                .filter(report -> filterByBatchRecordName(report, pageReqVO.getBatchRecordName()))
                 .filter(report -> filterByName(report, pageReqVO.getName()))
                 .sorted(Comparator.comparing(MesProBatchRecordReportView::lastImportTime,
                                 Comparator.nullsLast(Comparator.reverseOrder()))
@@ -467,6 +479,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return report.batchRecordName().toLowerCase(Locale.ROOT).contains(normalized)
                 || report.reportName().toLowerCase(Locale.ROOT).contains(normalized)
                 || report.reportCode().toLowerCase(Locale.ROOT).contains(normalized);
+    }
+
+    private boolean filterByBatchRecordName(MesProBatchRecordReportView report, String batchRecordName) {
+        if (StrUtil.isBlank(batchRecordName)) {
+            return true;
+        }
+        return Objects.equals(report.batchRecordName(), StrUtil.trim(batchRecordName));
     }
 
     private boolean filterByRouteKey(MesProBatchRecordReportView report, String routeKey) {

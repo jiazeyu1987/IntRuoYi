@@ -82,6 +82,12 @@ public class MesProBatchRecordReportController {
         return success(batchRecordReportService.existsBatchRecordName(routeKey, batchRecordName));
     }
 
+    @GetMapping("/batch-record-names")
+    @Operation(summary = "查询批记录名称下拉选项")
+    public CommonResult<List<String>> getBatchRecordNameOptions() {
+        return success(batchRecordReportService.getBatchRecordNameOptions());
+    }
+
     @GetMapping("/page")
     @Operation(summary = "分页查询电子批记录生成报表")
     public CommonResult<PageResult<BatchRecordReportRespVO>> getGeneratedReportPage(@Valid BatchRecordReportPageReqVO pageReqVO) {

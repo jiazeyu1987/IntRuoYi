@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
+
 public interface MesProBatchRecordReportService {
 
     MesProBatchRecordImportResult importPilotDoc(MultipartFile file);
@@ -21,6 +23,8 @@ public interface MesProBatchRecordReportService {
                                                          String batchRecordName, Boolean upgrade);
 
     Boolean existsBatchRecordName(String routeKey, String batchRecordName);
+
+    List<String> getBatchRecordNameOptions();
 
     PageResult<MesProBatchRecordReportView> getGeneratedReportPage(BatchRecordReportPageReqVO pageReqVO);
 
