@@ -41,6 +41,7 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
             "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
     private static final String VIEW_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.View.common.kdsvc";
+    private static final int PAGE_LIMIT = 1000;
     private static final String FIELD_KEYS = String.join(",",
             "FID",
             "FBillNo",
@@ -55,6 +56,7 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
             "FPrice",
             "FEntryTaxRate",
             "FEntryNote");
+    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
 
     private static final int INDEX_FID = 0;
     private static final int INDEX_BILL_NO = 1;
@@ -69,6 +71,8 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
     private static final int INDEX_TAX_RATE = 11;
     private static final int INDEX_LINE_REMARK = 12;
     private static final int FIELD_COUNT = 13;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 13;
+    private static final int INCREMENTAL_FIELD_COUNT = 14;
 
     private final RestTemplate restTemplate;
 
@@ -81,6 +85,35 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ExecuteBillQuery response is not an array");
         }
         return rowsToOrders(queryResponse);
+    }
+
+    @Override
+    public List<ErpKingdeePurchaseOrder> fetchPurchaseOrdersModifiedBetween(ErpKingdeeProperties properties,
+                                                                            LocalDateTime windowStart,
+                                                                            LocalDateTime windowEnd) {
+        properties.validatePurchaseOrderSyncConfig();
+        String cookieHeader = login(properties);
+        int startRow = 0;
+        int remaining = properties.getPurchaseOrder().getQueryLimit();
+        List<JsonNode> allRows = new ArrayList<>();
+        while (remaining > 0) {
+            int pageLimit = Math.min(PAGE_LIMIT, remaining);
+            JsonNode rows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, startRow,
+                    pageLimit);
+            if (!rows.isArray()) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ExecuteBillQuery response is not an array");
+            }
+            if (rows.isEmpty()) {
+                break;
+            }
+            rows.forEach(allRows::add);
+            if (rows.size() < pageLimit) {
+                break;
+            }
+            startRow += rows.size();
+            remaining -= rows.size();
+        }
+        return rowsToOrders(JsonUtils.parseTree(JsonUtils.toJsonString(allRows)), true);
     }
 
     @Override
@@ -147,6 +180,32 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
         return responseJson;
     }
 
+    private JsonNode executeIncrementalBillQuery(ErpKingdeeProperties properties,
+                                                 String cookieHeader,
+                                                 LocalDateTime windowStart,
+                                                 LocalDateTime windowEnd,
+                                                 int startRow,
+                                                 int limit) {
+        ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
+                .formId(ErpKingdeePurchaseOrder.FORM_ID)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .baseFilter("FPurchaseOrgId.FNumber = '" + properties.getPurchaseOrder().getPurchaseOrgNumber() + "'")
+                .startRow(startRow)
+                .limit(limit)
+                .build();
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(spec.toQuery(windowStart, windowEnd)));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "PUR_PurchaseOrder incremental ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
     private ErpKingdeeMaterialDetail fetchMaterialDetail(ErpKingdeeProperties properties,
                                                          String cookieHeader,
                                                          String materialNumber) {
@@ -193,13 +252,22 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
     }
 
     private List<ErpKingdeePurchaseOrder> rowsToOrders(JsonNode rows) {
+        return rowsToOrders(rows, false);
+    }
+
+    private List<ErpKingdeePurchaseOrder> rowsToOrders(JsonNode rows, boolean incremental) {
         Map<String, ErpKingdeePurchaseOrder> orderMap = new LinkedHashMap<>();
         for (JsonNode row : rows) {
-            if (!row.isArray() || row.size() < FIELD_COUNT) {
+            int expectedFieldCount = incremental ? INCREMENTAL_FIELD_COUNT : FIELD_COUNT;
+            if (!row.isArray() || row.size() < expectedFieldCount) {
                 throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ExecuteBillQuery row field count mismatch");
             }
             String fid = requiredText(row, INDEX_FID, "FID");
             ErpKingdeePurchaseOrder order = orderMap.computeIfAbsent(fid, key -> buildOrder(row));
+            if (incremental && order.getSourceModifyTime() == null) {
+                order.setSourceModifyTime(parseDateTime(requiredText(row, INDEX_SOURCE_MODIFY_TIME, "FModifyDate"),
+                        "FModifyDate"));
+            }
             order.getLines().add(buildLine(row));
         }
         return new ArrayList<>(orderMap.values());

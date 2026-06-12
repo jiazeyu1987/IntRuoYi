@@ -52,6 +52,10 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
             "FTaxPrice",
             "FEntryTaxRate",
             "FAllAmount");
+    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
+    private static final int FIELD_COUNT = 13;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 13;
+    private static final int INCREMENTAL_FIELD_COUNT = 14;
 
     private final RestTemplate restTemplate;
 
@@ -83,6 +87,35 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
                 break;
             }
             startRow += PAGE_LIMIT;
+            remaining -= rows.size();
+        }
+        return new ArrayList<>(orderMap.values());
+    }
+
+    @Override
+    public List<ErpKingdeeSaleOrder> fetchSaleOrdersModifiedBetween(ErpKingdeeProperties properties,
+                                                                    LocalDateTime windowStart,
+                                                                    LocalDateTime windowEnd) {
+        properties.validateSaleOrderSyncConfig();
+        String cookieHeader = login(properties);
+        int startRow = 0;
+        int remaining = properties.getSaleOrder().getQueryLimit();
+        Map<String, ErpKingdeeSaleOrder> orderMap = new LinkedHashMap<>();
+        while (remaining > 0) {
+            int pageLimit = Math.min(PAGE_LIMIT, remaining);
+            JsonNode rows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, startRow,
+                    pageLimit);
+            if (!rows.isArray()) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "SAL_SaleOrder response is not an array");
+            }
+            if (rows.isEmpty()) {
+                break;
+            }
+            addRowsToOrders(rows, orderMap, true);
+            if (rows.size() < PAGE_LIMIT) {
+                break;
+            }
+            startRow += rows.size();
             remaining -= rows.size();
         }
         return new ArrayList<>(orderMap.values());
@@ -141,6 +174,49 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
             throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
         }
         return responseJson;
+    }
+
+    private JsonNode executeIncrementalBillQuery(ErpKingdeeProperties properties,
+                                                 String cookieHeader,
+                                                 LocalDateTime windowStart,
+                                                 LocalDateTime windowEnd,
+                                                 int startRow,
+                                                 int limit) {
+        ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
+                .formId(ErpKingdeeSaleOrder.FORM_ID)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .baseFilter("(FBillNo <> '') and (FMaterialId.FNumber <> '')")
+                .startRow(startRow)
+                .limit(limit)
+                .build();
+
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(spec.toQuery(windowStart, windowEnd)));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "SAL_SaleOrder incremental ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
+    private void addRowsToOrders(JsonNode rows, Map<String, ErpKingdeeSaleOrder> orderMap, boolean incremental) {
+        for (JsonNode row : rows) {
+            int expectedFieldCount = incremental ? INCREMENTAL_FIELD_COUNT : FIELD_COUNT;
+            if (!row.isArray() || row.size() < expectedFieldCount) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "SAL_SaleOrder row field count mismatch");
+            }
+            String fid = requiredText(row, 0, "FID");
+            ErpKingdeeSaleOrder order = orderMap.computeIfAbsent(fid, key -> buildOrder(row));
+            if (incremental && order.getSourceModifyTime() == null) {
+                order.setSourceModifyTime(parseDateTime(requiredText(row, INDEX_SOURCE_MODIFY_TIME, "FModifyDate"),
+                        "FModifyDate"));
+            }
+            order.getLines().add(buildLine(row));
+        }
     }
 
     private ErpKingdeeSaleOrder buildOrder(JsonNode row) {

@@ -7,6 +7,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
+import java.time.LocalDateTime;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,6 +52,39 @@ class ErpKingdeeSaleOrderClientImplTest {
         assertEquals(2, orders.get(0).getLines().size());
         assertEquals("MAT-001", orders.get(0).getLines().get(0).getMaterialNumber());
         assertEquals("MAT-002", orders.get(0).getLines().get(1).getMaterialNumber());
+        server.verify();
+    }
+
+    @Test
+    void fetchSaleOrdersModifiedBetween_usesModifyTimeWindowAndParsesSourceModifyTime() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeSaleOrderClientImpl client = new ErpKingdeeSaleOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com/K3Cloud");
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("FModifyDate")))
+                .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
+                .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
+                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FBillNo+%3C%3E+%27%27")))
+                .andRespond(withSuccess("""
+                        [[348963,"908XSDD00103","2026-03-12T00:00:00","C","C000637","重庆普傲医疗器械有限公司","MAT-001","产品A",10,840.7,950,13,9500,"2026-01-01 09:00:00"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeSaleOrder> orders = client.fetchSaleOrdersModifiedBetween(properties,
+                LocalDateTime.of(2026, 1, 1, 8, 30, 0),
+                LocalDateTime.of(2026, 1, 2, 8, 30, 0));
+
+        assertEquals(1, orders.size());
+        assertEquals("348963", orders.get(0).getFid());
+        assertEquals(LocalDateTime.of(2026, 1, 1, 9, 0, 0), orders.get(0).getSourceModifyTime());
         server.verify();
     }
 
