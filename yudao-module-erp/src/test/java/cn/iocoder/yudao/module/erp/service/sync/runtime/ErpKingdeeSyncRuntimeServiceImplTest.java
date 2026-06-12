@@ -115,6 +115,24 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
         assertEquals("Kingdee API timeout", runUpdateCaptor.getValue().getFailureMessage());
     }
 
+    @Test
+    void executeSync_truncatesLongFailureMessageToDatabaseColumnLimit() {
+        String longMessage = "金蝶同步失败：".repeat(200);
+        when(watermarkMapper.selectBySyncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER.getType())).thenReturn(null);
+
+        assertThrows(RuntimeException.class, () -> runtimeService.executeSync(
+                buildCommand(),
+                context -> {
+                    throw new RuntimeException(longMessage);
+                }));
+
+        ArgumentCaptor<ErpKingdeeSyncRunDO> runUpdateCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncRunDO.class);
+        verify(runMapper).updateById(runUpdateCaptor.capture());
+        assertEquals(ErpKingdeeSyncRunStatusEnum.FAILED.getStatus(), runUpdateCaptor.getValue().getStatus());
+        assertEquals(1000, runUpdateCaptor.getValue().getFailureMessage().length());
+        assertEquals(longMessage.substring(0, 1000), runUpdateCaptor.getValue().getFailureMessage());
+    }
+
     private static ErpKingdeeSyncCommand buildCommand() {
         return buildCommand(LocalDateTime.of(2026, 6, 12, 2, 0));
     }
