@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -62,6 +63,22 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
         List<ErpKingdeeSaleOrder> saleOrders = saleOrderClient.fetchSaleOrders(kingdeeProperties);
+        return syncSaleOrders(kingdeeProperties, saleOrders);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ErpKingdeeSaleOrderSyncResult syncSaleOrdersModifiedBetween(LocalDateTime windowStart,
+                                                                       LocalDateTime windowEnd) {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
+        kingdeeProperties.validateBaseConfig();
+        List<ErpKingdeeSaleOrder> saleOrders = saleOrderClient.fetchSaleOrdersModifiedBetween(
+                kingdeeProperties, windowStart, windowEnd);
+        return syncSaleOrders(kingdeeProperties, saleOrders);
+    }
+
+    private ErpKingdeeSaleOrderSyncResult syncSaleOrders(ErpKingdeeProperties kingdeeProperties,
+                                                         List<ErpKingdeeSaleOrder> saleOrders) {
         Map<String, ErpKingdeeMaterialDetail> materialDetails = new HashMap<>();
         ErpKingdeeSaleOrderSyncResult result = new ErpKingdeeSaleOrderSyncResult();
         for (ErpKingdeeSaleOrder saleOrder : saleOrders) {

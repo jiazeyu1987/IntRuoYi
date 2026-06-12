@@ -124,6 +124,26 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     }
 
     @Test
+    void syncPurchaseOrdersModifiedBetween_usesModifyTimeWindowAndKeepsExistingSourceSkipBehavior() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
+                .thenReturn(List.of(kingdeeOrder));
+        when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
+                .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setPurchaseOrderId(501L));
+
+        ErpKingdeePurchaseOrderSyncResult result = syncService.syncPurchaseOrdersModifiedBetween(windowStart, windowEnd);
+
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(1, result.getSkippedCount());
+        verify(kingdeePurchaseOrderClient).fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd);
+        verify(kingdeePurchaseOrderClient, never()).fetchPurchaseOrders(kingdeeProperties);
+        verify(purchaseOrderService, never()).createPurchaseOrder(any());
+        verify(syncRecordMapper, never()).insert(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
+    }
+
+    @Test
     void syncPurchaseOrders_missingBaseUrlFailsBeforeExternalCall() {
         kingdeeProperties.setBaseUrl("");
 
