@@ -17,8 +17,9 @@ public class KingdeeProductionOrderSyncJob implements JobHandler {
     @TenantJob
     public String execute(String param) {
         MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
-        return String.format("ERP production order sync: created=%d, updated=%d, skipped=%d",
-                result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount());
+        return String.format("ERP production order sync: created=%d, updated=%d, finished=%d, canceled=%d, skipped=%d",
+                result.getCreatedCount(), result.getUpdatedCount(), result.getFinishedCount(),
+                result.getCanceledCount(), result.getSkippedCount());
     }
 
 }
