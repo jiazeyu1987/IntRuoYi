@@ -40,6 +40,7 @@ class RuntimeControlCanonicalContractTest {
             "GET /infra/runtime-control/probes/latest",
             "GET /infra/runtime-control/capacity/status",
             "GET /infra/runtime-control/nightly-release",
+            "GET /infra/runtime-control/release-status",
             "GET /infra/runtime-control/backup-points",
             "GET /infra/runtime-control/backup-points/{backupId}",
             "GET /infra/runtime-control/incidents/page",
@@ -81,6 +82,16 @@ class RuntimeControlCanonicalContractTest {
                 "cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeNightlyReleaseRunRespVO");
         for (String property : List.of("status", "releaseTag", "operationIds", "summary", "failureReason")) {
             assertWriteableProperty(runRespVO, property);
+        }
+    }
+
+    @Test
+    void releaseStatusResponseShouldExposeReadonlyReleaseSnapshotContract() throws Exception {
+        Class<?> statusRespVO = Class.forName(
+                "cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlReleaseStatusRespVO");
+        for (String property : List.of("releasePackages", "targetStates", "recentOperations",
+                "testCurrentReleaseTag", "latestTestedReleaseTag")) {
+            assertWriteableProperty(statusRespVO, property);
         }
     }
 
