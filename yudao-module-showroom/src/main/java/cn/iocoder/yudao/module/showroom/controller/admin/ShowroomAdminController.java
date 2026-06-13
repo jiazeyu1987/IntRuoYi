@@ -12,15 +12,22 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomMdmProductMappingPreview;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomMdmProductMappingService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomAwardExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelExporter;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPublishReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentSubmitResult;
@@ -281,6 +288,41 @@ public class ShowroomAdminController {
                 resolveEditableProductScope(operatorUserId)));
     }
 
+    @GetMapping("/award/page")
+    public CommonResult<PageResult<AwardPageRespVO>> getAwardPage(PageQueryReqVO reqVO) {
+        requireOperatorUserId();
+        return success(runtime.listAwards(reqVO));
+    }
+
+    @GetMapping("/award/get")
+    public CommonResult<AwardDetailRespVO> getAward(@RequestParam("id") Long id,
+                                                    @RequestParam(value = "revisionId", required = false) Long revisionId) {
+        Long operatorUserId = requireOperatorUserId();
+        return success(runtime.getAwardDetail(id, revisionId, isShowroomPublicity(operatorUserId)));
+    }
+
+    @PutMapping("/award/draft")
+    public CommonResult<ShowroomAwardRevision> saveAwardDraft(@RequestBody AwardDraftReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "保存奖项草稿");
+        return success(runtime.saveAwardDraft(reqVO));
+    }
+
+    @PutMapping("/award/publish")
+    public CommonResult<AwardDetailRespVO> publishAward(@RequestBody AwardPublishReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "发布奖项");
+        return success(runtime.publishAward(reqVO, operatorUserId));
+    }
+
+    @DeleteMapping("/award/delete")
+    public CommonResult<Boolean> deleteAward(@RequestParam("id") Long id) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "删除奖项");
+        runtime.deleteAward(id);
+        return success(true);
+    }
+
     @GetMapping("/product/export-excel")
     public void exportProductExcel(PageQueryReqVO reqVO, HttpServletResponse response) throws IOException {
         Long operatorUserId = requireOperatorUserId();
@@ -364,7 +406,9 @@ public class ShowroomAdminController {
         byte[] content = file.getBytes();
         List<ShowroomProductExcelVO> rows = ExcelUtils.read(new ByteArrayInputStream(content), ShowroomProductExcelVO.class);
         Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
-        return success(runtime.importProductExcel(rows, extrasByRowNo, operatorUserId, resolvedSameProductAction));
+        List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content);
+        return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, operatorUserId,
+                resolvedSameProductAction));
     }
 
     @GetMapping("/product/mdm-mapping-preview")
@@ -554,9 +598,24 @@ public class ShowroomAdminController {
         return success(runtime.updateHallCanvasLayout(reqVO));
     }
 
+    @PutMapping("/hall/update-item-mapping")
+    public CommonResult<ShowroomHall> updateHallItemMapping(@RequestBody HallItemMappingReqVO reqVO) {
+        return success(runtime.updateHallItemMapping(reqVO));
+    }
+
+    @PutMapping("/hall/update-item-canvas-layout")
+    public CommonResult<ShowroomHall> updateHallItemCanvasLayout(@RequestBody HallItemMappingReqVO reqVO) {
+        return success(runtime.updateHallItemCanvasLayout(reqVO));
+    }
+
     @GetMapping("/hall/product-options")
     public CommonResult<List<HallProductOptionRespVO>> getHallProductOptions() {
         return success(runtime.listHallProductOptions());
+    }
+
+    @GetMapping("/hall/item-options")
+    public CommonResult<List<HallItemOptionRespVO>> getHallItemOptions() {
+        return success(runtime.listHallItemOptions());
     }
 
     @GetMapping("/approval/page")
@@ -1000,9 +1059,22 @@ public class ShowroomAdminController {
     public record ShowroomProductImportFailureRespVO(Integer rowNo, String productCode, String reason) {
     }
 
+    public record ShowroomAwardImportFailureRespVO(Integer rowNo, String awardCode, String reason) {
+    }
+
     public record ShowroomProductImportRespVO(int totalRows, int successCount, int skippedCount, int failureCount,
                                               List<String> successProductCodes, List<String> skippedProductCodes,
-                                              List<ShowroomProductImportFailureRespVO> failures) {
+                                              List<ShowroomProductImportFailureRespVO> failures,
+                                              int awardTotalRows, int awardSuccessCount, int awardFailureCount,
+                                              List<String> successAwardCodes, List<String> awardWarnings,
+                                              List<ShowroomAwardImportFailureRespVO> awardFailures) {
+
+        public ShowroomProductImportRespVO(int totalRows, int successCount, int skippedCount, int failureCount,
+                                           List<String> successProductCodes, List<String> skippedProductCodes,
+                                           List<ShowroomProductImportFailureRespVO> failures) {
+            this(totalRows, successCount, skippedCount, failureCount, successProductCodes, skippedProductCodes,
+                    failures, 0, 0, 0, List.of(), List.of(), List.of());
+        }
     }
 
     public enum ShowroomProductImportSameAction {
@@ -1044,6 +1116,14 @@ public class ShowroomAdminController {
         public HallProductMappingReqVO(Long productId, Integer displayOrder) {
             this(productId, displayOrder, null, null, null, null);
         }
+    }
+
+    public record HallItemMappingReqVO(Long hallId, List<HallItemMappingItemReqVO> items) {
+    }
+
+    public record HallItemMappingItemReqVO(String itemType, Long itemId, Integer displayOrder,
+                                           BigDecimal layoutX, BigDecimal layoutY,
+                                           BigDecimal layoutWidth, BigDecimal layoutHeight) {
     }
 
     public record ApprovalActionReqVO(Long id, Long reviewerUserId,
@@ -1140,6 +1220,11 @@ public class ShowroomAdminController {
                                        boolean incomplete, String previewImageUrl, List<Long> hallIds) {
             this(productId, null, productCode, nameCn, revisionNo, incomplete, previewImageUrl, hallIds);
         }
+    }
+
+    public record HallItemOptionRespVO(String itemType, Long itemId, String itemCode, String nameCn, String nameEn,
+                                       Integer revisionNo, boolean incomplete, String previewImageUrl,
+                                       List<Long> hallIds) {
     }
 
     private static String buildAdminFileAccessUrl(FileDO file) {

@@ -93,6 +93,18 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "排产配置版本", example = "ROUTE-ROUTE-A-20260610-0001")
     private String scheduleConfigVersion;
 
+    @Schema(description = "当前进行工序编号", example = "300")
+    private Long currentProcessId;
+
+    @Schema(description = "当前进行工序编码", example = "B010")
+    private String currentProcessCode;
+
+    @Schema(description = "当前进行工序名称", example = "吹球囊成型")
+    private String currentProcessName;
+
+    @Schema(description = "当前进行工序进度百分比", example = "50.000000")
+    private BigDecimal currentProcessProgressPercent;
+
     @Schema(description = "产能快照 JSON")
     private String capacitySnapshotJson;
 

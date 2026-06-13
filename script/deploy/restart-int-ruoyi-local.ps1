@@ -66,6 +66,28 @@ SELECT CASE WHEN (
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260523_dcc_nas_transfer_task.sql'
     },
     [PSCustomObject]@{
+        Name = 'DCC NAS local folder import source fields'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_controlled_file_nas_transfer_task'
+      AND COLUMN_NAME = 'source_type'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_controlled_file_nas_transfer_task_item'
+      AND COLUMN_NAME = 'source_file_id'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260613_dcc_nas_local_folder_import.sql'
+    },
+    [PSCustomObject]@{
         Name = 'DCC tenant-scoped code indexes'
         ProbeSql = @"
 SELECT CASE WHEN

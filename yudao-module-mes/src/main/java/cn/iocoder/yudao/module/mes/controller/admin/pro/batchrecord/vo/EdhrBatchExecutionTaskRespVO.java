@@ -11,6 +11,8 @@ public class EdhrBatchExecutionTaskRespVO {
 
     private Long id;
 
+    private String nodeType;
+
     private Long routeProcessId;
 
     private Integer routeProcessSort;
@@ -48,4 +50,10 @@ public class EdhrBatchExecutionTaskRespVO {
     private LocalDateTime submittedAt;
 
     private LocalDateTime approvedAt;
+
+    private Long skippedBy;
+
+    private LocalDateTime skippedAt;
+
+    private String specialPayloadJson;
 }

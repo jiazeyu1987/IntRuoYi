@@ -102,7 +102,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FModifyDate")))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-06-12+08%3A00%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-06-12+09%3A00%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FModifyDate+ASC")))
                 .andExpect(content().string(containsString("FBillNo+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FMaterialId.FNumber+%3C%3E+%27%27")))
                 .andRespond(withSuccess("""

@@ -3,7 +3,12 @@ package cn.iocoder.yudao.module.showroom.content.service;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardSnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -52,6 +57,24 @@ public interface ShowroomContentOperations {
 
     ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId);
 
+    ShowroomAwardRevision saveAwardDraft(ShowroomAwardDraft draft);
+
+    ShowroomAwardSnapshot getAward(Long awardId);
+
+    ShowroomAwardRevision getAwardRevision(Long revisionId);
+
+    ShowroomAwardRevision getLatestAwardRevision(Long awardId);
+
+    ShowroomAwardRevision getCurrentOrLatestAwardRevision(Long awardId);
+
+    ShowroomAwardRevision requireCurrentAwardRevision(Long awardId);
+
+    List<ShowroomAwardSnapshot> listAwards();
+
+    void deleteAward(Long awardId);
+
+    ShowroomAwardRevision publishAwardRevision(Long revisionId, Long operatorId);
+
     ShowroomHall createHall(String hallCode, String name, String nameEn, String description, String descriptionEn);
 
     ShowroomHall updateHall(Long hallId, String name, String nameEn, String description, String descriptionEn);
@@ -60,11 +83,17 @@ public interface ShowroomContentOperations {
 
     ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings);
 
+    ShowroomHall replaceHallItemMappings(Long hallId, List<ShowroomHallItemMapping> mappings);
+
+    ShowroomHall replaceHallItemCanvasLayout(Long hallId, List<ShowroomHallItemMapping> mappings);
+
     ShowroomHall getHall(Long hallId);
 
     List<ShowroomHall> listHalls();
 
     List<ShowroomHall> listHalls(String keyword, Integer pageNo, Integer pageSize);
+
+    List<ShowroomHallItemOption> listHallItemOptions();
 
     void deleteHall(Long hallId);
 

@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApp
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
@@ -236,6 +237,14 @@ public class DccControlledFileController {
     public CommonResult<DccControlledFileNasTransferRespVO> transferNasDirectories(
             @Valid @RequestBody DccControlledFileNasTransferReqVO reqVO) {
         return success(nasTransferService.transfer(getLoginUserId(), reqVO));
+    }
+
+    @PostMapping("/local-folder-import")
+    @Operation(summary = "Import one local browser-selected folder into DCC controlled directories/files")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit') and @ss.hasPermission('dcc:controlled-file:directory:manage') and @ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccControlledFileNasTransferRespVO> importLocalFolder(
+            @Valid DccControlledFileLocalFolderImportReqVO reqVO) {
+        return success(nasTransferService.importLocalFolder(getLoginUserId(), reqVO));
     }
 
     @GetMapping("/nas-transfer/tasks/{taskId}")

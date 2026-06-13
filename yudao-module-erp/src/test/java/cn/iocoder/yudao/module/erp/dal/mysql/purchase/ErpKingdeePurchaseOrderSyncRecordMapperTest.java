@@ -27,7 +27,7 @@ class ErpKingdeePurchaseOrderSyncRecordMapperTest extends BaseDbUnitTest {
     }
 
     @Test
-    void insert_rejectsDuplicateSourceKey() {
+    void insert_rejectsDuplicateSourceKeyInSameTenant() {
         syncRecordMapper.insert(buildRecord("PUR_PurchaseOrder", "10001", 501L));
 
         assertThrows(DuplicateKeyException.class,

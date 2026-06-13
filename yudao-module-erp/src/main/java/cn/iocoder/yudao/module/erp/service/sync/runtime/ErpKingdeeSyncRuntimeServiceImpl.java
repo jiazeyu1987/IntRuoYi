@@ -31,7 +31,8 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
         }
         LocalDateTime now = LocalDateTime.now();
         ErpKingdeeSyncWatermarkDO watermark = watermarkMapper.selectBySyncType(command.getSyncType().getType());
-        LocalDateTime windowStart = watermark == null ? null : watermark.getLastSuccessTime();
+        LocalDateTime windowStart = watermark == null ? command.getWindowEnd().minusSeconds(1)
+                : watermark.getLastSuccessTime();
         ErpKingdeeSyncRunDO run = ErpKingdeeSyncRunDO.builder()
                 .syncType(command.getSyncType().getType())
                 .triggerType(command.getTriggerType().getTriggerType())

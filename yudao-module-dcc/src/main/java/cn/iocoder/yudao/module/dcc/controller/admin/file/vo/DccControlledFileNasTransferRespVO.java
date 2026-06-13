@@ -10,6 +10,7 @@ public class DccControlledFileNasTransferRespVO {
 
     private Long taskId;
     private String status;
+    private String sourceType;
     private List<String> selectedNasPaths = new ArrayList<>();
     private Integer createdDirectoryCount = 0;
     private Integer reusedDirectoryCount = 0;

@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasur
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,13 +43,15 @@ class MesKingdeeItemSyncServiceImplTest {
     private MesMdItemTypeMapper itemTypeMapper;
     @Mock
     private MesMdUnitMeasureMapper unitMeasureMapper;
+    @Mock
+    private SqlSessionTemplate sqlSessionTemplate;
 
     private MesKingdeeItemSyncServiceImpl syncService;
 
     @BeforeEach
     void setUp() {
         syncService = new MesKingdeeItemSyncServiceImpl(productMapper, productUnitService, itemMapper,
-                itemTypeMapper, unitMeasureMapper);
+                itemTypeMapper, unitMeasureMapper, sqlSessionTemplate);
     }
 
     @Test
@@ -95,6 +98,7 @@ class MesKingdeeItemSyncServiceImplTest {
         assertEquals(0, result.getSkippedCount());
         ArgumentCaptor<Collection<String>> productCodesCaptor = ArgumentCaptor.forClass(Collection.class);
         verify(productMapper).selectListByBarCodes(productCodesCaptor.capture());
+        verify(sqlSessionTemplate).clearCache();
         assertEquals(List.of("MAT-NEW", "MAT-UPD"), List.copyOf(productCodesCaptor.getValue()));
         ArgumentCaptor<Collection<String>> itemCodesCaptor = ArgumentCaptor.forClass(Collection.class);
         verify(itemMapper).selectListByCodes(itemCodesCaptor.capture());

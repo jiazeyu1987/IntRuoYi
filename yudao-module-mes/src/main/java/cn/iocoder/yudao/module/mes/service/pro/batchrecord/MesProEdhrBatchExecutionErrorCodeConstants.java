@@ -32,4 +32,8 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_411, "eDHR 批次最终归档不存在");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED =
             new ErrorCode(1_040_750_412, "eDHR 批次工序缺少唯一生产任务或工作站上下文");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID =
+            new ErrorCode(1_040_750_414, "普通模板表单不允许跳过");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_STERILIZATION_BATCH_REQUIRED =
+            new ErrorCode(1_040_750_415, "灭菌批次必填");
 }

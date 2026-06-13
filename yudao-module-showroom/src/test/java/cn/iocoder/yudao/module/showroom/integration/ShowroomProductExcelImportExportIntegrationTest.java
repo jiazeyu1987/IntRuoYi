@@ -193,6 +193,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         when(assignmentService.getLatestOpenWholeProductAssignment(anyLong())).thenReturn(null);
         when(changeRequestMapper.selectListByTarget(anyString(), anyLong())).thenReturn(List.of());
         when(productRevisionRelationMapper.selectListByProductRevisionId(anyLong())).thenReturn(List.of());
+        when(productCoverImageService.uploadImportedCoverImage(anyString(), any(byte[].class), anyString(), anyString()))
+                .thenAnswer(invocation -> "/admin-api/infra/file/28/get/showroom/product/"
+                        + invocation.getArgument(0) + "-imported-cover.png");
         when(securityFrameworkService.hasRole(anyString())).thenAnswer(invocation -> {
             String roleCode = invocation.getArgument(0);
             Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
@@ -812,7 +815,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("产品列无图中文名", current.nameCn());
         assertEquals("/admin-api/infra/file/28/get/showroom/product/old-cover.png",
                 current.fields().get("cover_image"));
-        verify(productCoverImageService, never()).uploadImportedCoverImage(anyString(), any(byte[].class),
+        verify(productCoverImageService, never()).uploadImportedCoverImage(eq("IMPORT-NO-IMAGE"), any(byte[].class),
                 anyString(), anyString());
     }
 
@@ -1491,6 +1494,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                     excelRow.createCell(cellIndex).setCellValue(values[cellIndex] == null ? "" : values[cellIndex]);
                 }
             }
+            addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
         }
@@ -1574,6 +1578,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
                 drawing.createPicture(anchor, imageIndex);
             }
+            addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
         }
@@ -1617,6 +1622,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
                 drawing.createPicture(anchor, imageIndex);
             }
+            addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
         }
@@ -1647,6 +1653,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             for (int index = 0; index < values.length; index++) {
                 dataRow.createCell(index).setCellValue(values[index]);
             }
+            addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
         }
@@ -1657,8 +1664,39 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             EasyExcel.write(outputStream, ShowroomProductExcelVO.class)
                     .sheet("产品列表")
                     .doWrite(rows);
+            return addDefaultAwardSheet(outputStream.toByteArray());
+        }
+    }
+
+    private static byte[] addDefaultAwardSheet(byte[] bytes) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes));
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            addDefaultAwardSheet(workbook);
+            workbook.write(outputStream);
             return outputStream.toByteArray();
         }
+    }
+
+    private static void addDefaultAwardSheet(org.apache.poi.ss.usermodel.Workbook workbook) {
+        if (workbook.getSheet("奖项") != null) {
+            return;
+        }
+        org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("奖项");
+        org.apache.poi.ss.usermodel.Row row = sheet.createRow(0);
+        row.createCell(0).setCellValue(1);
+        row.createCell(1).setCellValue("创新奖");
+        row.createCell(2).setCellValue("2026");
+        row.createCell(3).setCellValue("颁发单位");
+        int imageIndex = workbook.addPicture(ONE_PIXEL_PNG_BYTES, org.apache.poi.ss.usermodel.Workbook.PICTURE_TYPE_PNG);
+        org.apache.poi.ss.usermodel.Drawing<?> drawing = sheet.createDrawingPatriarch();
+        org.apache.poi.ss.usermodel.ClientAnchor anchor = workbook.getCreationHelper().createClientAnchor();
+        anchor.setCol1(4);
+        anchor.setRow1(0);
+        anchor.setCol2(5);
+        anchor.setRow2(1);
+        anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
+        drawing.createPicture(anchor, imageIndex);
     }
 
     private static List<String> readHeader(byte[] bytes) throws IOException {

@@ -124,6 +124,10 @@ public final class MesProBatchRecordCellRuleSupport {
         json.put("required", Boolean.TRUE.equals(rule.getRequired()));
         json.put("label", StrUtil.trim(rule.getLabel()));
         json.put("constraints", mapToJson(rule.getConstraints()));
+        JSONObject attachmentRule = mapToJson(rule.getAttachmentRule());
+        if (!attachmentRule.isEmpty()) {
+            json.put("attachmentRule", attachmentRule);
+        }
         if (StrUtil.isNotBlank(rule.getUnit())) {
             json.put("unit", StrUtil.trim(rule.getUnit()));
         }
@@ -139,6 +143,11 @@ public final class MesProBatchRecordCellRuleSupport {
         if (constraintJson != null) {
             constraints.putAll(constraintJson);
         }
+        Map<String, Object> attachmentRule = new LinkedHashMap<>();
+        JSONObject attachmentRuleJson = rule.getJSONObject("attachmentRule");
+        if (attachmentRuleJson != null) {
+            attachmentRule.putAll(attachmentRuleJson);
+        }
         return new BatchRecordReportCellRuleVO()
                 .setRowIndex(rule.getInteger("rowIndex") == null ? rowIndex : rule.getInteger("rowIndex"))
                 .setColumnIndex(rule.getInteger("columnIndex") == null ? columnIndex : rule.getInteger("columnIndex"))
@@ -147,6 +156,7 @@ public final class MesProBatchRecordCellRuleSupport {
                 .setRequired(rule.getBoolean("required"))
                 .setLabel(rule.getString("label"))
                 .setConstraints(constraints)
+                .setAttachmentRule(attachmentRule)
                 .setUnit(rule.getString("unit"))
                 .setSource(rule.getString("source"))
                 .setConfidence(rule.getDouble("confidence"))
@@ -176,9 +186,52 @@ public final class MesProBatchRecordCellRuleSupport {
             throw new IllegalArgumentException("non-signature rule requires fillForm field");
         }
         validateConstraints(valueType, rule.getConstraints());
+        validateAttachmentRule(rule.getAttachmentRule());
         if (rule.getConfidence() != null && (rule.getConfidence() < 0 || rule.getConfidence() > 1)) {
             throw new IllegalArgumentException("confidence must be between 0 and 1");
         }
+    }
+
+    private static void validateAttachmentRule(Map<String, Object> attachmentRule) {
+        if (attachmentRule == null || attachmentRule.isEmpty()) {
+            return;
+        }
+        Object required = attachmentRule.get("required");
+        if (required != null && !(required instanceof Boolean)) {
+            throw new IllegalArgumentException("attachmentRule.required must be boolean");
+        }
+        validatePositiveInteger(attachmentRule, "minCount");
+        validatePositiveInteger(attachmentRule, "maxCount");
+        Integer minCount = toInteger(attachmentRule.get("minCount"));
+        Integer maxCount = toInteger(attachmentRule.get("maxCount"));
+        if (minCount != null && maxCount != null && minCount > maxCount) {
+            throw new IllegalArgumentException("attachmentRule.minCount must not exceed maxCount");
+        }
+        Object attachmentType = attachmentRule.get("attachmentType");
+        if (attachmentType != null && StrUtil.isBlank(String.valueOf(attachmentType))) {
+            throw new IllegalArgumentException("attachmentRule.attachmentType must not be blank");
+        }
+        Object groupKey = attachmentRule.get("groupKey");
+        if (groupKey != null && StrUtil.isBlank(String.valueOf(groupKey))) {
+            throw new IllegalArgumentException("attachmentRule.groupKey must not be blank");
+        }
+    }
+
+    private static void validatePositiveInteger(Map<String, Object> attachmentRule, String key) {
+        Integer value = toInteger(attachmentRule.get(key));
+        if (value != null && value < 1) {
+            throw new IllegalArgumentException("attachmentRule." + key + " must be positive integer");
+        }
+    }
+
+    private static Integer toInteger(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        throw new IllegalArgumentException("attachmentRule count must be numeric");
     }
 
     public static List<String> unreviewedFillableCoordinates(JSONObject root) {

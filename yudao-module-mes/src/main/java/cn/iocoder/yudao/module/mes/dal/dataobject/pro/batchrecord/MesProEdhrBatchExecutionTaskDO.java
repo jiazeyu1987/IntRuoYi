@@ -30,6 +30,8 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
 
     private Long batchExecutionId;
 
+    private String nodeType;
+
     private Long routeProcessId;
 
     private Integer routeProcessSort;
@@ -65,4 +67,10 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
     private LocalDateTime submittedAt;
 
     private LocalDateTime approvedAt;
+
+    private Long skippedBy;
+
+    private LocalDateTime skippedAt;
+
+    private String specialPayloadJson;
 }

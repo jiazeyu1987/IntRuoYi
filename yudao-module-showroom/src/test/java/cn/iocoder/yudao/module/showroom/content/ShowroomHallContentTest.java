@@ -1,11 +1,13 @@
 package cn.iocoder.yudao.module.showroom.content;
 
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomContentService;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,14 +29,16 @@ class ShowroomHallContentTest {
 
         IllegalStateException missingOrder = assertThrows(IllegalStateException.class,
                 () -> contentService.replaceHallProductMappings(hallId, List.of(
-                        new ShowroomHallProductMapping(1002L, null))));
+                        new ShowroomHallProductMapping(createProduct("missing-order"), null))));
         assertTrue(missingOrder.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
 
+        Long productId1 = createProduct("ordered-1");
+        Long productId2 = createProduct("ordered-2");
         contentService.replaceHallProductMappings(hallId, List.of(
-                new ShowroomHallProductMapping(1002L, 20),
-                new ShowroomHallProductMapping(1001L, 10)));
+                new ShowroomHallProductMapping(productId2, 20),
+                new ShowroomHallProductMapping(productId1, 10)));
 
-        assertEquals(List.of(1001L, 1002L), contentService.getHall(hallId).productMappings().stream()
+        assertEquals(List.of(productId1, productId2), contentService.getHall(hallId).productMappings().stream()
                 .map(ShowroomHallProductMapping::productId)
                 .toList());
     }
@@ -43,11 +47,13 @@ class ShowroomHallContentTest {
     void hallCanvasLayoutShouldPersistCoordinatesAndRejectInvalidRectangles() {
         Long hallId = contentService.createHall("canvas", "画布展柜", "Canvas Hall", "画布描述", "Canvas")
                 .hallId();
+        Long productId1 = createProduct("canvas-1");
+        Long productId2 = createProduct("canvas-2");
 
         contentService.replaceHallCanvasLayout(hallId, List.of(
-                new ShowroomHallProductMapping(1001L, 1,
+                new ShowroomHallProductMapping(productId1, 1,
                         BigDecimal.ZERO, BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE),
-                new ShowroomHallProductMapping(1002L, 2,
+                new ShowroomHallProductMapping(productId2, 2,
                         bd("0.5"), BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE)));
 
         List<ShowroomHallProductMapping> persisted = contentService.getHall(hallId).productMappings();
@@ -56,32 +62,32 @@ class ShowroomHallContentTest {
 
         IllegalStateException missingLayout = assertThrows(IllegalStateException.class,
                 () -> contentService.replaceHallCanvasLayout(hallId, List.of(
-                        new ShowroomHallProductMapping(1001L, 1))));
+                        new ShowroomHallProductMapping(productId1, 1))));
         assertTrue(missingLayout.getMessage().contains("SHOWROOM_REQUIRED_FIELD_MISSING"));
 
         IllegalStateException overlappingLayout = assertThrows(IllegalStateException.class,
                 () -> contentService.replaceHallCanvasLayout(hallId, List.of(
-                        new ShowroomHallProductMapping(1001L, 1,
+                        new ShowroomHallProductMapping(productId1, 1,
                                 BigDecimal.ZERO, BigDecimal.ZERO, bd("0.6"), BigDecimal.ONE),
-                        new ShowroomHallProductMapping(1002L, 2,
+                        new ShowroomHallProductMapping(productId2, 2,
                                 bd("0.5"), BigDecimal.ZERO, bd("0.5"), BigDecimal.ONE))));
         assertTrue(overlappingLayout.getMessage().contains("SHOWROOM_CANVAS_LAYOUT_INVALID"));
     }
 
     @Test
-    void defaultHallCanvasLayoutShouldNotOverlapAfterCoordinateRounding() {
-        Long hallId = contentService.createHall("rounded-canvas", "默认画布", "Rounded Canvas", "", "")
+    void selectedHallProductsShouldKeepLayoutEmptyUntilCanvasLayoutIsSaved() {
+        Long hallId = contentService.createHall("selected-products", "展项选择", "Selected Products", "", "")
                 .hallId();
         List<ShowroomHallProductMapping> mappings = IntStream.rangeClosed(1, 23)
-                .mapToObj(index -> new ShowroomHallProductMapping(2000L + index, index))
+                .mapToObj(index -> new ShowroomHallProductMapping(createProduct("selected-" + index), index))
                 .toList();
 
         contentService.replaceHallProductMappings(hallId, mappings);
 
         List<ShowroomHallProductMapping> persisted = contentService.getHall(hallId).productMappings();
         assertEquals(23, persisted.size());
-        assertEquals(bd("0.166667"), persisted.get(0).layoutWidth());
-        assertEquals(bd("0.166666"), persisted.get(1).layoutWidth());
+        assertEquals(null, persisted.get(0).layoutWidth());
+        assertEquals(null, persisted.get(1).layoutWidth());
     }
 
     @Test
@@ -106,6 +112,11 @@ class ShowroomHallContentTest {
 
     private static BigDecimal bd(String value) {
         return new BigDecimal(value);
+    }
+
+    private Long createProduct(String code) {
+        return contentService.saveProductDraft(new ShowroomProductDraft(null, code, "产品" + code,
+                "Product " + code, Map.of("product_owner_type", "YINGTAI"))).productId();
     }
 
 }

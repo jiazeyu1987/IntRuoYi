@@ -27,7 +27,7 @@ class ErpKingdeeIncrementalQuerySpecTest {
 
         assertEquals("BD_MATERIAL", query.get("FormId"));
         assertEquals("FNumber,FName,FModifyDate", query.get("FieldKeys"));
-        assertEquals("FModifyDate ASC,FID ASC", query.get("OrderString"));
+        assertEquals("FModifyDate ASC", query.get("OrderString"));
         assertEquals(20, query.get("StartRow"));
         assertEquals(100, query.get("Limit"));
         assertTrue(query.get("FilterString").toString().contains("(FNumber <> '')"));

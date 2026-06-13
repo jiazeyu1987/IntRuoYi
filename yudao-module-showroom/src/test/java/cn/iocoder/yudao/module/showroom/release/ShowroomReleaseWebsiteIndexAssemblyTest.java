@@ -6,8 +6,6 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
-import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
-import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallProductMapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,8 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbTest {
 
-    @Resource
-    private ShowroomHallProductMapper hallProductMapper;
     @Resource
     private DataSource dataSource;
 
@@ -111,9 +107,8 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
     @Test
     void shouldFailFastWhenPublishedHallProductLayoutIsMissing() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
-        ShowroomHallProductDO row = hallProductMapper.selectListByHallIds(List.of(fixture.hallId())).getFirst();
-        new JdbcTemplate(dataSource).update("UPDATE showroom_hall_product SET layout_width = NULL WHERE id = ?",
-                row.getId());
+        new JdbcTemplate(dataSource).update("UPDATE showroom_hall_item SET layout_width = NULL WHERE hall_id = ?",
+                fixture.hallId());
         bindDefaultSiteStage();
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
@@ -169,6 +164,10 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
 
         contentService.replaceHallProductMappings(fixture.hallId(), List.of(
                 new ShowroomHallProductMapping(retainedProduct.productId(), 1)
+        ));
+        contentService.replaceHallCanvasLayout(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(retainedProduct.productId(), 1,
+                        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE)
         ));
         bindDefaultSiteStage();
         ShowroomMaterializedRelease release = publisherService.publishRelease(900L,

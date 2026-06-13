@@ -32,10 +32,8 @@ public class KingdeePurchaseOrderSyncJob implements JobHandler {
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .windowEnd(windowEnd)
                 .build(), context -> {
-            ErpKingdeePurchaseOrderSyncResult result = context.getWindowStart() == null
-                    ? purchaseOrderSyncService.syncPurchaseOrders()
-                    : purchaseOrderSyncService.syncPurchaseOrdersModifiedBetween(
-                            context.getWindowStart(), context.getWindowEnd());
+            ErpKingdeePurchaseOrderSyncResult result = purchaseOrderSyncService.syncPurchaseOrdersModifiedBetween(
+                    context.getWindowStart(), context.getWindowEnd());
             resultReference.set(result);
             return ErpKingdeeSyncRunResult.success(context.getWindowEnd(),
                     result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);

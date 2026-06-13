@@ -10,8 +10,13 @@ import cn.iocoder.yudao.module.mdm.enums.MdmProductStatusConstants;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardSnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallCanvasLayoutPolicy;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -21,7 +26,10 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyRevisionDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomAwardDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomAwardRevisionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallItemDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
@@ -29,7 +37,10 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRe
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomVersionAuditDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomCompanyRevisionMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomAwardMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomAwardRevisionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallItemMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallProductMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionAttachmentMapper;
@@ -74,7 +85,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private final ShowroomProductMapper productMapper;
     private final ShowroomProductRevisionMapper productRevisionMapper;
     private final ShowroomProductRevisionAttachmentMapper productRevisionAttachmentMapper;
+    private final ShowroomAwardMapper awardMapper;
+    private final ShowroomAwardRevisionMapper awardRevisionMapper;
     private final ShowroomHallMapper hallMapper;
+    private final ShowroomHallItemMapper hallItemMapper;
     private final ShowroomHallProductMapper hallProductMapper;
     private final ShowroomVersionAuditMapper versionAuditMapper;
     private final MdmProductApi productApi;
@@ -87,7 +101,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                             ShowroomProductMapper productMapper,
                                             ShowroomProductRevisionMapper productRevisionMapper,
                                             ShowroomProductRevisionAttachmentMapper productRevisionAttachmentMapper,
+                                            ShowroomAwardMapper awardMapper,
+                                            ShowroomAwardRevisionMapper awardRevisionMapper,
                                             ShowroomHallMapper hallMapper,
+                                            ShowroomHallItemMapper hallItemMapper,
                                             ShowroomHallProductMapper hallProductMapper,
                                             ShowroomVersionAuditMapper versionAuditMapper,
                                             ObjectProvider<MdmProductApi> productApiProvider,
@@ -97,7 +114,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.productMapper = productMapper;
         this.productRevisionMapper = productRevisionMapper;
         this.productRevisionAttachmentMapper = productRevisionAttachmentMapper;
+        this.awardMapper = awardMapper;
+        this.awardRevisionMapper = awardRevisionMapper;
         this.hallMapper = hallMapper;
+        this.hallItemMapper = hallItemMapper;
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
         this.productApi = productApiProvider.getIfAvailable();
@@ -110,7 +130,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                      ShowroomProductMapper productMapper,
                                      ShowroomProductRevisionMapper productRevisionMapper,
                                      ShowroomProductRevisionAttachmentMapper productRevisionAttachmentMapper,
+                                     ShowroomAwardMapper awardMapper,
+                                     ShowroomAwardRevisionMapper awardRevisionMapper,
                                      ShowroomHallMapper hallMapper,
+                                     ShowroomHallItemMapper hallItemMapper,
                                      ShowroomHallProductMapper hallProductMapper,
                                      ShowroomVersionAuditMapper versionAuditMapper,
                                      ShowroomReleaseAutoPublishService releaseAutoPublishService) {
@@ -119,7 +142,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.productMapper = productMapper;
         this.productRevisionMapper = productRevisionMapper;
         this.productRevisionAttachmentMapper = productRevisionAttachmentMapper;
+        this.awardMapper = awardMapper;
+        this.awardRevisionMapper = awardRevisionMapper;
         this.hallMapper = hallMapper;
+        this.hallItemMapper = hallItemMapper;
         this.hallProductMapper = hallProductMapper;
         this.versionAuditMapper = versionAuditMapper;
         this.productApi = null;
@@ -423,6 +449,29 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     @Override
+    public List<ShowroomHallItemOption> listHallItemOptions() {
+        List<ShowroomHallItemOption> options = new ArrayList<>();
+        for (ShowroomHallProductOption product : listHallProductOptions()) {
+            options.add(new ShowroomHallItemOption(ShowroomHallItemMapping.TYPE_PRODUCT, product.productId(),
+                    product.productCode(), product.nameCn(), "", product.revisionNo(), product.incomplete(),
+                    product.previewImageUrl(), product.hallIds()));
+        }
+        List<ShowroomAwardSnapshot> awards = listAwards();
+        if (!awards.isEmpty()) {
+            Map<Long, List<Long>> hallIdsByAwardId = loadHallIdsByItemId(ShowroomHallItemMapping.TYPE_AWARD,
+                    awards.stream().map(ShowroomAwardSnapshot::awardId).toList());
+            for (ShowroomAwardSnapshot award : awards) {
+                ShowroomAwardRevision revision = getCurrentOrLatestAwardRevision(award.awardId());
+                options.add(new ShowroomHallItemOption(ShowroomHallItemMapping.TYPE_AWARD, award.awardId(),
+                        award.awardCode(), nullToEmpty(revision.nameCn()), nullToEmpty(revision.nameEn()),
+                        revision.revisionNo(), award.incomplete(), nullToEmpty(revision.fields().get("cover_image")),
+                        hallIdsByAwardId.getOrDefault(award.awardId(), List.of())));
+            }
+        }
+        return List.copyOf(options);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteProduct(Long productId) {
         ShowroomProductDO product = requireProduct(productId);
@@ -465,6 +514,128 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public ShowroomAwardRevision saveAwardDraft(ShowroomAwardDraft draft) {
+        requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: award draft is required");
+        ShowroomAwardDO award = draft.awardId() == null
+                ? resolveOrCreateAward(requireText(draft.awardCode(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: award code is required"))
+                : requireAward(draft.awardId());
+        award.setAwardCode(requireText(draft.awardCode(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: award code is required"));
+        boolean incomplete = isAwardIncomplete(draft.nameCn(), draft.nameEn(), draft.coverImage());
+        ShowroomAwardRevisionDO latestRevision = awardRevisionMapper.selectLatestByAwardId(award.getId());
+        int nextRevisionNo = latestRevision == null ? 1 : latestRevision.getRevisionNo() + 1;
+        ShowroomAwardRevisionDO revision = ShowroomAwardRevisionDO.builder()
+                .awardId(award.getId())
+                .revisionNo(nextRevisionNo)
+                .status(STATUS_DRAFT)
+                .awardCodeSnapshot(award.getAwardCode())
+                .nameCn(nullableText(draft.nameCn()))
+                .nameEn(nullableText(draft.nameEn()))
+                .descriptionZh(nullableText(draft.descriptionZh()))
+                .descriptionEn(nullableText(draft.descriptionEn()))
+                .issuer(nullableText(draft.issuer()))
+                .awardDateText(nullableText(draft.awardDateText()))
+                .coverImage(nullableText(draft.coverImage()))
+                .build();
+        awardRevisionMapper.insert(assignTenant(revision));
+
+        award.setCurrentRevisionNo(nextRevisionNo);
+        award.setIncompleteFlag(incomplete);
+        award.setStatus(resolveProductMasterStatus(award.getCurrentRevisionId(), incomplete));
+        awardMapper.updateById(award);
+        return toAwardRevision(revision);
+    }
+
+    @Override
+    public ShowroomAwardSnapshot getAward(Long awardId) {
+        return toAwardSnapshot(requireAward(awardId));
+    }
+
+    @Override
+    public ShowroomAwardRevision getAwardRevision(Long revisionId) {
+        return toAwardRevision(requireAwardRevisionDO(revisionId));
+    }
+
+    @Override
+    public ShowroomAwardRevision getLatestAwardRevision(Long awardId) {
+        ShowroomAwardDO award = requireAward(awardId);
+        ShowroomAwardRevisionDO latest = awardRevisionMapper.selectLatestByAwardId(award.getId());
+        if (latest == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award revision not found");
+        }
+        return toAwardRevision(latest);
+    }
+
+    @Override
+    public ShowroomAwardRevision getCurrentOrLatestAwardRevision(Long awardId) {
+        ShowroomAwardDO award = requireAward(awardId);
+        if (award.getCurrentRevisionId() != null) {
+            return getAwardRevision(award.getCurrentRevisionId());
+        }
+        return getLatestAwardRevision(awardId);
+    }
+
+    @Override
+    public ShowroomAwardRevision requireCurrentAwardRevision(Long awardId) {
+        ShowroomAwardDO award = requireAward(awardId);
+        if (award.getCurrentRevisionId() == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live award revision not found");
+        }
+        return getAwardRevision(award.getCurrentRevisionId());
+    }
+
+    @Override
+    public List<ShowroomAwardSnapshot> listAwards() {
+        return awardMapper.selectListOrdered().stream()
+                .map(this::toAwardSnapshot)
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteAward(Long awardId) {
+        ShowroomAwardDO award = requireAward(awardId);
+        hallItemMapper.delete(new LambdaQueryWrapper<ShowroomHallItemDO>()
+                .eq(ShowroomHallItemDO::getItemType, ShowroomHallItemMapping.TYPE_AWARD)
+                .eq(ShowroomHallItemDO::getItemId, award.getId()));
+        awardRevisionMapper.delete(new LambdaQueryWrapper<ShowroomAwardRevisionDO>()
+                .eq(ShowroomAwardRevisionDO::getAwardId, award.getId()));
+        awardMapper.deleteById(award.getId());
+        markReleaseDirty("AWARD_DELETED", null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAwardRevision publishAwardRevision(Long revisionId, Long operatorId) {
+        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
+        ShowroomAwardRevisionDO revision = requireAwardRevisionDO(revisionId);
+        if (!hasText(revision.getNameCn())) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: award publish requires name_cn");
+        }
+        if (!hasText(revision.getCoverImage())) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: award publish requires cover_image");
+        }
+        boolean incomplete = isAwardIncomplete(revision.getNameCn(), revision.getNameEn(), revision.getCoverImage());
+        ShowroomAwardDO award = requireAward(revision.getAwardId());
+        revision.setStatus(STATUS_PUBLISHED);
+        revision.setApprovedBy(operatorId);
+        revision.setPublishedAt(LocalDateTime.now());
+        awardRevisionMapper.updateById(revision);
+
+        award.setCurrentRevisionId(revision.getId());
+        award.setCurrentRevisionNo(revision.getRevisionNo());
+        award.setIncompleteFlag(incomplete);
+        award.setStatus(resolveProductMasterStatus(award.getCurrentRevisionId(), incomplete));
+        awardMapper.updateById(award);
+
+        appendAudits("AWARD", award.getId(), revision.getId(), awardAuditFields(revision), operatorId, ACTION_PUBLISH);
+        markReleaseDirty("AWARD_REVISION_PUBLISHED", operatorId);
+        return toAwardRevision(revision);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public ShowroomHall createHall(String hallCode, String name, String nameEn, String description, String descriptionEn) {
         ShowroomHallDO hall = ShowroomHallDO.builder()
                 .hallCode(requireText(hallCode, "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"))
@@ -490,78 +661,152 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         hall.setDescriptionEn(descriptionEn);
         hallMapper.updateById(hall);
         markReleaseDirty("HALL_UPDATED", null);
-        return toHall(hall, loadMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
+        return toHall(hall, loadItemMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
-        ShowroomHallDO hall = requireHallDO(hallId);
-        List<ShowroomHallProductMapping> orderedMappings = normalizeHallProductMappings(mappings);
-        List<ShowroomHallProductMapping> resolvedMappings =
-                ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(orderedMappings);
-        replaceHallProductMappingRows(hall, resolvedMappings);
-        markReleaseDirty("HALL_PRODUCT_MAPPINGS_REPLACED", null);
-        return toHall(hall, resolvedMappings);
+        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+        List<ShowroomHallItemMapping> itemMappings = mappings.stream()
+                .map(mapping -> new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_PRODUCT,
+                        mapping.productId(), mapping.displayOrder(), mapping.layoutX(), mapping.layoutY(),
+                        mapping.layoutWidth(), mapping.layoutHeight()))
+                .toList();
+        return replaceHallItemMappings(hallId, itemMappings);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings) {
+        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+        List<ShowroomHallItemMapping> itemMappings = mappings.stream()
+                .map(mapping -> new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_PRODUCT,
+                        mapping.productId(), mapping.displayOrder(), mapping.layoutX(), mapping.layoutY(),
+                        mapping.layoutWidth(), mapping.layoutHeight()))
+                .toList();
+        return replaceHallItemCanvasLayout(hallId, itemMappings);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomHall replaceHallItemMappings(Long hallId, List<ShowroomHallItemMapping> mappings) {
         ShowroomHallDO hall = requireHallDO(hallId);
-        List<ShowroomHallProductMapping> orderedMappings = normalizeHallProductMappings(mappings);
-        List<ShowroomHallProductMapping> resolvedMappings =
-                ShowroomHallCanvasLayoutPolicy.requireCanvasLayout(orderedMappings);
-        replaceHallProductMappingRows(hall, resolvedMappings);
-        markReleaseDirty("HALL_PRODUCT_MAPPINGS_REPLACED", null);
+        List<ShowroomHallItemMapping> orderedMappings = normalizeHallItemMappings(mappings);
+        replaceHallItemMappingRows(hall, orderedMappings);
+        markReleaseDirty("HALL_ITEM_MAPPINGS_REPLACED", null);
+        return toHall(hall, orderedMappings);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomHall replaceHallItemCanvasLayout(Long hallId, List<ShowroomHallItemMapping> mappings) {
+        ShowroomHallDO hall = requireHallDO(hallId);
+        List<ShowroomHallItemMapping> orderedMappings = normalizeHallItemMappings(mappings);
+        List<ShowroomHallItemMapping> resolvedMappings =
+                requireItemCanvasLayout(orderedMappings);
+        replaceHallItemMappingRows(hall, resolvedMappings);
+        markReleaseDirty("HALL_ITEM_MAPPINGS_REPLACED", null);
         return toHall(hall, resolvedMappings);
     }
 
-    private List<ShowroomHallProductMapping> normalizeHallProductMappings(List<ShowroomHallProductMapping> mappings) {
-        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+    private List<ShowroomHallItemMapping> normalizeHallItemMappings(List<ShowroomHallItemMapping> mappings) {
+        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall item mappings are required");
         if (mappings.isEmpty()) {
-            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one product mapping");
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one item mapping");
         }
-        LinkedHashSet<Long> productIds = new LinkedHashSet<>();
+        LinkedHashSet<String> itemKeys = new LinkedHashSet<>();
         LinkedHashSet<Integer> displayOrders = new LinkedHashSet<>();
-        List<ShowroomHallProductMapping> orderedMappings = new ArrayList<>();
-        for (ShowroomHallProductMapping mapping : mappings) {
-            requireNonNull(mapping.productId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall product_id is required");
+        List<ShowroomHallItemMapping> orderedMappings = new ArrayList<>();
+        for (ShowroomHallItemMapping mapping : mappings) {
+            requireNonNull(mapping.itemId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall item_id is required");
             requireNonNull(mapping.displayOrder(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall display_order is required");
-            if (!productIds.add(mapping.productId())) {
-                throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: duplicate hall product mapping is invalid");
+            String itemKey = mapping.itemType() + ":" + mapping.itemId();
+            if (!itemKeys.add(itemKey)) {
+                throw new IllegalStateException("SHOWROOM_DUPLICATE_ITEM: duplicate hall item mapping is invalid");
             }
             if (!displayOrders.add(mapping.displayOrder())) {
                 throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: duplicate hall display_order is invalid");
             }
-            requireProduct(mapping.productId());
+            if (ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType())) {
+                requireProduct(mapping.itemId());
+            } else {
+                requireAward(mapping.itemId());
+            }
             orderedMappings.add(mapping);
         }
-        orderedMappings.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
+        orderedMappings.sort(Comparator.comparing(ShowroomHallItemMapping::displayOrder));
         return orderedMappings;
     }
 
-    private void replaceHallProductMappingRows(ShowroomHallDO hall, List<ShowroomHallProductMapping> orderedMappings) {
+    private void replaceHallItemMappingRows(ShowroomHallDO hall, List<ShowroomHallItemMapping> orderedMappings) {
         // hall-product relation has a unique key on (hall_id, product_id), so replace must
         // physically clear the old rows instead of relying on BaseDO logical delete.
         hallProductMapper.deleteByHallIdForce(currentTenantId(), hall.getId());
-        for (ShowroomHallProductMapping mapping : orderedMappings) {
-            hallProductMapper.insert(assignTenant(ShowroomHallProductDO.builder()
+        hallItemMapper.deleteByHallIdForce(currentTenantId(), hall.getId());
+        for (ShowroomHallItemMapping mapping : orderedMappings) {
+            hallItemMapper.insert(assignTenant(ShowroomHallItemDO.builder()
                     .hallId(hall.getId())
-                    .productId(mapping.productId())
+                    .itemType(mapping.itemType())
+                    .itemId(mapping.itemId())
                     .displayOrder(mapping.displayOrder())
                     .layoutX(mapping.layoutX())
                     .layoutY(mapping.layoutY())
                     .layoutWidth(mapping.layoutWidth())
                     .layoutHeight(mapping.layoutHeight())
                     .build()));
+            if (ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType())) {
+                hallProductMapper.insert(assignTenant(ShowroomHallProductDO.builder()
+                        .hallId(hall.getId())
+                        .productId(mapping.itemId())
+                        .displayOrder(mapping.displayOrder())
+                        .layoutX(mapping.layoutX())
+                        .layoutY(mapping.layoutY())
+                        .layoutWidth(mapping.layoutWidth())
+                        .layoutHeight(mapping.layoutHeight())
+                        .build()));
+            }
         }
+    }
+
+    private static List<ShowroomHallItemMapping> requireItemCanvasLayout(List<ShowroomHallItemMapping> orderedMappings) {
+        List<ShowroomHallProductMapping> validated = ShowroomHallCanvasLayoutPolicy.requireCanvasLayout(
+                toLayoutOnlyProductMappings(orderedMappings));
+        return applyProductLayoutToItems(orderedMappings, validated);
+    }
+
+    private static List<ShowroomHallProductMapping> toLayoutOnlyProductMappings(
+            List<ShowroomHallItemMapping> orderedMappings) {
+        List<ShowroomHallProductMapping> converted = new ArrayList<>();
+        for (int index = 0; index < orderedMappings.size(); index++) {
+            ShowroomHallItemMapping mapping = orderedMappings.get(index);
+            converted.add(new ShowroomHallProductMapping((long) index + 1, mapping.displayOrder(),
+                    mapping.layoutX(), mapping.layoutY(), mapping.layoutWidth(), mapping.layoutHeight()));
+        }
+        return converted;
+    }
+
+    private static List<ShowroomHallItemMapping> applyProductLayoutToItems(
+            List<ShowroomHallItemMapping> orderedMappings,
+            List<ShowroomHallProductMapping> layoutMappings) {
+        List<ShowroomHallItemMapping> result = new ArrayList<>();
+        for (int index = 0; index < orderedMappings.size(); index++) {
+            ShowroomHallItemMapping item = orderedMappings.get(index);
+            ShowroomHallProductMapping layout = layoutMappings.get(index);
+            result.add(new ShowroomHallItemMapping(item.itemType(), item.itemId(), item.displayOrder(),
+                    layout.layoutX(), layout.layoutY(), layout.layoutWidth(), layout.layoutHeight()));
+        }
+        return List.copyOf(result);
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
     }
 
     @Override
     public ShowroomHall getHall(Long hallId) {
         ShowroomHallDO hall = requireHallDO(hallId);
-        return toHall(hall, loadMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
+        return toHall(hall, loadItemMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
     }
 
     @Override
@@ -570,7 +815,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         if (halls.isEmpty()) {
             return List.of();
         }
-        Map<Long, List<ShowroomHallProductMapping>> mappingsByHallId = loadMappings(halls.stream()
+        Map<Long, List<ShowroomHallItemMapping>> mappingsByHallId = loadItemMappings(halls.stream()
                 .map(ShowroomHallDO::getId)
                 .toList());
         return halls.stream()
@@ -583,9 +828,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         if (halls.isEmpty()) {
             return List.of();
         }
-        Map<Long, List<ShowroomHallProductMapping>> mappingsByHallId = loadMappings(halls.stream()
+        Map<Long, List<ShowroomHallItemMapping>> mappingsByHallId = loadItemMappings(halls.stream()
                 .map(ShowroomHallDO::getId)
-                .toList(), false);
+                .toList());
         return halls.stream()
                 .map(hall -> toHall(hall, mappingsByHallId.getOrDefault(hall.getId(), List.of())))
                 .toList();
@@ -725,6 +970,42 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return revision;
     }
 
+    private ShowroomAwardDO requireAward(Long awardId) {
+        ShowroomAwardDO award = awardMapper.selectById(requireId(awardId,
+                "SHOWROOM_TARGET_NOT_FOUND: award id is required"));
+        if (award == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award not found");
+        }
+        requireTenant(award.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: award not found");
+        return award;
+    }
+
+    private ShowroomAwardRevisionDO requireAwardRevisionDO(Long revisionId) {
+        ShowroomAwardRevisionDO revision = awardRevisionMapper.selectById(requireId(revisionId,
+                "SHOWROOM_TARGET_NOT_FOUND: award revision id is required"));
+        if (revision == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award revision not found");
+        }
+        requireTenant(revision.getTenantId(), "SHOWROOM_TARGET_NOT_FOUND: award revision not found");
+        return revision;
+    }
+
+    private ShowroomAwardDO resolveOrCreateAward(String awardCode) {
+        ShowroomAwardDO existing = awardMapper.selectByAwardCode(awardCode);
+        if (existing != null) {
+            return existing;
+        }
+        ShowroomAwardDO award = ShowroomAwardDO.builder()
+                .awardCode(awardCode)
+                .currentRevisionNo(0)
+                .currentRevisionId(null)
+                .incompleteFlag(Boolean.TRUE)
+                .status(MASTER_STATUS_DRAFT_ONLY)
+                .build();
+        awardMapper.insert(assignTenant(award));
+        return award;
+    }
+
     private ShowroomHallDO requireHallDO(Long hallId) {
         ShowroomHallDO hall = hallMapper.selectById(requireId(hallId, "SHOWROOM_TARGET_NOT_FOUND: hall id is required"));
         if (hall == null) {
@@ -769,6 +1050,23 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return result;
     }
 
+    private Map<Long, List<ShowroomHallItemMapping>> loadItemMappings(Collection<Long> hallIds) {
+        List<ShowroomHallItemDO> rows = hallItemMapper.selectListByHallIds(hallIds);
+        Map<Long, List<ShowroomHallItemMapping>> result = new LinkedHashMap<>();
+        for (ShowroomHallItemDO row : rows) {
+            result.computeIfAbsent(row.getHallId(), ignored -> new ArrayList<>())
+                    .add(new ShowroomHallItemMapping(row.getItemType(), row.getItemId(), row.getDisplayOrder(),
+                            row.getLayoutX(), row.getLayoutY(), row.getLayoutWidth(), row.getLayoutHeight()));
+        }
+        result.replaceAll((hallId, mappings) -> {
+            List<ShowroomHallItemMapping> orderedMappings = mappings.stream()
+                    .sorted(Comparator.comparing(ShowroomHallItemMapping::displayOrder))
+                    .toList();
+            return orderedMappings;
+        });
+        return result;
+    }
+
     private Map<Long, ShowroomProductRevisionDO> resolveHallProductOptionRevisions(List<ShowroomProductDO> products,
                                                                                    Collection<Long> productIds) {
         Map<Long, ShowroomProductRevisionDO> result = new LinkedHashMap<>();
@@ -797,6 +1095,16 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
             result.computeIfAbsent(row.getProductId(), ignored -> new ArrayList<>())
                     .add(requireId(row.getHallId(),
                             "SHOWROOM_REQUIRED_FIELD_MISSING: hall product option hall id is required"));
+        }
+        return result;
+    }
+
+    private Map<Long, List<Long>> loadHallIdsByItemId(String itemType, Collection<Long> itemIds) {
+        Map<Long, List<Long>> result = new LinkedHashMap<>();
+        for (ShowroomHallItemDO row : hallItemMapper.selectListByItems(itemType, itemIds)) {
+            result.computeIfAbsent(row.getItemId(), ignored -> new ArrayList<>())
+                    .add(requireId(row.getHallId(),
+                            "SHOWROOM_REQUIRED_FIELD_MISSING: hall item option hall id is required"));
         }
         return result;
     }
@@ -850,6 +1158,12 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return new ShowroomProductSnapshot(product.getId(), product.getProductMasterId(), product.getProductCode(),
                 Optional.ofNullable(product.getCurrentRevisionId()), Boolean.TRUE.equals(product.getIncompleteFlag()),
                 product.getCurrentRevisionId() != null);
+    }
+
+    private ShowroomAwardSnapshot toAwardSnapshot(ShowroomAwardDO award) {
+        return new ShowroomAwardSnapshot(award.getId(), award.getAwardCode(),
+                Optional.ofNullable(award.getCurrentRevisionId()), Boolean.TRUE.equals(award.getIncompleteFlag()),
+                award.getCurrentRevisionId() != null);
     }
 
     private boolean matchesProduct(ShowroomProductSnapshot snapshot, String keyword) {
@@ -913,6 +1227,13 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 toProductFieldMap(revision), toProductAttachments(revision.getId()));
     }
 
+    private ShowroomAwardRevision toAwardRevision(ShowroomAwardRevisionDO revision) {
+        return new ShowroomAwardRevision(revision.getAwardId(), revision.getId(), revision.getRevisionNo(),
+                revision.getStatus(), revision.getAwardCodeSnapshot(), revision.getNameCn(), revision.getNameEn(),
+                isAwardIncomplete(revision.getNameCn(), revision.getNameEn(), revision.getCoverImage()),
+                toAwardFieldMap(revision));
+    }
+
     private void persistProductRevisionAttachments(Long productId, Long productRevisionId,
                                                    List<ShowroomProductAttachment> attachments) {
         int index = 1;
@@ -944,10 +1265,14 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 attachment.getDisplayOrder() == null ? 0 : attachment.getDisplayOrder());
     }
 
-    private ShowroomHall toHall(ShowroomHallDO hall, List<ShowroomHallProductMapping> mappings) {
+    private ShowroomHall toHall(ShowroomHallDO hall, List<ShowroomHallItemMapping> itemMappings) {
+        List<ShowroomHallProductMapping> productMappings = itemMappings == null ? List.of() : itemMappings.stream()
+                .filter(mapping -> ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType()))
+                .map(ShowroomHallItemMapping::asProductMapping)
+                .toList();
         return new ShowroomHall(hall.getId(), hall.getHallCode(), hall.getName(), hall.getNameEn(),
-                hall.getDescription(), hall.getDescriptionEn(),
-                mappings == null ? List.of() : List.copyOf(mappings));
+                hall.getDescription(), hall.getDescriptionEn(), productMappings,
+                itemMappings == null ? List.of() : List.copyOf(itemMappings));
     }
 
     private ShowroomVersionAudit toVersionAudit(ShowroomVersionAuditDO audit) {
@@ -1002,11 +1327,30 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return Collections.unmodifiableMap(fields);
     }
 
+    private static Map<String, String> toAwardFieldMap(ShowroomAwardRevisionDO revision) {
+        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+        putIfNonNull(fields, "description_zh", revision.getDescriptionZh());
+        putIfNonNull(fields, "description_en", revision.getDescriptionEn());
+        putIfNonNull(fields, "issuer", revision.getIssuer());
+        putIfNonNull(fields, "award_date_text", revision.getAwardDateText());
+        putIfNonNull(fields, "cover_image", revision.getCoverImage());
+        return Collections.unmodifiableMap(fields);
+    }
+
     private static Map<String, String> productAuditFields(ShowroomProductRevisionDO revision) {
         LinkedHashMap<String, String> values = new LinkedHashMap<>();
         putIfNonNull(values, "name_cn", revision.getNameCn());
         putIfNonNull(values, "name_en", revision.getNameEn());
         values.putAll(toProductFieldMap(revision));
+        return values;
+    }
+
+    private static Map<String, String> awardAuditFields(ShowroomAwardRevisionDO revision) {
+        LinkedHashMap<String, String> values = new LinkedHashMap<>();
+        putIfNonNull(values, "award_code", revision.getAwardCodeSnapshot());
+        putIfNonNull(values, "name_cn", revision.getNameCn());
+        putIfNonNull(values, "name_en", revision.getNameEn());
+        values.putAll(toAwardFieldMap(revision));
         return values;
     }
 
@@ -1072,6 +1416,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
             }
         }
         return false;
+    }
+
+    private static boolean isAwardIncomplete(String nameCn, String nameEn, String coverImage) {
+        return !hasText(nameCn) || !hasText(nameEn) || !hasText(coverImage);
     }
 
     private static String resolveProductMasterStatus(Long currentRevisionId, boolean incomplete) {

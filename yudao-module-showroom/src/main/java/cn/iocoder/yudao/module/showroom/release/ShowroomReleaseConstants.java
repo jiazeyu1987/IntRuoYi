@@ -24,9 +24,11 @@ public final class ShowroomReleaseConstants {
     static final String ASSET_TYPE_TEXT = "text";
     static final String DOCUMENT_KIND_WEBSITE_INDEX = "website-index";
     static final String DOCUMENT_KIND_PRODUCT_DETAIL = "product-detail";
+    static final String DOCUMENT_KIND_AWARD_DETAIL = "award-detail";
     static final String DOCUMENT_ID_WEBSITE_INDEX = "website-index";
     static final String TARGET_COMPANY = "COMPANY";
     static final String TARGET_PRODUCT = "PRODUCT";
+    static final String TARGET_AWARD = "AWARD";
     static final String TARGET_HALL = "HALL";
     static final String OWNER_COMPANY_ASSET_ID = "company-home-image";
     static final String OWNER_COMPANY_AUDIO_ZH_ASSET_ID = "company-audio-zh";

@@ -33,9 +33,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Comparator;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -130,10 +132,13 @@ public class MesProScheduleOrderController {
         }
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(convertSet(list, MesProScheduleOrderDO::getProductId));
         Map<Long, MesProRouteDO> routeMap = routeService.getRouteMap(convertSet(list, MesProScheduleOrderDO::getRouteId));
-        Map<Long, List<MesProScheduleOrderProcessDO>> processMap = scheduleOrderService
+        List<MesProScheduleOrderProcessDO> allProcesses = scheduleOrderService
                 .getScheduleOrderProcessListByScheduleOrderIds(convertSet(list, MesProScheduleOrderDO::getId))
-                .stream()
+                .stream().toList();
+        Map<Long, List<MesProScheduleOrderProcessDO>> processMap = allProcesses.stream()
                 .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId));
+        Map<Long, MesProProcessDO> processDefinitionMap = processService.getProcessMap(
+                convertSet(allProcesses, MesProScheduleOrderProcessDO::getProcessId));
         return BeanUtils.toBean(list, MesProScheduleOrderRespVO.class, vo -> {
             MesMdItemDO item = itemMap.get(vo.getProductId());
             if (item != null) {
@@ -146,17 +151,35 @@ public class MesProScheduleOrderController {
                 vo.setRouteCode(route.getCode());
                 vo.setRouteName(route.getName());
             }
-            applyProcessProgress(vo, processMap.getOrDefault(vo.getId(), Collections.emptyList()));
+            applyProcessProgress(vo, processMap.getOrDefault(vo.getId(), Collections.emptyList()),
+                    processDefinitionMap);
         });
     }
 
-    private void applyProcessProgress(MesProScheduleOrderRespVO vo, List<MesProScheduleOrderProcessDO> processes) {
+    private void applyProcessProgress(MesProScheduleOrderRespVO vo, List<MesProScheduleOrderProcessDO> processes,
+                                      Map<Long, MesProProcessDO> processDefinitionMap) {
         MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateSerialProgressSummary(
                 vo.getQuantity(), processes);
         vo.setTotalQuantity(summary.totalQuantity());
         vo.setCompletedQuantity(summary.completedQuantity());
         vo.setUncompletedQuantity(summary.uncompletedQuantity());
         vo.setProgressPercent(summary.progressPercent());
+        processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .sorted(Comparator.comparing(MesProScheduleOrderProcessDO::getSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .filter(process -> process.getProgressPercent() == null
+                        || process.getProgressPercent().compareTo(new BigDecimal("100")) < 0)
+                .findFirst()
+                .ifPresent(process -> {
+                    vo.setCurrentProcessId(process.getProcessId());
+                    vo.setCurrentProcessProgressPercent(process.getProgressPercent());
+                    MesProProcessDO processDefinition = processDefinitionMap.get(process.getProcessId());
+                    if (processDefinition != null) {
+                        vo.setCurrentProcessCode(processDefinition.getCode());
+                        vo.setCurrentProcessName(processDefinition.getName());
+                    }
+                });
     }
 
 }

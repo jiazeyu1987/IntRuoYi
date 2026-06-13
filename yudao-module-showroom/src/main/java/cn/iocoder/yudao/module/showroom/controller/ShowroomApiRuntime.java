@@ -10,7 +10,11 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardSnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -21,6 +25,11 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentSe
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPublishReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
@@ -95,6 +104,7 @@ public class ShowroomApiRuntime {
 
     private static final String TARGET_COMPANY = "COMPANY";
     private static final String TARGET_PRODUCT = "PRODUCT";
+    private static final String TARGET_AWARD = "AWARD";
     private static final String TARGET_HALL = "HALL";
     private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_APPROVED = "APPROVED";
@@ -1121,13 +1131,53 @@ public class ShowroomApiRuntime {
         return buildProductDetail(snapshot, targetRevision, revisionEditable);
     }
 
+    public PageResult<AwardPageRespVO> listAwards(
+            ShowroomAdminController.PageQueryReqVO req) {
+        List<AwardPageRespVO> rows = contentService.listAwards().stream()
+                .filter(snapshot -> matchesAward(snapshot, req.keyword()))
+                .map(this::toAwardPageRow)
+                .toList();
+        return pageResult(rows, req.pageNo(), req.pageSize());
+    }
+
+    public AwardDetailRespVO getAwardDetail(Long awardId, Long revisionId, boolean editable) {
+        ShowroomAwardSnapshot snapshot = contentService.getAward(awardId);
+        ShowroomAwardRevision latestRevision = contentService.getLatestAwardRevision(awardId);
+        ShowroomAwardRevision targetRevision = resolveTargetAwardRevision(awardId, revisionId, latestRevision);
+        boolean revisionEditable = editable && latestRevision.revisionId().equals(targetRevision.revisionId());
+        return buildAwardDetail(snapshot, targetRevision, revisionEditable);
+    }
+
+    public ShowroomAwardRevision saveAwardDraft(AwardDraftReqVO req) {
+        return contentService.saveAwardDraft(new ShowroomAwardDraft(req.awardId(), req.awardCode(), req.nameCn(),
+                req.nameEn(), req.descriptionZh(), req.descriptionEn(), req.issuer(), req.awardDateText(),
+                req.coverImage()));
+    }
+
+    public AwardDetailRespVO publishAward(AwardPublishReqVO req,
+                                                                  Long operatorUserId) {
+        ShowroomAwardRevision savedDraft = saveAwardDraft(new AwardDraftReqVO(
+                req.awardId(), req.awardCode(), req.nameCn(), req.nameEn(), req.descriptionZh(),
+                req.descriptionEn(), req.issuer(), req.awardDateText(), req.coverImage()));
+        ShowroomAwardRevision published = contentService.publishAwardRevision(savedDraft.revisionId(), operatorUserId);
+        return buildAwardDetail(contentService.getAward(published.awardId()), published, true);
+    }
+
+    public void deleteAward(Long awardId) {
+        contentService.deleteAward(awardId);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
                                                                                   Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
+                                                                                  List<ShowroomAwardExcelImportRow> awardRows,
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
         if (rows == null || rows.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: 产品导入文件不能为空");
+        }
+        if (awardRows == null || awardRows.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_EMPTY: 奖项页签没有可导入数据");
         }
         if (sameProductAction == null) {
             throw new IllegalArgumentException("相同产品处理方式不能为空");
@@ -1141,6 +1191,9 @@ public class ShowroomApiRuntime {
         List<String> successProductCodes = new ArrayList<>();
         List<String> skippedProductCodes = new ArrayList<>();
         List<ShowroomAdminController.ShowroomProductImportFailureRespVO> failures = new ArrayList<>();
+        List<String> successAwardCodes = new ArrayList<>();
+        List<String> awardWarnings = new ArrayList<>();
+        List<ShowroomAdminController.ShowroomAwardImportFailureRespVO> awardFailures = new ArrayList<>();
         Map<String, ShowroomHall> importHallsByName = loadImportHallsByName();
         List<OwnerCompanyExcelContract> ownerCompanyContracts = loadOwnerCompanyExcelContracts();
         List<ImportedHallProductMapping> importedHallProductMappings = new ArrayList<>();
@@ -1193,6 +1246,22 @@ public class ShowroomApiRuntime {
             replaceHallMappingsFromImportedProductList(importedHallProductMappings, preservedHallProductIds);
         }
 
+        for (ShowroomAwardExcelImportRow awardRow : awardRows) {
+            try {
+                ShowroomAwardRevision published = publishImportedAward(awardRow, operatorUserId);
+                successAwardCodes.add(published.awardCode());
+                if (awardRow.extraImageCount() > 0) {
+                    awardWarnings.add("第 " + awardRow.rowNo() + " 行奖项 " + awardRow.awardCode()
+                            + " 存在 " + awardRow.extraImageCount() + " 张额外图片，本次仅导入 E 列首图封面");
+                }
+            } catch (RuntimeException exception) {
+                awardFailures.add(new ShowroomAdminController.ShowroomAwardImportFailureRespVO(
+                        awardRow == null ? null : awardRow.rowNo(),
+                        awardRow == null ? null : awardRow.awardCode(),
+                        exception.getMessage()));
+            }
+        }
+
         return new ShowroomAdminController.ShowroomProductImportRespVO(
                 rows.size(),
                 successProductCodes.size(),
@@ -1200,8 +1269,37 @@ public class ShowroomApiRuntime {
                 failures.size(),
                 List.copyOf(successProductCodes),
                 List.copyOf(skippedProductCodes),
-                List.copyOf(failures)
+                List.copyOf(failures),
+                awardRows.size(),
+                successAwardCodes.size(),
+                awardFailures.size(),
+                List.copyOf(successAwardCodes),
+                List.copyOf(awardWarnings),
+                List.copyOf(awardFailures)
         );
+    }
+
+    public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
+                                                                                  Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
+                                                                                  Long operatorUserId,
+                                                                                  ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
+        return importProductExcel(rows, extrasByRowNo, List.of(), operatorUserId, sameProductAction);
+    }
+
+    private ShowroomAwardRevision publishImportedAward(ShowroomAwardExcelImportRow awardRow, Long operatorUserId) {
+        if (awardRow == null) {
+            throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_REQUIRED_FIELD_MISSING: 奖项行不能为空");
+        }
+        if (awardRow.coverImage() == null) {
+            throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_COVER_MISSING: 第 " + awardRow.rowNo()
+                    + " 行奖项必须提供封面");
+        }
+        String coverImage = productCoverImageService.uploadImportedCoverImage(awardRow.awardCode(),
+                awardRow.coverImage().content(), awardRow.coverImage().fileExtension(), awardRow.coverImage().mimeType());
+        ShowroomAwardRevision draft = contentService.saveAwardDraft(new ShowroomAwardDraft(
+                null, awardRow.awardCode(), awardRow.nameCn(), "", "", "", awardRow.issuer(),
+                awardRow.awardDateText(), coverImage));
+        return contentService.publishAwardRevision(draft.revisionId(), operatorUserId);
     }
 
     private Map<String, ShowroomHall> loadImportHallsByName() {
@@ -1302,9 +1400,33 @@ public class ShowroomApiRuntime {
         return contentService.replaceHallCanvasLayout(req.hallId(), mappings);
     }
 
+    public ShowroomHall updateHallItemMapping(ShowroomAdminController.HallItemMappingReqVO req) {
+        List<ShowroomHallItemMapping> mappings = requireList(req.items(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: hall item mappings are required")
+                .stream()
+                .map(this::toHallItemMapping)
+                .toList();
+        return contentService.replaceHallItemMappings(req.hallId(), mappings);
+    }
+
+    public ShowroomHall updateHallItemCanvasLayout(ShowroomAdminController.HallItemMappingReqVO req) {
+        List<ShowroomHallItemMapping> mappings = requireList(req.items(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: hall item mappings are required")
+                .stream()
+                .map(this::toHallItemMapping)
+                .toList();
+        return contentService.replaceHallItemCanvasLayout(req.hallId(), mappings);
+    }
+
     private ShowroomHallProductMapping toHallProductMapping(
             ShowroomAdminController.HallProductMappingReqVO item) {
         return new ShowroomHallProductMapping(item.productId(), item.displayOrder(),
+                item.layoutX(), item.layoutY(), item.layoutWidth(), item.layoutHeight());
+    }
+
+    private ShowroomHallItemMapping toHallItemMapping(
+            ShowroomAdminController.HallItemMappingItemReqVO item) {
+        return new ShowroomHallItemMapping(item.itemType(), item.itemId(), item.displayOrder(),
                 item.layoutX(), item.layoutY(), item.layoutWidth(), item.layoutHeight());
     }
 
@@ -1314,6 +1436,14 @@ public class ShowroomApiRuntime {
                         option.productMasterId(), option.productCode(), option.nameCn(), option.revisionNo(), option.incomplete(),
                         option.previewImageUrl(),
                         option.hallIds()))
+                .toList();
+    }
+
+    public List<ShowroomAdminController.HallItemOptionRespVO> listHallItemOptions() {
+        return contentService.listHallItemOptions().stream()
+                .map(option -> new ShowroomAdminController.HallItemOptionRespVO(option.itemType(), option.itemId(),
+                        option.itemCode(), option.nameCn(), option.nameEn(), option.revisionNo(), option.incomplete(),
+                        option.previewImageUrl(), option.hallIds()))
                 .toList();
     }
 
@@ -1548,6 +1678,93 @@ public class ShowroomApiRuntime {
                 discussionSummary(comments), narrationAvailabilities(ShowroomNarrationTargetType.PRODUCT,
                 snapshot.productId()), activeProductAssignment(snapshot.productId()), editable,
                 toProductAttachmentRespVOs(revision.attachments()), productMaterialBlockers(revision));
+    }
+
+    private AwardPageRespVO toAwardPageRow(ShowroomAwardSnapshot snapshot) {
+        ShowroomAwardRevision latestRevision = contentService.getLatestAwardRevision(snapshot.awardId());
+        ShowroomAwardRevision displayRevision = snapshot.currentRevisionId()
+                .map(contentService::getAwardRevision)
+                .orElse(latestRevision);
+        return new AwardPageRespVO(snapshot.awardId(), snapshot.awardCode(),
+                snapshot.currentRevisionId().orElse(null), snapshot.incomplete(), snapshot.live(),
+                buildAwardDetail(snapshot, latestRevision, true),
+                buildAwardDetail(snapshot, displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId())));
+    }
+
+    private AwardDetailRespVO buildAwardDetail(ShowroomAwardSnapshot snapshot,
+                                                                       ShowroomAwardRevision revision,
+                                                                       boolean editable) {
+        return new AwardDetailRespVO(snapshot.awardId(), snapshot.awardCode(),
+                snapshot.currentRevisionId().orElse(revision.revisionId()), revision.incomplete(), snapshot.live(),
+                revision.revisionId(), revision.revisionNo(), revision.status(), revision.nameCn(), revision.nameEn(),
+                nullToEmpty(revision.fields().get("description_zh")),
+                nullToEmpty(revision.fields().get("description_en")),
+                nullToEmpty(revision.fields().get("issuer")),
+                nullToEmpty(revision.fields().get("award_date_text")),
+                nullToEmpty(revision.fields().get("cover_image")),
+                narrationAvailabilities(ShowroomNarrationTargetType.AWARD, snapshot.awardId()), editable,
+                awardMaterialBlockers(revision));
+    }
+
+    private boolean matchesAward(ShowroomAwardSnapshot snapshot, String keyword) {
+        String normalizedKeyword = normalizeKeyword(keyword);
+        if (!hasText(normalizedKeyword)) {
+            return true;
+        }
+        if (containsIgnoreCase(snapshot.awardCode(), normalizedKeyword)) {
+            return true;
+        }
+        ShowroomAwardRevision revision = contentService.getCurrentOrLatestAwardRevision(snapshot.awardId());
+        return containsIgnoreCase(revision.nameCn(), normalizedKeyword)
+                || containsIgnoreCase(revision.nameEn(), normalizedKeyword)
+                || containsIgnoreCase(revision.fields().get("issuer"), normalizedKeyword);
+    }
+
+    private ShowroomAwardRevision resolveTargetAwardRevision(Long awardId, Long revisionId,
+                                                             ShowroomAwardRevision latestRevision) {
+        if (revisionId == null) {
+            return latestRevision;
+        }
+        ShowroomAwardRevision revision = contentService.getAwardRevision(revisionId);
+        if (!awardId.equals(revision.awardId())) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award revision not found");
+        }
+        return revision;
+    }
+
+    private List<ShowroomAdminController.MaterialBlockerRespVO> awardMaterialBlockers(
+            ShowroomAwardRevision revision) {
+        List<ShowroomAdminController.MaterialBlockerRespVO> blockers = new ArrayList<>();
+        if (!hasText(revision.nameCn())) {
+            blockers.add(new ShowroomAdminController.MaterialBlockerRespVO(
+                    "AWARD_NAME_CN_MISSING", "award name_cn is missing", TARGET_AWARD, revision.awardId(),
+                    null, List.of("name_cn"), null, null, null, "AWARD_NAME_CN_MISSING"));
+        }
+        if (!hasText(revision.fields().get("cover_image"))) {
+            blockers.add(new ShowroomAdminController.MaterialBlockerRespVO(
+                    "AWARD_COVER_MISSING", "award cover_image is missing", TARGET_AWARD, revision.awardId(),
+                    null, List.of("cover_image"), null, "award-" + revision.awardId() + "-preview",
+                    null, "AWARD_COVER_MISSING"));
+        }
+        appendAwardNarrationMaterialBlocker(blockers, revision, ShowroomNarrationLanguage.ZH);
+        appendAwardNarrationMaterialBlocker(blockers, revision, ShowroomNarrationLanguage.EN);
+        return List.copyOf(blockers);
+    }
+
+    private void appendAwardNarrationMaterialBlocker(List<ShowroomAdminController.MaterialBlockerRespVO> blockers,
+                                                     ShowroomAwardRevision revision,
+                                                     ShowroomNarrationLanguage language) {
+        ShowroomNarrationVersion live = narrationService.live(new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.AWARD, revision.awardId(),
+                ShowroomNarrationAudienceType.PUBLIC, language)).orElse(null);
+        if (live == null || !revision.revisionId().equals(live.sourceRevisionId()) || live.audioFileId() == null) {
+            blockers.add(new ShowroomAdminController.MaterialBlockerRespVO(
+                    "AWARD_NARRATION_" + language.name() + "_MISSING",
+                    "award " + language.name() + " live narration audio is missing",
+                    TARGET_AWARD, revision.awardId(), language.name(), List.of(), null,
+                    "award-" + revision.awardId() + "-audio-" + language.name().toLowerCase(),
+                    null, "AWARD_NARRATION_MISSING"));
+        }
     }
 
     private static List<ShowroomProductAttachment> toProductAttachments(

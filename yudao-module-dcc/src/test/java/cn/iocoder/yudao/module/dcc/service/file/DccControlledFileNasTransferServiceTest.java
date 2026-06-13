@@ -34,12 +34,16 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -158,6 +162,237 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         verify(nasBrowserService, never()).listFiles(any());
         verify(nasBrowserService, never()).readFile(any());
         verify(workflowService, never()).submitControlledFileWithoutApproval(anyLong(), any(DccControlledFileSubmitReqVO.class));
+    }
+
+    @Test
+    void localFolderImportContractShouldExist() throws Exception {
+        Class<?> requestType = localFolderImportRequestType();
+        Method method = DccControlledFileNasTransferService.class
+                .getMethod("importLocalFolder", Long.class, requestType);
+
+        assertEquals(DccControlledFileNasTransferRespVO.class, method.getReturnType());
+    }
+
+    @Test
+    void importLocalFolder_createsTaskItemsFromRelativePathsWithoutNasTraversal() throws Exception {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+        when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
+        when(categoryDirectoryBindingMapper.selectActiveByCategoryId(900250L))
+                .thenReturn(binding(900250L, 1L));
+        when(taskMapper.selectActiveTask()).thenReturn(null);
+        lenient().when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenReturn(List.of());
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("SOP.docx"), eq("dcc/original"),
+                eq("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))).thenReturn(7001L);
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("Spec.pdf"), eq("dcc/original"),
+                eq("application/pdf"))).thenReturn(7002L);
+
+        AtomicLong nextTaskId = new AtomicLong(1000L);
+        AtomicLong nextItemId = new AtomicLong(2000L);
+        Map<Long, DccControlledFileNasTransferTaskDO> storedTasks = new LinkedHashMap<>();
+        List<DccControlledFileNasTransferTaskItemDO> storedItems = new ArrayList<>();
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskDO task = invocation.getArgument(0);
+            task.setId(nextTaskId.getAndIncrement());
+            storedTasks.put(task.getId(), copyTask(task));
+            return 1;
+        }).when(taskMapper).insert(any(DccControlledFileNasTransferTaskDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = invocation.getArgument(0);
+            item.setId(nextItemId.getAndIncrement());
+            storedItems.add(copyItem(item));
+            return 1;
+        }).when(taskItemMapper).insert(any(DccControlledFileNasTransferTaskItemDO.class));
+        when(taskMapper.selectById(anyLong())).thenAnswer(invocation ->
+                storedTasks.get(invocation.getArgument(0)));
+        stubAggregatedTaskItemSummary(() -> storedItems);
+
+        Object reqVO = newLocalFolderImportReq(
+                "3.DMR",
+                List.of("3.DMR/SOP.docx", "3.DMR/Sub/Spec.pdf"),
+                new MockMultipartFile("files[]", "SOP.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx".getBytes()),
+                new MockMultipartFile("files[]", "Spec.pdf", "application/pdf", "pdf".getBytes()));
+
+        DccControlledFileNasTransferRespVO response = invokeLocalFolderImport(reqVO);
+
+        assertEquals(1000L, response.getTaskId());
+        assertEquals("LOCAL_FOLDER", readStringProperty(response, "sourceType"));
+        assertEquals(List.of("3.DMR"), response.getSelectedNasPaths());
+        assertEquals(4, response.getRemainingPendingCount());
+        assertEquals("LOCAL_FOLDER", readStringProperty(storedTasks.get(1000L), "sourceType"));
+        assertEquals(2, storedItems.stream()
+                .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE.equals(item.getItemType()))
+                .count());
+        assertEquals(List.of(7001L, 7002L), storedItems.stream()
+                .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE.equals(item.getItemType()))
+                .map(item -> readLongProperty(item, "sourceFileId"))
+                .toList());
+        verify(nasBrowserService, never()).listFiles(anyString());
+        verify(nasBrowserService, never()).readFile(anyString());
+        verify(nasBrowserService, never()).readDirectoryAcl(anyString());
+        verify(workflowService, never()).submitControlledFileWithoutApproval(anyLong(), any(DccControlledFileSubmitReqVO.class));
+    }
+
+    @Test
+    void importLocalFolder_rejectsUnsafeRelativePathBeforeCreatingTask() throws Exception {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+
+        Object reqVO = newLocalFolderImportReq(
+                "3.DMR",
+                List.of("3.DMR/../Spec.pdf"),
+                new MockMultipartFile("files[]", "Spec.pdf", "application/pdf", "pdf".getBytes()));
+
+        InvocationTargetException exception = assertThrows(InvocationTargetException.class,
+                () -> invokeLocalFolderImport(reqVO));
+
+        assertTrue(exception.getTargetException().getMessage().contains("relative path"));
+        verify(taskMapper, never()).insert(any(DccControlledFileNasTransferTaskDO.class));
+        verify(taskItemMapper, never()).insert(any(DccControlledFileNasTransferTaskItemDO.class));
+        verify(fileService, never()).createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void processWaitingTasks_importsLocalFolderWithoutNasTraversalOrAclSnapshot() {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+        when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
+
+        Map<Long, DccControlledFileNasTransferTaskDO> tasks = new LinkedHashMap<>();
+        Map<Long, DccControlledFileNasTransferTaskItemDO> items = new LinkedHashMap<>();
+        AtomicLong nextDirectoryId = new AtomicLong(200L);
+        List<DccFileDirectoryDO> directories = new ArrayList<>(List.of(
+                directory(1L, null, "3.DMR", 1)
+        ));
+        tasks.put(10L, DccControlledFileNasTransferTaskDO.builder()
+                .id(10L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .effectiveDate(LocalDate.of(2026, 6, 13))
+                .selectedNasPathsJson("[\"3.DMR\"]")
+                .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
+                .build());
+        items.put(100L, DccControlledFileNasTransferTaskItemDO.builder()
+                .id(100L)
+                .taskId(10L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("3.DMR")
+                .itemName("3.DMR")
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
+        items.put(101L, DccControlledFileNasTransferTaskItemDO.builder()
+                .id(101L)
+                .taskId(10L)
+                .parentItemId(100L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("3.DMR/Sub")
+                .itemName("Sub")
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
+        items.put(102L, DccControlledFileNasTransferTaskItemDO.builder()
+                .id(102L)
+                .taskId(10L)
+                .parentItemId(101L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE)
+                .nasPath("3.DMR/Sub/Spec.pdf")
+                .itemName("Spec.pdf")
+                .sourceFileId(7002L)
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
+
+        when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenAnswer(invocation -> tasks.values().stream()
+                .filter(task -> DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING.equals(task.getStatus()))
+                .map(DccControlledFileNasTransferServiceTest::copyTask)
+                .toList());
+        when(taskMapper.claimWaitingTask(eq(10L), any(LocalDateTime.class))).thenAnswer(invocation -> {
+            DccControlledFileNasTransferTaskDO task = tasks.get(10L);
+            if (task == null || !DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING.equals(task.getStatus())) {
+                return 0;
+            }
+            task.setStatus(DccControlledFileNasTransferServiceImpl.TASK_STATUS_RUNNING);
+            task.setLastRunAt(invocation.getArgument(1));
+            return 1;
+        });
+        when(taskMapper.selectById(10L)).thenAnswer(invocation -> copyTask(tasks.get(10L)));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskDO task = invocation.getArgument(0);
+            tasks.put(task.getId(), copyTask(task));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileNasTransferTaskDO.class));
+        when(taskItemMapper.selectListByTaskId(10L)).thenAnswer(invocation -> items.values().stream()
+                .sorted(Comparator.comparingLong(DccControlledFileNasTransferTaskItemDO::getId))
+                .map(DccControlledFileNasTransferServiceTest::copyItem)
+                .toList());
+        stubAggregatedTaskItemSummary(() -> items.values().stream().toList());
+        when(taskItemMapper.selectFirstWaitingItemByTaskId(10L)).thenAnswer(invocation -> items.values().stream()
+                .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus()))
+                .sorted(Comparator.comparingLong(DccControlledFileNasTransferTaskItemDO::getId))
+                .map(DccControlledFileNasTransferServiceTest::copyItem)
+                .findFirst()
+                .orElse(null));
+        when(taskItemMapper.claimWaitingItem(anyLong())).thenAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = items.get(invocation.getArgument(0));
+            if (item == null || !DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus())) {
+                return 0;
+            }
+            item.setStatus(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_RUNNING);
+            return 1;
+        });
+        when(taskItemMapper.selectById(anyLong())).thenAnswer(invocation ->
+                copyItem(items.get(invocation.getArgument(0))));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = invocation.getArgument(0);
+            items.put(item.getId(), copyItem(item));
+            return 1;
+        }).when(taskItemMapper).updateById(any(DccControlledFileNasTransferTaskItemDO.class));
+
+        when(directoryMapper.selectList()).thenAnswer(invocation -> directories.stream()
+                .map(DccControlledFileNasTransferServiceTest::copyDirectory)
+                .toList());
+        doAnswer(invocation -> {
+            DccFileDirectoryDO directory = invocation.getArgument(0);
+            directory.setId(nextDirectoryId.getAndIncrement());
+            directories.add(copyDirectory(directory));
+            return 1;
+        }).when(directoryMapper).insert(any(DccFileDirectoryDO.class));
+        when(directoryAccessRuleMapper.selectList()).thenReturn(List.of());
+        when(categoryMapper.selectList()).thenReturn(List.of(templateCategory()));
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of(binding(900250L, 1L)));
+        when(permissionRuleMapper.selectList()).thenReturn(List.of());
+        when(distributionRuleMapper.selectList()).thenReturn(List.of());
+        when(trainingRuleMapper.selectList()).thenReturn(List.of());
+        when(routeMapper.selectList()).thenReturn(List.of());
+        when(routeNodeMapper.selectList()).thenReturn(List.of());
+        when(workflowService.submitControlledFileWithoutApproval(eq(99L), any(DccControlledFileSubmitReqVO.class)))
+                .thenReturn(6001L);
+
+        transferService.processWaitingTasks();
+        DccControlledFileNasTransferRespVO result = transferService.getTask(99L, 10L);
+
+        assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_COMPLETED, result.getStatus());
+        assertEquals("LOCAL_FOLDER", readStringProperty(result, "sourceType"));
+        assertEquals(1, result.getCreatedDirectoryCount());
+        assertEquals(1, result.getCreatedFileCount());
+        assertEquals(0, result.getFailedFileCount());
+        assertEquals(0, result.getRemainingPendingCount());
+        ArgumentCaptor<DccControlledFileSubmitReqVO> submitCaptor =
+                ArgumentCaptor.forClass(DccControlledFileSubmitReqVO.class);
+        verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
+        assertEquals(7002L, submitCaptor.getValue().getOriginalFileId());
+        assertEquals("Spec.pdf", submitCaptor.getValue().getFileName());
+        assertEquals("Local folder import source: 3.DMR/Sub/Spec.pdf", submitCaptor.getValue().getRemark());
+        verify(nasBrowserService, never()).listFiles(anyString());
+        verify(nasBrowserService, never()).readFile(anyString());
+        verify(nasBrowserService, never()).readDirectoryAcl(anyString());
+        verify(fileService, never()).createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString());
+        verify(snapshotCaptureService, never()).captureDirectorySnapshot(anyLong(), anyLong(), anyString(),
+                anyLong(), any(NasAclReadResult.class));
+        verify(snapshotCaptureService, never()).completeSnapshotForTask(10L);
     }
 
     @Test
@@ -1084,6 +1319,50 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         );
     }
 
+    private static Class<?> localFolderImportRequestType() throws ClassNotFoundException {
+        return Class.forName(
+                "cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO");
+    }
+
+    private static Object newLocalFolderImportReq(String rootDirectoryName,
+                                                  List<String> relativePaths,
+                                                  MockMultipartFile... files) throws Exception {
+        Class<?> requestType = localFolderImportRequestType();
+        Object reqVO = requestType.getDeclaredConstructor().newInstance();
+        requestType.getMethod("setTemplateCategoryId", Long.class).invoke(reqVO, 900250L);
+        requestType.getMethod("setEffectiveDate", LocalDate.class).invoke(reqVO, LocalDate.of(2026, 6, 13));
+        requestType.getMethod("setRootDirectoryName", String.class).invoke(reqVO, rootDirectoryName);
+        requestType.getMethod("setRelativePaths", List.class).invoke(reqVO, relativePaths);
+        MultipartFile[] multipartFiles = files;
+        requestType.getMethod("setFiles", MultipartFile[].class).invoke(reqVO, (Object) multipartFiles);
+        return reqVO;
+    }
+
+    private DccControlledFileNasTransferRespVO invokeLocalFolderImport(Object reqVO) throws Exception {
+        Method method = DccControlledFileNasTransferService.class
+                .getMethod("importLocalFolder", Long.class, reqVO.getClass());
+        return (DccControlledFileNasTransferRespVO) method.invoke(transferService, 99L, reqVO);
+    }
+
+    private static String readStringProperty(Object target, String property) {
+        Object value = readProperty(target, property);
+        return value == null ? null : value.toString();
+    }
+
+    private static Long readLongProperty(Object target, String property) {
+        Object value = readProperty(target, property);
+        return value == null ? null : ((Number) value).longValue();
+    }
+
+    private static Object readProperty(Object target, String property) {
+        try {
+            String methodName = "get" + Character.toUpperCase(property.charAt(0)) + property.substring(1);
+            return target.getClass().getMethod(methodName).invoke(target);
+        } catch (ReflectiveOperationException ex) {
+            throw new AssertionError("Cannot read property " + property + " from " + target.getClass().getName(), ex);
+        }
+    }
+
     private static DccFileCategoryDO templateCategory() {
         return DccFileCategoryDO.builder()
                 .id(900250L)
@@ -1182,6 +1461,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .templateCategoryId(source.getTemplateCategoryId())
                 .effectiveDate(source.getEffectiveDate())
                 .selectedNasPathsJson(source.getSelectedNasPathsJson())
+                .sourceType(source.getSourceType())
                 .status(source.getStatus())
                 .nextCheckAt(source.getNextCheckAt())
                 .lastRunAt(source.getLastRunAt())
@@ -1204,6 +1484,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .itemType(source.getItemType())
                 .nasPath(source.getNasPath())
                 .itemName(source.getItemName())
+                .sourceFileId(source.getSourceFileId())
                 .status(source.getStatus())
                 .attemptCount(source.getAttemptCount())
                 .failureStage(source.getFailureStage())

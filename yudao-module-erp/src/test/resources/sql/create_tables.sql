@@ -37,5 +37,5 @@ CREATE TABLE IF NOT EXISTS "erp_kingdee_purchase_order_sync_record" (
     "deleted" bit NOT NULL DEFAULT FALSE,
     "tenant_id" bigint NOT NULL DEFAULT '0',
     PRIMARY KEY ("id"),
-    CONSTRAINT "uk_erp_kingdee_po_sync_source" UNIQUE ("source_form_id", "source_fid")
+    CONSTRAINT "uk_erp_kingdee_po_sync_tenant_source" UNIQUE ("tenant_id", "source_form_id", "source_fid", "deleted")
 ) COMMENT 'ERP Kingdee purchase order sync record';

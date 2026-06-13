@@ -18,21 +18,23 @@ public class ErpKingdeeIncrementalQuerySpec {
 
     String formId;
     String fieldKeys;
+    String modifyTimeField;
     String baseFilter;
     int startRow;
     int limit;
 
     public Map<String, Object> toQuery(LocalDateTime windowStart, LocalDateTime windowEnd) {
         validate(windowStart, windowEnd);
-        String modifyTimeFilter = "(" + MODIFY_TIME_FIELD + " >= '" + DATE_TIME_FORMATTER.format(windowStart)
-                + "' and " + MODIFY_TIME_FIELD + " < '" + DATE_TIME_FORMATTER.format(windowEnd) + "')";
+        String effectiveModifyTimeField = getEffectiveModifyTimeField();
+        String modifyTimeFilter = "(" + effectiveModifyTimeField + " >= '" + DATE_TIME_FORMATTER.format(windowStart)
+                + "' and " + effectiveModifyTimeField + " < '" + DATE_TIME_FORMATTER.format(windowEnd) + "')";
         String filterString = StrUtil.isBlank(baseFilter) ? modifyTimeFilter : baseFilter + " and " + modifyTimeFilter;
 
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", formId);
         query.put("FieldKeys", fieldKeys);
         query.put("FilterString", filterString);
-        query.put("OrderString", MODIFY_TIME_FIELD + " ASC,FID ASC");
+        query.put("OrderString", effectiveModifyTimeField + " ASC");
         query.put("StartRow", startRow);
         query.put("Limit", limit);
         return query;
@@ -42,8 +44,10 @@ public class ErpKingdeeIncrementalQuerySpec {
         if (StrUtil.isBlank(formId)) {
             throw new IllegalArgumentException("Kingdee incremental query FormId is blank");
         }
-        if (StrUtil.isBlank(fieldKeys) || !fieldKeys.contains(MODIFY_TIME_FIELD)) {
-            throw new IllegalArgumentException("Kingdee incremental query FieldKeys must contain " + MODIFY_TIME_FIELD);
+        String effectiveModifyTimeField = getEffectiveModifyTimeField();
+        if (StrUtil.isBlank(fieldKeys) || !fieldKeys.contains(effectiveModifyTimeField)) {
+            throw new IllegalArgumentException("Kingdee incremental query FieldKeys must contain "
+                    + effectiveModifyTimeField);
         }
         if (windowStart == null) {
             throw new IllegalArgumentException("Kingdee incremental query windowStart is null");
@@ -57,6 +61,10 @@ public class ErpKingdeeIncrementalQuerySpec {
         if (limit <= 0) {
             throw new IllegalArgumentException("Kingdee incremental query limit must be positive");
         }
+    }
+
+    private String getEffectiveModifyTimeField() {
+        return StrUtil.blankToDefault(modifyTimeField, MODIFY_TIME_FIELD);
     }
 
 }

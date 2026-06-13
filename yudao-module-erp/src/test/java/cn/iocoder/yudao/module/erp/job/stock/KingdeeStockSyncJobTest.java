@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
 import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockSyncResult;
 import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockSyncService;
+import cn.iocoder.yudao.module.erp.service.stock.kingdee.ErpKingdeeInventoryListService;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncContext;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
@@ -28,12 +29,14 @@ class KingdeeStockSyncJobTest {
     @Test
     void execute_shouldSyncStocksByRuntimeWindow() {
         ErpKingdeeStockSyncService stockSyncService = mock(ErpKingdeeStockSyncService.class);
+        ErpKingdeeInventoryListService inventoryListService = mock(ErpKingdeeInventoryListService.class);
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeStockSyncResult stockResult = new ErpKingdeeStockSyncResult();
         stockResult.setSyncedCount(3);
         when(stockSyncService.syncStocksModifiedBetween(windowStart, windowEnd)).thenReturn(stockResult);
+        when(inventoryListService.syncModifiedBetween(windowStart, windowEnd)).thenReturn(3);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
                     ErpKingdeeSyncTask task = invocation.getArgument(1);
@@ -44,7 +47,7 @@ class KingdeeStockSyncJobTest {
                             .windowEnd(windowEnd)
                             .build());
                 });
-        KingdeeStockSyncJob job = new KingdeeStockSyncJob(stockSyncService, runtimeService);
+        KingdeeStockSyncJob job = new KingdeeStockSyncJob(stockSyncService, inventoryListService, runtimeService);
 
         String output = job.execute("");
 
@@ -55,42 +58,47 @@ class KingdeeStockSyncJobTest {
         assertEquals(ErpKingdeeSyncTriggerTypeEnum.AUTO, commandCaptor.getValue().getTriggerType());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
         verify(stockSyncService).syncStocksModifiedBetween(windowStart, windowEnd);
+        verify(inventoryListService).syncModifiedBetween(windowStart, windowEnd);
     }
 
     @Test
-    void execute_shouldRunFullStockSyncWhenRuntimeWindowStartIsNull() {
+    void execute_shouldUseInitializedIncrementalWindowWhenRuntimeWatermarkIsMissing() {
         ErpKingdeeStockSyncService stockSyncService = mock(ErpKingdeeStockSyncService.class);
+        ErpKingdeeInventoryListService inventoryListService = mock(ErpKingdeeInventoryListService.class);
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeStockSyncResult stockResult = new ErpKingdeeStockSyncResult();
         stockResult.setSyncedCount(5);
-        when(stockSyncService.syncStocks()).thenReturn(stockResult);
+        when(stockSyncService.syncStocksModifiedBetween(windowEnd, windowEnd)).thenReturn(stockResult);
+        when(inventoryListService.syncModifiedBetween(windowEnd, windowEnd)).thenReturn(5);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
                     ErpKingdeeSyncTask task = invocation.getArgument(1);
                     return task.run(ErpKingdeeSyncContext.builder()
                             .syncType(ErpKingdeeSyncTypeEnum.STOCK)
                             .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
-                            .windowStart(null)
+                            .windowStart(windowEnd)
                             .windowEnd(windowEnd)
                             .build());
                 });
-        KingdeeStockSyncJob job = new KingdeeStockSyncJob(stockSyncService, runtimeService);
+        KingdeeStockSyncJob job = new KingdeeStockSyncJob(stockSyncService, inventoryListService, runtimeService);
 
         String output = job.execute("");
 
         assertTrue(output.contains("synced=5"));
-        verify(stockSyncService).syncStocks();
-        verify(stockSyncService, never()).syncStocksModifiedBetween(any(), any());
+        verify(stockSyncService).syncStocksModifiedBetween(windowEnd, windowEnd);
+        verify(inventoryListService).syncModifiedBetween(windowEnd, windowEnd);
+        verify(stockSyncService, never()).syncStocks();
     }
 
     @Test
     void execute_shouldExposeRuntimeFailure() {
         ErpKingdeeStockSyncService stockSyncService = mock(ErpKingdeeStockSyncService.class);
+        ErpKingdeeInventoryListService inventoryListService = mock(ErpKingdeeInventoryListService.class);
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenThrow(new IllegalStateException("stock runtime failed"));
-        KingdeeStockSyncJob job = new KingdeeStockSyncJob(stockSyncService, runtimeService);
+        KingdeeStockSyncJob job = new KingdeeStockSyncJob(stockSyncService, inventoryListService, runtimeService);
 
         Assertions.assertThrows(IllegalStateException.class, () -> job.execute(""));
     }
