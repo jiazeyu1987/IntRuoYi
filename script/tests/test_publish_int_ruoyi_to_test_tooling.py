@@ -747,6 +747,44 @@ def test_deploy_release_uses_required_sql_from_release_manifest_not_current_work
     ) < deploy_block.index("Assert-RequiredDatabaseSqlScriptsInRelease")
 
 
+def test_deploy_release_executes_only_preflight_apply_migrations() -> None:
+    text = read_publish_script()
+    invoke_start = text.index("function Invoke-RequiredDatabaseSqlScripts")
+    invoke_end = text.index("if ($Mode -eq 'mark-tested')", invoke_start)
+    invoke_block = text[invoke_start:invoke_end]
+
+    assert "function Read-ReleasePreflightPlan" in text
+    assert "preflight-plan.json missing in release package; run preflight-release before deploy-release" in text
+    assert "preflight-plan.json status must be passed before deploy-release" in text
+    assert "preflight-plan.json contains blocked migration" in text
+    assert "function Get-ReleasePreflightApplyItems" in text
+    assert "function Invoke-ReleaseMigrationStateUpdate" in text
+    assert "INSERT INTO infra_release_migration" in text
+    assert "SKIPPED_ALREADY_APPLIED" in invoke_block
+    assert "$applyItems = Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan" in invoke_block
+    assert "Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment" not in invoke_block
+    assert "Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'RUNNING'" in invoke_block
+    assert "Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'APPLIED'" in invoke_block
+    assert "Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'FAILED' -ErrorMessage $_.Exception.Message" in invoke_block
+
+
+def test_deploy_release_acquires_release_operation_lock_before_migrations() -> None:
+    text = read_publish_script()
+
+    assert "function Invoke-ReleaseOperationLockAcquire" in text
+    assert "function Invoke-ReleaseOperationLockRelease" in text
+    assert "infra_release_operation_lock" in text
+    assert "LOCK_ACQUIRED" in text
+    assert "LOCK_RELEASED" in text
+
+    acquire_idx = text.rindex("Invoke-ReleaseOperationLockAcquire")
+    migration_idx = text.rindex("Invoke-RequiredDatabaseSqlScripts")
+    release_idx = text.rindex("Invoke-ReleaseOperationLockRelease -Status 'APPLIED'")
+    readiness_idx = text.rindex("Info 'Waiting for remote HTTP readiness'")
+
+    assert acquire_idx < migration_idx < readiness_idx < release_idx
+
+
 def test_publish_script_syncs_runtime_control_ops_scripts_without_secrets() -> None:
     text = read_publish_script()
 
