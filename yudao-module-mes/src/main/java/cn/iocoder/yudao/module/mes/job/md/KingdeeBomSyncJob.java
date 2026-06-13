@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeProductBomSyncResult;
 import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeProductBomSyncService;
+import cn.iocoder.yudao.module.mes.service.md.item.kingdee.MesKingdeeBomListService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -20,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class KingdeeBomSyncJob implements JobHandler {
 
     private final MesKingdeeProductBomSyncService syncService;
+    private final MesKingdeeBomListService bomListService;
     private final ErpKingdeeSyncRuntimeService syncRuntimeService;
 
     @Override
@@ -34,9 +36,10 @@ public class KingdeeBomSyncJob implements JobHandler {
                 .build(), context -> {
             MesKingdeeProductBomSyncResult result = syncService.syncBomLinesModifiedBetween(
                     context.getWindowStart(), context.getWindowEnd());
+            int syncedBomListCount = bomListService.syncModifiedBetween(context.getWindowStart(), context.getWindowEnd());
             resultReference.set(result);
             return ErpKingdeeSyncRunResult.success(context.getWindowEnd(), 0,
-                    result.getSyncedBomCount() + result.getRecalculatedWorkOrderCount(), 0, 0);
+                    result.getSyncedBomCount() + result.getRecalculatedWorkOrderCount() + syncedBomListCount, 0, 0);
         });
         MesKingdeeProductBomSyncResult result = resultReference.get();
         return String.format("ERP BOM sync: parents=%d, bomLines=%d, workOrders=%d",
