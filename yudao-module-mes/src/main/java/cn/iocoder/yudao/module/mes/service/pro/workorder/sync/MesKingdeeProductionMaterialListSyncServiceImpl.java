@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.hutool.core.util.StrUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,13 +59,14 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
 
     private MesKingdeeProductionMaterialListDO buildRow(ErpKingdeeProductionMaterialList row) {
         MesProWorkOrderDO workOrder = workOrderMapper.selectByCode(row.getProductionOrderNo());
-        MesMdItemDO productItem = itemMapper.selectByCode(row.getProductCode());
+        MesMdItemDO productItem = resolveProductItem(row, workOrder);
         MesMdItemDO childItem = itemMapper.selectByCode(row.getChildMaterialCode());
+        String productCode = requireProductCode(row, productItem);
         MesKingdeeProductionMaterialListDO target = MesKingdeeProductionMaterialListDO.builder()
                 .sourceFormId(row.getFormId())
                 .sourceBillNo(row.getBillNo())
                 .sourceEntryId(row.getEntryId())
-                .productCode(row.getProductCode())
+                .productCode(productCode)
                 .productionOrderNo(row.getProductionOrderNo())
                 .productionOrderLineNo(row.getProductionOrderLineNo())
                 .productionOrderStatus(row.getProductionOrderStatus())
@@ -96,6 +98,27 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
         return target;
     }
 
+    private MesMdItemDO resolveProductItem(ErpKingdeeProductionMaterialList row, MesProWorkOrderDO workOrder) {
+        if (StrUtil.isNotBlank(row.getProductCode())) {
+            return itemMapper.selectByCode(row.getProductCode());
+        }
+        if (workOrder == null || workOrder.getProductId() == null) {
+            return null;
+        }
+        return itemMapper.selectById(workOrder.getProductId());
+    }
+
+    private String requireProductCode(ErpKingdeeProductionMaterialList row, MesMdItemDO productItem) {
+        if (StrUtil.isNotBlank(row.getProductCode())) {
+            return row.getProductCode();
+        }
+        if (productItem != null && StrUtil.isNotBlank(productItem.getCode())) {
+            return productItem.getCode();
+        }
+        throw new IllegalStateException("ERP production material list missing product code and local work order product: "
+                + row.getProductionOrderNo());
+    }
+
     private Long resolveWorkOrderBomId(Long workOrderId, MesMdItemDO childItem) {
         if (workOrderId == null || childItem == null) {
             return null;
@@ -113,4 +136,3 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
     }
 
 }
-

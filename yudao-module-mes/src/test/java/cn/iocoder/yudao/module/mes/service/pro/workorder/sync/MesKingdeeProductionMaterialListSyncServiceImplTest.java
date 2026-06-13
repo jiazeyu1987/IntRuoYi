@@ -71,7 +71,7 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
                 .thenReturn(null);
         when(workOrderMapper.selectByCode("CODXMO20260")).thenReturn(new MesProWorkOrderDO()
                 .setId(501L).setCode("CODXMO20260").setProductId(20L));
-        when(itemMapper.selectByCode("AW.106.03.08.10")).thenReturn(new MesMdItemDO().setId(20L));
+        when(itemMapper.selectByCode("AW.106.03.08.10")).thenReturn(new MesMdItemDO().setId(20L).setCode("AW.106.03.08.10"));
         when(itemMapper.selectByCode("A001.02.014.300")).thenReturn(new MesMdItemDO().setId(30L));
         when(workOrderBomMapper.selectListByWorkOrderId(501L)).thenReturn(List.of(
                 new MesProWorkOrderBomDO().setId(601L).setItemId(30L)));
@@ -85,6 +85,7 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
         MesKingdeeProductionMaterialListDO saved = captor.getValue();
         assertEquals("PRD_PPBOM", saved.getSourceFormId());
         assertEquals("PPBOM0030888", saved.getSourceBillNo());
+        assertEquals("AW.106.03.08.10", saved.getProductCode());
         assertEquals("CODXMO20260", saved.getProductionOrderNo());
         assertEquals(501L, saved.getWorkOrderId());
         assertEquals(601L, saved.getWorkOrderBomId());
@@ -100,6 +101,12 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
         when(client.fetchProductionMaterialListsModifiedBetween(properties, start, end)).thenReturn(List.of(row));
         when(materialListMapper.selectBySourceLine("PPBOM0030888", "CODXMO20260", 1, "A001.02.014.300"))
                 .thenReturn(new MesKingdeeProductionMaterialListDO().setId(77L));
+        when(workOrderMapper.selectByCode("CODXMO20260")).thenReturn(new MesProWorkOrderDO()
+                .setId(501L).setCode("CODXMO20260").setProductId(20L));
+        when(itemMapper.selectByCode("AW.106.03.08.10")).thenReturn(new MesMdItemDO().setId(20L).setCode("AW.106.03.08.10"));
+        when(itemMapper.selectByCode("A001.02.014.300")).thenReturn(new MesMdItemDO().setId(30L));
+        when(workOrderBomMapper.selectListByWorkOrderId(501L)).thenReturn(List.of(
+                new MesProWorkOrderBomDO().setId(601L).setItemId(30L)));
 
         MesKingdeeProductionMaterialListSyncResult result = syncService.syncModifiedBetween(start, end);
 
@@ -135,4 +142,3 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
     }
 
 }
-
