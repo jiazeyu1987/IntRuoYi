@@ -723,6 +723,21 @@ def test_publish_script_creates_remote_required_sql_dir_before_uploading_files()
     assert "Copy-ToServer -LocalPath $requiredSqlLocalDir -RemotePath $remoteReleaseDir -Recursive" not in text
 
 
+def test_deploy_release_uses_required_sql_from_release_manifest_not_current_worktree() -> None:
+    text = read_publish_script()
+    deploy_start = text.index("if ($Mode -eq 'deploy-release') {")
+    deploy_end = text.index("Set-PublishRuntimeDefaultsForTarget -TargetServerHost", deploy_start)
+    deploy_block = text[deploy_start:deploy_end]
+
+    assert "function Get-ReleasePackageDatabaseSqlScripts" in text
+    assert "$requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts" in deploy_block
+    assert "$artifactPath.StartsWith('required-sql/')" in text
+    assert "Release package contains no required SQL artifacts" in text
+    assert deploy_block.index("Copy-ReleasePackageFromNas -PackageTag $ReleaseTag") < deploy_block.index(
+        "$requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts"
+    ) < deploy_block.index("Assert-RequiredDatabaseSqlScriptsInRelease")
+
+
 def test_publish_script_syncs_runtime_control_ops_scripts_without_secrets() -> None:
     text = read_publish_script()
 
