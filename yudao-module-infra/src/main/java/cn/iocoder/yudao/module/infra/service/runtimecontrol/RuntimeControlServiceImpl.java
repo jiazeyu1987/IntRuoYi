@@ -54,7 +54,6 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
     private static final int OPERATION_HISTORY_LIMIT = 50;
     private static final int DEFAULT_LOG_TAIL_BYTES = 64 * 1024;
     private static final int MAX_LOG_TAIL_BYTES = 256 * 1024;
-    private static final int RELEASE_PACKAGE_SCAN_LIMIT = 5;
     private static final int STATUS_ENVIRONMENT_CONCURRENCY_LIMIT = 2;
     private static final String RELEASE_PACKAGE_STATUS_AVAILABLE = "AVAILABLE";
 
@@ -441,10 +440,11 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 .filter(item -> Boolean.TRUE.equals(item.getDir()))
                 .sorted(Comparator.comparingLong(this::releasePackageModifiedAt).reversed()
                         .thenComparing(FileNasListRespVO.Item::getName, Comparator.reverseOrder()))
-                .limit(RELEASE_PACKAGE_SCAN_LIMIT)
                 .map(item -> buildReleasePackageResponse(item, nasConfig))
                 .filter(item -> RELEASE_PACKAGE_STATUS_AVAILABLE.equals(item.getStatus()))
-                .sorted(Comparator.comparing(RuntimeControlReleasePackageRespVO::getReleaseTag).reversed())
+                .sorted(Comparator.comparing(RuntimeControlReleasePackageRespVO::getBuiltAt,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(RuntimeControlReleasePackageRespVO::getReleaseTag, Comparator.reverseOrder()))
                 .toList();
     }
 
