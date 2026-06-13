@@ -39,22 +39,21 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     private static final String QUERY_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
     private static final String FIELD_KEYS = String.join(",",
-            "FEntryID",
+            "FMOEntryID",
             "FBillNo",
-            "FProductId.FNumber",
+            "FMaterialID.FNumber",
             "FMoBillNo",
             "FMoEntrySeq",
-            "FMoStatus",
-            "FMaterialID.FNumber",
-            "FMaterialID.FName",
-            "FMaterialID.FSpecification",
+            "FDocumentStatus",
+            "FMaterialID2.FNumber",
+            "FMaterialID2.FName",
+            "FMaterialID2.FSpecification",
             "FMaterialType",
             "FNumerator",
             "FDenominator",
             "FUnitID.FName",
             "FMustQty",
             "FIssueType",
-            "FPlanBeginDate",
             "FModifyDate");
     private static final int INDEX_ENTRY_ID = 0;
     private static final int INDEX_BILL_NO = 1;
@@ -71,9 +70,8 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     private static final int INDEX_CHILD_UNIT_NAME = 12;
     private static final int INDEX_REQUIRED_QUANTITY = 13;
     private static final int INDEX_ISSUE_METHOD = 14;
-    private static final int INDEX_DEMAND_TIME = 15;
-    private static final int INDEX_SOURCE_MODIFY_TIME = 16;
-    private static final int FIELD_COUNT = 17;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 15;
+    private static final int FIELD_COUNT = 16;
     private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -136,9 +134,9 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
         }
         return ErpKingdeeProductionMaterialList.builder()
                 .formId(ErpKingdeeProductionMaterialList.FORM_ID)
-                .entryId(requiredText(row, INDEX_ENTRY_ID, "FEntryID"))
+                .entryId(requiredText(row, INDEX_ENTRY_ID, "FMOEntryID"))
                 .billNo(requiredText(row, INDEX_BILL_NO, "FBillNo"))
-                .productCode(requiredText(row, INDEX_PRODUCT_CODE, "FProductId.FNumber"))
+                .productCode(requiredText(row, INDEX_PRODUCT_CODE, "FMaterialID.FNumber"))
                 .productionOrderNo(requiredText(row, INDEX_PRODUCTION_ORDER_NO, "FMoBillNo"))
                 .productionOrderLineNo(parseInteger(requiredText(row, INDEX_PRODUCTION_ORDER_LINE_NO, "FMoEntrySeq"), "FMoEntrySeq"))
                 .productionOrderStatus(optionalText(row, INDEX_PRODUCTION_ORDER_STATUS))
@@ -151,7 +149,7 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
                 .childUnitName(optionalText(row, INDEX_CHILD_UNIT_NAME))
                 .requiredQuantity(parseRequiredDecimal(row, INDEX_REQUIRED_QUANTITY, "FMustQty"))
                 .issueMethod(optionalText(row, INDEX_ISSUE_METHOD))
-                .demandTime(parseDateTime(optionalText(row, INDEX_DEMAND_TIME), "FPlanBeginDate"))
+                .demandTime(null)
                 .sourceModifyTime(parseDateTime(optionalText(row, INDEX_SOURCE_MODIFY_TIME), "FModifyDate"))
                 .rawPayload(JsonUtils.toJsonString(row))
                 .build();
@@ -170,6 +168,7 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
 
     private String buildFilterString(LocalDateTime windowStart, LocalDateTime windowEnd) {
         return "(FBillNo <> '') and (FMoBillNo <> '') and (FMaterialID.FNumber <> '')"
+                + " and (FMaterialID2.FNumber <> '')"
                 + " and (FModifyDate >= '" + formatDateTime(windowStart) + "')"
                 + " and (FModifyDate < '" + formatDateTime(windowEnd) + "')";
     }
@@ -273,4 +272,3 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     }
 
 }
-

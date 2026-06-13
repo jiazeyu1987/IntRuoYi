@@ -36,13 +36,19 @@ class ErpKingdeeProductionMaterialListClientImplTest {
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
                 .andExpect(content().string(containsString("PRD_PPBOM")))
+                .andExpect(content().string(containsString("FMOEntryID")))
                 .andExpect(content().string(containsString("FBillNo")))
                 .andExpect(content().string(containsString("FMoBillNo")))
+                .andExpect(content().string(containsString("FDocumentStatus")))
                 .andExpect(content().string(containsString("FMaterialID.FNumber")))
+                .andExpect(content().string(containsString("FMaterialID2.FNumber")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FProductId"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FMoStatus"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FPlanBeginDate"))))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-06-12+08%3A00%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-06-12+09%3A00%3A00%27")))
                 .andRespond(withSuccess("""
-                        [[1001,"PPBOM0030888","AW.106.03.08.10","CODXMO20260",1,"计划","A001.02.014.300","造影导管软端","4F","标准件",3,1000,"支",1,"直接领料","2026-06-12T00:00:00","2026-06-12T08:30:00"]]
+                        [[1001,"PPBOM0030888","AW.106.03.08.10","CODXMO20260",1,"C","A001.02.014.300","造影导管软端","4F","标准件",3,1000,"支",1,"直接领料","2026-06-12T08:30:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionMaterialList> rows = client.fetchProductionMaterialListsModifiedBetween(properties,
@@ -54,9 +60,12 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         assertEquals("PRD_PPBOM", row.getFormId());
         assertEquals("1001", row.getEntryId());
         assertEquals("PPBOM0030888", row.getBillNo());
+        assertEquals("AW.106.03.08.10", row.getProductCode());
         assertEquals("CODXMO20260", row.getProductionOrderNo());
+        assertEquals("C", row.getProductionOrderStatus());
         assertEquals("A001.02.014.300", row.getChildMaterialCode());
         assertEquals(new BigDecimal("1"), row.getRequiredQuantity());
+        assertEquals(null, row.getDemandTime());
         assertEquals(LocalDateTime.of(2026, 6, 12, 8, 30), row.getSourceModifyTime());
         server.verify();
     }
@@ -73,4 +82,3 @@ class ErpKingdeeProductionMaterialListClientImplTest {
     }
 
 }
-
