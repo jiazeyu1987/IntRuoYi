@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
 import cn.iocoder.yudao.module.mes.enums.md.MesMdItemTypeEnum;
 import lombok.RequiredArgsConstructor;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -46,6 +47,7 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
     private final MesMdItemMapper itemMapper;
     private final MesMdItemTypeMapper itemTypeMapper;
     private final MesMdUnitMeasureMapper unitMeasureMapper;
+    private final SqlSessionTemplate sqlSessionTemplate;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -61,6 +63,7 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
         if (normalizedCodes.isEmpty()) {
             return new MesKingdeeItemSyncResult();
         }
+        sqlSessionTemplate.clearCache();
         return syncProducts(productMapper.selectListByBarCodes(normalizedCodes), false);
     }
 

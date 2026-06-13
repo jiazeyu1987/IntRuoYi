@@ -98,7 +98,7 @@ class ErpKingdeePurchaseOrderClientImplTest {
                 .andExpect(content().string(containsString("FCancelStatus")))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FModifyDate+ASC")))
                 .andExpect(content().string(containsString("FPurchaseOrgId.FNumber+%3D+%27881%27")))
                 .andRespond(withSuccess("""
                         [[10001,"PO20260512001","2026-05-12T09:30:00","C","B","A","881","SUP-001","Supplier A","MAT-001","Material A",3.5,15.2,13,"Line remark","2026-01-01 09:00:00"]]

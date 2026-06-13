@@ -312,6 +312,10 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         }
         List<MesProBatchRecordExecutionAttachmentDO> attachments =
                 attachmentMapper.selectListByExecutionId(execution.getId());
+        if (!MesProBatchRecordAttachmentRuleSupport.collectMissingRequiredAttachments(
+                execution.getExecutionSnapshotJson(), attachments).isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_METADATA_INCOMPLETE);
+        }
         validateActiveAttachmentArchiveMetadata(attachments);
         return new SourceData(execution, executionSnapshot, cellValues, signatures,
                 sourceHashFromJson(execution.getExecutionSnapshotJson()),

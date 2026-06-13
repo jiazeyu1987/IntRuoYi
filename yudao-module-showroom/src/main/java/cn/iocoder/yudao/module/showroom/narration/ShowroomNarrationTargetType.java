@@ -4,6 +4,7 @@ public enum ShowroomNarrationTargetType {
 
     COMPANY,
     PRODUCT,
+    AWARD,
     HALL
 
 }

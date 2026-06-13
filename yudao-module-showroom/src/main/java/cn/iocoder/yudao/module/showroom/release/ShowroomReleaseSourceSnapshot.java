@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.showroom.release;
 
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardSnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -23,7 +25,9 @@ record ShowroomReleaseSourceSnapshot(
         ResolvedNarrationPair companyNarrations,
         List<ResolvedHall> halls,
         Map<Long, ResolvedProduct> productsById,
+        Map<Long, ResolvedAward> awardsById,
         List<Long> productRevisionIds,
+        List<Long> awardRevisionIds,
         List<Long> previewAssetVersionIds,
         List<Long> narrationVersionIds) {
 
@@ -33,6 +37,10 @@ record ShowroomReleaseSourceSnapshot(
     record ResolvedProduct(ShowroomProductSnapshot snapshot, ShowroomProductRevision revision,
                            ResolvedBinarySource previewImage, ResolvedNarrationPair narrations,
                            List<ResolvedProductAttachment> attachments) {
+    }
+
+    record ResolvedAward(ShowroomAwardSnapshot snapshot, ShowroomAwardRevision revision,
+                         ResolvedBinarySource previewImage, ResolvedNarrationPair narrations) {
     }
 
     record ResolvedProductAttachment(ShowroomProductAttachment attachment, ResolvedBinarySource source) {

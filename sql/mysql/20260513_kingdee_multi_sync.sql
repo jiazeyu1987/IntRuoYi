@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS `erp_kingdee_sale_order_sync_record` (
     `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'Deleted flag',
     `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'Tenant id',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_erp_kingdee_sale_source` (`source_form_id`, `source_fid`)
+    UNIQUE KEY `uk_erp_kingdee_sale_tenant_source` (`tenant_id`, `source_form_id`, `source_fid`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ERP Kingdee sale order sync record';
 
 CREATE TABLE IF NOT EXISTS `erp_kingdee_customer_sync_record` (
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS `erp_kingdee_customer_sync_record` (
     `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'Deleted flag',
     `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'Tenant id',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_erp_kingdee_customer_source` (`source_customer_number`)
+    UNIQUE KEY `uk_erp_kingdee_customer_tenant_source` (`tenant_id`, `source_customer_number`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ERP Kingdee customer sync mapping';
 
 CREATE TABLE IF NOT EXISTS `erp_kingdee_warehouse_sync_record` (

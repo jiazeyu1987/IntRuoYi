@@ -23,6 +23,10 @@ public interface MesProEdhrBatchExecutionService {
 
     EdhrBatchExecutionTaskOpenRespVO openTask(EdhrBatchExecutionTaskOpenReqVO reqVO);
 
+    EdhrBatchExecutionRespVO skipSpecialNode(Long taskId);
+
+    EdhrBatchExecutionRespVO completeSpecialNode(Long taskId, String sterilizationBatchNo);
+
     EdhrBatchExecutionRespVO syncStatus(Long id);
 
     EdhrBatchExecutionReviewTimelineRespVO getReviewTimeline(Long id);

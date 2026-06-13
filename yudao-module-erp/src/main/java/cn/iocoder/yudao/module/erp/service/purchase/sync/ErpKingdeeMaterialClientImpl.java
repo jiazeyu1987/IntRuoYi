@@ -49,6 +49,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
     private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final int PAGE_LIMIT = 1000;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter ISO_DATE_TIME_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
 
     @Qualifier("erpKingdeeRestTemplate")
     private final RestTemplate restTemplate;
@@ -144,9 +145,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                 new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
                 String.class);
         JsonNode responseJson = parseJson(response.getBody(), "BD_MATERIAL ExecuteBillQuery response");
-        if (responseJson.isObject()) {
-            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
-        }
+        throwIfKingdeeErrorResponse(responseJson);
         return responseJson;
     }
 
@@ -171,10 +170,18 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                 new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
                 String.class);
         JsonNode responseJson = parseJson(response.getBody(), "BD_MATERIAL incremental ExecuteBillQuery response");
+        throwIfKingdeeErrorResponse(responseJson);
+        return responseJson;
+    }
+
+    private void throwIfKingdeeErrorResponse(JsonNode responseJson) {
         if (responseJson.isObject()) {
             throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
         }
-        return responseJson;
+        JsonNode responseStatus = responseJson.path(0).path(0).path("Result").path("ResponseStatus");
+        if (!responseStatus.isMissingNode() && !responseStatus.path("IsSuccess").asBoolean(true)) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseStatus.toString());
+        }
     }
 
     private ErpKingdeeMaterial buildMaterial(JsonNode row) {
@@ -263,7 +270,11 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         try {
             return LocalDateTime.parse(value, DATE_TIME_FORMATTER);
         } catch (DateTimeParseException ex) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is invalid");
+            try {
+                return LocalDateTime.parse(value, ISO_DATE_TIME_FORMATTER);
+            } catch (DateTimeParseException isoEx) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is invalid");
+            }
         }
     }
 

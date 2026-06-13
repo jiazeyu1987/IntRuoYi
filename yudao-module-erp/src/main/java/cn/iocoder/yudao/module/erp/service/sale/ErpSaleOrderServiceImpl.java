@@ -146,11 +146,11 @@ public class ErpSaleOrderServiceImpl implements ErpSaleOrderService {
             throw exception(approve ? SALE_ORDER_APPROVE_FAIL : SALE_ORDER_PROCESS_FAIL);
         }
         // 1.3 存在销售出库单，无法反审核
-        if (!approve && saleOrder.getOutCount().compareTo(BigDecimal.ZERO) > 0) {
+        if (!approve && nullToZero(saleOrder.getOutCount()).compareTo(BigDecimal.ZERO) > 0) {
             throw exception(SALE_ORDER_PROCESS_FAIL_EXISTS_OUT);
         }
         // 1.4 存在销售退货单，无法反审核
-        if (!approve && saleOrder.getReturnCount().compareTo(BigDecimal.ZERO) > 0) {
+        if (!approve && nullToZero(saleOrder.getReturnCount()).compareTo(BigDecimal.ZERO) > 0) {
             throw exception(SALE_ORDER_PROCESS_FAIL_EXISTS_RETURN);
         }
 
@@ -160,6 +160,10 @@ public class ErpSaleOrderServiceImpl implements ErpSaleOrderService {
         if (updateCount == 0) {
             throw exception(approve ? SALE_ORDER_APPROVE_FAIL : SALE_ORDER_PROCESS_FAIL);
         }
+    }
+
+    private static BigDecimal nullToZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private List<ErpSaleOrderItemDO> validateSaleOrderItems(List<ErpSaleOrderSaveReqVO.Item> list) {

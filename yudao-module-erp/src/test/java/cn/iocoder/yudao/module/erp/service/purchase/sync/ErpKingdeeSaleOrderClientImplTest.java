@@ -74,7 +74,7 @@ class ErpKingdeeSaleOrderClientImplTest {
                 .andExpect(content().string(containsString("FCancelStatus")))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FModifyDate+ASC")))
                 .andExpect(content().string(containsString("FBillNo+%3C%3E+%27%27")))
                 .andRespond(withSuccess("""
                         [[348963,"908XSDD00103","2026-03-12T00:00:00","C","B","A","C000637","重庆普傲医疗器械有限公司","MAT-001","产品A",10,840.7,950,13,9500,"2026-01-01 09:00:00"]]

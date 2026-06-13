@@ -3,8 +3,13 @@ package cn.iocoder.yudao.module.showroom.content.service;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardSnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallCanvasLayoutPolicy;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -35,12 +40,16 @@ public class ShowroomContentService implements ShowroomContentOperations {
     private long companyRevisionIdSequence = 100L;
     private long productIdSequence = 1L;
     private long productRevisionIdSequence = 1000L;
+    private long awardIdSequence = 1L;
+    private long awardRevisionIdSequence = 2000L;
     private long hallIdSequence = 1L;
 
     private final Map<Long, CompanyAggregate> companies = new LinkedHashMap<>();
     private final Map<Long, Long> companyRevisionOwners = new LinkedHashMap<>();
     private final Map<Long, ProductAggregate> products = new LinkedHashMap<>();
     private final Map<Long, Long> productRevisionOwners = new LinkedHashMap<>();
+    private final Map<Long, AwardAggregate> awards = new LinkedHashMap<>();
+    private final Map<Long, Long> awardRevisionOwners = new LinkedHashMap<>();
     private final Map<Long, ShowroomHall> halls = new LinkedHashMap<>();
     private final Map<String, List<ShowroomVersionAudit>> versionAudits = new LinkedHashMap<>();
 
@@ -227,6 +236,33 @@ public class ShowroomContentService implements ShowroomContentOperations {
     }
 
     @Override
+    public List<ShowroomHallItemOption> listHallItemOptions() {
+        List<ShowroomHallItemOption> options = new ArrayList<>();
+        for (ShowroomHallProductOption product : listHallProductOptions()) {
+            options.add(new ShowroomHallItemOption(ShowroomHallItemMapping.TYPE_PRODUCT, product.productId(),
+                    product.productCode(), product.nameCn(), "", product.revisionNo(), product.incomplete(),
+                    product.previewImageUrl(), product.hallIds()));
+        }
+        Map<Long, List<Long>> hallIdsByAwardId = new LinkedHashMap<>();
+        for (ShowroomHall hall : halls.values()) {
+            for (ShowroomHallItemMapping mapping : hall.itemMappings()) {
+                if (ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType())) {
+                    hallIdsByAwardId.computeIfAbsent(mapping.itemId(), ignored -> new ArrayList<>())
+                            .add(hall.hallId());
+                }
+            }
+        }
+        for (ShowroomAwardSnapshot award : listAwards()) {
+            ShowroomAwardRevision revision = getCurrentOrLatestAwardRevision(award.awardId());
+            options.add(new ShowroomHallItemOption(ShowroomHallItemMapping.TYPE_AWARD, award.awardId(),
+                    award.awardCode(), nullToEmpty(revision.nameCn()), nullToEmpty(revision.nameEn()),
+                    revision.revisionNo(), award.incomplete(), nullToEmpty(revision.fields().get("cover_image")),
+                    hallIdsByAwardId.getOrDefault(award.awardId(), List.of())));
+        }
+        return List.copyOf(options);
+    }
+
+    @Override
     public void deleteProduct(Long productId) {
         ProductAggregate product = requireProduct(productId);
         products.remove(product.productId);
@@ -263,6 +299,110 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return published;
     }
 
+    @Override
+    public ShowroomAwardRevision saveAwardDraft(ShowroomAwardDraft draft) {
+        requireNonNull(draft, "SHOWROOM_REQUIRED_FIELD_MISSING: award draft is required");
+        AwardAggregate award = draft.awardId() == null ? createAward(draft.awardCode()) : requireAward(draft.awardId());
+        award.awardCode = requireText(draft.awardCode(), "SHOWROOM_REQUIRED_FIELD_MISSING: award code is required");
+        boolean incomplete = isAwardIncomplete(draft.nameCn(), draft.nameEn(), draft.coverImage());
+        Map<String, String> fields = awardFields(draft.descriptionZh(), draft.descriptionEn(), draft.issuer(),
+                draft.awardDateText(), draft.coverImage());
+        ShowroomAwardRevision revision = new ShowroomAwardRevision(award.awardId, awardRevisionIdSequence++,
+                ++award.revisionNo, STATUS_DRAFT, award.awardCode, draft.nameCn(), draft.nameEn(), incomplete,
+                fields);
+        award.revisions.put(revision.revisionId(), revision);
+        awardRevisionOwners.put(revision.revisionId(), award.awardId);
+        award.incomplete = incomplete;
+        return revision;
+    }
+
+    @Override
+    public ShowroomAwardSnapshot getAward(Long awardId) {
+        AwardAggregate award = requireAward(awardId);
+        return new ShowroomAwardSnapshot(award.awardId, award.awardCode, Optional.ofNullable(award.currentRevisionId),
+                award.incomplete, award.currentRevisionId != null);
+    }
+
+    @Override
+    public ShowroomAwardRevision getAwardRevision(Long revisionId) {
+        AwardAggregate award = requireAwardByRevision(revisionId);
+        ShowroomAwardRevision revision = award.revisions.get(revisionId);
+        if (revision == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award revision not found");
+        }
+        return revision;
+    }
+
+    @Override
+    public ShowroomAwardRevision getLatestAwardRevision(Long awardId) {
+        AwardAggregate award = requireAward(awardId);
+        return award.revisions.values().stream()
+                .max(Comparator.comparingInt(ShowroomAwardRevision::revisionNo)
+                        .thenComparingLong(ShowroomAwardRevision::revisionId))
+                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award revision not found"));
+    }
+
+    @Override
+    public ShowroomAwardRevision getCurrentOrLatestAwardRevision(Long awardId) {
+        AwardAggregate award = requireAward(awardId);
+        if (award.currentRevisionId != null) {
+            return award.revisions.get(award.currentRevisionId);
+        }
+        return getLatestAwardRevision(awardId);
+    }
+
+    @Override
+    public ShowroomAwardRevision requireCurrentAwardRevision(Long awardId) {
+        AwardAggregate award = requireAward(awardId);
+        if (award.currentRevisionId == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: live award revision not found");
+        }
+        return award.revisions.get(award.currentRevisionId);
+    }
+
+    @Override
+    public List<ShowroomAwardSnapshot> listAwards() {
+        return awards.values().stream()
+                .map(award -> new ShowroomAwardSnapshot(award.awardId, award.awardCode,
+                        Optional.ofNullable(award.currentRevisionId), award.incomplete,
+                        award.currentRevisionId != null))
+                .toList();
+    }
+
+    @Override
+    public void deleteAward(Long awardId) {
+        AwardAggregate award = requireAward(awardId);
+        awards.remove(award.awardId);
+        award.revisions.keySet().forEach(awardRevisionOwners::remove);
+        halls.replaceAll((hallId, hall) -> toHallWithItems(hall,
+                hall.itemMappings().stream()
+                        .filter(mapping -> !(ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType())
+                                && award.awardId.equals(mapping.itemId())))
+                        .toList()));
+    }
+
+    @Override
+    public ShowroomAwardRevision publishAwardRevision(Long revisionId, Long operatorId) {
+        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: publish operator is required");
+        AwardAggregate award = requireAwardByRevision(revisionId);
+        ShowroomAwardRevision revision = award.revisions.get(revisionId);
+        if (!hasText(revision.nameCn())) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: award publish requires name_cn");
+        }
+        if (!hasText(revision.fields().get("cover_image"))) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: award publish requires cover_image");
+        }
+        boolean incomplete = isAwardIncomplete(revision.nameCn(), revision.nameEn(), revision.fields().get("cover_image"));
+        ShowroomAwardRevision published = new ShowroomAwardRevision(revision.awardId(), revision.revisionId(),
+                revision.revisionNo(), STATUS_PUBLISHED, revision.awardCode(), revision.nameCn(), revision.nameEn(),
+                incomplete, revision.fields());
+        award.revisions.put(revisionId, published);
+        award.currentRevisionId = revisionId;
+        award.incomplete = incomplete;
+        appendAudits("AWARD", award.awardId, revisionId, revision.fields(), operatorId, ACTION_PUBLISH);
+        return published;
+    }
+
     public ShowroomHall createHall(String hallCode, String name, String nameEn, String description, String descriptionEn) {
         ShowroomHall hall = new ShowroomHall(hallIdSequence++,
                 requireText(hallCode, "SHOWROOM_REQUIRED_FIELD_MISSING: hall code is required"),
@@ -279,49 +419,71 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"),
                 requireText(nameEn, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"),
                 description, descriptionEn,
-                hall.productMappings());
+                hall.productMappings(), hall.itemMappings());
         halls.put(hallId, updated);
         return updated;
     }
 
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
+        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+        return replaceHallItemMappings(hallId, mappings.stream()
+                .map(mapping -> new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_PRODUCT,
+                        mapping.productId(), mapping.displayOrder(), mapping.layoutX(), mapping.layoutY(),
+                        mapping.layoutWidth(), mapping.layoutHeight()))
+                .toList());
+    }
+
+    @Override
+    public ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings) {
+        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+        return replaceHallItemCanvasLayout(hallId, mappings.stream()
+                .map(mapping -> new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_PRODUCT,
+                        mapping.productId(), mapping.displayOrder(), mapping.layoutX(), mapping.layoutY(),
+                        mapping.layoutWidth(), mapping.layoutHeight()))
+                .toList());
+    }
+
+    @Override
+    public ShowroomHall replaceHallItemMappings(Long hallId, List<ShowroomHallItemMapping> mappings) {
         ShowroomHall hall = requireHall(hallId);
-        List<ShowroomHallProductMapping> ordered = normalizeHallProductMappings(mappings);
-        List<ShowroomHallProductMapping> resolved = ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(ordered);
-        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(),
-                hall.description(), hall.descriptionEn(), resolved);
+        List<ShowroomHallItemMapping> ordered = normalizeHallItemMappings(mappings);
+        ShowroomHall updated = toHallWithItems(hall, ordered);
         halls.put(hallId, updated);
         return updated;
     }
 
     @Override
-    public ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings) {
+    public ShowroomHall replaceHallItemCanvasLayout(Long hallId, List<ShowroomHallItemMapping> mappings) {
         ShowroomHall hall = requireHall(hallId);
-        List<ShowroomHallProductMapping> ordered = normalizeHallProductMappings(mappings);
-        List<ShowroomHallProductMapping> resolved = ShowroomHallCanvasLayoutPolicy.requireCanvasLayout(ordered);
-        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(),
-                hall.description(), hall.descriptionEn(), resolved);
+        List<ShowroomHallItemMapping> ordered = normalizeHallItemMappings(mappings);
+        List<ShowroomHallItemMapping> resolved = requireItemCanvasLayout(ordered);
+        ShowroomHall updated = toHallWithItems(hall, resolved);
         halls.put(hallId, updated);
         return updated;
     }
 
-    private static List<ShowroomHallProductMapping> normalizeHallProductMappings(
-            List<ShowroomHallProductMapping> mappings) {
-        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
+    private List<ShowroomHallItemMapping> normalizeHallItemMappings(List<ShowroomHallItemMapping> mappings) {
+        requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall item mappings are required");
         if (mappings.isEmpty()) {
-            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one product mapping");
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: hall must keep at least one item mapping");
         }
-        Set<Long> productIds = new HashSet<>();
-        List<ShowroomHallProductMapping> ordered = new ArrayList<>();
-        for (ShowroomHallProductMapping mapping : mappings) {
-            requireNonNull(mapping.productId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall product_id is required");
+        Set<String> itemKeys = new HashSet<>();
+        List<ShowroomHallItemMapping> ordered = new ArrayList<>();
+        for (ShowroomHallItemMapping mapping : mappings) {
+            requireNonNull(mapping.itemId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall item_id is required");
             requireNonNull(mapping.displayOrder(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall display_order is required");
-            if (!productIds.add(mapping.productId())) {
-                throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: duplicate hall product mapping is invalid");
+            String itemKey = mapping.itemType() + ":" + mapping.itemId();
+            if (!itemKeys.add(itemKey)) {
+                throw new IllegalStateException("SHOWROOM_DUPLICATE_ITEM: duplicate hall item mapping is invalid");
+            }
+            if (ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType())) {
+                requireProduct(mapping.itemId());
+            } else {
+                requireAward(mapping.itemId());
             }
             ordered.add(mapping);
         }
-        ordered.sort(Comparator.comparing(ShowroomHallProductMapping::displayOrder));
+        ordered.sort(Comparator.comparing(ShowroomHallItemMapping::displayOrder));
         return ordered;
     }
 
@@ -367,6 +529,13 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return product;
     }
 
+    private AwardAggregate createAward(String awardCode) {
+        AwardAggregate award = new AwardAggregate(awardIdSequence++,
+                requireText(awardCode, "SHOWROOM_REQUIRED_FIELD_MISSING: award code is required"));
+        awards.put(award.awardId, award);
+        return award;
+    }
+
     private CompanyAggregate requireCompany(Long companyId) {
         requireNonNull(companyId, "SHOWROOM_TARGET_NOT_FOUND: company id is required");
         CompanyAggregate company = companies.get(companyId);
@@ -401,6 +570,24 @@ public class ShowroomContentService implements ShowroomContentOperations {
             throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: product revision not found");
         }
         return requireProduct(productId);
+    }
+
+    private AwardAggregate requireAward(Long awardId) {
+        requireNonNull(awardId, "SHOWROOM_TARGET_NOT_FOUND: award id is required");
+        AwardAggregate award = awards.get(awardId);
+        if (award == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award not found");
+        }
+        return award;
+    }
+
+    private AwardAggregate requireAwardByRevision(Long revisionId) {
+        requireNonNull(revisionId, "SHOWROOM_TARGET_NOT_FOUND: award revision id is required");
+        Long awardId = awardRevisionOwners.get(revisionId);
+        if (awardId == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: award revision not found");
+        }
+        return requireAward(awardId);
     }
 
     private ShowroomHall requireHall(Long hallId) {
@@ -482,6 +669,66 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return false;
     }
 
+    private static boolean isAwardIncomplete(String nameCn, String nameEn, String coverImage) {
+        return !hasText(nameCn) || !hasText(nameEn) || !hasText(coverImage);
+    }
+
+    private static Map<String, String> awardFields(String descriptionZh, String descriptionEn, String issuer,
+                                                   String awardDateText, String coverImage) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        putIfHasText(fields, "description_zh", descriptionZh);
+        putIfHasText(fields, "description_en", descriptionEn);
+        putIfHasText(fields, "issuer", issuer);
+        putIfHasText(fields, "award_date_text", awardDateText);
+        putIfHasText(fields, "cover_image", coverImage);
+        return Collections.unmodifiableMap(fields);
+    }
+
+    private static void putIfHasText(Map<String, String> fields, String key, String value) {
+        if (hasText(value)) {
+            fields.put(key, value);
+        }
+    }
+
+    private static ShowroomHall toHallWithItems(ShowroomHall hall, List<ShowroomHallItemMapping> itemMappings) {
+        List<ShowroomHallProductMapping> products = itemMappings.stream()
+                .filter(mapping -> ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType()))
+                .map(ShowroomHallItemMapping::asProductMapping)
+                .toList();
+        return new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(), hall.description(),
+                hall.descriptionEn(), products, itemMappings);
+    }
+
+    private static List<ShowroomHallItemMapping> requireItemCanvasLayout(List<ShowroomHallItemMapping> orderedMappings) {
+        List<ShowroomHallProductMapping> validated = ShowroomHallCanvasLayoutPolicy.requireCanvasLayout(
+                toLayoutOnlyProductMappings(orderedMappings));
+        return applyProductLayoutToItems(orderedMappings, validated);
+    }
+
+    private static List<ShowroomHallProductMapping> toLayoutOnlyProductMappings(
+            List<ShowroomHallItemMapping> orderedMappings) {
+        List<ShowroomHallProductMapping> converted = new ArrayList<>();
+        for (int index = 0; index < orderedMappings.size(); index++) {
+            ShowroomHallItemMapping mapping = orderedMappings.get(index);
+            converted.add(new ShowroomHallProductMapping((long) index + 1, mapping.displayOrder(),
+                    mapping.layoutX(), mapping.layoutY(), mapping.layoutWidth(), mapping.layoutHeight()));
+        }
+        return converted;
+    }
+
+    private static List<ShowroomHallItemMapping> applyProductLayoutToItems(
+            List<ShowroomHallItemMapping> orderedMappings,
+            List<ShowroomHallProductMapping> layoutMappings) {
+        List<ShowroomHallItemMapping> result = new ArrayList<>();
+        for (int index = 0; index < orderedMappings.size(); index++) {
+            ShowroomHallItemMapping item = orderedMappings.get(index);
+            ShowroomHallProductMapping layout = layoutMappings.get(index);
+            result.add(new ShowroomHallItemMapping(item.itemType(), item.itemId(), item.displayOrder(),
+                    layout.layoutX(), layout.layoutY(), layout.layoutWidth(), layout.layoutHeight()));
+        }
+        return List.copyOf(result);
+    }
+
     private static Map<String, String> productAuditFields(ShowroomProductRevision revision) {
         Map<String, String> values = new LinkedHashMap<>();
         values.put("name_cn", revision.nameCn());
@@ -524,6 +771,10 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return value != null && !value.isBlank();
     }
 
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
     private static final class CompanyAggregate {
         private final Long companyId;
         private String companyType;
@@ -554,6 +805,20 @@ public class ShowroomContentService implements ShowroomContentOperations {
             this.productId = productId;
             this.productMasterId = productMasterId;
             this.productCode = productCode;
+        }
+    }
+
+    private static final class AwardAggregate {
+        private final Long awardId;
+        private String awardCode;
+        private Long currentRevisionId;
+        private boolean incomplete = true;
+        private int revisionNo;
+        private final Map<Long, ShowroomAwardRevision> revisions = new LinkedHashMap<>();
+
+        private AwardAggregate(Long awardId, String awardCode) {
+            this.awardId = awardId;
+            this.awardCode = awardCode;
         }
     }
 

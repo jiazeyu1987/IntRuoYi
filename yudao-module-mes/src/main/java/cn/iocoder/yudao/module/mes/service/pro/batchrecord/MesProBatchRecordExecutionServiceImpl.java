@@ -2029,6 +2029,10 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 field.put("required", Boolean.TRUE.equals(cellRule.getBoolean("required")));
                 field.put("constraints", cellRule.getJSONObject("constraints") == null
                         ? new JSONObject(true) : cellRule.getJSONObject("constraints"));
+                JSONObject attachmentRule = cellRule.getJSONObject("attachmentRule");
+                if (attachmentRule != null && !attachmentRule.isEmpty()) {
+                    field.put("attachmentRule", attachmentRule);
+                }
                 putIfPresent(field, "unit", cellRule.getString("unit"));
                 field.put(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY, cellRule);
                 putIfPresent(field, "defaultValue", fillForm.get("defaultValue"));

@@ -96,6 +96,32 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
     }
 
     @Test
+    void executeSync_initializesIncrementalWindowWhenWatermarkMissing() {
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 2, 0);
+        when(watermarkMapper.selectBySyncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER.getType())).thenReturn(null);
+
+        ErpKingdeeSyncRunResult result = runtimeService.executeSync(
+                buildCommand(windowEnd),
+                context -> {
+                    assertEquals(windowEnd.minusSeconds(1), context.getWindowStart());
+                    assertEquals(windowEnd, context.getWindowEnd());
+                    return ErpKingdeeSyncRunResult.success(windowEnd, 0, 0, 0, 0);
+                });
+
+        assertEquals(0, result.getCreatedCount());
+        ArgumentCaptor<ErpKingdeeSyncRunDO> runInsertCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncRunDO.class);
+        verify(runMapper).insert(runInsertCaptor.capture());
+        assertEquals(windowEnd.minusSeconds(1), runInsertCaptor.getValue().getWindowStartTime());
+        assertEquals(windowEnd, runInsertCaptor.getValue().getWindowEndTime());
+
+        ArgumentCaptor<ErpKingdeeSyncWatermarkDO> watermarkInsertCaptor =
+                ArgumentCaptor.forClass(ErpKingdeeSyncWatermarkDO.class);
+        verify(watermarkMapper).insert(watermarkInsertCaptor.capture());
+        assertEquals(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER.getType(), watermarkInsertCaptor.getValue().getSyncType());
+        assertEquals(windowEnd, watermarkInsertCaptor.getValue().getLastSuccessTime());
+    }
+
+    @Test
     void executeSync_recordsFailureAndKeepsWatermark() {
         RuntimeException failure = new RuntimeException("Kingdee API timeout");
         when(watermarkMapper.selectBySyncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER.getType())).thenReturn(null);

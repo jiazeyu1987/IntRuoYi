@@ -67,7 +67,22 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM parent material number is blank");
         }
         String cookieHeader = login(properties);
-        JsonNode responseJson = executeBillQuery(properties, cookieHeader, parentMaterialNumber);
+        JsonNode responseJson = executeBillQueryByParentMaterialNumber(properties, cookieHeader, parentMaterialNumber);
+        if (!responseJson.isArray()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM response is not an array");
+        }
+        List<ErpKingdeeBomLine> result = new ArrayList<>(responseJson.size());
+        for (JsonNode row : responseJson) {
+            result.add(buildLine(row));
+        }
+        return result;
+    }
+
+    @Override
+    public List<ErpKingdeeBomLine> fetchBomLines(ErpKingdeeProperties properties) {
+        properties.validateBomSyncConfig();
+        String cookieHeader = login(properties);
+        JsonNode responseJson = executeBillQueryByFilter(properties, cookieHeader, "FDocumentStatus = 'C'");
         if (!responseJson.isArray()) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM response is not an array");
         }
@@ -125,14 +140,20 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
                 .collect(Collectors.joining("; "));
     }
 
-    private JsonNode executeBillQuery(ErpKingdeeProperties properties,
-                                      String cookieHeader,
-                                      String parentMaterialNumber) {
+    private JsonNode executeBillQueryByParentMaterialNumber(ErpKingdeeProperties properties,
+                                                            String cookieHeader,
+                                                            String parentMaterialNumber) {
+        return executeBillQueryByFilter(properties, cookieHeader,
+                "FMATERIALID.FNumber = '" + sanitizeFilterValue(parentMaterialNumber) + "' and FDocumentStatus = 'C'");
+    }
+
+    private JsonNode executeBillQueryByFilter(ErpKingdeeProperties properties,
+                                              String cookieHeader,
+                                              String filterString) {
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", ErpKingdeeBomLine.FORM_ID);
         query.put("FieldKeys", FIELD_KEYS);
-        query.put("FilterString",
-                "FMATERIALID.FNumber = '" + sanitizeFilterValue(parentMaterialNumber) + "' and FDocumentStatus = 'C'");
+        query.put("FilterString", filterString);
         query.put("OrderString", "FID DESC");
         query.put("StartRow", 0);
         query.put("Limit", properties.getBom().getQueryLimit());

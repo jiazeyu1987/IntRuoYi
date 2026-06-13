@@ -94,12 +94,12 @@ class MesProScheduleSchemaTest {
                 .plannedQuantity(new BigDecimal("100.000000"))
                 .actualQuantity(new BigDecimal("80.000000"))
                 .diffQuantity(new BigDecimal("-20.000000"))
-                .status(MesProScheduleDailyCompareStatusEnum.LAGGING.getStatus())
+                .status(MesProScheduleDailyCompareStatusEnum.BEHIND.getStatus())
                 .build();
 
         assertTrue(routeVersion.getActive());
         assertNotNull(routeVersion.getRouteSnapshotJson());
         assertEquals(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), config.getCapacityMode());
-        assertEquals(MesProScheduleDailyCompareStatusEnum.LAGGING.getStatus(), compare.getStatus());
+        assertEquals(MesProScheduleDailyCompareStatusEnum.BEHIND.getStatus(), compare.getStatus());
     }
 }

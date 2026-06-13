@@ -11,6 +11,7 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -64,10 +65,10 @@ class ErpKingdeeInventoryClientImplTest {
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
-                .andExpect(content().string(containsString("FModifyDate")))
-                .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FUpdateTime")))
+                .andExpect(content().string(containsString("FUpdateTime+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
+                .andExpect(content().string(containsString("FUpdateTime+%3C+%272026-01-02+08%3A30%3A00%27")))
+                .andExpect(content().string(containsString("FUpdateTime+ASC")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FBaseQty+%3E+0"))))
                 .andRespond(withSuccess("""
                         [["MAT-001","产品A","12ml",0,"CK001","璞霖仓","LOT001","支","892","上海璞霖医疗器械有限公司","2026-01-01 09:00:00"]]
@@ -86,6 +87,64 @@ class ErpKingdeeInventoryClientImplTest {
         assertEquals("MAT-001", rows.get(0).getMaterialNumber());
         assertEquals(0, rows.get(0).getQuantity().signum());
         assertEquals(LocalDateTime.of(2026, 1, 1, 9, 0, 0), rows.get(0).getSourceModifyTime());
+        server.verify();
+    }
+
+    @Test
+    void fetchInventoryRowsModifiedBetween_parsesKingdeeIsoUpdateTime() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeInventoryClientImpl client = new ErpKingdeeInventoryClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("""
+                        [["MAT-001","产品A","12ml",0,"CK001","璞霖仓","LOT001","支","892","上海璞霖医疗器械有限公司","2026-03-23T10:44:38.64"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeInventoryRow> rows = client.fetchInventoryRowsModifiedBetween(properties,
+                LocalDateTime.of(2026, 3, 23, 10, 44, 0),
+                LocalDateTime.of(2026, 3, 23, 10, 45, 0));
+
+        assertEquals(LocalDateTime.of(2026, 3, 23, 10, 44, 38, 640_000_000),
+                rows.get(0).getSourceModifyTime());
+        server.verify();
+    }
+
+    @Test
+    void fetchInventoryRowsModifiedBetween_exposesKingdeeArrayWrappedErrorResponse() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeInventoryClientImpl client = new ErpKingdeeInventoryClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("""
+                        [[{"Result":{"ResponseStatus":{"IsSuccess":false,"Errors":[{"Message":"元数据中标识为FUpdateTime的字段不存在"}]}}}]]
+                        """, MediaType.APPLICATION_JSON));
+
+        RuntimeException ex = assertThrows(RuntimeException.class,
+                () -> client.fetchInventoryRowsModifiedBetween(properties,
+                        LocalDateTime.of(2026, 1, 1, 8, 30, 0),
+                        LocalDateTime.of(2026, 1, 2, 8, 30, 0)));
+
+        org.assertj.core.api.Assertions.assertThat(ex.getMessage()).contains("FUpdateTime");
         server.verify();
     }
 

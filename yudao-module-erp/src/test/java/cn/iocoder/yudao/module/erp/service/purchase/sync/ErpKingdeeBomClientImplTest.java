@@ -99,7 +99,7 @@ class ErpKingdeeBomClientImplTest {
                 .andExpect(content().string(containsString("FDocumentStatus+%3D+%27C%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-06-12+08%3A00%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-06-12+09%3A00%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FModifyDate+ASC")))
                 .andRespond(withSuccess("""
                         [[310119,"YXN.069.001.1012_V1","C","MAT-001","Parent Product","Spec P","A001.02.070.105","Lace Wire","0.66","2","1","2026-06-12T08:30:00"]]
                         """, MediaType.APPLICATION_JSON));

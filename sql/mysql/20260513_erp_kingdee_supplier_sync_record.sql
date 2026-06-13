@@ -10,5 +10,5 @@ CREATE TABLE IF NOT EXISTS `erp_kingdee_supplier_sync_record` (
     `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT 'Deleted flag',
     `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT 'Tenant id',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_erp_kingdee_supplier_source` (`source_supplier_number`)
+    UNIQUE KEY `uk_erp_kingdee_supplier_tenant_source` (`tenant_id`, `source_supplier_number`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ERP Kingdee supplier sync mapping';

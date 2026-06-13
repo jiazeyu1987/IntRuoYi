@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -161,9 +162,9 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(content().string(containsString("FModifyDate")))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+ASC%2CFID+ASC")))
+                .andExpect(content().string(containsString("FModifyDate+ASC")))
                 .andRespond(withSuccess("""
-                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2026-01-01 09:00:00"]]
+                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2026-01-01T09:00:00.123"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
@@ -177,7 +178,34 @@ class ErpKingdeeMaterialClientImplTest {
 
         assertEquals(1, materials.size());
         assertEquals("MAT-001", materials.get(0).getMaterialNumber());
-        assertEquals(LocalDateTime.of(2026, 1, 1, 9, 0, 0), materials.get(0).getSourceModifyTime());
+        assertEquals(LocalDateTime.of(2026, 1, 1, 9, 0, 0, 123_000_000),
+                materials.get(0).getSourceModifyTime());
+        server.verify();
+    }
+
+    @Test
+    void fetchMaterialsModifiedBetween_exposesKingdeeArrayWrappedErrorResponse() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeMaterialClientImpl client = new ErpKingdeeMaterialClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com", 500);
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("""
+                        [[{"Result":{"ResponseStatus":{"IsSuccess":false,"Errors":[{"Message":"会话信息已丢失，请重新登录"}]}}}]]
+                        """, MediaType.APPLICATION_JSON));
+
+        RuntimeException exception = assertThrows(RuntimeException.class, () -> client.fetchMaterialsModifiedBetween(
+                properties, LocalDateTime.of(2026, 1, 1, 8, 30),
+                LocalDateTime.of(2026, 1, 1, 8, 31)));
+
+        org.junit.jupiter.api.Assertions.assertTrue(exception.getMessage().contains("会话信息已丢失"));
         server.verify();
     }
 

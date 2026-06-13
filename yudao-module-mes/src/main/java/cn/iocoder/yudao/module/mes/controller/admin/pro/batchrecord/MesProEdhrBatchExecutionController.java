@@ -8,6 +8,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionQualityRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeCompleteReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeSkipReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
@@ -54,6 +56,20 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
     public CommonResult<EdhrBatchExecutionTaskOpenRespVO> openTask(@Valid @RequestBody EdhrBatchExecutionTaskOpenReqVO reqVO) {
         return success(batchExecutionService.openTask(reqVO));
+    }
+
+    @PostMapping("/task/special-node/skip")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
+    public CommonResult<EdhrBatchExecutionRespVO> skipSpecialNode(
+            @Valid @RequestBody EdhrBatchExecutionSpecialNodeSkipReqVO reqVO) {
+        return success(batchExecutionService.skipSpecialNode(reqVO.getTaskId()));
+    }
+
+    @PostMapping("/task/special-node/complete")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
+    public CommonResult<EdhrBatchExecutionRespVO> completeSpecialNode(
+            @Valid @RequestBody EdhrBatchExecutionSpecialNodeCompleteReqVO reqVO) {
+        return success(batchExecutionService.completeSpecialNode(reqVO.getTaskId(), reqVO.getSterilizationBatchNo()));
     }
 
     @PostMapping("/sync-status")

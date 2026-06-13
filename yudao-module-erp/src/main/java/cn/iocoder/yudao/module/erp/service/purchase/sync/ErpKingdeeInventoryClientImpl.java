@@ -50,7 +50,8 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
             "FBaseUnitId.FName",
             "FStockOrgId.FNumber",
             "FStockOrgId.FName");
-    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
+    private static final String MODIFY_TIME_FIELD = "FUpdateTime";
+    private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + "," + MODIFY_TIME_FIELD;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     @Qualifier("erpKingdeeRestTemplate")
@@ -145,9 +146,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                 new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
                 String.class);
         JsonNode responseJson = parseJson(response.getBody(), "STK_Inventory ExecuteBillQuery response");
-        if (responseJson.isObject()) {
-            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
-        }
+        throwIfKingdeeErrorResponse(responseJson);
         return responseJson;
     }
 
@@ -159,6 +158,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
         ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
                 .formId(ErpKingdeeInventoryRow.FORM_ID)
                 .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .modifyTimeField(MODIFY_TIME_FIELD)
                 .startRow(startRow)
                 .limit(PAGE_LIMIT)
                 .build();
@@ -170,10 +170,18 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                 new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
                 String.class);
         JsonNode responseJson = parseJson(response.getBody(), "STK_Inventory incremental ExecuteBillQuery response");
+        throwIfKingdeeErrorResponse(responseJson);
+        return responseJson;
+    }
+
+    private void throwIfKingdeeErrorResponse(JsonNode responseJson) {
         if (responseJson.isObject()) {
             throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
         }
-        return responseJson;
+        JsonNode responseStatus = responseJson.path(0).path(0).path("Result").path("ResponseStatus");
+        if (!responseStatus.isMissingNode() && !responseStatus.path("IsSuccess").asBoolean(true)) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseStatus.toString());
+        }
     }
 
     private ErpKingdeeInventoryRow buildRow(JsonNode row) {
@@ -200,7 +208,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                     "STK_Inventory incremental row field count mismatch");
         }
         ErpKingdeeInventoryRow inventoryRow = buildRow(row);
-        inventoryRow.setSourceModifyTime(parseDateTime(requiredText(row, 10, "FModifyDate"), "FModifyDate"));
+        inventoryRow.setSourceModifyTime(parseDateTime(requiredText(row, 10, MODIFY_TIME_FIELD), MODIFY_TIME_FIELD));
         return inventoryRow;
     }
 
@@ -269,7 +277,11 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
         try {
             return LocalDateTime.parse(value, DATE_TIME_FORMATTER);
         } catch (DateTimeParseException ex) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is invalid");
+            try {
+                return LocalDateTime.parse(value);
+            } catch (DateTimeParseException ignored) {
+                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, fieldName + " is invalid");
+            }
         }
     }
 

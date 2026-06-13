@@ -34,6 +34,8 @@ public class DccControlledFileNasTransferTaskItemDO extends BaseDO {
 
     private String itemName;
 
+    private Long sourceFileId;
+
     private String status;
 
     private Integer attemptCount;

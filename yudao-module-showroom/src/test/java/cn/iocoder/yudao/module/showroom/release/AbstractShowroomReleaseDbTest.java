@@ -40,6 +40,7 @@ import org.springframework.context.annotation.Import;
 
 import jakarta.annotation.Resource;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
@@ -151,8 +152,8 @@ abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
                                 "/admin-api/infra/file/11/get/showroom/product/%E4%BA%A7%E5%93%81%E5%B0%81%E9%9D%A2%E5%9B%BE.png"))).revisionId(), 902L);
 
         ShowroomHall hall = contentService.createHall("CARDIOLOGY", "心内介入展厅", "Cardiology Hall", "展厅简介", "Hall summary");
-        contentService.replaceHallProductMappings(hall.hallId(), java.util.List.of(new ShowroomHallProductMapping(
-                product.productId(), 1)));
+        contentService.replaceHallCanvasLayout(hall.hallId(), java.util.List.of(new ShowroomHallProductMapping(
+                product.productId(), 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE)));
 
         publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, company.companyId(), company.revisionId(), 101L);
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 102L);

@@ -327,6 +327,28 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSupportLocalFolderImportSourceFields() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260613_dcc_nas_local_folder_import.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC local folder import migration must exist");
+
+        String runtimeSchema = readDccRuntimeSchema(projectDir);
+        assertSchemaIsNonDestructive(runtimeSchema, "local folder import runtime");
+        assertSchemaHasColumns(runtimeSchema, "dcc_controlled_file_nas_transfer_task", List.of("source_type"));
+        assertSchemaHasColumns(runtimeSchema, "dcc_controlled_file_nas_transfer_task_item", List.of("source_file_id"));
+        assertTrue(runtimeSchema.contains("DEFAULT 'NAS'"),
+                "DCC local folder migration must default existing transfer tasks to NAS source");
+        assertTrue(runtimeSchema.contains("LOCAL_FOLDER"),
+                "DCC local folder migration must document LOCAL_FOLDER source type");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_nas_transfer_task", List.of("source_type"));
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_nas_transfer_task_item", List.of("source_file_id"));
+    }
+
+    @Test
     void mysqlSchemaShouldSupportLongNasFileNames() throws Exception {
         Path projectDir = findProjectDir();
         Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");

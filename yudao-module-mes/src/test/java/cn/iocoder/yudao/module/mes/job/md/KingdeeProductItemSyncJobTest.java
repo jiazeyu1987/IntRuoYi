@@ -78,7 +78,7 @@ class KingdeeProductItemSyncJobTest {
     }
 
     @Test
-    void execute_shouldRunFullProductSyncWhenRuntimeWindowStartIsNull() {
+    void execute_shouldUseInitializedIncrementalWindowWhenRuntimeWatermarkIsMissing() {
         ErpKingdeeProductSyncService productSyncService = mock(ErpKingdeeProductSyncService.class);
         MesKingdeeItemSyncService itemSyncService = mock(MesKingdeeItemSyncService.class);
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
@@ -87,7 +87,7 @@ class KingdeeProductItemSyncJobTest {
         productResult.addCreated("MAT-NEW");
         MesKingdeeItemSyncResult itemResult = new MesKingdeeItemSyncResult();
         itemResult.addCreated();
-        when(productSyncService.syncProducts()).thenReturn(productResult);
+        when(productSyncService.syncProductsModifiedBetween(windowEnd, windowEnd)).thenReturn(productResult);
         when(itemSyncService.syncItemsByProductCodes(any(Collection.class))).thenReturn(itemResult);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
@@ -95,7 +95,7 @@ class KingdeeProductItemSyncJobTest {
                     return task.run(ErpKingdeeSyncContext.builder()
                             .syncType(ErpKingdeeSyncTypeEnum.PRODUCT)
                             .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
-                            .windowStart(null)
+                            .windowStart(windowEnd)
                             .windowEnd(windowEnd)
                             .build());
                 });
@@ -105,8 +105,8 @@ class KingdeeProductItemSyncJobTest {
         String output = job.execute("");
 
         assertTrue(output.contains("productsCreated=1"));
-        verify(productSyncService).syncProducts();
-        verify(productSyncService, never()).syncProductsModifiedBetween(any(), any());
+        verify(productSyncService).syncProductsModifiedBetween(windowEnd, windowEnd);
+        verify(productSyncService, never()).syncProducts();
         ArgumentCaptor<Collection<String>> codesCaptor = ArgumentCaptor.forClass(Collection.class);
         verify(itemSyncService).syncItemsByProductCodes(codesCaptor.capture());
         assertEquals(List.of("MAT-NEW"), List.copyOf(codesCaptor.getValue()));

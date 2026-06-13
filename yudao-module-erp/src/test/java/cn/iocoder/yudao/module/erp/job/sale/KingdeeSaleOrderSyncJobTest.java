@@ -60,20 +60,20 @@ class KingdeeSaleOrderSyncJobTest {
     }
 
     @Test
-    void execute_shouldRunFullSaleOrderSyncWhenRuntimeWindowStartIsNull() {
+    void execute_shouldUseInitializedIncrementalWindowWhenRuntimeWatermarkIsMissing() {
         ErpKingdeeSaleOrderSyncService saleOrderSyncService = mock(ErpKingdeeSaleOrderSyncService.class);
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeSaleOrderSyncResult syncResult = new ErpKingdeeSaleOrderSyncResult();
         syncResult.addCreated(2001L);
-        when(saleOrderSyncService.syncSaleOrders()).thenReturn(syncResult);
+        when(saleOrderSyncService.syncSaleOrdersModifiedBetween(windowEnd, windowEnd)).thenReturn(syncResult);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
                     ErpKingdeeSyncTask task = invocation.getArgument(1);
                     return task.run(ErpKingdeeSyncContext.builder()
                             .syncType(ErpKingdeeSyncTypeEnum.SALE_ORDER)
                             .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
-                            .windowStart(null)
+                            .windowStart(windowEnd)
                             .windowEnd(windowEnd)
                             .build());
                 });
@@ -82,8 +82,8 @@ class KingdeeSaleOrderSyncJobTest {
         String output = job.execute("");
 
         assertTrue(output.contains("created=1"));
-        verify(saleOrderSyncService).syncSaleOrders();
-        verify(saleOrderSyncService, never()).syncSaleOrdersModifiedBetween(any(), any());
+        verify(saleOrderSyncService).syncSaleOrdersModifiedBetween(windowEnd, windowEnd);
+        verify(saleOrderSyncService, never()).syncSaleOrders();
     }
 
     @Test

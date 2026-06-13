@@ -60,20 +60,20 @@ class KingdeePurchaseOrderSyncJobTest {
     }
 
     @Test
-    void execute_shouldRunFullPurchaseOrderSyncWhenRuntimeWindowStartIsNull() {
+    void execute_shouldUseInitializedIncrementalWindowWhenRuntimeWatermarkIsMissing() {
         ErpKingdeePurchaseOrderSyncService purchaseOrderSyncService = mock(ErpKingdeePurchaseOrderSyncService.class);
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeePurchaseOrderSyncResult syncResult = new ErpKingdeePurchaseOrderSyncResult();
         syncResult.addCreated(1001L);
-        when(purchaseOrderSyncService.syncPurchaseOrders()).thenReturn(syncResult);
+        when(purchaseOrderSyncService.syncPurchaseOrdersModifiedBetween(windowEnd, windowEnd)).thenReturn(syncResult);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
                     ErpKingdeeSyncTask task = invocation.getArgument(1);
                     return task.run(ErpKingdeeSyncContext.builder()
                             .syncType(ErpKingdeeSyncTypeEnum.PURCHASE_ORDER)
                             .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
-                            .windowStart(null)
+                            .windowStart(windowEnd)
                             .windowEnd(windowEnd)
                             .build());
                 });
@@ -82,8 +82,8 @@ class KingdeePurchaseOrderSyncJobTest {
         String output = job.execute("");
 
         assertTrue(output.contains("created=1"));
-        verify(purchaseOrderSyncService).syncPurchaseOrders();
-        verify(purchaseOrderSyncService, never()).syncPurchaseOrdersModifiedBetween(any(), any());
+        verify(purchaseOrderSyncService).syncPurchaseOrdersModifiedBetween(windowEnd, windowEnd);
+        verify(purchaseOrderSyncService, never()).syncPurchaseOrders();
     }
 
     @Test

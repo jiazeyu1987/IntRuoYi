@@ -33,6 +33,8 @@ public class DccControlledFileNasTransferTaskDO extends BaseDO {
 
     private String selectedNasPathsJson;
 
+    private String sourceType;
+
     private String status;
 
     private LocalDateTime nextCheckAt;

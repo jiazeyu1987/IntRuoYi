@@ -6,6 +6,7 @@ import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -49,6 +50,33 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals("DATE", leftDate.getValueType());
         assertEquals("装配日期", rightDate.getLabel());
         assertEquals("DATE", rightDate.getValueType());
+    }
+
+    @Test
+    void toRuleJson_keepsAttachmentRuleForRequiredEvidence() {
+        BatchRecordReportCellRuleVO rule = new BatchRecordReportCellRuleVO()
+                .setRowIndex(1)
+                .setColumnIndex(2)
+                .setValueType("STRING")
+                .setComponentFlag("upload-file")
+                .setRequired(false)
+                .setLabel("灭菌报告")
+                .setConstraints(Map.of())
+                .setAttachmentRule(Map.of(
+                        "required", true,
+                        "minCount", 1,
+                        "attachmentType", "FILE",
+                        "groupKey", "sterilization-report"))
+                .setReviewed(true);
+
+        JSONObject json = MesProBatchRecordCellRuleSupport.toRuleJson(rule);
+
+        JSONObject attachmentRule = json.getJSONObject("attachmentRule");
+        assertNotNull(attachmentRule);
+        assertEquals(true, attachmentRule.getBoolean("required"));
+        assertEquals(1, attachmentRule.getInteger("minCount"));
+        assertEquals("FILE", attachmentRule.getString("attachmentType"));
+        assertEquals("sterilization-report", attachmentRule.getString("groupKey"));
     }
 
     private BatchRecordReportCellRuleVO findRule(List<BatchRecordReportCellRuleVO> suggestions,
