@@ -93,3 +93,12 @@ def test_dcc_screenshot_t5_sql_is_idempotent() -> None:
     assert "CALL intruoyi_add_dcc_distribution_column('recovered_at'" in text
     assert "ALTER TABLE dcc_controlled_file_distribution_recipient\n    ADD COLUMN" not in text
     assert "ALTER TABLE dcc_controlled_file_distribution\n    ADD COLUMN" not in text
+
+
+def test_system_password_policy_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260525_system_password_policy.sql").read_text(encoding="utf-8")
+
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_system_users_column" in text
+    assert "CALL intruoyi_add_system_users_column('password_update_time'" in text
+    assert "ALTER TABLE `system_users`\n    ADD COLUMN" not in text
