@@ -3448,6 +3448,31 @@ function Get-RequiredDatabaseSqlEntriesForEnvironment {
     return $entries
 }
 
+function Get-ReleasePackageDatabaseSqlScripts {
+    $manifestPath = Join-Path $releaseDir 'release-manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        Fail "release-manifest.json missing in release package: $manifestPath"
+    }
+    try {
+        $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+    } catch {
+        Fail "release-manifest.json parse failed for required SQL: $($_.Exception.Message)"
+    }
+    $entries = @($manifest.artifacts | Where-Object {
+        $artifactPath = [string]$_.path
+        $artifactPath.StartsWith('required-sql/') -and $artifactPath.EndsWith('.sql')
+    } | Sort-Object path | ForEach-Object {
+        @{
+            Path = ('sql/mysql/' + [System.IO.Path]::GetFileName([string]$_.path))
+            Environments = @('test', 'prod', 'backup')
+        }
+    })
+    if ($entries.Count -eq 0) {
+        Fail "Release package contains no required SQL artifacts: $manifestPath"
+    }
+    return $entries
+}
+
 function Copy-RequiredDatabaseSqlScripts {
     if (Test-Path -LiteralPath $requiredSqlLocalDir) {
         Remove-Item -LiteralPath $requiredSqlLocalDir -Recurse -Force
@@ -3567,6 +3592,7 @@ if ($Mode -eq 'mark-tested') {
 if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
+    $requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts
     $Component = Resolve-DeployReleasePackageComponent -ComponentExplicit $componentExplicit
     $publishBackend = $Component -in @('full', 'intruoyi', 'backend')
     $publishFrontend = $Component -in @('full', 'intruoyi', 'frontend')
