@@ -1,0 +1,49 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
+
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import com.baomidou.mybatisplus.annotation.TableName;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class MesKingdeeProductionMaterialListSchemaTest {
+
+    @Test
+    void shouldMapProductionMaterialListDoToDedicatedSyncTable() throws Exception {
+        TableName tableName = MesKingdeeProductionMaterialListDO.class.getAnnotation(TableName.class);
+
+        assertEquals("mes_kingdee_production_material_list", tableName.value());
+        assertEquals(String.class, MesKingdeeProductionMaterialListDO.class.getDeclaredField("sourceBillNo").getType());
+        assertEquals(String.class, MesKingdeeProductionMaterialListDO.class.getDeclaredField("productionOrderNo").getType());
+        assertEquals(Integer.class, MesKingdeeProductionMaterialListDO.class.getDeclaredField("productionOrderLineNo").getType());
+        assertEquals(String.class, MesKingdeeProductionMaterialListDO.class.getDeclaredField("childMaterialCode").getType());
+        assertEquals(BigDecimal.class, MesKingdeeProductionMaterialListDO.class.getDeclaredField("requiredQuantity").getType());
+        assertEquals(LocalDateTime.class, MesKingdeeProductionMaterialListDO.class.getDeclaredField("demandTime").getType());
+        assertEquals(String.class, MesKingdeeProductionMaterialListDO.class.getDeclaredField("rawPayload").getType());
+    }
+
+    @Test
+    void shouldDeclareRequiredSqlFieldsAndIndexes() throws Exception {
+        String sql = Files.readString(
+                Path.of("../sql/mysql/20260613_mes_kingdee_production_material_list.sql").normalize(),
+                StandardCharsets.UTF_8);
+
+        assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS `mes_kingdee_production_material_list`"));
+        assertTrue(sql.contains("`source_bill_no` varchar(64) NOT NULL"));
+        assertTrue(sql.contains("`production_order_no` varchar(64) NOT NULL"));
+        assertTrue(sql.contains("`child_material_code` varchar(64) NOT NULL"));
+        assertTrue(sql.contains("`required_quantity` decimal(24,6) NOT NULL"));
+        assertTrue(sql.contains("`raw_payload` longtext DEFAULT NULL"));
+        assertTrue(sql.contains("uk_mes_kingdee_prod_material_list_source"));
+        assertTrue(sql.contains("idx_mes_kingdee_prod_material_list_order"));
+        assertTrue(sql.contains("idx_mes_kingdee_prod_material_list_work_order"));
+    }
+
+}
