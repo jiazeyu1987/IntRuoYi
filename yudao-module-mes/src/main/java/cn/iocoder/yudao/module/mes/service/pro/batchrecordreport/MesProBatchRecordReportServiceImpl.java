@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -52,7 +53,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     static final int BATCH_RECORD_NAME_MAX_LENGTH = 100;
     static final String DELETE_ALL_CONFIRM_CODE = "PROD";
     private static final Set<String> SIGNATURE_ACTION_TYPES = Set.of("FORM_REVIEW", "SUBMIT", "APPROVE");
-    private static final Set<String> REVIEW_SOURCE_TYPES = Set.of("POST", "ROLE");
+    private static final Set<String> REVIEW_SOURCE_TYPES = Set.of("POST", "ROLE", "USER", "ROLES", "USERS");
+    private static final Set<String> MULTI_REVIEW_SOURCE_TYPES = Set.of("ROLES", "USERS");
     private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
     private enum GeneratedReportSource {
         PILOT_DOC,
@@ -261,9 +263,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     DEFAULT_SIGNATURE_DISPLAY_FORMAT));
             if (Objects.equals("APPROVE", marker.getActionType())) {
                 signature.put("reviewSourceType", marker.getReviewSourceType());
-                signature.put("reviewSourceId", marker.getReviewSourceId());
+                if (isMultipleReviewSourceType(marker.getReviewSourceType())) {
+                    signature.put("reviewSourceIds", normalizeReviewSourceIds(marker));
+                } else {
+                    signature.put("reviewSourceId", marker.getReviewSourceId());
+                }
                 signature.put("reviewSourceName", StrUtil.blankToDefault(StrUtil.trim(marker.getReviewSourceName()),
-                        marker.getReviewSourceType() + ":" + marker.getReviewSourceId()));
+                        defaultReviewSourceName(marker)));
             }
             cell.put("edhrSignature", signature);
         }
@@ -752,6 +758,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                 DEFAULT_SIGNATURE_DISPLAY_FORMAT))
                         .setReviewSourceType(signature.getString("reviewSourceType"))
                         .setReviewSourceId(signature.getLong("reviewSourceId"))
+                        .setReviewSourceIds(readReviewSourceIds(signature))
                         .setReviewSourceName(signature.getString("reviewSourceName")));
             }
         }
@@ -805,7 +812,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     marker.getRowIndex(), marker.getColumnIndex());
         }
         if (Objects.equals("APPROVE", marker.getActionType())) {
-            if (StrUtil.isBlank(marker.getReviewSourceType()) || marker.getReviewSourceId() == null) {
+            if (StrUtil.isBlank(marker.getReviewSourceType())) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED,
                         buildSignatureCellKey(marker));
             }
@@ -813,7 +820,56 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_INVALID,
                         marker.getReviewSourceType());
             }
+            if (isMultipleReviewSourceType(marker.getReviewSourceType())) {
+                normalizeReviewSourceIds(marker);
+            } else if (marker.getReviewSourceId() == null) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED,
+                        buildSignatureCellKey(marker));
+            }
         }
+    }
+
+    private boolean isMultipleReviewSourceType(String reviewSourceType) {
+        return MULTI_REVIEW_SOURCE_TYPES.contains(reviewSourceType);
+    }
+
+    private List<Long> normalizeReviewSourceIds(BatchRecordReportSignatureCellMarkerVO marker) {
+        if (marker.getReviewSourceIds() == null || marker.getReviewSourceIds().isEmpty()) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED,
+                    buildSignatureCellKey(marker));
+        }
+        LinkedHashSet<Long> uniqueIds = new LinkedHashSet<>();
+        for (Long id : marker.getReviewSourceIds()) {
+            if (id == null || !uniqueIds.add(id)) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_INVALID,
+                        marker.getReviewSourceType());
+            }
+        }
+        return new ArrayList<>(uniqueIds);
+    }
+
+    private List<Long> readReviewSourceIds(JSONObject signature) {
+        JSONArray ids = signature.getJSONArray("reviewSourceIds");
+        if (ids == null) {
+            return null;
+        }
+        List<Long> result = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i++) {
+            Long id = ids.getLong(i);
+            if (id == null) {
+                throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_INVALID,
+                        ids.toJSONString());
+            }
+            result.add(id);
+        }
+        return result;
+    }
+
+    private String defaultReviewSourceName(BatchRecordReportSignatureCellMarkerVO marker) {
+        if (isMultipleReviewSourceType(marker.getReviewSourceType())) {
+            return marker.getReviewSourceType() + ":" + normalizeReviewSourceIds(marker);
+        }
+        return marker.getReviewSourceType() + ":" + marker.getReviewSourceId();
     }
 
     private String buildSignatureCellKey(BatchRecordReportSignatureCellMarkerVO marker) {
