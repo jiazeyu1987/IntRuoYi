@@ -25,6 +25,7 @@ public class DccFileCategoryPermissionRuleDO extends BaseDO {
     private String actionType;
     private String subjectType;
     private Long subjectId;
+    private String scopeType;
     private Boolean active;
     private String remark;
 

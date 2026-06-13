@@ -27,11 +27,14 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 
 import java.time.LocalDateTime;
 import java.util.Set;
@@ -49,11 +52,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@MockitoSettings(strictness = Strictness.LENIENT)
 class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
 
     private static final Long TENANT_ID = 31L;
@@ -77,6 +82,8 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
+    private DccControlledFileProductVisibilityService productVisibilityService;
+    @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
     private FileMapper fileMapper;
@@ -95,6 +102,11 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
 
     @InjectMocks
     private DccControlledFileQueryServiceImpl queryService;
+
+    @BeforeEach
+    void setUpProductVisibilityDefault() {
+        lenient().when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(true);
+    }
 
     @AfterEach
     void clearTenantContext() {

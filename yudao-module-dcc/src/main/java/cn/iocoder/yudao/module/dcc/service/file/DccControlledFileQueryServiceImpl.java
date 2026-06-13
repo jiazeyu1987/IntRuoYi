@@ -170,6 +170,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
+    private DccControlledFileProductVisibilityService productVisibilityService;
+    @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Resource
     private FileMapper fileMapper;
@@ -746,7 +748,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (hasDirectoryManagementPermission) {
             return !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(file.getStatus()) || canSeeObsolete(userId, file);
         }
-        if (!permissionSupport.hasCategoryPermission(file.getCategoryId(), userId, DccFileCategoryPermissionActionEnum.VIEW)) {
+        if (!productVisibilityService.canViewFile(userId, file)) {
             return false;
         }
         return !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(file.getStatus()) || canSeeObsolete(userId, file);
@@ -759,7 +761,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (directoryAccessPermissionService.hasDirectoryManagementPermission(userId)) {
             return !DccControlledFileStatusEnum.OBSOLETE.getStatus().equals(file.getStatus()) || canSeeObsolete(userId, file);
         }
-        if (!permissionSupport.hasCategoryPermission(file.getCategoryId(), userId, DccFileCategoryPermissionActionEnum.VIEW)) {
+        if (!productVisibilityService.canViewFile(userId, file)) {
             return false;
         }
         return hasAuthorizedDirectoryAccess(userId, file, DccAccessTypeEnum.QUERY)
@@ -772,16 +774,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             if ((DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
                     || DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(file.getStatus()))
                     && file.getPublishedFileId() != null) {
-                allowed = permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                        DccFileCategoryPermissionActionEnum.VIEW);
+                allowed = productVisibilityService.canViewFile(userId, file);
                 return allowed && hasDirectoryAccess(userId, file, accessType);
             }
             if (isPendingPreviewStatus(file.getStatus()) && file.getOriginalFileId() != null) {
                 if (userId != null && userId.equals(file.getRequesterId())) {
                     return hasDirectoryAccess(userId, file, accessType);
                 }
-                allowed = permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                        DccFileCategoryPermissionActionEnum.VIEW)
+                allowed = productVisibilityService.canViewFile(userId, file)
                         || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                         DccFileCategoryPermissionActionEnum.REVIEW)
                         || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
