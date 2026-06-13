@@ -49,6 +49,13 @@ public interface MesProEdhrWorkTaskService {
 
     MesProEdhrWorkTaskDO completeOneReviewTask(Long workTaskId, Long executionId);
 
+    MesProEdhrWorkTaskDO completeCandidateSignatureTask(Long workTaskId, Long executionId);
+
+    void cancelPeerCandidateSignatureTasks(Long executionId, String signatureCellKey,
+                                           Long excludingWorkTaskId, String reason);
+
+    PageResult<MesProEdhrWorkTaskRespVO> getCandidateSignatureTodoPage(MesProEdhrWorkTaskPageReqVO reqVO);
+
     void cancelPendingReviewTasks(Long executionId, Long excludingWorkTaskId, String reason);
 
     void cancelActiveTasksByBatch(Long batchExecutionId, String reason);

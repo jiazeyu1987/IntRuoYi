@@ -37,6 +37,22 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eqIfPresent(MesProEdhrWorkTaskDO::getStatus, status));
     }
 
+    default PageResult<MesProEdhrWorkTaskDO> selectCandidateTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                     Long candidateUserId,
+                                                                     String status) {
+        String candidateToken = "," + candidateUserId + ",";
+        LambdaQueryWrapperX<MesProEdhrWorkTaskDO> wrapper = new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
+                .eq(MesProEdhrWorkTaskDO::getStatus, status)
+                .eqIfPresent(MesProEdhrWorkTaskDO::getTaskType, reqVO.getTaskType())
+                .likeIfPresent(MesProEdhrWorkTaskDO::getWorkOrderCode, reqVO.getWorkOrderCode())
+                .likeIfPresent(MesProEdhrWorkTaskDO::getBatchCode, reqVO.getBatchCode())
+                .likeIfPresent(MesProEdhrWorkTaskDO::getProcessName, reqVO.getProcessName());
+        wrapper.apply("CONCAT(',', candidate_user_snapshot, ',') LIKE {0}", "%" + candidateToken + "%")
+                .orderByDesc(MesProEdhrWorkTaskDO::getId);
+        return selectPage(reqVO, wrapper);
+    }
+
     default List<MesProEdhrWorkTaskDO> selectDueActiveTasks(LocalDateTime now, int limit) {
         return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
@@ -113,6 +129,17 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
                 .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
                 .eq(MesProEdhrWorkTaskDO::getBpmTaskId, bpmTaskId)
+                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+    }
+
+    default List<MesProEdhrWorkTaskDO> selectActiveCandidatePeers(Long executionId, String signatureCellKey,
+                                                                  Long excludingWorkTaskId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
+                .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
+                .eq(MesProEdhrWorkTaskDO::getSignatureCellKey, signatureCellKey)
+                .ne(MesProEdhrWorkTaskDO::getId, excludingWorkTaskId)
                 .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }

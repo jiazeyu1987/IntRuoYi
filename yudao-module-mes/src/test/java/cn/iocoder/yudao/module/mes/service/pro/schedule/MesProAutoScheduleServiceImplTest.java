@@ -248,8 +248,9 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(feedbackMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
         lenient().when(batchRecordExecutionMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
         lenient().when(scheduleOrderMapper.selectByIds(any())).thenReturn(Collections.emptyList());
-        lenient().when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
-        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenReturn(Collections.emptyList());
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(any())).thenReturn(List.of(scheduleOrder));
+        lenient().when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenReturn(List.of(scheduleOrderProcess));
         lenient().when(taskMapper.selectListByWorkstationIds(any())).thenReturn(Collections.emptyList());
         lenient().when(capacityActualMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(holidayService.getHolidayByDay(any())).thenReturn(null);
@@ -351,15 +352,17 @@ class MesProAutoScheduleServiceImplTest {
     @Test
     void apply_shouldRejectTemporaryFrozenWorkOrder() {
         workOrder.setTemporaryFrozen(Boolean.TRUE);
+        MesProAutoSchedulePreviewReqVO reqVO = buildReq();
+        reqVO.setCalendarContextToken("token-1");
 
-        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(buildReq()));
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(reqVO));
 
         assertEquals(PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER.getCode(), ex.getCode());
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
     }
 
     @Test
-    void preview_shouldChangeWhenCalendarRuleChanges() {
+    void preview_shouldRejectNightOnlyCalendarWhenNightShiftRequiresDayAndNight() {
         MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
                 .id(12L)
                 .planId(50L)
@@ -383,6 +386,7 @@ class MesProAutoScheduleServiceImplTest {
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift, nightShift));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan, nightCapacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        scheduleOrderProcess.setNightShiftEnabled(Boolean.TRUE);
         when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-13", Map.of("2026-05-14", "DAY")));
 
         MesProAutoSchedulePreviewRespVO dayPreview = autoScheduleService.preview(buildReq());
@@ -392,7 +396,8 @@ class MesProAutoScheduleServiceImplTest {
         MesProAutoSchedulePreviewRespVO nightPreview = autoScheduleService.preview(buildReq());
 
         assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), dayPreview.getSummary().getStartTime());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 20, 0), nightPreview.getSummary().getStartTime());
+        assertNull(nightPreview.getSummary().getStartTime());
+        assertEquals(0, nightPreview.getSummary().getGeneratedTaskCount());
     }
 
     @Test
@@ -914,8 +919,6 @@ class MesProAutoScheduleServiceImplTest {
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
         when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-003");
-        when(scheduleOrderMapper.selectByIds(any())).thenReturn(List.of(scheduleOrder));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(scheduleOrderProcess));
         doAnswer(invocation -> {
             MesProTaskDO task = invocation.getArgument(0);
             task.setId(901L + storedTasks.size());
@@ -951,8 +954,6 @@ class MesProAutoScheduleServiceImplTest {
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
         when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-004");
-        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(scheduleOrderProcess));
         doAnswer(invocation -> {
             MesProTaskDO task = invocation.getArgument(0);
             task.setId(920L + storedTasks.size());
@@ -974,7 +975,7 @@ class MesProAutoScheduleServiceImplTest {
 
     private MesProAutoSchedulePreviewReqVO buildReq() {
         MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
-        reqVO.setWorkOrderIds(List.of(1L));
+        reqVO.setScheduleOrderIds(List.of(501L));
         reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 8, 0));
         reqVO.setCapacityMode("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
@@ -983,7 +984,7 @@ class MesProAutoScheduleServiceImplTest {
 
     private MesProAutoScheduleReplanReqVO buildReplanReq() {
         MesProAutoScheduleReplanReqVO reqVO = new MesProAutoScheduleReplanReqVO();
-        reqVO.setWorkOrderIds(List.of(1L));
+        reqVO.setScheduleOrderIds(List.of(501L));
         reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 8, 0));
         reqVO.setCapacityMode("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);

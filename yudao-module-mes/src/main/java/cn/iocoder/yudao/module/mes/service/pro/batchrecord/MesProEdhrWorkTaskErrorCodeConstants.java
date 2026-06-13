@@ -22,4 +22,8 @@ public interface MesProEdhrWorkTaskErrorCodeConstants {
             new ErrorCode(1_040_751_407, "eDHR 逾期处理任务参数无效：{}");
     ErrorCode PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID =
             new ErrorCode(1_040_751_408, "eDHR 工作任务责任人不存在或已禁用");
+    ErrorCode PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY =
+            new ErrorCode(1_040_751_409, "eDHR 工作任务候选池为空");
+    ErrorCode PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID =
+            new ErrorCode(1_040_751_410, "eDHR 工作任务候选来源无效");
 }

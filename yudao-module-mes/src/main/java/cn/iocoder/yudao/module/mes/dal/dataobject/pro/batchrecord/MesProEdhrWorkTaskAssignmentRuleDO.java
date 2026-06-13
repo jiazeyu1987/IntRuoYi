@@ -38,6 +38,10 @@ public class MesProEdhrWorkTaskAssignmentRuleDO extends BaseDO {
 
     private Long reviewUserId;
 
+    private String candidateSourceType;
+
+    private Long candidateSourceId;
+
     private Integer dueMinutes;
 
     private Boolean enabled;
