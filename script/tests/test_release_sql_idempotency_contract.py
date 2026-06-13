@@ -23,3 +23,12 @@ def test_mes_dv_machinery_process_process_id_sql_is_idempotent() -> None:
     assert "CREATE PROCEDURE intruoyi_add_mes_dv_machinery_process_column" in text
     assert "CALL intruoyi_add_mes_dv_machinery_process_column('process_id'" in text
     assert "ALTER TABLE `mes_dv_machinery_process`\n    ADD COLUMN" not in text
+
+
+def test_mes_md_workstation_capacity_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260513_mes_md_workstation_capacity.sql").read_text(encoding="utf-8")
+
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_mes_md_workstation_column" in text
+    assert "CALL intruoyi_add_mes_md_workstation_column('single_standard_hourly_capacity'" in text
+    assert "ALTER TABLE `mes_md_workstation`\n    ADD COLUMN" not in text
