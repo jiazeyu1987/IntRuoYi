@@ -12,6 +12,7 @@ public enum ErpKingdeeSyncTypeEnum {
     PURCHASE_ORDER("PURCHASE_ORDER"),
     SALE_ORDER("SALE_ORDER"),
     PRODUCTION_ORDER("PRODUCTION_ORDER"),
+    PRODUCTION_MATERIAL_LIST("PRODUCTION_MATERIAL_LIST"),
     BOM("BOM");
 
     private final String type;

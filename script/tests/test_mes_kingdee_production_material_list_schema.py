@@ -3,6 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SQL = ROOT / "sql/mysql/20260613_mes_kingdee_production_material_list.sql"
+JOB_SQL = ROOT / "sql/mysql/20260613_mes_kingdee_production_material_list_sync_job.sql"
 DO = ROOT / (
     "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/"
     "pro/workorder/MesKingdeeProductionMaterialListDO.java"
@@ -101,3 +102,11 @@ def test_production_material_list_mapper_contract():
     assert "selectListByProductionOrderNo" in source
     assert "selectListByWorkOrderId" in source
 
+
+def test_production_material_list_sync_job_sql_contract():
+    sql = read(JOB_SQL)
+
+    assert "kingdeeProductionMaterialListSyncJob" in sql
+    assert "每 10 分钟同步 ERP 生产用料清单" in sql
+    assert "WHERE NOT EXISTS" in sql
+    assert "`handler_name` = 'kingdeeProductionMaterialListSyncJob'" in sql
