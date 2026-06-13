@@ -19,6 +19,7 @@ param(
     [ValidateSet('test', 'prod', 'backup')]
     [string]$Environment = 'test',
     [string]$ConfirmText = '',
+    [string]$ProdDryRunEvidencePath = '',
     [string]$ServerHost = '',
     [string]$TestServerHost = $env:RUNTIME_CONTROL_TEST_SERVER_HOST,
     [string]$ProdServerHost = $env:RUNTIME_CONTROL_PROD_SERVER_HOST,
@@ -2836,9 +2837,13 @@ function New-ReleaseRequiredSqlManifestEntries {
         }
         $entries += [ordered]@{
             id = [System.IO.Path]::GetFileNameWithoutExtension($fileName)
+            migrationId = [System.IO.Path]::GetFileNameWithoutExtension($fileName)
             file = "required-sql/$fileName"
             sourcePath = $relativePath
+            type = 'schema'
             allowedEnvironments = @($entry.Environments)
+            dependsOn = @()
+            riskLevel = 'medium'
             sha256 = ConvertTo-ReleaseFileSha256Digest -Path $packageSqlPath
             requiredPreconditions = @(
                 [ordered]@{
@@ -2852,6 +2857,28 @@ function New-ReleaseRequiredSqlManifestEntries {
     return @($entries)
 }
 
+function Invoke-ReleaseMigrationPolicyGate {
+    $policyGateScript = Join-Path $backendRepo 'script\release\run-release-migration-policy-gate.py'
+    if (-not (Test-Path -LiteralPath $policyGateScript -PathType Leaf)) {
+        Fail "Migration policy gate script missing: $policyGateScript"
+    }
+    $sqlRoot = Join-Path $backendRepo 'sql\mysql'
+    $result = Invoke-ProcessCapture -FilePath 'python' -ArgumentList @(
+        '-X',
+        'utf8',
+        $policyGateScript,
+        '--sql-root',
+        $sqlRoot
+    ) -WorkingDirectory $backendRepo
+    $output = (($result.StdOut + "`n" + $result.StdErr).Trim())
+    if ($output) {
+        Info "Migration policy gate output: $output"
+    }
+    if ($result.ExitCode -ne 0) {
+        Fail 'Migration policy gate failed; build-release is blocked before package manifest generation.'
+    }
+}
+
 function New-ReleaseMigrationPlanEntries {
     param(
         [Parameter(Mandatory = $true)]
@@ -2861,10 +2888,15 @@ function New-ReleaseMigrationPlanEntries {
     foreach ($requiredSql in @($RequiredSqlEntries)) {
         $entries += [ordered]@{
             id = [string]$requiredSql.id
+            migrationId = [string]$requiredSql.migrationId
             direction = 'forward'
             destructive = $false
             file = [string]$requiredSql.file
             sha256 = [string]$requiredSql.sha256
+            type = [string]$requiredSql.type
+            allowedEnvironments = @($requiredSql.allowedEnvironments)
+            dependsOn = @($requiredSql.dependsOn)
+            riskLevel = [string]$requiredSql.riskLevel
             requiredPreflight = $true
         }
     }
@@ -3096,6 +3128,7 @@ function Write-ReleaseManifestV1 {
     )
 
     if ($publishBackend) {
+        Invoke-ReleaseMigrationPolicyGate
         $requiredSqlEntries = New-ReleaseRequiredSqlManifestEntries
         $schemaDigest = Get-ReleaseSchemaDigest -RequiredSqlEntries $requiredSqlEntries
         $schemaVersion = 'schema-digest-' + $schemaDigest.Substring('sha256:'.Length, 16)
@@ -3504,6 +3537,147 @@ function Get-ReleasePackageDatabaseSqlScripts {
     return $entries
 }
 
+function Read-ReleasePreflightPlan {
+    $preflightPlanPath = Join-Path $releaseDir 'preflight-plan.json'
+    if (-not (Test-Path -LiteralPath $preflightPlanPath -PathType Leaf)) {
+        Fail "preflight-plan.json missing in release package; run preflight-release before deploy-release: $preflightPlanPath"
+    }
+    try {
+        $plan = [System.IO.File]::ReadAllText($preflightPlanPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+    } catch {
+        Fail "preflight-plan.json parse failed: $($_.Exception.Message)"
+    }
+    if ([string]$plan.status -ne 'passed') {
+        Fail "preflight-plan.json status must be passed before deploy-release: $($plan.status)"
+    }
+    foreach ($item in @($plan.items)) {
+        $action = [string]$item.action
+        if ($action.StartsWith('BLOCKED_')) {
+            Fail "preflight-plan.json contains blocked migration: $($item.migrationId) -> $action"
+        }
+        if ($action -notin @('APPLY', 'SKIP_ALREADY_APPLIED')) {
+            Fail "preflight-plan.json contains unsupported migration action: $($item.migrationId) -> $action"
+        }
+    }
+    return $plan
+}
+
+function Assert-ProdDryRunEvidence {
+    if ($Environment -ne 'prod' -or $Mode -ne 'deploy-release') {
+        return
+    }
+    if ([string]::IsNullOrWhiteSpace($ProdDryRunEvidencePath)) {
+        Fail 'Production deploy-release requires -ProdDryRunEvidencePath from a passed preflight-release dry-run.'
+    }
+    if (-not (Test-Path -LiteralPath $ProdDryRunEvidencePath -PathType Leaf)) {
+        Fail "Production dry-run evidence file missing: $ProdDryRunEvidencePath"
+    }
+    try {
+        $evidence = [System.IO.File]::ReadAllText($ProdDryRunEvidencePath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+    } catch {
+        Fail "Production dry-run evidence JSON parse failed: $($_.Exception.Message)"
+    }
+    if ([string]$evidence.status -ne 'passed') {
+        Fail "Production dry-run evidence status must be passed: $($evidence.status)"
+    }
+    if ([string]$evidence.targetEnvironment -ne 'prod') {
+        Fail "Production dry-run evidence targetEnvironment must be prod: $($evidence.targetEnvironment)"
+    }
+    if ([string]$evidence.releaseTag -ne $ReleaseTag) {
+        Fail "Production dry-run evidence releaseTag does not match deploy-release: $($evidence.releaseTag)"
+    }
+    if ([string]$evidence.mode -ne 'preflight-release') {
+        Fail "Production dry-run evidence mode must be preflight-release: $($evidence.mode)"
+    }
+    if ($null -eq $evidence.writeActions -or @($evidence.writeActions).Count -gt 0) {
+        Fail 'Production dry-run evidence must be read-only and include empty writeActions.'
+    }
+}
+
+function Get-ReleasePreflightApplyItems {
+    param(
+        [Parameter(Mandatory = $true)]
+        $PreflightPlan
+    )
+    return @($PreflightPlan.items | Where-Object { [string]$_.action -eq 'APPLY' })
+}
+
+function Invoke-ReleaseMigrationStateUpdate {
+    param(
+        [Parameter(Mandatory = $true)]
+        $Item,
+        [Parameter(Mandatory = $true)]
+        [string]$Status,
+        [string]$ErrorMessage = ''
+    )
+    $migrationId = [string]$Item.migrationId
+    $fileName = Get-RequiredDatabaseSqlFileName -RelativePath ([string]$Item.file)
+    $sha256 = [string]$Item.sha256
+    $escapedErrorMessage = $ErrorMessage.Replace("'", "''")
+    $stateSql = @"
+INSERT INTO infra_release_migration (release_tag, migration_id, file_name, sha256, target_environment, status, started_at, finished_at, error_message, operation_id, creator, create_time, updater, update_time, deleted)
+VALUES ('$ReleaseTag', '$migrationId', '$fileName', '$sha256', '$Environment', '$Status', NOW(), CASE WHEN '$Status' IN ('APPLIED', 'FAILED', 'SKIPPED_ALREADY_APPLIED') THEN NOW() ELSE NULL END, NULLIF('$escapedErrorMessage', ''), '$ReleaseTag', 'release-system', NOW(), 'release-system', NOW(), b'0')
+ON DUPLICATE KEY UPDATE status = VALUES(status), file_name = VALUES(file_name), sha256 = VALUES(sha256), release_tag = VALUES(release_tag), finished_at = VALUES(finished_at), error_message = VALUES(error_message), operation_id = VALUES(operation_id), updater = VALUES(updater), update_time = NOW(), deleted = b'0';
+"@
+    Invoke-SshCommand "cat <<'SQL' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro
+$stateSql
+SQL"
+}
+
+function Invoke-ReleaseOperationLockAcquire {
+    $operationId = "$Environment-$ReleaseTag"
+    $lockSql = @"
+INSERT INTO infra_release_operation_lock (target_environment, operation_id, release_tag, status, started_at, finished_at, error_message, creator, create_time, updater, update_time, deleted, tenant_id)
+SELECT '$Environment', '$operationId', '$ReleaseTag', 'RUNNING', NOW(), NULL, NULL, 'release-system', NOW(), 'release-system', NOW(), b'0', 0
+WHERE NOT EXISTS (
+  SELECT 1 FROM infra_release_operation_lock WHERE target_environment = '$Environment' AND status = 'RUNNING'
+)
+ON DUPLICATE KEY UPDATE
+  operation_id = IF(status = 'RUNNING', operation_id, VALUES(operation_id)),
+  release_tag = IF(status = 'RUNNING', release_tag, VALUES(release_tag)),
+  started_at = IF(status = 'RUNNING', started_at, VALUES(started_at)),
+  finished_at = IF(status = 'RUNNING', finished_at, NULL),
+  error_message = IF(status = 'RUNNING', error_message, NULL),
+  status = IF(status = 'RUNNING', status, 'RUNNING'),
+  updater = 'release-system',
+  update_time = NOW(),
+  deleted = b'0';
+SELECT CASE WHEN operation_id = '$operationId' AND status = 'RUNNING' THEN 'LOCK_ACQUIRED' ELSE CONCAT('LOCK_HELD:', operation_id, ':', release_tag) END
+FROM infra_release_operation_lock
+WHERE target_environment = '$Environment';
+"@
+    Invoke-SshCommand "cat <<'SQL' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 --batch --skip-column-names ruoyi-vue-pro | grep '^LOCK_ACQUIRED$'
+$lockSql
+SQL"
+}
+
+function Invoke-ReleaseOperationLockRelease {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Status,
+        [string]$ErrorMessage = ''
+    )
+    $operationId = "$Environment-$ReleaseTag"
+    $escapedErrorMessage = $ErrorMessage.Replace("'", "''")
+    $lockSql = @"
+UPDATE infra_release_operation_lock
+SET status = '$Status',
+    finished_at = NOW(),
+    error_message = NULLIF('$escapedErrorMessage', ''),
+    updater = 'release-system',
+    update_time = NOW()
+WHERE target_environment = '$Environment'
+  AND operation_id = '$operationId'
+  AND status = 'RUNNING';
+SELECT CASE WHEN status = '$Status' THEN 'LOCK_RELEASED' ELSE CONCAT('LOCK_RELEASE_FAILED:', operation_id, ':', status) END
+FROM infra_release_operation_lock
+WHERE target_environment = '$Environment';
+"@
+    Invoke-SshCommand "cat <<'SQL' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 --batch --skip-column-names ruoyi-vue-pro | grep '^LOCK_RELEASED$'
+$lockSql
+SQL"
+}
+
 function Copy-RequiredDatabaseSqlScripts {
     if (Test-Path -LiteralPath $requiredSqlLocalDir) {
         Remove-Item -LiteralPath $requiredSqlLocalDir -Recurse -Force
@@ -3603,14 +3777,24 @@ $showroomFileStorageSql
 
 function Invoke-RequiredDatabaseSqlScripts {
     Info 'Applying required database SQL scripts'
-    $allowedEntries = Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment
-    foreach ($entry in $allowedEntries) {
-        $relativePath = [string]$entry.Path
-        $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
+    $preflightPlan = Read-ReleasePreflightPlan
+    foreach ($item in @($preflightPlan.items | Where-Object { [string]$_.action -eq 'SKIP_ALREADY_APPLIED' })) {
+        Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'SKIPPED_ALREADY_APPLIED'
+    }
+    $applyItems = Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan
+    foreach ($item in $applyItems) {
+        $fileName = Get-RequiredDatabaseSqlFileName -RelativePath ([string]$item.file)
         $remoteSqlPath = "$remoteRequiredSqlDir/$fileName"
         Info "Applying required database SQL: $fileName"
         Invoke-SshCommand "test -f '$remoteSqlPath' && echo REQUIRED_SQL_EXISTS"
-        Invoke-SshCommand "cat '$remoteSqlPath' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro"
+        Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'RUNNING'
+        try {
+            Invoke-SshCommand "cat '$remoteSqlPath' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro"
+        } catch {
+            Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'FAILED' -ErrorMessage $_.Exception.Message
+            throw
+        }
+        Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'APPLIED'
     }
 }
 
@@ -3623,6 +3807,7 @@ if ($Mode -eq 'mark-tested') {
 if ($Mode -eq 'deploy-release') {
     Info "Deploying release package: $ReleaseTag"
     Copy-ReleasePackageFromNas -PackageTag $ReleaseTag
+    Assert-ProdDryRunEvidence
     $requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts
     $Component = Resolve-DeployReleasePackageComponent -ComponentExplicit $componentExplicit
     $publishBackend = $Component -in @('full', 'intruoyi', 'backend')
@@ -4182,6 +4367,7 @@ if ($publishBackend -and $Mode -ne 'build-release') {
 }
 
 if ($publishBackend) {
+    Invoke-ReleaseOperationLockAcquire
     Invoke-RequiredDatabaseSqlScripts
 }
 
@@ -4223,6 +4409,10 @@ if ($IncludeOnlyOffice) {
 }
 if ($publishWebsite) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
+}
+
+if ($publishBackend) {
+    Invoke-ReleaseOperationLockRelease -Status 'APPLIED'
 }
 
 if ($publishBackend) { Wait-HttpOk -Url "http://${ServerHost}:$BackendPort/actuator/health" -TimeoutSeconds 180 }
