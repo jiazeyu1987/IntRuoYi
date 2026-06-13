@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOperationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlOverviewRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlReleasePackageRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlReleaseStatusRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestartReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRollbackCandidateRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlRestoreCandidateRespVO;
@@ -448,8 +449,41 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 .toList();
     }
 
+    @Override
+    public RuntimeControlReleaseStatusRespVO getReleaseStatus() {
+        RuntimeControlOverviewRespVO overview = getOverview();
+        List<RuntimeControlReleasePackageRespVO> packages = getReleasePackages();
+        RuntimeControlReleaseStatusRespVO respVO = new RuntimeControlReleaseStatusRespVO();
+        respVO.setReleasePackages(packages);
+        respVO.setTargetStates(overview.getStatuses());
+        respVO.setRecentOperations(getOperations().stream()
+                .filter(operation -> StrUtil.containsAny(operation.getAction(),
+                        "build-release", "publish-test", "mark-release-tested", "promote-prod", "promote-backup"))
+                .limit(10)
+                .toList());
+        respVO.setTestCurrentReleaseTag(resolveCurrentReleaseTag(overview, "test"));
+        respVO.setLatestTestedReleaseTag(packages.stream()
+                .filter(item -> Boolean.TRUE.equals(item.getTested()))
+                .map(RuntimeControlReleasePackageRespVO::getReleaseTag)
+                .findFirst()
+                .orElse(null));
+        return respVO;
+    }
+
     private long releasePackageModifiedAt(FileNasListRespVO.Item item) {
         return item.getModifiedAt() == null ? Long.MIN_VALUE : item.getModifiedAt();
+    }
+
+    private String resolveCurrentReleaseTag(RuntimeControlOverviewRespVO overview, String environment) {
+        Map<String, RuntimeControlStatusRespVO> componentStatuses = overview.getStatuses().get(environment);
+        if (componentStatuses == null) {
+            return null;
+        }
+        return componentStatuses.values().stream()
+                .map(RuntimeControlStatusRespVO::getCurrentReleaseTag)
+                .filter(StrUtil::isNotBlank)
+                .findFirst()
+                .orElse(null);
     }
 
     private RuntimeControlReleasePackageRespVO buildReleasePackageResponse(FileNasListRespVO.Item item,
