@@ -346,16 +346,14 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getReleasePackagesShouldScanOnlyRecentReleasePackageDirectories() {
+    void getReleasePackagesShouldScanAllAvailableReleasePackageDirectories() {
         stubNasReleaseConfig();
         List<FileNasListRespVO.Item> items = new java.util.ArrayList<>();
         for (int index = 0; index < 10; index++) {
             String releaseTag = "26-06-08_12-00-%02d".formatted(index);
             String packagePath = "Backup/ReleasePackage/" + releaseTag;
             items.add(new FileNasListRespVO.Item().setName(releaseTag).setPath(packagePath).setDir(true).setSize(0L));
-            if (index >= 5) {
-                stubReleasePackageManifest(packagePath, releaseTag, true);
-            }
+            stubReleasePackageManifest(packagePath, releaseTag, true);
         }
         FileNasListRespVO response = new FileNasListRespVO()
                 .setCurrentPath("Backup/ReleasePackage")
@@ -364,13 +362,18 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
 
         List<RuntimeControlReleasePackageRespVO> result = runtimeControlService.getReleasePackages();
 
-        assertEquals(5, result.size());
+        assertEquals(10, result.size());
         assertEquals(List.of(
                         "26-06-08_12-00-09",
                         "26-06-08_12-00-08",
                         "26-06-08_12-00-07",
                         "26-06-08_12-00-06",
-                        "26-06-08_12-00-05"),
+                        "26-06-08_12-00-05",
+                        "26-06-08_12-00-04",
+                        "26-06-08_12-00-03",
+                        "26-06-08_12-00-02",
+                        "26-06-08_12-00-01",
+                        "26-06-08_12-00-00"),
                 result.stream().map(RuntimeControlReleasePackageRespVO::getPackageDirectoryName).toList());
     }
 
@@ -391,7 +394,7 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 .setCurrentPath("Backup/ReleasePackage")
                 .setItems(items);
         doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
-        for (int index = 0; index < 4; index++) {
+        for (int index = 0; index < 6; index++) {
             String releaseTag = "26-06-10_10-31-%02d".formatted(index);
             stubReleasePackageManifest("Backup/ReleasePackage/" + releaseTag, releaseTag, true);
         }
@@ -404,6 +407,33 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 .map(RuntimeControlReleasePackageRespVO::getPackageDirectoryName)
                 .toList()
                 .contains("20260613_nightly_code_only_020000"));
+    }
+
+    @Test
+    void getReleasePackagesShouldIncludeNewFormatPackageWhenNasModifiedAtIsMissing() {
+        stubNasReleaseConfig();
+        List<FileNasListRespVO.Item> items = new java.util.ArrayList<>();
+        for (int index = 0; index < 6; index++) {
+            String releaseTag = "26-06-10_10-31-%02d".formatted(index);
+            String packagePath = "Backup/ReleasePackage/" + releaseTag;
+            items.add(new FileNasListRespVO.Item().setName(releaseTag).setPath(packagePath).setDir(true).setSize(0L));
+            stubReleasePackageManifest(packagePath, releaseTag, true);
+        }
+        String manualTag = "20260613_manual_code_only_114753";
+        String manualPath = "Backup/ReleasePackage/" + manualTag;
+        items.add(new FileNasListRespVO.Item().setName(manualTag).setPath(manualPath).setDir(true).setSize(0L));
+        stubReleasePackageManifest(manualPath, manualTag, true);
+        FileNasListRespVO response = new FileNasListRespVO()
+                .setCurrentPath("Backup/ReleasePackage")
+                .setItems(items);
+        doReturn(response).when(nasBrowserService).listFiles(any(NasConnectionConfig.class), eq("Backup/ReleasePackage"));
+
+        List<RuntimeControlReleasePackageRespVO> result = runtimeControlService.getReleasePackages();
+
+        assertTrue(result.stream()
+                .map(RuntimeControlReleasePackageRespVO::getPackageDirectoryName)
+                .toList()
+                .contains(manualTag));
     }
 
     @Test
