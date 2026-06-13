@@ -31,6 +31,11 @@ public interface MesProRouteService {
     void updateRoute(@Valid MesProRouteSaveReqVO updateReqVO);
 
     /**
+     * 复制工艺路线
+     */
+    Long copyRoute(Long sourceRouteId, String targetCode, String targetName);
+
+    /**
      * 更新工艺路线状态（启用/禁用）
      *
      * @param id 编号
