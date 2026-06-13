@@ -3525,7 +3525,7 @@ function Copy-ReleaseOpsRuntimePackage {
     New-Item -ItemType Directory -Force -Path $targetDeployDirectory | Out-Null
     Copy-Item -LiteralPath $remoteRootDiskScript -Destination (Join-Path $targetDeployDirectory 'manage-int-ruoyi-remote-root-disk.ps1') -Force
 
-    Invoke-SshCommand "mkdir -p '$remoteOpsRuntimeDir' '$remoteOpsRuntimeDir/config' '$remoteOpsRuntimeDir/script/deploy' && rm -rf '$remoteOpsRuntimeDir/linux' '$remoteOpsRuntimeDir/scripts' '$remoteOpsRuntimeDir/actions' '$remoteOpsRuntimeDir/script/deploy/manage-int-ruoyi-remote-root-disk.ps1'"
+    Invoke-SshCommand "mkdir -p '$remoteOpsRuntimeDir' '$remoteOpsRuntimeDir/config' '$remoteOpsRuntimeDir/script/deploy' && rm -rf '$remoteOpsRuntimeDir/linux' '$remoteOpsRuntimeDir/scripts' '$remoteOpsRuntimeDir/actions' '$remoteOpsRuntimeDir/script/deploy/manage-int-ruoyi-remote-root-disk.ps1' && mkdir -p '$remoteOpsRuntimeDir/linux' '$remoteOpsRuntimeDir/scripts' '$remoteOpsRuntimeDir/actions'"
     Copy-ToServer -LocalPath (Join-Path $opsRuntimeLocalDir 'linux') -RemotePath $remoteOpsRuntimeDir -Recursive
     Copy-ToServer -LocalPath (Join-Path $opsRuntimeLocalDir 'scripts') -RemotePath $remoteOpsRuntimeDir -Recursive
     Copy-ToServer -LocalPath (Join-Path $opsRuntimeLocalDir 'actions') -RemotePath $remoteOpsRuntimeDir -Recursive

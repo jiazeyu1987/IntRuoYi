@@ -733,6 +733,7 @@ def test_publish_script_syncs_runtime_control_ops_scripts_without_secrets() -> N
     assert "script\\deploy\\manage-int-ruoyi-remote-root-disk.ps1" in text
     assert "Where-Object { $_.Name -ne 'backup-ops.secrets.json' }" in text
     assert "Runtime-control ops package must not include backup-ops.secrets.json" in text
+    assert "mkdir -p '$remoteOpsRuntimeDir/linux' '$remoteOpsRuntimeDir/scripts' '$remoteOpsRuntimeDir/actions'" in text
     assert "test -f '$remoteOpsRuntimeDir/linux/backup-ops-linux.sh'" in text
     assert "test -f '$remoteOpsRuntimeDir/script/deploy/manage-int-ruoyi-remote-root-disk.ps1'" in text
     assert "Copy-ReleaseOpsRuntimePackage" in text[text.index("if ($publishBackend) {\n    Copy-RequiredDatabaseSqlScriptsToServer"):text.index('Info "Reading remote compose services')]
