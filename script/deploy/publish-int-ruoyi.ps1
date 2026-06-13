@@ -2813,7 +2813,8 @@ function Get-ReleaseDependencyHash {
 
 function New-ReleaseRequiredSqlManifestEntries {
     $entries = @()
-    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+    foreach ($entry in $requiredDatabaseSqlScripts) {
+        $relativePath = [string]$entry.Path
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
         $packageSqlPath = Join-Path $requiredSqlLocalDir $fileName
         if (-not (Test-Path -LiteralPath $packageSqlPath -PathType Leaf)) {
@@ -2823,6 +2824,7 @@ function New-ReleaseRequiredSqlManifestEntries {
             id = [System.IO.Path]::GetFileNameWithoutExtension($fileName)
             file = "required-sql/$fileName"
             sourcePath = $relativePath
+            allowedEnvironments = @($entry.Environments)
             sha256 = ConvertTo-ReleaseFileSha256Digest -Path $packageSqlPath
             requiredPreconditions = @(
                 [ordered]@{
@@ -3314,14 +3316,32 @@ $imageTar = Join-Path $releaseDir "intruoyi-images_$packageDirectoryName.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
 $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
-$requiredDatabaseSqlScripts = @(
-    'sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql',
-    'sql/mysql/20260526_dcc_other_template_category.sql',
-    'sql/mysql/20260528_dcc_controlled_file_protection.sql',
-    'sql/mysql/20260529_dcc_audit_menu_permission.sql',
-    'sql/mysql/20260604_dcc_controlled_file_product_name.sql'
-)
+function Get-ReleaseDatabaseSqlScripts {
+    $sqlRoot = Join-Path $backendRepo 'sql\mysql'
+    if (-not (Test-Path -LiteralPath $sqlRoot -PathType Container)) {
+        Fail "Release database SQL directory missing: $sqlRoot"
+    }
+
+    $entries = @(
+        Get-ChildItem -LiteralPath $sqlRoot -Filter '*.sql' -File |
+            Where-Object { $_.Name -match '^20\d{6}_.+\.sql$' } |
+            Sort-Object Name |
+            ForEach-Object {
+                @{
+                    Path = ('sql/mysql/' + $_.Name)
+                    Environments = @('test', 'prod', 'backup')
+                }
+            }
+    )
+    if ($entries.Count -eq 0) {
+        Fail "No release database SQL scripts found under: $sqlRoot"
+    }
+    return $entries
+}
+
+$requiredDatabaseSqlScripts = Get-ReleaseDatabaseSqlScripts
 $requiredSqlLocalDir = Join-Path $releaseDir 'required-sql'
+$opsRuntimeLocalDir = Join-Path $releaseDir 'ops-runtime'
 $websiteRuntimeLocal = Join-Path $releaseDir 'website'
 $websiteNginxLocal = Join-Path $websiteRuntimeLocal 'nginx.conf'
 $remoteReleaseDir = "$RemoteReleaseRoot/$packageDirectoryName"
@@ -3330,6 +3350,7 @@ $remoteDbDump = "$remoteReleaseDir/ruoyi-vue-pro-current.sql"
 $remoteResetDbSql = "$remoteReleaseDir/reset-db.sql"
 $remotePostImportSql = "$remoteReleaseDir/post-import.sql"
 $remoteRequiredSqlDir = "$remoteReleaseDir/required-sql"
+$remoteOpsRuntimeDir = '/opt/intruoyi/ops/backup-ops/linux-native'
 $remoteCompose = "$RemoteAppDir/docker-compose.yml"
 $remoteEnv = "$RemoteAppDir/.env"
 $remoteWebsiteDir = "$RemoteAppDir/website"
@@ -3410,13 +3431,31 @@ function Get-RequiredDatabaseSqlFileName {
     return [System.IO.Path]::GetFileName($RelativePath)
 }
 
+function Get-RequiredDatabaseSqlEntriesForEnvironment {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment
+    )
+
+    $entries = @($requiredDatabaseSqlScripts | Where-Object {
+        $entry = $_
+        $environments = @($entry.Environments)
+        $environments -contains $TargetEnvironment
+    })
+    if ($entries.Count -eq 0) {
+        Fail "No required database SQL scripts are allowed for environment: $TargetEnvironment"
+    }
+    return $entries
+}
+
 function Copy-RequiredDatabaseSqlScripts {
     if (Test-Path -LiteralPath $requiredSqlLocalDir) {
         Remove-Item -LiteralPath $requiredSqlLocalDir -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $requiredSqlLocalDir | Out-Null
 
-    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+    foreach ($entry in $requiredDatabaseSqlScripts) {
+        $relativePath = [string]$entry.Path
         $sourceRelativePath = $relativePath.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
         $sourcePath = Join-Path $backendRepo $sourceRelativePath
         if (-not (Test-Path -LiteralPath $sourcePath)) {
@@ -3429,7 +3468,8 @@ function Copy-RequiredDatabaseSqlScripts {
 }
 
 function Assert-RequiredDatabaseSqlScriptsInRelease {
-    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+    foreach ($entry in $requiredDatabaseSqlScripts) {
+        $relativePath = [string]$entry.Path
         $packageSqlPath = Join-Path $requiredSqlLocalDir (Get-RequiredDatabaseSqlFileName -RelativePath $relativePath)
         if (-not (Test-Path -LiteralPath $packageSqlPath)) {
             Fail "Release package required SQL missing: $packageSqlPath"
@@ -3439,11 +3479,59 @@ function Assert-RequiredDatabaseSqlScriptsInRelease {
 
 function Copy-RequiredDatabaseSqlScriptsToServer {
     Assert-RequiredDatabaseSqlScriptsInRelease
-    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+    foreach ($entry in $requiredDatabaseSqlScripts) {
+        $relativePath = [string]$entry.Path
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
         $packageSqlPath = Join-Path $requiredSqlLocalDir $fileName
         Copy-ToServer -LocalPath $packageSqlPath -RemotePath "$remoteRequiredSqlDir/$fileName"
     }
+}
+
+function Copy-ReleaseOpsRuntimePackage {
+    Info 'Syncing runtime-control ops scripts to the target server'
+    if (Test-Path -LiteralPath $opsRuntimeLocalDir) {
+        Remove-Item -LiteralPath $opsRuntimeLocalDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $opsRuntimeLocalDir | Out-Null
+
+    foreach ($directoryName in @('linux', 'scripts', 'actions')) {
+        $sourceDirectory = Join-Path $backendRepo "script\backup-ops\$directoryName"
+        if (-not (Test-Path -LiteralPath $sourceDirectory -PathType Container)) {
+            Fail "Runtime-control ops source directory missing: $sourceDirectory"
+        }
+        Copy-Item -LiteralPath $sourceDirectory -Destination (Join-Path $opsRuntimeLocalDir $directoryName) -Recurse -Force
+    }
+
+    $sourceConfigDirectory = Join-Path $backendRepo 'script\backup-ops\config'
+    if (-not (Test-Path -LiteralPath $sourceConfigDirectory -PathType Container)) {
+        Fail "Runtime-control ops config directory missing: $sourceConfigDirectory"
+    }
+    $targetConfigDirectory = Join-Path $opsRuntimeLocalDir 'config'
+    New-Item -ItemType Directory -Force -Path $targetConfigDirectory | Out-Null
+    Get-ChildItem -LiteralPath $sourceConfigDirectory -File |
+        Where-Object { $_.Name -ne 'backup-ops.secrets.json' } |
+        ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $targetConfigDirectory $_.Name) -Force
+        }
+    if (Test-Path -LiteralPath (Join-Path $targetConfigDirectory 'backup-ops.secrets.json')) {
+        Fail 'Runtime-control ops package must not include backup-ops.secrets.json'
+    }
+
+    $remoteRootDiskScript = Join-Path $backendRepo 'script\deploy\manage-int-ruoyi-remote-root-disk.ps1'
+    if (-not (Test-Path -LiteralPath $remoteRootDiskScript -PathType Leaf)) {
+        Fail "Runtime-control remote root disk script missing: $remoteRootDiskScript"
+    }
+    $targetDeployDirectory = Join-Path $opsRuntimeLocalDir 'script\deploy'
+    New-Item -ItemType Directory -Force -Path $targetDeployDirectory | Out-Null
+    Copy-Item -LiteralPath $remoteRootDiskScript -Destination (Join-Path $targetDeployDirectory 'manage-int-ruoyi-remote-root-disk.ps1') -Force
+
+    Invoke-SshCommand "mkdir -p '$remoteOpsRuntimeDir' '$remoteOpsRuntimeDir/config' '$remoteOpsRuntimeDir/script/deploy' && rm -rf '$remoteOpsRuntimeDir/linux' '$remoteOpsRuntimeDir/scripts' '$remoteOpsRuntimeDir/actions' '$remoteOpsRuntimeDir/script/deploy/manage-int-ruoyi-remote-root-disk.ps1'"
+    Copy-ToServer -LocalPath (Join-Path $opsRuntimeLocalDir 'linux') -RemotePath $remoteOpsRuntimeDir -Recursive
+    Copy-ToServer -LocalPath (Join-Path $opsRuntimeLocalDir 'scripts') -RemotePath $remoteOpsRuntimeDir -Recursive
+    Copy-ToServer -LocalPath (Join-Path $opsRuntimeLocalDir 'actions') -RemotePath $remoteOpsRuntimeDir -Recursive
+    Copy-ToServer -LocalPath (Join-Path $opsRuntimeLocalDir 'config') -RemotePath $remoteOpsRuntimeDir -Recursive
+    Copy-ToServer -LocalPath (Join-Path $targetDeployDirectory 'manage-int-ruoyi-remote-root-disk.ps1') -RemotePath "$remoteOpsRuntimeDir/script/deploy/manage-int-ruoyi-remote-root-disk.ps1"
+    Invoke-SshCommand "test -f '$remoteOpsRuntimeDir/linux/backup-ops-linux.sh' && test -f '$remoteOpsRuntimeDir/script/deploy/manage-int-ruoyi-remote-root-disk.ps1'"
 }
 
 function Write-TargetBoundPostImportSql {
@@ -3459,7 +3547,9 @@ $showroomFileStorageSql
 
 function Invoke-RequiredDatabaseSqlScripts {
     Info 'Applying required database SQL scripts'
-    foreach ($relativePath in $requiredDatabaseSqlScripts) {
+    $allowedEntries = Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment
+    foreach ($entry in $allowedEntries) {
+        $relativePath = [string]$entry.Path
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
         $remoteSqlPath = "$remoteRequiredSqlDir/$fileName"
         Info "Applying required database SQL: $fileName"
@@ -3951,6 +4041,7 @@ if ($publishWebsite) {
 }
 if ($publishBackend) {
     Copy-RequiredDatabaseSqlScriptsToServer
+    Copy-ReleaseOpsRuntimePackage
 }
 
 Info "Reading remote compose services on the $PublishTargetName server"
