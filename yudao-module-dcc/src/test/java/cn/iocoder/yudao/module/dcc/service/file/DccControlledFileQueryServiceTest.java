@@ -73,6 +73,8 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -120,6 +122,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@MockitoSettings(strictness = Strictness.LENIENT)
 class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
     private static final String VIEWER_TOKEN = "viewer-token";
@@ -165,6 +168,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
+    private DccControlledFileProductVisibilityService productVisibilityService;
+    @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
     private FileMapper fileMapper;
@@ -201,6 +206,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(Set.of(20L));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(20L));
+        lenient().when(productVisibilityService.canViewFile(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(true);
         lenient().when(previewAccessService.prepareAccess(any(DccPreviewAccessRequest.class)))
                 .thenReturn(previewAccessResult());
         lenient().when(accessEventMapper.selectOne(any())).thenAnswer(invocation -> accessEvent(900L, "1.0"));

@@ -81,6 +81,8 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
+    private DccControlledFileProductVisibilityService productVisibilityService;
+    @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
     private FileMapper fileMapper;
@@ -106,6 +108,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(tokenService, "properties", properties);
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", properties);
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewTokenService", tokenService);
+        lenient().when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(true);
     }
 
     @AfterEach
@@ -157,8 +160,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     @Test
     void readOnlyOfficePreviewFile_accessDeniedWritesOfficeReadDeniedAuditBeforeStorageRead() throws Exception {
         stubReadableOfficeFile();
-        when(permissionSupport.hasCategoryPermission(10L, USER_ID, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(false);
+        when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(false);
         String token = contextToken(TENANT_ID, USER_ID, FILE_ID, VERSION_NO, ACCESS_EVENT_ID, PURPOSE,
                 900L, "VT-20260528-0001", "VN-20260528-0001", 60L);
 

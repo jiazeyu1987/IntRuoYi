@@ -310,7 +310,14 @@ BEGIN
          grant_rule.subject_type,
          resolved_dept.subject_id,
          grant_rule.subject_lookup_name,
-         grant_rule.access_note
+         grant_rule.access_note,
+         CASE
+           WHEN grant_rule.matrix_department = '新品开发部'
+             AND grant_rule.subject_type = 'DEPT'
+             AND grant_rule.marker = '●'
+           THEN 'PRODUCT_GROUP'
+           ELSE 'GLOBAL'
+         END AS scope_type
   FROM tmp_dcc_file_view_matrix_grant grant_rule
   JOIN tmp_dcc_file_view_matrix_resolved_dept resolved_dept
     ON grant_rule.subject_type = 'DEPT'
@@ -323,19 +330,21 @@ BEGIN
          grant_rule.subject_type,
          resolved_role.subject_id,
          grant_rule.subject_lookup_name,
-         grant_rule.access_note
+         grant_rule.access_note,
+         'GLOBAL' AS scope_type
   FROM tmp_dcc_file_view_matrix_grant grant_rule
   JOIN tmp_dcc_file_view_matrix_resolved_role resolved_role
     ON grant_rule.subject_type = 'ROLE'
    AND resolved_role.subject_lookup_name = grant_rule.subject_lookup_name;
 
   INSERT INTO `dcc_file_category_permission_rule`
-    (category_id, action_type, subject_type, subject_id, active, remark,
+    (category_id, action_type, subject_type, subject_id, scope_type, active, remark,
      tenant_id, create_time, update_time, creator, updater, deleted)
   SELECT category_resolved.category_id,
          subject_resolved.action_type,
          subject_resolved.subject_type,
          subject_resolved.subject_id,
+         subject_resolved.scope_type,
          1,
          CONCAT('文件查阅矩阵 ', subject_resolved.matrix_department, ' ', subject_resolved.marker, ' ', subject_resolved.access_note),
          @dcc_fvm_tenant_id,
@@ -349,6 +358,7 @@ BEGIN
     ON category_resolved.category_code = subject_resolved.category_code
   ON DUPLICATE KEY UPDATE
     active = VALUES(active),
+    scope_type = VALUES(scope_type),
     remark = VALUES(remark),
     update_time = VALUES(update_time),
     updater = VALUES(updater),

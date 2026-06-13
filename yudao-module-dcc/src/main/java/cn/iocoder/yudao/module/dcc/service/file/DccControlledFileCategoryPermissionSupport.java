@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermis
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionScopeEnum;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -27,17 +28,31 @@ public class DccControlledFileCategoryPermissionSupport {
     private DeptApi deptApi;
 
     public boolean hasCategoryPermission(Long categoryId, Long userId, DccFileCategoryPermissionActionEnum actionType) {
+        return evaluateCategoryPermission(categoryId, userId, actionType).allowed();
+    }
+
+    public CategoryPermissionEvaluation evaluateCategoryPermission(Long categoryId, Long userId,
+                                                                   DccFileCategoryPermissionActionEnum actionType) {
         if (categoryId == null || userId == null || actionType == null) {
-            return false;
+            return CategoryPermissionEvaluation.denied();
         }
         AdminUserRespDTO user = adminUserApi.getUser(userId);
         if (user == null) {
-            return false;
+            return CategoryPermissionEvaluation.denied();
         }
-        return permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId).stream()
+        List<DccFileCategoryPermissionRuleDO> matchedRules = permissionRuleMapper
+                .selectList(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId).stream()
                 .filter(rule -> Boolean.TRUE.equals(rule.getActive()))
                 .filter(rule -> StrUtil.equalsIgnoreCase(rule.getActionType(), actionType.getCode()))
-                .anyMatch(rule -> matchesPermissionSubject(rule, userId, user));
+                .filter(rule -> matchesPermissionSubject(rule, userId, user))
+                .toList();
+        if (matchedRules.isEmpty()) {
+            return CategoryPermissionEvaluation.denied();
+        }
+        boolean hasGlobalScope = matchedRules.stream()
+                .anyMatch(rule -> !isProductGroupScope(rule));
+        boolean hasProductGroupScope = matchedRules.stream().anyMatch(this::isProductGroupScope);
+        return new CategoryPermissionEvaluation(true, hasGlobalScope, hasProductGroupScope);
     }
 
     private boolean matchesPermissionSubject(DccFileCategoryPermissionRuleDO rule, Long userId, AdminUserRespDTO user) {
@@ -71,5 +86,31 @@ public class DccControlledFileCategoryPermissionSupport {
         }
         return deptApi.getChildDeptList(subjectDeptId).stream()
                 .anyMatch(dept -> userDeptId.equals(dept.getId()));
+    }
+
+    private boolean isProductGroupScope(DccFileCategoryPermissionRuleDO rule) {
+        return StrUtil.equalsIgnoreCase(rule.getScopeType(),
+                DccFileCategoryPermissionScopeEnum.PRODUCT_GROUP.getCode());
+    }
+
+    public record CategoryPermissionEvaluation(boolean allowed,
+                                               boolean hasGlobalScope,
+                                               boolean hasProductGroupScope) {
+
+        public boolean productGroupScopedOnly() {
+            return allowed && hasProductGroupScope && !hasGlobalScope;
+        }
+
+        public static CategoryPermissionEvaluation denied() {
+            return new CategoryPermissionEvaluation(false, false, false);
+        }
+
+        public static CategoryPermissionEvaluation allowedGlobal() {
+            return new CategoryPermissionEvaluation(true, true, false);
+        }
+
+        public static CategoryPermissionEvaluation allowedProductGroupScoped() {
+            return new CategoryPermissionEvaluation(true, false, true);
+        }
     }
 }
