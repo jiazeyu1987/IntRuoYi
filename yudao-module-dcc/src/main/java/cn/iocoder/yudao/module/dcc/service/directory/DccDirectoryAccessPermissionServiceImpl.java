@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRu
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessSubjectTypeEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -27,6 +28,8 @@ public class DccDirectoryAccessPermissionServiceImpl implements DccDirectoryAcce
     private AdminUserApi adminUserApi;
     @Resource
     private PermissionApi permissionApi;
+    @Resource
+    private DeptApi deptApi;
 
     @Override
     public boolean hasDirectoryManagementPermission(Long userId) {
@@ -57,7 +60,7 @@ public class DccDirectoryAccessPermissionServiceImpl implements DccDirectoryAcce
             return true;
         }
         if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.DEPT)
-                && user.getDeptId() != null && user.getDeptId().equals(rule.getSubjectId())) {
+                && matchesDepartment(rule.getSubjectId(), user.getDeptId())) {
             return true;
         }
         if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.POSITION)
@@ -70,6 +73,17 @@ public class DccDirectoryAccessPermissionServiceImpl implements DccDirectoryAcce
 
     private boolean matchesSubjectType(String actual, DccAccessSubjectTypeEnum expected) {
         return String.valueOf(expected.getType()).equals(actual) || expected.name().equalsIgnoreCase(actual);
+    }
+
+    private boolean matchesDepartment(Long subjectDeptId, Long userDeptId) {
+        if (subjectDeptId == null || userDeptId == null) {
+            return false;
+        }
+        if (userDeptId.equals(subjectDeptId)) {
+            return true;
+        }
+        return deptApi.getChildDeptList(subjectDeptId).stream()
+                .anyMatch(dept -> userDeptId.equals(dept.getId()));
     }
 
     private boolean allows(DccDirectoryAccessRuleDO rule, DccAccessTypeEnum accessType) {
