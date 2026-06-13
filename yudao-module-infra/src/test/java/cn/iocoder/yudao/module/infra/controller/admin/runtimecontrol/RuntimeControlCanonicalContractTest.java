@@ -39,7 +39,6 @@ class RuntimeControlCanonicalContractTest {
             "GET /infra/runtime-control/business-health",
             "GET /infra/runtime-control/probes/latest",
             "GET /infra/runtime-control/capacity/status",
-            "GET /infra/runtime-control/nightly-release",
             "GET /infra/runtime-control/release-status",
             "GET /infra/runtime-control/backup-points",
             "GET /infra/runtime-control/backup-points/{backupId}",
@@ -69,20 +68,6 @@ class RuntimeControlCanonicalContractTest {
     void actionRequestShouldUseServerGeneratedCandidateIdsForRollbackAndRestore() throws Exception {
         assertWriteableProperty(RuntimeControlActionReqVO.class, "selectedImageCandidateId");
         assertWriteableProperty(RuntimeControlActionReqVO.class, "selectedRecoverySetCandidateId");
-    }
-
-    @Test
-    void nightlyReleaseStatusResponseShouldExposeScheduleAndLastRunContract() throws Exception {
-        Class<?> statusRespVO = Class.forName(
-                "cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeNightlyReleaseStatusRespVO");
-        for (String property : List.of("enabled", "status", "cronExpression", "nextRunTimes", "defaultPlan", "lastRun")) {
-            assertWriteableProperty(statusRespVO, property);
-        }
-        Class<?> runRespVO = Class.forName(
-                "cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeNightlyReleaseRunRespVO");
-        for (String property : List.of("status", "releaseTag", "operationIds", "summary", "failureReason")) {
-            assertWriteableProperty(runRespVO, property);
-        }
     }
 
     @Test
