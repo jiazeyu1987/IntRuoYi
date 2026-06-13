@@ -120,3 +120,14 @@ def test_dcc_tenant_scoped_code_indexes_sql_is_idempotent() -> None:
     assert "'uk_dcc_approval_position_tenant_code'" in text
     assert "ALTER TABLE `dcc_file_category`\n  DROP INDEX" not in text
     assert "ALTER TABLE `dcc_approval_position`\n  DROP INDEX" not in text
+
+
+def test_mes_workstation_shift_hours_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260609_mes_md_workstation_shift_hours.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_mes_md_workstation_shift_hours" in text
+    assert "CALL intruoyi_add_mes_md_workstation_shift_hours()" in text
+    assert "ALTER TABLE `mes_md_workstation`\n    ADD COLUMN" not in text
