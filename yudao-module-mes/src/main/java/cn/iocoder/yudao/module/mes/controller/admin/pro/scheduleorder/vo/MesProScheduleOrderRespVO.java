@@ -69,6 +69,15 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "风险状态", example = "0")
     private Integer riskStatus;
 
+    @Schema(description = "最晚开工时间")
+    private LocalDateTime latestStartTime;
+
+    @Schema(description = "计划开始时间")
+    private LocalDateTime plannedStartTime;
+
+    @Schema(description = "计划结束时间")
+    private LocalDateTime plannedEndTime;
+
     @Schema(description = "工艺路线编号", example = "300")
     private Long routeId;
 
