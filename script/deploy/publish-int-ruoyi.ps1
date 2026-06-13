@@ -3326,6 +3326,9 @@ function Get-ReleaseDatabaseSqlSortKey {
         '20260611_mes_edhr_work_task_flow.sql' { return '20260611_000_mes_edhr_work_task_flow.sql' }
         '20260611_mes_edhr_multi_signature_approval.sql' { return '20260611_010_mes_edhr_multi_signature_approval.sql' }
         '20260611_mes_edhr_rejection_revision_flow.sql' { return '20260611_020_mes_edhr_rejection_revision_flow.sql' }
+        '20260611_mes_smart_scheduling_tabs.sql' { return '20260611_100_mes_smart_scheduling_tabs.sql' }
+        '20260611_mes_scheduler_workbench_smart_scheduling_tab.sql' { return '20260611_110_mes_scheduler_workbench_smart_scheduling_tab.sql' }
+        '20260611_mes_smart_scheduling_extra_tabs.sql' { return '20260611_120_mes_smart_scheduling_extra_tabs.sql' }
         default { return $FileName }
     }
 }
