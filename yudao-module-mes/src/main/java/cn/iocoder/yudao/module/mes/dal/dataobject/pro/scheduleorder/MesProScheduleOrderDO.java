@@ -18,6 +18,7 @@ import lombok.ToString;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * MES 排产工单 DO
@@ -93,6 +94,10 @@ public class MesProScheduleOrderDO extends BaseDO {
      */
     private Integer riskStatus;
 
+    private Integer routeStatus;
+
+    private Boolean autoSchedulable;
+
     /**
      * 工艺路线编号
      *
@@ -100,9 +105,29 @@ public class MesProScheduleOrderDO extends BaseDO {
      */
     private Long routeId;
 
+    private Long routeVersionId;
+
     private String routeVersion;
 
     private String scheduleConfigVersion;
+
+    private LocalDateTime latestStartTime;
+
+    private LocalDateTime plannedStartTime;
+
+    private LocalDateTime plannedEndTime;
+
+    private Boolean startRiskFlag;
+
+    private Boolean delayRiskFlag;
+
+    private BigDecimal totalQuantity;
+
+    private BigDecimal completedQuantity;
+
+    private BigDecimal uncompletedQuantity;
+
+    private BigDecimal progressPercent;
 
     private String sourceSnapshotJson;
 

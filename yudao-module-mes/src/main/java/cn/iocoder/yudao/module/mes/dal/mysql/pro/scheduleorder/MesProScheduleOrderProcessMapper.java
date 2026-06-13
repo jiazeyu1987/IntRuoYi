@@ -53,4 +53,21 @@ public interface MesProScheduleOrderProcessMapper extends BaseMapperX<MesProSche
                         + ", remaining_quantity = IFNULL(remaining_quantity, 0) - " + deltaQuantity));
     }
 
+    default List<MesProScheduleOrderProcessDO> selectListByRouteVersionId(Long routeVersionId) {
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderProcessDO>()
+                .eq(MesProScheduleOrderProcessDO::getRouteVersionId, routeVersionId)
+                .orderByAsc(MesProScheduleOrderProcessDO::getScheduleOrderId)
+                .orderByAsc(MesProScheduleOrderProcessDO::getSort));
+    }
+
+    default int updateProgress(Long id, BigDecimal reportedQuantity, BigDecimal remainingQuantity,
+            BigDecimal progressPercent) {
+        MesProScheduleOrderProcessDO updateObj = new MesProScheduleOrderProcessDO();
+        updateObj.setId(id);
+        updateObj.setReportedQuantity(reportedQuantity);
+        updateObj.setRemainingQuantity(remainingQuantity);
+        updateObj.setProgressPercent(progressPercent);
+        return updateById(updateObj);
+    }
+
 }

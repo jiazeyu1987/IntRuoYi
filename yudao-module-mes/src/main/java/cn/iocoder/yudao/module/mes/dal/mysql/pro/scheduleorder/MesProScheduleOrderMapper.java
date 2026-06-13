@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -74,6 +75,36 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
                 .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
                 .orderByAsc(MesProScheduleOrderDO::getId));
+    }
+
+    default List<MesProScheduleOrderDO> selectListWithoutRoute() {
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .eq(MesProScheduleOrderDO::getAutoSchedulable, Boolean.FALSE)
+                .isNull(MesProScheduleOrderDO::getRouteId)
+                .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
+                .orderByAsc(MesProScheduleOrderDO::getId));
+    }
+
+    default List<MesProScheduleOrderDO> selectAutoSchedulableByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .in(MesProScheduleOrderDO::getId, ids)
+                .eq(MesProScheduleOrderDO::getAutoSchedulable, Boolean.TRUE)
+                .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
+                .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
+                .orderByAsc(MesProScheduleOrderDO::getId));
+    }
+
+    default int updateProgress(Long id, BigDecimal completedQuantity, BigDecimal uncompletedQuantity,
+            BigDecimal progressPercent) {
+        MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
+        updateObj.setId(id);
+        updateObj.setCompletedQuantity(completedQuantity);
+        updateObj.setUncompletedQuantity(uncompletedQuantity);
+        updateObj.setProgressPercent(progressPercent);
+        return updateById(updateObj);
     }
 
 }

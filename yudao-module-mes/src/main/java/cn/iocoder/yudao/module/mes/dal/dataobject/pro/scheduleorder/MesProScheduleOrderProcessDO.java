@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 import lombok.ToString;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -41,6 +42,10 @@ public class MesProScheduleOrderProcessDO extends BaseDO {
      */
     private Long routeProcessId;
 
+    private Long routeVersionId;
+
+    private Long routeScheduleConfigId;
+
     /**
      * 工序编号
      *
@@ -58,7 +63,13 @@ public class MesProScheduleOrderProcessDO extends BaseDO {
 
     private String capacitySource;
 
+    private String capacityMode;
+
     private BigDecimal hourlyCapacityTotal;
+
+    private BigDecimal infiniteDurationQuantityFactor;
+
+    private BigDecimal infiniteDurationBaseMinutes;
 
     private BigDecimal shiftHours;
 
@@ -72,9 +83,21 @@ public class MesProScheduleOrderProcessDO extends BaseDO {
 
     private BigDecimal remainingQuantity;
 
+    private BigDecimal progressPercent;
+
+    private Boolean nightShiftEnabled;
+
+    private Long calendarRuleId;
+
+    private LocalDate planDate;
+
     private LocalDateTime plannedStartTime;
 
     private LocalDateTime plannedEndTime;
+
+    private LocalDateTime actualStartTime;
+
+    private LocalDateTime actualEndTime;
 
     private Boolean bottleneckFlag;
 

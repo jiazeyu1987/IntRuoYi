@@ -1,0 +1,35 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.route;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
+
+@Mapper
+public interface MesProRouteVersionMapper extends BaseMapperX<MesProRouteVersionDO> {
+
+    default MesProRouteVersionDO selectActiveByRouteId(Long routeId) {
+        return selectOne(new LambdaQueryWrapperX<MesProRouteVersionDO>()
+                .eq(MesProRouteVersionDO::getRouteId, routeId)
+                .eq(MesProRouteVersionDO::getActive, Boolean.TRUE));
+    }
+
+    default List<MesProRouteVersionDO> selectListByRouteIds(Collection<Long> routeIds) {
+        if (routeIds == null || routeIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProRouteVersionDO>()
+                .in(MesProRouteVersionDO::getRouteId, routeIds)
+                .orderByDesc(MesProRouteVersionDO::getId));
+    }
+
+    @Select("SELECT MAX(version_no) FROM mes_pro_route_version "
+            + "WHERE deleted = b'0' AND route_id = #{routeId}")
+    String selectMaxVersionNoByRouteId(Long routeId);
+
+}
