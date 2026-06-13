@@ -543,17 +543,30 @@ function Invoke-DccDatabaseSnapshotExport {
     )
 
     $errors = New-Object System.Collections.ArrayList
-    if ($TargetEnvironment -ne 'test') {
-        Add-DccSnapshotDiagnostic -Errors $errors -Code 'target_environment_invalid' -Scope 'targetEnvironment' `
-            -Message "DCC database snapshot export only accepts TargetEnvironment test; got $TargetEnvironment." `
-            -Impact 'The exporter cannot prove the snapshot belongs to the protected test backup flow.' `
-            -NextStep 'Rerun with explicit TargetEnvironment test.'
+    $expectedTargetHost = switch ($TargetEnvironment) {
+        'test' { '172.30.30.58' }
+        'production' { '172.30.30.57' }
+        'prod' { '172.30.30.57' }
+        default { '' }
     }
-    if ($TargetHost -notin @('172.30.30.58', 'local')) {
+    if ([string]::IsNullOrWhiteSpace($expectedTargetHost)) {
+        Add-DccSnapshotDiagnostic -Errors $errors -Code 'target_environment_invalid' -Scope 'targetEnvironment' `
+            -Message "DCC database snapshot export only accepts TargetEnvironment test, prod, or production; got $TargetEnvironment." `
+            -Impact 'The exporter cannot prove the snapshot belongs to a protected backup flow.' `
+            -NextStep 'Rerun with explicit TargetEnvironment test or production.'
+    }
+    $validTargetHost = if ($TargetEnvironment -eq 'test') {
+        $TargetHost -in @('172.30.30.58', 'local')
+    } elseif (-not [string]::IsNullOrWhiteSpace($expectedTargetHost)) {
+        $TargetHost -eq $expectedTargetHost
+    } else {
+        $false
+    }
+    if (-not $validTargetHost) {
         Add-DccSnapshotDiagnostic -Errors $errors -Code 'target_host_invalid' -Scope 'targetHost' `
-            -Message "DCC database snapshot target host must be 172.30.30.58 or local; got $TargetHost." `
-            -Impact 'The snapshot could be mistaken for production or an unapproved environment.' `
-            -NextStep 'Rerun with TargetHost 172.30.30.58 for test server data or local for local-only proof.'
+            -Message "DCC database snapshot target host is invalid for $TargetEnvironment; expected $expectedTargetHost, got $TargetHost." `
+            -Impact 'The snapshot could be mistaken for an unapproved environment.' `
+            -NextStep 'Rerun with TargetHost 172.30.30.58 for test data or 172.30.30.57 for production data.'
     }
 
     $rows = @()

@@ -274,6 +274,49 @@ function Assert-BackupOpsMySqlRestoreTestHost {
     }
 }
 
+function Get-BackupOpsMySqlExpectedBackupSourceHost {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Environment
+    )
+
+    switch ($Environment) {
+        'production' { return '172.30.30.57' }
+        'prod' { return '172.30.30.57' }
+        'test' { return '172.30.30.58' }
+        'backup' { return '172.30.30.59' }
+        default { return '' }
+    }
+}
+
+function Assert-BackupOpsMySqlBackupSourceHost {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Environment,
+        [Parameter(Mandatory)]
+        [string]$Host
+    )
+
+    $expectedHost = Get-BackupOpsMySqlExpectedBackupSourceHost -Environment $Environment
+    if ([string]::IsNullOrWhiteSpace($expectedHost)) {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 备份源环境未知：$Environment。" -Action '请显式使用 test、backup、prod 或 production 之一后再执行备份。'))
+    }
+    if ($Host -ne $expectedHost) {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 备份源主机与目标环境不匹配：environment=$Environment host=$Host expected=$expectedHost。" -Action '请修正 TargetEnvironment 与运行配置，确保备份源主机可被明确证明。'))
+    }
+}
+
+function Assert-BackupOpsMySqlBackupRepositoryHost {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Host
+    )
+
+    if ($Host -ne '172.30.30.58') {
+        throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 备份仓库主机必须是测试服务器 172.30.30.58：$Host。" -Action '请确认 BackupPackage 仓库仍由测试服务器挂载的 /mnt/nas/Backup/BackupPackage 承载。'))
+    }
+}
+
 function Assert-BackupMySqlRemoteBackupPackageDumpPath {
     param(
         [Parameter(Mandatory)]
@@ -530,11 +573,9 @@ function Export-BackupOpsMySqlDump {
     Import-BackupOpsSshDependency
     $sshRequest = Get-BackupOpsProductionSshRequest -Config $Config
     $testSshRequest = Get-BackupOpsTestSshRequest -Config $Config
-    Assert-BackupOpsMySqlRestoreTestHost -Host ([string]$sshRequest.Host) -Label '备份源主机'
-    Assert-BackupOpsMySqlRestoreTestHost -Host ([string]$testSshRequest.Host) -Label '备份仓库主机'
-    if ([string]$sshRequest.Host -ne [string]$testSshRequest.Host) {
-        throw (New-BackupOpsMySqlException -Code 'INTBK-3001' -Status 'blocked' -Message (New-BackupOpsOperatorBlockedMessage -Reason "MySQL 备份源主机 $($sshRequest.Host) 与测试备份仓库主机 $($testSshRequest.Host) 不一致，无法证明 dump 只写入测试服务器 NAS。" -Action '请显式使用 targetEnvironment=test，并确认备份源和 BackupPackage 均固定到 172.30.30.58。'))
-    }
+    $targetEnvironment = if ($Config.PSObject.Properties['environment']) { [string]$Config.environment } else { 'production' }
+    Assert-BackupOpsMySqlBackupSourceHost -Environment $targetEnvironment -Host ([string]$sshRequest.Host)
+    Assert-BackupOpsMySqlBackupRepositoryHost -Host ([string]$testSshRequest.Host)
     $containerName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('containers', 'mysql') -Code 'INTBK-3001' -Reason '缺少 MySQL 容器名配置。' -Action '请在 runtime 配置中补齐 containers.mysql 后再执行备份。')
     $databaseName = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('backup', 'mysqlDatabase') -Code 'INTBK-3001' -Reason '缺少 MySQL 数据库名配置。' -Action '请在 runtime 配置中补齐 backup.mysqlDatabase 后再执行备份。')
     $backupPointsRoot = [string](Get-BackupOpsRequiredConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-3001' -Reason '缺少测试服务器备份根目录配置。' -Action '请在 runtime 配置中补齐 servers.test.backupPointsRoot 后再执行备份。')

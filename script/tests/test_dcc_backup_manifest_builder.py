@@ -417,6 +417,24 @@ def test_target_host_proof_required_for_dcc_manifest(tmp_path: Path) -> None:
     assert any(error["code"] == "target_host_invalid" for error in payload["errors"])
 
 
+def test_production_target_proof_allowed_for_dcc_manifest(tmp_path: Path) -> None:
+    snapshot = _snapshot([_record("controlled-file:100", "dcc/published/a.pdf")])
+    inventory = _object_inventory({"dcc/published/a.pdf": _hash("a-v1")})
+
+    payload, result = _run_builder(
+        tmp_path,
+        snapshot,
+        inventory,
+        target_environment="production",
+        target_host="172.30.30.57",
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert payload["status"] == "success"
+    assert payload["targetEnvironment"] == "production"
+    assert payload["targetHost"] == "172.30.30.57"
+
+
 def test_exports_dcc_database_query_result_to_manifest_ready_snapshot(tmp_path: Path) -> None:
     payload, result = _run_exporter(
         tmp_path,
@@ -454,6 +472,33 @@ def test_exports_dcc_database_query_result_to_manifest_ready_snapshot(tmp_path: 
     assert manifest["databaseRecords"][0]["fileKey"] == "controlled-file:100"
 
 
+def test_exports_production_dcc_database_query_result_to_manifest_ready_snapshot(tmp_path: Path) -> None:
+    payload, result = _run_exporter(
+        tmp_path,
+        _query_result([_query_row(100, "dcc/published/a.pdf")]),
+        target_environment="production",
+        target_host="172.30.30.57",
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert payload is not None
+    assert payload["schemaVersion"] == "dcc-snapshot-v1"
+    assert payload["targetEnvironment"] == "production"
+    assert payload["targetHost"] == "172.30.30.57"
+
+    manifest, build_result = _run_builder(
+        tmp_path,
+        payload,
+        _object_inventory({"dcc/published/a.pdf": _hash("a-v1")}),
+        target_environment="production",
+        target_host="172.30.30.57",
+    )
+    assert build_result.returncode == 0, build_result.stderr + build_result.stdout
+    assert manifest["status"] == "success"
+    assert manifest["targetEnvironment"] == "production"
+    assert manifest["targetHost"] == "172.30.30.57"
+
+
 def test_dcc_snapshot_export_blocks_active_file_without_object_path(tmp_path: Path) -> None:
     payload, result = _run_exporter(
         tmp_path,
@@ -471,7 +516,7 @@ def test_dcc_snapshot_export_requires_target_and_tenant_proof(tmp_path: Path) ->
     payload, result = _run_exporter(
         tmp_path,
         _query_result([_query_row(100, "dcc/published/a.pdf")]),
-        target_environment="prod",
+        target_environment="staging",
         target_host="172.30.30.57",
     )
 

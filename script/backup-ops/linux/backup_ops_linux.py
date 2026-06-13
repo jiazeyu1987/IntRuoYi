@@ -2613,19 +2613,33 @@ def validate_linux_local_config(config: dict) -> None:
         raise BackupOpsError("INTBK-1003", "blocked", f"Unsupported execution.mode for linux runtime: {mode}")
 
 
-def project_target_environment(config: dict, mode: str, target_environment: str) -> dict:
-    if mode in {"backup-now", "backup-scheduled"} and target_environment != "test":
+def assert_production_backup_confirmation(confirm_text: str) -> None:
+    expected_confirm_text = "PROD-BACKUP-172.30.30.57"
+    if not confirm_text.strip():
         raise BackupOpsError(
             "INTBK-1003",
             "blocked",
-            "backup-now and backup-scheduled require --target-environment test; production backup is forbidden.",
+            "Production backup confirmation is required before running backup-now or backup-scheduled "
+            f"against --target-environment prod. Rerun with --production-backup-confirm-text {expected_confirm_text}.",
         )
+    if confirm_text.strip() != expected_confirm_text:
+        raise BackupOpsError(
+            "INTBK-1003",
+            "blocked",
+            "Production backup confirmation text is incorrect; expected "
+            f"{expected_confirm_text}.",
+        )
+
+
+def project_target_environment(config: dict, mode: str, target_environment: str, production_backup_confirm_text: str) -> dict:
     if mode == "restore-data" and target_environment == "prod":
         raise BackupOpsError(
             "INTBK-1003",
             "blocked",
             "restore-data only supports --target-environment test or backup; production restore-data is forbidden.",
         )
+    if mode in {"backup-now", "backup-scheduled"} and target_environment == "prod":
+        assert_production_backup_confirmation(production_backup_confirm_text)
     if target_environment == "prod":
         return config
     if target_environment not in {"test", "backup"}:
@@ -2671,6 +2685,7 @@ def main() -> int:
     parser.add_argument("--selected-image-tag", default="")
     parser.add_argument("--operator-name", default="")
     parser.add_argument("--target-environment", choices=["prod", "test", "backup"], default="prod")
+    parser.add_argument("--production-backup-confirm-text", default="")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
 
@@ -2682,7 +2697,12 @@ def main() -> int:
     validate_linux_local_config(config)
     runner = Runner(config, args.mode)
     try:
-        config = project_target_environment(config, args.mode, args.target_environment)
+        config = project_target_environment(
+            config,
+            args.mode,
+            args.target_environment,
+            args.production_backup_confirm_text,
+        )
         if args.mode in {"backup-now", "backup-scheduled"}:
             context = backup_now(config, runner)
             return runner.finalize("success", "INTBK-0000", "Linux local backup completed successfully.", context)

@@ -6,7 +6,7 @@ param(
     [string]$RestorePointId,
 
     [Parameter(Mandatory = $true)]
-    [ValidateSet('test', 'backup', 'prod')]
+    [ValidateSet('test', 'backup', 'prod', 'production')]
     [string]$TargetEnvironment,
 
     [Parameter(Mandatory = $true)]
