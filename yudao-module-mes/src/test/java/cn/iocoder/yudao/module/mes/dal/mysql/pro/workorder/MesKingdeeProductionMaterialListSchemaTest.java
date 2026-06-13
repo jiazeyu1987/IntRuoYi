@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import com.baomidou.mybatisplus.annotation.TableName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesKingdeeProductionMaterialListSchemaTest {
@@ -44,6 +46,34 @@ class MesKingdeeProductionMaterialListSchemaTest {
         assertTrue(sql.contains("uk_mes_kingdee_prod_material_list_source"));
         assertTrue(sql.contains("idx_mes_kingdee_prod_material_list_order"));
         assertTrue(sql.contains("idx_mes_kingdee_prod_material_list_work_order"));
+    }
+
+    @Test
+    void shouldExposePageQueryForProductionMaterialList() throws Exception {
+        assertNotNull(MesKingdeeProductionMaterialListMapper.class.getMethod("selectPage",
+                MesKingdeeProductionMaterialListPageReqVO.class));
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListPageReqVO.class.getDeclaredField("sourceBillNo").getType());
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListPageReqVO.class.getDeclaredField("productionOrderNo").getType());
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListPageReqVO.class.getDeclaredField("productCode").getType());
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListPageReqVO.class.getDeclaredField("childMaterialCode").getType());
+    }
+
+    @Test
+    void shouldDeclareErpProductionMaterialListMenu() throws Exception {
+        String sql = Files.readString(
+                Path.of("../sql/mysql/20260613_erp_production_material_list_menu.sql").normalize(),
+                StandardCharsets.UTF_8);
+
+        assertTrue(sql.contains("6020, '生产管理'"));
+        assertTrue(sql.contains("6021, '生产用料清单'"));
+        assertTrue(sql.contains("'erp/production/material-list/index'"));
+        assertTrue(sql.contains("'ErpProductionMaterialList'"));
+        assertTrue(sql.contains("6022, '生产用料清单查询', 'erp:production-material-list:query'"));
+        assertTrue(sql.contains("WHERE rm.`menu_id` = 2563"));
     }
 
 }

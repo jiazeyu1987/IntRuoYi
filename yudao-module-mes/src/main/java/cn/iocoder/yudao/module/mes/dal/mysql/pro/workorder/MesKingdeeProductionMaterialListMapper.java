@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
 
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import org.apache.ibatis.annotations.Mapper;
 
@@ -14,6 +16,20 @@ import java.util.List;
  */
 @Mapper
 public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesKingdeeProductionMaterialListDO> {
+
+    default PageResult<MesKingdeeProductionMaterialListDO> selectPage(
+            MesKingdeeProductionMaterialListPageReqVO reqVO) {
+        return selectPage(reqVO, new LambdaQueryWrapperX<MesKingdeeProductionMaterialListDO>()
+                .likeIfPresent(MesKingdeeProductionMaterialListDO::getSourceBillNo, reqVO.getSourceBillNo())
+                .likeIfPresent(MesKingdeeProductionMaterialListDO::getProductCode, reqVO.getProductCode())
+                .likeIfPresent(MesKingdeeProductionMaterialListDO::getProductionOrderNo, reqVO.getProductionOrderNo())
+                .likeIfPresent(MesKingdeeProductionMaterialListDO::getChildMaterialCode, reqVO.getChildMaterialCode())
+                .likeIfPresent(MesKingdeeProductionMaterialListDO::getChildMaterialName, reqVO.getChildMaterialName())
+                .betweenIfPresent(MesKingdeeProductionMaterialListDO::getSourceModifyTime, reqVO.getSourceModifyTime())
+                .betweenIfPresent(MesKingdeeProductionMaterialListDO::getLastSyncTime, reqVO.getLastSyncTime())
+                .orderByDesc(MesKingdeeProductionMaterialListDO::getSourceModifyTime)
+                .orderByDesc(MesKingdeeProductionMaterialListDO::getId));
+    }
 
     default MesKingdeeProductionMaterialListDO selectBySourceLine(String sourceBillNo, String productionOrderNo,
                                                                   Integer productionOrderLineNo,
@@ -39,4 +55,3 @@ public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesK
     }
 
 }
-
