@@ -48,3 +48,14 @@ def test_mes_batch_record_report_route_key_sql_is_idempotent() -> None:
     assert "index_name = 'uk_mes_batch_record_report_sample_route_table'" in text
     assert "DROP INDEX `uk_mes_batch_record_report_sample_table`" in text
     assert "ADD UNIQUE KEY `uk_mes_batch_record_report_sample_route_table`" in text
+
+
+def test_mes_route_process_batch_record_binding_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260522_mes_route_process_batch_record_binding.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_mes_route_process_column" in text
+    assert "CALL intruoyi_add_mes_route_process_column('batch_record_report_id'" in text
+    assert "ALTER TABLE `mes_pro_route_process`\n  ADD COLUMN" not in text
