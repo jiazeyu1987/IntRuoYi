@@ -41,6 +41,15 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "排产数量", example = "432.00")
     private BigDecimal quantity;
 
+    @Schema(description = "总数量", example = "432.000000")
+    private BigDecimal totalQuantity;
+
+    @Schema(description = "已完成数量", example = "120.000000")
+    private BigDecimal completedQuantity;
+
+    @Schema(description = "未完成数量", example = "312.000000")
+    private BigDecimal uncompletedQuantity;
+
     @Schema(description = "承诺交期")
     @JsonFormat(pattern = FORMAT_YEAR_MONTH_DAY)
     private LocalDate promiseDate;
@@ -51,8 +60,8 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "状态", example = "0")
     private Integer status;
 
-    @Schema(description = "进度百分比", example = "50")
-    private Integer progressPercent;
+    @Schema(description = "进度百分比", example = "50.000000")
+    private BigDecimal progressPercent;
 
     @Schema(description = "差异状态", example = "0")
     private Integer diffStatus;

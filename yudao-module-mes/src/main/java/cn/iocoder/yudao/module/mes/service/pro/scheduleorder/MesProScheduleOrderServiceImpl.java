@@ -19,18 +19,26 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMach
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderDiffStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
@@ -42,7 +50,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -58,6 +68,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
@@ -82,6 +93,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Resource
+    private MesProFeedbackMapper feedbackMapper;
+    @Resource
+    private MesProTaskScheduleExtMapper taskScheduleExtMapper;
+    @Resource
+    private MesProTaskMapper taskMapper;
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
@@ -174,6 +191,64 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return scheduleOrderProcessMapper.selectListByScheduleOrderIds(scheduleOrderIds);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void syncFeedbackProgress(Long scheduleOrderId) {
+        MesProScheduleOrderDO scheduleOrder = validateScheduleOrderExists(scheduleOrderId);
+        List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
+        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderId(scheduleOrderId);
+        Map<Long, BigDecimal> reportedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList);
+
+        for (MesProScheduleOrderProcessDO process : processes) {
+            BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
+            BigDecimal reportedQuantity = reportedByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
+            if (reportedQuantity.compareTo(plannedQuantity) > 0) {
+                reportedQuantity = plannedQuantity;
+            }
+            BigDecimal remainingQuantity = plannedQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6);
+            process.setReportedQuantity(reportedQuantity);
+            process.setRemainingQuantity(remainingQuantity);
+            process.setProgressPercent(calculateProgressPercent(reportedQuantity, plannedQuantity));
+            scheduleOrderProcessMapper.updateProgress(process.getId(), reportedQuantity, remainingQuantity,
+                    process.getProgressPercent());
+        }
+
+        ProgressSummary summary = calculateSerialProgressSummary(scheduleOrder.getQuantity(), processes);
+        scheduleOrderMapper.updateProgressSummary(scheduleOrderId, summary.totalQuantity(), summary.completedQuantity(),
+                summary.uncompletedQuantity(), summary.progressPercent());
+    }
+
+    @Override
+    public List<MesProScheduleOrderDailyCompareDO> getDailyCompare(Long scheduleOrderId, LocalDate startDate, LocalDate endDate) {
+        validateScheduleOrderExists(scheduleOrderId);
+        List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
+        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderId(scheduleOrderId);
+        Map<DailyCompareKey, BigDecimal> plannedByKey = buildPlannedQuantityByDate(processes, startDate, endDate);
+        Map<DailyCompareKey, BigDecimal> actualByKey = new LinkedHashMap<>();
+        for (MesProFeedbackDO feedback : feedbackList) {
+            if (feedback.getFeedbackTime() == null) {
+                continue;
+            }
+            LocalDate feedbackDate = feedback.getFeedbackTime().toLocalDate();
+            if (outsideDateRange(feedbackDate, startDate, endDate)) {
+                continue;
+            }
+            DailyCompareKey key = new DailyCompareKey(feedbackDate, feedback.getScheduleOrderProcessId(),
+                    feedback.getProcessId());
+            actualByKey.merge(key, normalizeQuantity(feedback.getFeedbackQuantity()), BigDecimal::add);
+        }
+
+        Set<DailyCompareKey> keys = new HashSet<>();
+        keys.addAll(plannedByKey.keySet());
+        keys.addAll(actualByKey.keySet());
+        return keys.stream()
+                .sorted(Comparator.comparing(DailyCompareKey::planDate)
+                        .thenComparing(DailyCompareKey::scheduleOrderProcessId, Comparator.nullsLast(Long::compareTo)))
+                .map(key -> buildDailyCompare(scheduleOrderId, key, plannedByKey.getOrDefault(key, BigDecimal.ZERO),
+                        actualByKey.getOrDefault(key, BigDecimal.ZERO)))
+                .toList();
+    }
+
     private void validateWorkOrderSchedulable(MesProWorkOrderDO workOrder) {
         if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN);
@@ -183,6 +258,153 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 || ObjUtil.equal(status, MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
             throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED);
         }
+    }
+
+    private MesProScheduleOrderDO validateScheduleOrderExists(Long scheduleOrderId) {
+        MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectById(scheduleOrderId);
+        if (scheduleOrder == null) {
+            throw exception(PRO_SCHEDULE_ORDER_NOT_EXISTS);
+        }
+        return scheduleOrder;
+    }
+
+    @Override
+    public ProgressSummary calculateSerialProgressSummary(BigDecimal scheduleOrderQuantity,
+                                                          List<MesProScheduleOrderProcessDO> processes) {
+        BigDecimal totalQuantity = normalizeQuantity(scheduleOrderQuantity);
+        BigDecimal serialCompletedQuantity = null;
+        for (MesProScheduleOrderProcessDO process : processes) {
+            if (!Boolean.TRUE.equals(process.getEnabled())) {
+                continue;
+            }
+            BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
+            BigDecimal reportedQuantity = normalizeQuantity(process.getReportedQuantity());
+            if (reportedQuantity.compareTo(plannedQuantity) > 0) {
+                reportedQuantity = plannedQuantity;
+            }
+            serialCompletedQuantity = serialCompletedQuantity == null ? reportedQuantity
+                    : serialCompletedQuantity.min(reportedQuantity);
+        }
+        BigDecimal completedQuantity = serialCompletedQuantity == null ? BigDecimal.ZERO.setScale(6)
+                : serialCompletedQuantity.min(totalQuantity).setScale(6);
+        BigDecimal uncompletedQuantity = totalQuantity.subtract(completedQuantity).max(BigDecimal.ZERO).setScale(6);
+        return new ProgressSummary(totalQuantity, completedQuantity, uncompletedQuantity,
+                calculateProgressPercent(completedQuantity, totalQuantity));
+    }
+
+    private Map<Long, BigDecimal> sumFeedbackByScheduleOrderProcessId(List<MesProFeedbackDO> feedbackList) {
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        for (MesProFeedbackDO feedback : feedbackList) {
+            if (feedback.getScheduleOrderProcessId() == null) {
+                continue;
+            }
+            result.merge(feedback.getScheduleOrderProcessId(), normalizeQuantity(feedback.getFeedbackQuantity()),
+                    BigDecimal::add);
+        }
+        return result;
+    }
+
+    private Map<DailyCompareKey, BigDecimal> buildPlannedQuantityByDate(List<MesProScheduleOrderProcessDO> processes,
+                                                                        LocalDate startDate, LocalDate endDate) {
+        Map<Long, MesProScheduleOrderProcessDO> processMap = processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getId, process -> process, (left, right) -> left,
+                        LinkedHashMap::new));
+        Map<DailyCompareKey, BigDecimal> plannedByKey = new LinkedHashMap<>();
+        if (processMap.isEmpty()) {
+            return plannedByKey;
+        }
+        List<MesProTaskScheduleExtDO> extList = taskScheduleExtMapper.selectListByScheduleOrderProcessIds(processMap.keySet());
+        List<Long> taskIds = extList.stream()
+                .map(MesProTaskScheduleExtDO::getTaskId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, MesProTaskDO> taskMap = taskIds.isEmpty() ? Collections.emptyMap()
+                : taskMapper.selectListByIds(taskIds).stream()
+                .collect(Collectors.toMap(MesProTaskDO::getId, task -> task, (left, right) -> left, LinkedHashMap::new));
+        for (MesProTaskScheduleExtDO ext : extList) {
+            MesProScheduleOrderProcessDO process = processMap.get(ext.getScheduleOrderProcessId());
+            MesProTaskDO task = taskMap.get(ext.getTaskId());
+            if (process == null || task == null) {
+                continue;
+            }
+            mergeTaskPlanByDate(plannedByKey, process, task, startDate, endDate);
+        }
+        return plannedByKey;
+    }
+
+    private void mergeTaskPlanByDate(Map<DailyCompareKey, BigDecimal> plannedByKey,
+                                     MesProScheduleOrderProcessDO process, MesProTaskDO task,
+                                     LocalDate startDate, LocalDate endDate) {
+        BigDecimal quantity = normalizeQuantity(task.getQuantity());
+        LocalDateTime taskStart = task.getStartTime();
+        LocalDateTime taskEnd = task.getEndTime();
+        if (quantity.compareTo(BigDecimal.ZERO) <= 0 || taskStart == null || taskEnd == null || !taskEnd.isAfter(taskStart)) {
+            throw new IllegalStateException("排产任务缺少有效的计划数量或开始结束时间，无法生成日报表计划量，taskId=" + task.getId());
+        }
+        long totalMinutes = java.time.Duration.between(taskStart, taskEnd).toMinutes();
+        LocalDate cursor = taskStart.toLocalDate();
+        LocalDate lastDate = taskEnd.minusNanos(1).toLocalDate();
+        while (!cursor.isAfter(lastDate)) {
+            LocalDateTime dayStart = cursor.atStartOfDay();
+            LocalDateTime dayEnd = cursor.plusDays(1).atStartOfDay();
+            LocalDateTime segmentStart = taskStart.isAfter(dayStart) ? taskStart : dayStart;
+            LocalDateTime segmentEnd = taskEnd.isBefore(dayEnd) ? taskEnd : dayEnd;
+            long segmentMinutes = java.time.Duration.between(segmentStart, segmentEnd).toMinutes();
+            if (segmentMinutes > 0 && !outsideDateRange(cursor, startDate, endDate)) {
+                BigDecimal segmentQuantity = quantity.multiply(BigDecimal.valueOf(segmentMinutes))
+                        .divide(BigDecimal.valueOf(totalMinutes), 6, RoundingMode.HALF_UP);
+                plannedByKey.merge(new DailyCompareKey(cursor, process.getId(), process.getProcessId()),
+                        segmentQuantity, BigDecimal::add);
+            }
+            cursor = cursor.plusDays(1);
+        }
+    }
+
+    private MesProScheduleOrderDailyCompareDO buildDailyCompare(Long scheduleOrderId, DailyCompareKey key,
+                                                               BigDecimal plannedQuantity, BigDecimal actualQuantity) {
+        BigDecimal planned = plannedQuantity.setScale(6);
+        BigDecimal actual = actualQuantity.setScale(6);
+        BigDecimal diff = actual.subtract(planned).setScale(6);
+        return MesProScheduleOrderDailyCompareDO.builder()
+                .scheduleOrderId(scheduleOrderId)
+                .scheduleOrderProcessId(key.scheduleOrderProcessId())
+                .processId(key.processId())
+                .planDate(key.planDate())
+                .plannedQuantity(planned)
+                .actualQuantity(actual)
+                .diffQuantity(diff)
+                .status(resolveDailyCompareStatus(planned, actual))
+                .build();
+    }
+
+    private Integer resolveDailyCompareStatus(BigDecimal plannedQuantity, BigDecimal actualQuantity) {
+        if (plannedQuantity.compareTo(BigDecimal.ZERO) <= 0 && actualQuantity.compareTo(BigDecimal.ZERO) > 0) {
+            return MesProScheduleDailyCompareStatusEnum.NO_PLAN.getStatus();
+        }
+        int compareResult = actualQuantity.compareTo(plannedQuantity);
+        if (compareResult == 0) {
+            return MesProScheduleDailyCompareStatusEnum.NORMAL.getStatus();
+        }
+        return compareResult > 0 ? MesProScheduleDailyCompareStatusEnum.AHEAD.getStatus()
+                : MesProScheduleDailyCompareStatusEnum.BEHIND.getStatus();
+    }
+
+    private boolean outsideDateRange(LocalDate date, LocalDate startDate, LocalDate endDate) {
+        return startDate != null && date.isBefore(startDate) || endDate != null && date.isAfter(endDate);
+    }
+
+    private BigDecimal normalizeQuantity(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO.setScale(6) : value.setScale(6, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal calculateProgressPercent(BigDecimal completedQuantity, BigDecimal totalQuantity) {
+        if (totalQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO.setScale(6);
+        }
+        return completedQuantity.multiply(BigDecimal.valueOf(100))
+                .divide(totalQuantity, 6, RoundingMode.HALF_UP);
     }
 
     private MesProScheduleOrderDO buildScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
@@ -482,6 +704,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         private static ResourceSnapshotContext empty() {
             return new ResourceSnapshotContext(new HashMap<>());
         }
+    }
+
+    private record DailyCompareKey(LocalDate planDate, Long scheduleOrderProcessId, Long processId) {
     }
 
     private record ResourceSnapshot(String capacitySource, BigDecimal hourlyCapacityTotal, BigDecimal shiftHours,
