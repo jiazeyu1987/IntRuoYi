@@ -60,6 +60,12 @@ public class MesProEdhrWorkTaskDO extends BaseDO {
 
     private Long assigneeUserId;
 
+    private String candidateSourceType;
+
+    private Long candidateSourceId;
+
+    private String candidateUserSnapshot;
+
     private Long sourceUserId;
 
     private String signatureCellKey;

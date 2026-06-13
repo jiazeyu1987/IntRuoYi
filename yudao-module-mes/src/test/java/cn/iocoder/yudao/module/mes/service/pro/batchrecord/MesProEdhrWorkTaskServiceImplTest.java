@@ -8,9 +8,11 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
@@ -52,6 +54,8 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
+    private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
+    @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
     @Resource
     private MesProRouteMapper routeMapper;
@@ -64,6 +68,28 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     @BeforeEach
     void setTenant() {
         TenantContextHolder.setTenantId(122L);
+    }
+
+    @Test
+    void createInitialFillTask_skipsSpecialNoTemplateNodeAndAssignsFirstRouteForm() {
+        MesProEdhrBatchExecutionDO batch = batchForInitialFill(3001L, 4105L);
+        MesProEdhrBatchExecutionTaskDO specialTask = batchTask(3001L, 9101L, null, null,
+                "INCOMING_INSPECTION_REPORT", "来料检报告", 0);
+        MesProEdhrBatchExecutionTaskDO routeTask = batchTask(3001L, 9102L, 5101L,
+                "REPORT-001", "ROUTE_FORM", "称量", 10);
+        batchTaskMapper.insert(specialTask);
+        batchTaskMapper.insert(routeTask);
+        insertAssignmentRule(5101L, MesProEdhrWorkTaskService.TASK_TYPE_FILL, 120);
+
+        workTaskService.createInitialFillTask(batch);
+
+        List<MesProEdhrWorkTaskDO> tasks = workTaskMapper.selectList();
+        assertEquals(1, tasks.size());
+        MesProEdhrWorkTaskDO fillTask = tasks.get(0);
+        assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_FILL, fillTask.getTaskType());
+        assertEquals(routeTask.getId(), fillTask.getBatchTaskId());
+        assertEquals(5101L, fillTask.getRouteProcessId());
+        assertEquals("称量", fillTask.getProcessName());
     }
 
     @Test
@@ -134,6 +160,29 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals(MesProEdhrWorkTaskStatus.CANCELED, canceledTask.getStatus());
         assertEquals("审核驳回", canceledTask.getReason());
         assertEquals("审核驳回", canceledTask.getRemark());
+    }
+
+    @Test
+    void completeCandidateSignatureTask_cancelsPeerCandidateTodosInSameSignatureCell() {
+        MesProEdhrWorkTaskDO candidateTask = insertCandidateReviewTask(504L, 2004L, "R3C1",
+                88L, "88,89", "A");
+        MesProEdhrWorkTaskDO peerTask = insertCandidateReviewTask(504L, 2004L, "R3C1",
+                89L, "88,89", "B");
+        MesProEdhrWorkTaskDO otherCellTask = insertCandidateReviewTask(504L, 2004L, "R3C2",
+                89L, "88,89", "C");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            workTaskService.completeCandidateSignatureTask(candidateTask.getId(), 504L);
+        }
+
+        assertEquals(MesProEdhrWorkTaskStatus.DONE,
+                workTaskMapper.selectById(candidateTask.getId()).getStatus());
+        MesProEdhrWorkTaskDO canceledPeer = workTaskMapper.selectById(peerTask.getId());
+        assertEquals(MesProEdhrWorkTaskStatus.CANCELED, canceledPeer.getStatus());
+        assertEquals("同一签名位已有候选人完成", canceledPeer.getReason());
+        assertEquals(MesProEdhrWorkTaskStatus.TODO,
+                workTaskMapper.selectById(otherCellTask.getId()).getStatus());
     }
 
     @Test
@@ -357,6 +406,63 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                 .setSignatureCellKey("");
         workTaskMapper.insert(task);
         return task;
+    }
+
+    private MesProEdhrWorkTaskDO insertCandidateReviewTask(Long executionId, Long batchTaskId, String signatureCellKey,
+                                                           Long assigneeUserId, String candidateUserSnapshot,
+                                                           String suffix) {
+        MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
+                .setTaskCode("EDHRT-REVIEW-" + suffix)
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)
+                .setBatchExecutionId(1001L)
+                .setBatchTaskId(batchTaskId)
+                .setBusinessScopeType("BATCH_TASK")
+                .setBusinessScopeId(batchTaskId)
+                .setExecutionId(executionId)
+                .setWorkOrderId(3001L)
+                .setWorkOrderCode("WO-001")
+                .setBatchCode("BATCH-001")
+                .setRouteId(4001L)
+                .setRouteProcessId(5504L)
+                .setProcessId(6001L)
+                .setProcessName("称量")
+                .setAssigneeUserId(assigneeUserId)
+                .setCandidateSourceType("USER_GROUP")
+                .setCandidateSourceId(7001L)
+                .setCandidateUserSnapshot(candidateUserSnapshot)
+                .setSignatureCellKey(signatureCellKey)
+                .setStatus(MesProEdhrWorkTaskStatus.TODO)
+                .setActionUrl("/mes/pro/feedback/edhr-execution/detail?id=" + executionId);
+        workTaskMapper.insert(task);
+        return task;
+    }
+
+    private MesProEdhrBatchExecutionDO batchForInitialFill(Long batchExecutionId, Long routeId) {
+        return new MesProEdhrBatchExecutionDO()
+                .setId(batchExecutionId)
+                .setWorkOrderId(3001L)
+                .setWorkOrderCode("WO-INITIAL")
+                .setBatchCode("BATCH-INITIAL")
+                .setRouteId(routeId);
+    }
+
+    private MesProEdhrBatchExecutionTaskDO batchTask(Long batchExecutionId, Long id, Long routeProcessId,
+                                                     String reportId, String nodeType, String processName,
+                                                     Integer routeProcessSort) {
+        return new MesProEdhrBatchExecutionTaskDO()
+                .setId(id)
+                .setBatchExecutionId(batchExecutionId)
+                .setNodeType(nodeType)
+                .setRouteProcessId(routeProcessId)
+                .setRouteProcessSort(routeProcessSort)
+                .setProcessId(routeProcessId)
+                .setProcessCode(nodeType)
+                .setProcessName(processName)
+                .setBatchRecordReportId(reportId)
+                .setBatchRecordSort(0)
+                .setExecutionMode("SEQUENTIAL")
+                .setRequiredFlag(true)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING);
     }
 
     private MesProEdhrReviewTaskCreateCommand reviewCommand(String cellKey, Integer rowIndex, Integer columnIndex,
