@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderDailyCompareRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
@@ -31,8 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -104,6 +104,26 @@ public class MesProScheduleOrderController {
         }));
     }
 
+    @PostMapping("/sync-progress")
+    @Operation(summary = "按真实报工同步排产工单进度")
+    @Parameter(name = "scheduleOrderId", description = "排产工单编号", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:update')")
+    public CommonResult<Boolean> syncProgress(@RequestParam("scheduleOrderId") Long scheduleOrderId) {
+        scheduleOrderService.syncFeedbackProgress(scheduleOrderId);
+        return success(true);
+    }
+
+    @GetMapping("/daily-compare")
+    @Operation(summary = "获得排产工单按天计划实际对比")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:query')")
+    public CommonResult<List<MesProScheduleOrderDailyCompareRespVO>> getDailyCompare(
+            @RequestParam("scheduleOrderId") Long scheduleOrderId,
+            @RequestParam(value = "startDate", required = false) LocalDate startDate,
+            @RequestParam(value = "endDate", required = false) LocalDate endDate) {
+        return success(BeanUtils.toBean(scheduleOrderService.getDailyCompare(scheduleOrderId, startDate, endDate),
+                MesProScheduleOrderDailyCompareRespVO.class));
+    }
+
     private List<MesProScheduleOrderRespVO> buildScheduleOrderRespVOList(List<MesProScheduleOrderDO> list) {
         if (CollUtil.isEmpty(list)) {
             return Collections.emptyList();
@@ -126,27 +146,17 @@ public class MesProScheduleOrderController {
                 vo.setRouteCode(route.getCode());
                 vo.setRouteName(route.getName());
             }
-            vo.setProgressPercent(calculateProgressPercent(processMap.getOrDefault(vo.getId(), Collections.emptyList())));
+            applyProcessProgress(vo, processMap.getOrDefault(vo.getId(), Collections.emptyList()));
         });
     }
 
-    private Integer calculateProgressPercent(List<MesProScheduleOrderProcessDO> processes) {
-        BigDecimal plannedQuantity = BigDecimal.ZERO;
-        BigDecimal reportedQuantity = BigDecimal.ZERO;
-        for (MesProScheduleOrderProcessDO process : processes) {
-            plannedQuantity = plannedQuantity.add(nullToZero(process.getPlannedQuantity()));
-            reportedQuantity = reportedQuantity.add(nullToZero(process.getReportedQuantity()));
-        }
-        if (plannedQuantity.compareTo(BigDecimal.ZERO) <= 0) {
-            return 0;
-        }
-        BigDecimal percent = reportedQuantity.multiply(BigDecimal.valueOf(100))
-                .divide(plannedQuantity, 0, RoundingMode.HALF_UP);
-        return percent.intValue();
-    }
-
-    private BigDecimal nullToZero(BigDecimal value) {
-        return value == null ? BigDecimal.ZERO : value;
+    private void applyProcessProgress(MesProScheduleOrderRespVO vo, List<MesProScheduleOrderProcessDO> processes) {
+        MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateSerialProgressSummary(
+                vo.getQuantity(), processes);
+        vo.setTotalQuantity(summary.totalQuantity());
+        vo.setCompletedQuantity(summary.completedQuantity());
+        vo.setUncompletedQuantity(summary.uncompletedQuantity());
+        vo.setProgressPercent(summary.progressPercent());
     }
 
 }

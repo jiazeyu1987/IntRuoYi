@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
@@ -38,6 +39,17 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
         }
         return selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
                 .in(MesProFeedbackDO::getTaskId, taskIds));
+    }
+
+    default List<MesProFeedbackDO> selectFinishedListByScheduleOrderId(Long scheduleOrderId) {
+        if (scheduleOrderId == null) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .eq(MesProFeedbackDO::getScheduleOrderId, scheduleOrderId)
+                .eq(MesProFeedbackDO::getStatus, MesProFeedbackStatusEnum.FINISHED.getStatus())
+                .orderByAsc(MesProFeedbackDO::getFeedbackTime)
+                .orderByAsc(MesProFeedbackDO::getId));
     }
 
 }

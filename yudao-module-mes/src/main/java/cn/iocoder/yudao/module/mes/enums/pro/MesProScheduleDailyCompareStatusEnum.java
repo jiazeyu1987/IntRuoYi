@@ -8,8 +8,9 @@ import lombok.Getter;
 public enum MesProScheduleDailyCompareStatusEnum {
 
     NORMAL(0),
-    EARLY(1),
-    LAGGING(2);
+    AHEAD(1),
+    BEHIND(2),
+    NO_PLAN(3);
 
     private final Integer status;
 

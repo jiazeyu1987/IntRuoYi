@@ -1,0 +1,222 @@
+package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
+
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MesProScheduleOrderProgressServiceTest {
+
+    @InjectMocks
+    private MesProScheduleOrderServiceImpl scheduleOrderService;
+
+    @Mock
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Mock
+    private MesProFeedbackMapper feedbackMapper;
+    @Mock
+    private MesProTaskScheduleExtMapper taskScheduleExtMapper;
+    @Mock
+    private MesProTaskMapper taskMapper;
+
+    @Test
+    void syncFeedbackProgress_shouldAggregateFinishedFeedbackToProcessesAndOrderBySerialProgress() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("100.000000")).build();
+        MesProScheduleOrderProcessDO first = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        MesProScheduleOrderProcessDO second = process(702L, 501L, 12L, 2, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first, second));
+        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "30.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
+                feedback(9002L, 501L, 701L, 11L, "20.000000", LocalDateTime.of(2026, 6, 10, 10, 0)),
+                feedback(9003L, 501L, 702L, 12L, "25.000000", LocalDateTime.of(2026, 6, 10, 11, 0))
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("50.000000"),
+                new BigDecimal("50.000000"), new BigDecimal("50.000000"));
+        verify(scheduleOrderProcessMapper).updateProgress(702L, new BigDecimal("25.000000"),
+                new BigDecimal("75.000000"), new BigDecimal("25.000000"));
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
+                new BigDecimal("25.000000"), new BigDecimal("75.000000"), new BigDecimal("25.000000"));
+    }
+
+    @Test
+    void getDailyCompare_shouldComparePlanAndActualByDayWithNormalAheadBehindStatus() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("100.000000")).build();
+        MesProScheduleOrderProcessDO first = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "60.000000",
+                LocalDate.of(2026, 6, 10));
+        MesProScheduleOrderProcessDO second = process(702L, 501L, 12L, 2, "FINITE_HOURLY", "40.000000",
+                LocalDate.of(2026, 6, 11));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first, second));
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(argThat(ids -> containsOnly(ids, 701L, 702L))))
+                .thenReturn(List.of(
+                taskExt(8001L, 501L, 701L),
+                taskExt(8002L, 501L, 702L)
+        ));
+        when(taskMapper.selectListByIds(argThat(ids -> containsOnly(ids, 8001L, 8002L)))).thenReturn(List.of(
+                task(8001L, "60.000000", LocalDateTime.of(2026, 6, 10, 8, 0),
+                        LocalDateTime.of(2026, 6, 10, 12, 0)),
+                task(8002L, "40.000000", LocalDateTime.of(2026, 6, 11, 20, 0),
+                        LocalDateTime.of(2026, 6, 12, 4, 0))
+        ));
+        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "60.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
+                feedback(9002L, 501L, 702L, 12L, "25.000000", LocalDateTime.of(2026, 6, 11, 22, 0)),
+                feedback(9003L, 501L, 702L, 12L, "10.000000", LocalDateTime.of(2026, 6, 12, 2, 0)),
+                feedback(9004L, 501L, 702L, 12L, "5.000000", LocalDateTime.of(2026, 6, 13, 9, 0))
+        ));
+
+        List<MesProScheduleOrderDailyCompareDO> result = scheduleOrderService.getDailyCompare(501L,
+                LocalDate.of(2026, 6, 10), LocalDate.of(2026, 6, 13));
+
+        assertEquals(4, result.size());
+        assertCompare(result.get(0), LocalDate.of(2026, 6, 10), "60.000000", "60.000000", "0.000000",
+                MesProScheduleDailyCompareStatusEnum.NORMAL.getStatus());
+        assertCompare(result.get(1), LocalDate.of(2026, 6, 11), "20.000000", "25.000000", "5.000000",
+                MesProScheduleDailyCompareStatusEnum.AHEAD.getStatus());
+        assertCompare(result.get(2), LocalDate.of(2026, 6, 12), "20.000000", "10.000000", "-10.000000",
+                MesProScheduleDailyCompareStatusEnum.BEHIND.getStatus());
+        assertCompare(result.get(3), LocalDate.of(2026, 6, 13), "0.000000", "5.000000", "5.000000",
+                MesProScheduleDailyCompareStatusEnum.NO_PLAN.getStatus());
+    }
+
+    @Test
+    void syncFeedbackProgress_shouldNotMarkSerialOrderCompletedWhenLaterInfiniteProcessReportsFirst() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("100.000000")).build();
+        MesProScheduleOrderProcessDO first = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        MesProScheduleOrderProcessDO second = process(702L, 501L, 12L, 2,
+                MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), "100.000000", LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first, second));
+        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9003L, 501L, 702L, 12L, "100.000000", LocalDateTime.of(2026, 6, 10, 11, 0))
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderProcessMapper).updateProgress(701L, BigDecimal.ZERO.setScale(6),
+                new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6));
+        verify(scheduleOrderProcessMapper).updateProgress(702L, new BigDecimal("100.000000"),
+                BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"));
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
+                BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6));
+    }
+
+    @Test
+    void getDailyCompare_shouldFailFastWhenScheduledTaskHasInvalidTimeInsteadOfUsingProcessPlanDate() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("100.000000")).build();
+        MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "60.000000",
+                LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(process));
+        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of());
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(argThat(ids -> ids != null && ids.contains(701L))))
+                .thenReturn(List.of(taskExt(8001L, 501L, 701L)));
+        when(taskMapper.selectListByIds(argThat(ids -> ids != null && ids.contains(8001L)))).thenReturn(List.of(
+                task(8001L, "60.000000", LocalDateTime.of(2026, 6, 10, 8, 0),
+                        LocalDateTime.of(2026, 6, 10, 8, 0))
+        ));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> scheduleOrderService.getDailyCompare(501L,
+                LocalDate.of(2026, 6, 10), LocalDate.of(2026, 6, 10)));
+        assertEquals("排产任务缺少有效的计划数量或开始结束时间，无法生成日报表计划量，taskId=8001", ex.getMessage());
+    }
+
+    private MesProScheduleOrderProcessDO process(Long id, Long scheduleOrderId, Long processId, Integer sort,
+                                                 String capacityMode, String plannedQuantity, LocalDate planDate) {
+        return MesProScheduleOrderProcessDO.builder()
+                .id(id)
+                .scheduleOrderId(scheduleOrderId)
+                .processId(processId)
+                .sort(sort)
+                .enabled(Boolean.TRUE)
+                .capacityMode(capacityMode)
+                .plannedQuantity(new BigDecimal(plannedQuantity))
+                .planDate(planDate)
+                .build();
+    }
+
+    private MesProFeedbackDO feedback(Long id, Long scheduleOrderId, Long scheduleOrderProcessId, Long processId,
+                                       String quantity, LocalDateTime feedbackTime) {
+        return MesProFeedbackDO.builder()
+                .id(id)
+                .scheduleOrderId(scheduleOrderId)
+                .scheduleOrderProcessId(scheduleOrderProcessId)
+                .processId(processId)
+                .feedbackQuantity(new BigDecimal(quantity))
+                .feedbackTime(feedbackTime)
+                .status(MesProFeedbackStatusEnum.FINISHED.getStatus())
+                .build();
+    }
+
+    private MesProTaskScheduleExtDO taskExt(Long taskId, Long scheduleOrderId, Long scheduleOrderProcessId) {
+        return MesProTaskScheduleExtDO.builder()
+                .taskId(taskId)
+                .scheduleOrderId(scheduleOrderId)
+                .scheduleOrderProcessId(scheduleOrderProcessId)
+                .build();
+    }
+
+    private MesProTaskDO task(Long id, String quantity, LocalDateTime startTime, LocalDateTime endTime) {
+        return MesProTaskDO.builder()
+                .id(id)
+                .quantity(new BigDecimal(quantity))
+                .startTime(startTime)
+                .endTime(endTime)
+                .build();
+    }
+
+    private boolean containsOnly(Collection<Long> ids, Long first, Long second) {
+        return ids != null && ids.size() == 2 && ids.contains(first) && ids.contains(second);
+    }
+
+    private void assertCompare(MesProScheduleOrderDailyCompareDO compare, LocalDate planDate, String planned,
+                               String actual, String diff, Integer status) {
+        assertEquals(planDate, compare.getPlanDate());
+        assertEquals(new BigDecimal(planned), compare.getPlannedQuantity());
+        assertEquals(new BigDecimal(actual), compare.getActualQuantity());
+        assertEquals(new BigDecimal(diff), compare.getDiffQuantity());
+        assertEquals(status, compare.getStatus());
+    }
+
+}
