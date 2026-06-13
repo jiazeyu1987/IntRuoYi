@@ -26,13 +26,14 @@ def run_command(args):
     return cp.stdout.strip()
 
 
-def write_manifest(path, gate_result_path, matrix_sql, product_group_sql):
+def write_manifest(path, gate_result_path, matrix_sql, product_group_sql, input_files):
     gate_result = json.loads(Path(gate_result_path).read_text(encoding="utf-8"))
     manifest = {
         "ready": True,
         "gateResult": str(Path(gate_result_path)),
         "matrixSql": str(Path(matrix_sql)),
         "productGroupSql": str(Path(product_group_sql)),
+        "inputFiles": {key: str(Path(value)) for key, value in input_files.items()},
         "confirmedFiles": gate_result["matrix"]["confirmedFiles"],
         "confirmedRoles": gate_result["matrix"]["confirmedRoles"],
         "confirmedProductGroupRows": gate_result["productGroup"]["confirmedProductGroupRows"],
@@ -60,7 +61,12 @@ def main():
         gate_result = output_dir / "confirmation-gate-result.json"
         matrix_sql = output_dir / "01-dcc-matrix-confirmed.sql"
         product_group_sql = output_dir / "02-dcc-product-group-confirmed.sql"
+        input_dir = output_dir / "inputs"
+        matrix_classification_csv = input_dir / "matrix-file-classification.csv"
+        matrix_role_csv = input_dir / "matrix-role-members.csv"
+        product_group_csv = input_dir / "product-group-bindings.csv"
         manifest = output_dir / "manifest.json"
+        input_dir.mkdir(parents=True, exist_ok=False)
 
         run_command([
             sys.executable, "-X", "utf8", str(GATE_SCRIPT),
@@ -72,13 +78,20 @@ def main():
             sys.executable, "-X", "utf8", str(MATRIX_SCRIPT),
             "--input-xlsx", args.matrix_workbook,
             "--output-sql", str(matrix_sql),
+            "--keep-classification-csv", str(matrix_classification_csv),
+            "--keep-role-csv", str(matrix_role_csv),
         ])
         run_command([
             sys.executable, "-X", "utf8", str(PRODUCT_GROUP_SCRIPT),
             "--input-xlsx", args.product_group_workbook,
             "--output-sql", str(product_group_sql),
+            "--keep-csv", str(product_group_csv),
         ])
-        write_manifest(manifest, gate_result, matrix_sql, product_group_sql)
+        write_manifest(manifest, gate_result, matrix_sql, product_group_sql, {
+            "matrixClassificationCsv": matrix_classification_csv,
+            "matrixRoleCsv": matrix_role_csv,
+            "productGroupCsv": product_group_csv,
+        })
         print(f"bundle_dir={output_dir}")
     except Exception as exc:
         if output_dir.exists():

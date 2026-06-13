@@ -87,6 +87,14 @@ def test_bundle_generates_ordered_sql_files_and_manifest(tmp_path):
         "01-dcc-matrix-confirmed.sql",
         "02-dcc-product-group-confirmed.sql",
     ]
+    assert set(manifest["inputFiles"]) == {
+        "matrixClassificationCsv",
+        "matrixRoleCsv",
+        "productGroupCsv",
+    }
     assert (output_dir / "confirmation-gate-result.json").exists()
+    assert (output_dir / "inputs" / "matrix-file-classification.csv").exists()
+    assert (output_dir / "inputs" / "matrix-role-members.csv").exists()
+    assert (output_dir / "inputs" / "product-group-bindings.csv").exists()
     assert "UPDATE dcc_controlled_file" in (output_dir / "01-dcc-matrix-confirmed.sql").read_text(encoding="utf-8")
     assert "dcc_product_visibility_group" in (output_dir / "02-dcc-product-group-confirmed.sql").read_text(encoding="utf-8")
