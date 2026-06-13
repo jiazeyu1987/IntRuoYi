@@ -7,6 +7,7 @@ import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
@@ -16,10 +17,16 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -59,6 +66,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
     private MesProProcessMapper processMapper;
 
     @Resource
@@ -83,13 +96,15 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         route.setRemark(buildRouteRemark(createReqVO.getRemark(), createReqVO.getOwnerName()));
         route.setStatus(CommonStatusEnum.DISABLE.getStatus());
         routeMapper.insert(route);
+        createInitialRouteVersion(route);
         return route.getId();
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateRoute(MesProRouteSaveReqVO updateReqVO) {
         // 1.1 校验存在
-        validateRouteExists(updateReqVO.getId());
+        MesProRouteDO oldRoute = validateRouteExists(updateReqVO.getId());
         // 1.2 校验编码唯一性
         validateRouteCodeUnique(updateReqVO.getId(), updateReqVO.getCode());
 
@@ -97,6 +112,40 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         MesProRouteDO updateObj = BeanUtils.toBean(updateReqVO, MesProRouteDO.class);
         updateObj.setRemark(buildRouteRemark(updateReqVO.getRemark(), updateReqVO.getOwnerName()));
         routeMapper.updateById(updateObj);
+        maintainRouteVersionAfterRouteUpdate(oldRoute, updateObj);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long copyRoute(Long sourceRouteId, String targetCode, String targetName) {
+        MesProRouteDO sourceRoute = validateRouteExists(sourceRouteId);
+        validateRouteCodeUnique(null, targetCode);
+
+        MesProRouteDO targetRoute = MesProRouteDO.builder()
+                .code(targetCode)
+                .name(targetName)
+                .description(sourceRoute.getDescription())
+                .status(CommonStatusEnum.DISABLE.getStatus())
+                .remark(sourceRoute.getRemark())
+                .build();
+        routeMapper.insert(targetRoute);
+
+        Map<Long, Long> copiedRouteProcessIds = new HashMap<>();
+        for (MesProRouteProcessDO sourceProcess : routeProcessMapper.selectListByRouteId(sourceRouteId)) {
+            MesProRouteProcessDO targetProcess = BeanUtils.toBean(sourceProcess, MesProRouteProcessDO.class);
+            targetProcess.setId(null);
+            targetProcess.setRouteId(targetRoute.getId());
+            routeProcessMapper.insert(targetProcess);
+            copiedRouteProcessIds.put(sourceProcess.getId(), targetProcess.getId());
+        }
+
+        MesProRouteVersionDO sourceVersion = routeVersionMapper.selectActiveByRouteId(sourceRouteId);
+        MesProRouteVersionDO targetVersion = createRouteVersion(targetRoute, "V1",
+                sourceVersion == null ? null : sourceVersion.getId());
+        if (sourceVersion != null) {
+            copyScheduleConfigs(sourceVersion.getId(), targetVersion.getId(), copiedRouteProcessIds);
+        }
+        return targetRoute.getId();
     }
 
     @Override
@@ -167,6 +216,107 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     @Override
     public MesProRouteDO getRoute(Long id) {
         return routeMapper.selectById(id);
+    }
+
+    private void createInitialRouteVersion(MesProRouteDO route) {
+        createRouteVersion(route, "V1", null);
+    }
+
+    private void maintainRouteVersionAfterRouteUpdate(MesProRouteDO oldRoute, MesProRouteDO updatedRoute) {
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(updatedRoute.getId());
+        if (activeVersion == null) {
+            createRouteVersion(mergeRouteForSnapshot(oldRoute, updatedRoute), "V1", null);
+            return;
+        }
+        MesProRouteDO snapshotRoute = mergeRouteForSnapshot(oldRoute, updatedRoute);
+        if (isRouteVersionReferenced(activeVersion.getId())) {
+            MesProRouteVersionDO inactiveVersion = new MesProRouteVersionDO();
+            inactiveVersion.setId(activeVersion.getId());
+            inactiveVersion.setActive(Boolean.FALSE);
+            routeVersionMapper.updateById(inactiveVersion);
+            createRouteVersion(snapshotRoute, nextVersionNo(updatedRoute.getId()), activeVersion.getId());
+            return;
+        }
+        MesProRouteVersionDO versionUpdate = new MesProRouteVersionDO();
+        versionUpdate.setId(activeVersion.getId());
+        versionUpdate.setRouteSnapshotJson(buildRouteSnapshotJson(snapshotRoute));
+        routeVersionMapper.updateById(versionUpdate);
+    }
+
+    private MesProRouteDO mergeRouteForSnapshot(MesProRouteDO oldRoute, MesProRouteDO updatedRoute) {
+        return MesProRouteDO.builder()
+                .id(updatedRoute.getId())
+                .code(StrUtil.blankToDefault(updatedRoute.getCode(), oldRoute.getCode()))
+                .name(StrUtil.blankToDefault(updatedRoute.getName(), oldRoute.getName()))
+                .description(StrUtil.blankToDefault(updatedRoute.getDescription(), oldRoute.getDescription()))
+                .status(oldRoute.getStatus())
+                .remark(StrUtil.blankToDefault(updatedRoute.getRemark(), oldRoute.getRemark()))
+                .build();
+    }
+
+    private boolean isRouteVersionReferenced(Long routeVersionId) {
+        Long count = scheduleOrderMapper.selectCount(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .eq(MesProScheduleOrderDO::getRouteVersionId, routeVersionId));
+        return count != null && count > 0;
+    }
+
+    private MesProRouteVersionDO createRouteVersion(MesProRouteDO route, String versionNo, Long sourceRouteVersionId) {
+        MesProRouteVersionDO version = MesProRouteVersionDO.builder()
+                .routeId(route.getId())
+                .versionNo(versionNo)
+                .active(Boolean.TRUE)
+                .sourceRouteVersionId(sourceRouteVersionId)
+                .routeSnapshotJson(buildRouteSnapshotJson(route))
+                .build();
+        routeVersionMapper.insert(version);
+        return version;
+    }
+
+    private String nextVersionNo(Long routeId) {
+        String maxVersionNo = routeVersionMapper.selectMaxVersionNoByRouteId(routeId);
+        if (StrUtil.isBlank(maxVersionNo)) {
+            return "V1";
+        }
+        int marker = maxVersionNo.lastIndexOf("-V");
+        String prefix = marker >= 0 ? maxVersionNo.substring(0, marker + 2) : "V";
+        String numberText = marker >= 0 ? maxVersionNo.substring(marker + 2) : maxVersionNo.substring(1);
+        int number = Integer.parseInt(numberText);
+        return prefix + (number + 1);
+    }
+
+    private void copyScheduleConfigs(Long sourceRouteVersionId, Long targetRouteVersionId,
+            Map<Long, Long> copiedRouteProcessIds) {
+        for (MesProRouteScheduleConfigDO sourceConfig :
+                routeScheduleConfigMapper.selectListByRouteVersionId(sourceRouteVersionId)) {
+            Long targetRouteProcessId = copiedRouteProcessIds.get(sourceConfig.getRouteProcessId());
+            if (targetRouteProcessId == null) {
+                throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+            }
+            MesProRouteScheduleConfigDO targetConfig = BeanUtils.toBean(sourceConfig, MesProRouteScheduleConfigDO.class);
+            targetConfig.setId(null);
+            targetConfig.setRouteVersionId(targetRouteVersionId);
+            targetConfig.setRouteProcessId(targetRouteProcessId);
+            targetConfig.setCopiedFromConfigId(sourceConfig.getId());
+            routeScheduleConfigMapper.insert(targetConfig);
+        }
+    }
+
+    private String buildRouteSnapshotJson(MesProRouteDO route) {
+        return "{"
+                + "\"id\":" + route.getId()
+                + ",\"code\":\"" + escapeJson(route.getCode()) + "\""
+                + ",\"name\":\"" + escapeJson(route.getName()) + "\""
+                + ",\"description\":\"" + escapeJson(route.getDescription()) + "\""
+                + ",\"status\":" + route.getStatus()
+                + ",\"remark\":\"" + escapeJson(route.getRemark()) + "\""
+                + "}";
+    }
+
+    private String escapeJson(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     @Override
