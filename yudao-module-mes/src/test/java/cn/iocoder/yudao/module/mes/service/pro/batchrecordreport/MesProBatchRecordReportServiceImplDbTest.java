@@ -9,6 +9,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportDeleteAllRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkerVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -42,6 +45,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -764,6 +768,70 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getAndSaveSignatureMarkers_persistsSingleUserAndMultiRoleSources() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                43L, "sample-signature-markers", 1, "signature-marker-report-1", "EBR_SIGN_T01", "签名表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        AtomicReference<String> reportJson = new AtomicReference<>(sampleSignatureMarkerReportJson());
+        when(jimuReportGateway.getReportJson("signature-marker-report-1")).thenAnswer(invocation -> reportJson.get());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            reportJson.set(invocation.getArgument(1));
+            return null;
+        }).when(jimuReportGateway).updateReportJson(eq("signature-marker-report-1"), any());
+
+        BatchRecordReportSignatureCellMarkersRespVO saved = reportService.saveSignatureCellMarkers(
+                new BatchRecordReportSignatureCellMarkersReqVO()
+                        .setReportId("signature-marker-report-1")
+                        .setMarkers(List.of(
+                                new BatchRecordReportSignatureCellMarkerVO()
+                                        .setRowIndex(0)
+                                        .setColumnIndex(1)
+                                        .setEnabled(true)
+                                        .setActionType("APPROVE")
+                                        .setReviewSourceType("USER")
+                                        .setReviewSourceId(88L)
+                                        .setReviewSourceName("张三"),
+                                new BatchRecordReportSignatureCellMarkerVO()
+                                        .setRowIndex(1)
+                                        .setColumnIndex(1)
+                                        .setEnabled(true)
+                                        .setActionType("APPROVE")
+                                        .setReviewSourceType("ROLES")
+                                        .setReviewSourceIds(List.of(7001L, 7002L))
+                                        .setReviewSourceName("QA 角色、生产经理"))));
+
+        assertEquals(2, saved.getMarkers().size());
+        assertEquals("USER", saved.getMarkers().get(0).getReviewSourceType());
+        assertEquals(88L, saved.getMarkers().get(0).getReviewSourceId());
+        assertEquals("ROLES", saved.getMarkers().get(1).getReviewSourceType());
+        assertEquals(List.of(7001L, 7002L), saved.getMarkers().get(1).getReviewSourceIds());
+        assertTrue(reportJson.get().contains("\"reviewSourceType\":\"USER\""));
+        assertTrue(reportJson.get().contains("\"reviewSourceIds\":[7001,7002]"));
+    }
+
+    @Test
+    void saveSignatureMarkers_rejectsEmptyMultiSourceIdsWithoutUpdatingJson() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                44L, "sample-signature-markers-invalid", 1, "signature-marker-report-invalid", "EBR_SIGN_T02", "签名表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("signature-marker-report-invalid")).thenReturn(sampleSignatureMarkerReportJson());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.saveSignatureCellMarkers(new BatchRecordReportSignatureCellMarkersReqVO()
+                        .setReportId("signature-marker-report-invalid")
+                        .setMarkers(List.of(new BatchRecordReportSignatureCellMarkerVO()
+                                .setRowIndex(0)
+                                .setColumnIndex(1)
+                                .setEnabled(true)
+                                .setActionType("APPROVE")
+                                .setReviewSourceType("USERS")
+                                .setReviewSourceIds(List.of())))));
+        assertEquals(PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED.getCode(), exception.getCode());
+
+        verify(jimuReportGateway, never()).updateReportJson(eq("signature-marker-report-invalid"), any());
+    }
+
+    @Test
     void saveCellRules_rejectsInvalidCellRuleWithoutUpdatingJson() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 42L, "sample-cell-rules-invalid", 1, "cell-rule-report-invalid", "EBR_RULE_T02", "规则表", PILOT_FILE_NAME);
@@ -810,6 +878,23 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                       },
                       "height":24
                     }
+                  },
+                  "cols":{"0":{"width":100},"1":{"width":160},"len":2},
+                  "merges":[],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":260
+                }
+                """;
+    }
+
+    private String sampleSignatureMarkerReportJson() {
+        return """
+                {
+                  "name":"signature-marker-demo",
+                  "rows":{
+                    "0":{"cells":{"0":{"text":"填写人"},"1":{"text":""}},"height":24},
+                    "1":{"cells":{"0":{"text":"批准人"},"1":{"text":""}},"height":24}
                   },
                   "cols":{"0":{"width":100},"1":{"width":160},"len":2},
                   "merges":[],

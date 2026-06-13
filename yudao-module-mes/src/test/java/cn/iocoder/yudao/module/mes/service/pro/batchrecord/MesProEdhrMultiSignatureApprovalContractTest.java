@@ -19,13 +19,18 @@ class MesProEdhrMultiSignatureApprovalContractTest {
                 "private String signatureCellKey;",
                 "private String reviewSourceType;",
                 "private Long reviewSourceId;",
+                "private List<Long> reviewSourceIds;",
                 "private String reviewSourceName;");
         assertContains("src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecordreport/"
                         + "MesProBatchRecordReportServiceImpl.java",
                 "signatureCellKey",
                 "reviewSourceType",
                 "reviewSourceId",
+                "reviewSourceIds",
                 "reviewSourceName",
+                "\"USER\"",
+                "\"ROLES\"",
+                "\"USERS\"",
                 "APPROVE");
     }
 
