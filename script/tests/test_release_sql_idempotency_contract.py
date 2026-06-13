@@ -32,3 +32,19 @@ def test_mes_md_workstation_capacity_sql_is_idempotent() -> None:
     assert "CREATE PROCEDURE intruoyi_add_mes_md_workstation_column" in text
     assert "CALL intruoyi_add_mes_md_workstation_column('single_standard_hourly_capacity'" in text
     assert "ALTER TABLE `mes_md_workstation`\n    ADD COLUMN" not in text
+
+
+def test_mes_batch_record_report_route_key_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260516_mes_batch_record_report_route_key.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "information_schema.columns" in text
+    assert "information_schema.statistics" in text
+    assert "CREATE PROCEDURE intruoyi_add_mes_batch_record_report_column" in text
+    assert "CREATE PROCEDURE intruoyi_update_mes_batch_record_report_route_index" in text
+    assert "CALL intruoyi_add_mes_batch_record_report_column('route_key'" in text
+    assert "index_name = 'uk_mes_batch_record_report_sample_table'" in text
+    assert "index_name = 'uk_mes_batch_record_report_sample_route_table'" in text
+    assert "DROP INDEX `uk_mes_batch_record_report_sample_table`" in text
+    assert "ADD UNIQUE KEY `uk_mes_batch_record_report_sample_route_table`" in text
