@@ -33,6 +33,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderDiffStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import jakarta.annotation.Resource;
@@ -58,8 +59,6 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
@@ -122,15 +121,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
         MesProRouteProductDO routeProduct = routeProductMapper.selectByItemId(workOrder.getProductId());
         if (routeProduct == null) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
+            return createMissingRouteScheduleOrder(reqVO, workOrder);
         }
         MesProRouteDO route = routeMapper.selectById(routeProduct.getRouteId());
         if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
+            return createMissingRouteScheduleOrder(reqVO, workOrder);
         }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
         if (CollUtil.isEmpty(routeProcesses)) {
-            throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
+            return createMissingRouteScheduleOrder(reqVO, workOrder);
         }
 
         Map<Long, MesProProcessDO> processMap = toProcessMap(routeProcesses);
@@ -145,6 +144,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     resourceContext.snapshotByRouteProcessId.getOrDefault(routeProcess.getId(),
                             ResourceSnapshot.unconfigured(routeProcess.getId()))));
         }
+        return scheduleOrder.getId();
+    }
+
+    private Long createMissingRouteScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
+                                                 MesProWorkOrderDO workOrder) {
+        MesProScheduleOrderDO scheduleOrder = buildMissingRouteScheduleOrder(reqVO, workOrder);
+        scheduleOrderMapper.insert(scheduleOrder);
         return scheduleOrder.getId();
     }
 
@@ -196,12 +202,34 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus())
                 .diffStatus(MesProScheduleOrderDiffStatusEnum.NONE.getStatus())
                 .riskStatus(MesProScheduleOrderRiskStatusEnum.NONE.getStatus())
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
+                .autoSchedulable(Boolean.TRUE)
                 .routeId(route.getId())
                 .routeVersion(routeVersion)
                 .scheduleConfigVersion(routeVersion)
                 .sourceSnapshotJson(buildSourceSnapshot(workOrder))
                 .routeSnapshotJson(buildRouteSnapshot(route, routeProcesses, routeVersion))
                 .capacitySnapshotJson(buildCapacitySnapshot(resourceContext))
+                .remark(reqVO.getRemark())
+                .build();
+    }
+
+    private MesProScheduleOrderDO buildMissingRouteScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
+                                                                 MesProWorkOrderDO workOrder) {
+        return MesProScheduleOrderDO.builder()
+                .code(nextCode(workOrder.getCode()))
+                .workOrderId(workOrder.getId())
+                .erpWorkOrderCode(workOrder.getCode())
+                .productId(workOrder.getProductId())
+                .quantity(workOrder.getQuantity())
+                .promiseDate(reqVO.getPromiseDate())
+                .priorityNo(reqVO.getPriorityNo() == null ? 100 : reqVO.getPriorityNo())
+                .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus())
+                .diffStatus(MesProScheduleOrderDiffStatusEnum.NONE.getStatus())
+                .riskStatus(MesProScheduleOrderRiskStatusEnum.NONE.getStatus())
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.MISSING.getStatus())
+                .autoSchedulable(Boolean.FALSE)
+                .sourceSnapshotJson(buildSourceSnapshot(workOrder))
                 .remark(reqVO.getRemark())
                 .build();
     }

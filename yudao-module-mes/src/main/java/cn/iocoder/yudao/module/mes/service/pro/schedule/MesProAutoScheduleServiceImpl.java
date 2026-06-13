@@ -170,10 +170,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO apply(MesProAutoSchedulePreviewReqVO reqVO) {
-        validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
         validateApplyCalendarContextTokenProvided(reqVO);
-        workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
         ScheduleComputation computation = computeSchedule(reqVO);
+        validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
+        workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
         validateCalendarContextToken(reqVO, computation);
         if (hasBlockingIssues(computation.issues)) {
             throwBlockingIssue(reqVO.getCapacityMode(), computation.issues);
@@ -334,9 +334,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private void resolveScheduleOrderScope(ScheduleComputation computation, MesProAutoSchedulePreviewReqVO reqVO) {
         List<MesProScheduleOrderDO> scheduleOrders;
         if (CollUtil.isNotEmpty(reqVO.getScheduleOrderIds())) {
-            scheduleOrders = scheduleOrderMapper.selectByIds(reqVO.getScheduleOrderIds());
-        } else if (CollUtil.isNotEmpty(reqVO.getWorkOrderIds())) {
-            scheduleOrders = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(reqVO.getWorkOrderIds());
+            scheduleOrders = scheduleOrderMapper.selectAutoSchedulableByIds(reqVO.getScheduleOrderIds());
         } else {
             scheduleOrders = Collections.emptyList();
         }
@@ -369,7 +367,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO) {
-        if (CollUtil.isEmpty(reqVO.getWorkOrderIds()) && CollUtil.isEmpty(reqVO.getScheduleOrderIds())) {
+        if (CollUtil.isEmpty(reqVO.getScheduleOrderIds())) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
         }
 
@@ -378,6 +376,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.requestStartTime = reqVO.getStartTime();
         computation.preserveManualLockedTasks = ObjUtil.defaultIfNull(reqVO.getPreserveManualLockedTasks(), Boolean.TRUE);
         resolveScheduleOrderScope(computation, reqVO);
+        if (CollUtil.isEmpty(computation.scheduleOrders)) {
+            throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
+        }
         computation.workOrders = workOrderService.getWorkOrderList(reqVO.getWorkOrderIds());
         if (CollUtil.isEmpty(computation.workOrders)) {
             throw exception(PRO_AUTO_SCHEDULE_SCOPE_EMPTY);
