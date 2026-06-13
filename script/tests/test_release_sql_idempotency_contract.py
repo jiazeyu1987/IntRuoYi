@@ -80,3 +80,16 @@ def test_dcc_screenshot_t3_sql_is_idempotent() -> None:
     assert "CREATE PROCEDURE intruoyi_add_dcc_controlled_file_training_column" in text
     assert "CALL intruoyi_add_dcc_controlled_file_training_column('training_record_file_id'" in text
     assert "ALTER TABLE dcc_controlled_file\n    ADD COLUMN" not in text
+
+
+def test_dcc_screenshot_t5_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260525_dcc_screenshot_t5.sql").read_text(encoding="utf-8")
+
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_dcc_distribution_recipient_column" in text
+    assert "CREATE PROCEDURE intruoyi_add_dcc_distribution_column" in text
+    assert "CALL intruoyi_add_dcc_distribution_recipient_column('ack_comment'" in text
+    assert "CALL intruoyi_add_dcc_distribution_column('recovered_by'" in text
+    assert "CALL intruoyi_add_dcc_distribution_column('recovered_at'" in text
+    assert "ALTER TABLE dcc_controlled_file_distribution_recipient\n    ADD COLUMN" not in text
+    assert "ALTER TABLE dcc_controlled_file_distribution\n    ADD COLUMN" not in text
