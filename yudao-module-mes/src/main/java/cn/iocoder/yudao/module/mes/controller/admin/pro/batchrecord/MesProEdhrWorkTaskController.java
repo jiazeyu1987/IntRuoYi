@@ -45,6 +45,13 @@ public class MesProEdhrWorkTaskController {
         return success(workTaskService.getDonePage(reqVO));
     }
 
+    @GetMapping("/candidate-todo-page")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task:query')")
+    public CommonResult<PageResult<MesProEdhrWorkTaskRespVO>> getCandidateTodoPage(
+            @Valid MesProEdhrWorkTaskPageReqVO reqVO) {
+        return success(workTaskService.getCandidateSignatureTodoPage(reqVO));
+    }
+
     @GetMapping("/stats")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task:query')")
     public CommonResult<MesProEdhrWorkTaskStatsRespVO> getStats() {
@@ -63,5 +70,13 @@ public class MesProEdhrWorkTaskController {
     public CommonResult<MesProEdhrWorkTaskAssignmentRuleRespVO> saveArchiveRule(
             @Valid @RequestBody MesProEdhrWorkTaskArchiveRuleReqVO reqVO) {
         return success(workTaskService.saveArchiveRule(reqVO));
+    }
+
+    @PostMapping("/candidate-signature/complete")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task:update')")
+    public CommonResult<Boolean> completeCandidateSignatureTask(@RequestParam("workTaskId") Long workTaskId,
+                                                                @RequestParam("executionId") Long executionId) {
+        workTaskService.completeCandidateSignatureTask(workTaskId, executionId);
+        return success(true);
     }
 }

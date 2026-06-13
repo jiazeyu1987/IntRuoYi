@@ -1,8 +1,10 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskStatsRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,6 +60,20 @@ class MesProEdhrWorkTaskControllerTest {
     }
 
     @Test
+    void candidateSignatureEndpoints_delegateToService() {
+        MesProEdhrWorkTaskPageReqVO reqVO = new MesProEdhrWorkTaskPageReqVO().setTaskType("REVIEW");
+        MesProEdhrWorkTaskRespVO task = new MesProEdhrWorkTaskRespVO().setId(66L).setExecutionId(77L);
+        PageResult<MesProEdhrWorkTaskRespVO> page = new PageResult<>(List.of(task), 1L);
+        when(workTaskService.getCandidateSignatureTodoPage(reqVO)).thenReturn(page);
+
+        assertSame(page, controller.getCandidateTodoPage(reqVO).getData());
+        assertEquals(Boolean.TRUE, controller.completeCandidateSignatureTask(66L, 77L).getData());
+
+        verify(workTaskService).getCandidateSignatureTodoPage(reqVO);
+        verify(workTaskService).completeCandidateSignatureTask(66L, 77L);
+    }
+
+    @Test
     void archiveRuleEndpoints_matchPermissions() throws Exception {
         Method stats = MesProEdhrWorkTaskController.class.getDeclaredMethod("getStats");
         assertArrayEquals(new String[]{"/stats"}, stats.getAnnotation(GetMapping.class).value());
@@ -72,6 +89,23 @@ class MesProEdhrWorkTaskControllerTest {
         assertArrayEquals(new String[]{"/route-archive-rule"}, saveRule.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-edhr-work-task-rule:update')",
                 saveRule.getAnnotation(PreAuthorize.class).value());
+
+        Method candidatePage = MesProEdhrWorkTaskController.class.getDeclaredMethod("getCandidateTodoPage",
+                MesProEdhrWorkTaskPageReqVO.class);
+        assertArrayEquals(new String[]{"/candidate-todo-page"}, candidatePage.getAnnotation(GetMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-work-task:query')",
+                candidatePage.getAnnotation(PreAuthorize.class).value());
+
+        Method completeCandidateSignature = MesProEdhrWorkTaskController.class.getDeclaredMethod(
+                "completeCandidateSignatureTask", Long.class, Long.class);
+        assertArrayEquals(new String[]{"/candidate-signature/complete"},
+                completeCandidateSignature.getAnnotation(PostMapping.class).value());
+        assertEquals("workTaskId",
+                completeCandidateSignature.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("executionId",
+                completeCandidateSignature.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-work-task:update')",
+                completeCandidateSignature.getAnnotation(PreAuthorize.class).value());
 
         MesProEdhrWorkTaskArchiveRuleReqVO.class.getDeclaredMethod("getRouteId");
         MesProEdhrWorkTaskArchiveRuleReqVO.class.getDeclaredMethod("getAssigneeUserId");
