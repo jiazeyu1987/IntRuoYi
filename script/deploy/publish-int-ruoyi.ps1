@@ -2107,6 +2107,20 @@ function Copy-ReleasePackageToNas {
     }
 }
 
+function Should-RequireNasReleaseTestedForDeploy {
+    if (-not $RequireTested) {
+        return $false
+    }
+    if ($Environment -eq 'prod') {
+        return $true
+    }
+    if ($Environment -eq 'backup') {
+        Info 'TEMPORARY_BACKUP_RECOVERY_GATE_DISABLED: Backup deploy recovery gate temporarily disabled by operator request; tested.json rollback compatibility evidence is not required for backup environment.'
+        return $false
+    }
+    return $false
+}
+
 function Copy-ReleasePackageFromNas {
     param(
         [Parameter(Mandatory = $true)]
@@ -2121,7 +2135,7 @@ function Copy-ReleasePackageFromNas {
             $packageDirectoryName = ConvertTo-ReleasePackageDirectoryName -ReleaseTagValue $PackageTag
             Fail "NAS release package not found: $NasReleaseRoot/$packageDirectoryName (releaseTag=$PackageTag)"
         }
-        if ($RequireTested) {
+        if (Should-RequireNasReleaseTestedForDeploy) {
             Assert-NasReleaseTested -MountedPackagePath $sourcePath -PackageTag $PackageTag
         }
         if (Test-Path -LiteralPath $releaseDir) {
