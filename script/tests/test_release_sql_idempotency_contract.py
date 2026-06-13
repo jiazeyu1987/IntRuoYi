@@ -102,3 +102,21 @@ def test_system_password_policy_sql_is_idempotent() -> None:
     assert "CREATE PROCEDURE intruoyi_add_system_users_column" in text
     assert "CALL intruoyi_add_system_users_column('password_update_time'" in text
     assert "ALTER TABLE `system_users`\n    ADD COLUMN" not in text
+
+
+def test_dcc_tenant_scoped_code_indexes_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260530_dcc_tenant_scoped_code_indexes.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "information_schema.statistics" in text
+    assert "CREATE PROCEDURE intruoyi_drop_dcc_index_if_exists" in text
+    assert "CREATE PROCEDURE intruoyi_add_dcc_index_if_missing" in text
+    assert "'dcc_file_category'" in text
+    assert "'uk_dcc_file_category_code'" in text
+    assert "'uk_dcc_file_category_tenant_code'" in text
+    assert "'dcc_approval_position'" in text
+    assert "'uk_dcc_approval_position_code'" in text
+    assert "'uk_dcc_approval_position_tenant_code'" in text
+    assert "ALTER TABLE `dcc_file_category`\n  DROP INDEX" not in text
+    assert "ALTER TABLE `dcc_approval_position`\n  DROP INDEX" not in text
