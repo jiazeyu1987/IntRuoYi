@@ -670,20 +670,19 @@ def test_publish_script_does_not_mutate_fixed_showroom_file_config_28() -> None:
     assert "SHOWROOM_FILE_CONFIG_28_PROTECTED" in verify_body
 
 
-def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() -> None:
+def test_publish_script_packages_and_applies_all_versioned_release_sql_for_all_deploys() -> None:
     text = read_publish_script()
 
-    required_sql_files = [
-        "sql/mysql/20260527_dcc_nas_acl_snapshot_restore.sql",
-        "sql/mysql/20260526_dcc_other_template_category.sql",
-        "sql/mysql/20260528_dcc_controlled_file_protection.sql",
-        "sql/mysql/20260529_dcc_audit_menu_permission.sql",
-        "sql/mysql/20260604_dcc_controlled_file_product_name.sql",
-    ]
-
-    assert "$requiredDatabaseSqlScripts = @(" in text
-    for sql_file in required_sql_files:
-        assert f"'{sql_file}'" in text
+    assert "function Get-ReleaseDatabaseSqlScripts" in text
+    assert "Get-ChildItem -LiteralPath $sqlRoot -Filter '*.sql' -File" in text
+    assert "$_.Name -match '^20\\d{6}_.+\\.sql$'" in text
+    assert "Path = ('sql/mysql/' + $_.Name)" in text
+    assert "$requiredDatabaseSqlScripts = Get-ReleaseDatabaseSqlScripts" in text
+    assert "ruoyi-vue-pro.sql" not in text[text.index("function Get-ReleaseDatabaseSqlScripts"):text.index("$requiredSqlLocalDir")]
+    assert "quartz.sql" not in text[text.index("function Get-ReleaseDatabaseSqlScripts"):text.index("$requiredSqlLocalDir")]
+    assert "Environments = @('test', 'prod', 'backup')" in text
+    assert "function Get-RequiredDatabaseSqlEntriesForEnvironment" in text
+    assert "No required database SQL scripts are allowed for environment" in text
 
     assert "$requiredSqlLocalDir = Join-Path $releaseDir 'required-sql'" in text
     assert '$remoteRequiredSqlDir = "$remoteReleaseDir/required-sql"' in text
@@ -698,7 +697,9 @@ def test_publish_script_packages_and_applies_required_dcc_sql_for_all_deploys() 
     assert "Copy-RequiredDatabaseSqlScriptsToServer" in text
     assert "Applying required database SQL scripts" in text
     assert "test -f '$remoteSqlPath' && echo REQUIRED_SQL_EXISTS" in text
+    assert "Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment" in text
     assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro" in text
+    assert "allowedEnvironments = @($entry.Environments)" in text
     assert "$cleanupTargets += $remoteRequiredSqlDir" in text
     assert 'Invoke-SshCommand "rm -rf $cleanupArgs && mkdir -p $mkdirArgs"' in text
 
@@ -715,10 +716,26 @@ def test_publish_script_creates_remote_required_sql_dir_before_uploading_files()
     assert "function Prepare-RemoteReleaseTree" in text
     assert "$remoteRequiredSqlDir" in text[text.index("function Prepare-RemoteReleaseTree"):text.index("function Get-RequiredDatabaseSqlFileName")]
     assert "rm -rf '$remoteRequiredSqlDir' && mkdir -p '$remoteRequiredSqlDir'" not in text
-    assert "foreach ($relativePath in $requiredDatabaseSqlScripts)" in text
+    assert "foreach ($entry in $requiredDatabaseSqlScripts)" in text
+    assert "$relativePath = [string]$entry.Path" in text
     assert "$packageSqlPath = Join-Path $requiredSqlLocalDir $fileName" in text
     assert "Copy-ToServer -LocalPath $packageSqlPath -RemotePath \"$remoteRequiredSqlDir/$fileName\"" in text
     assert "Copy-ToServer -LocalPath $requiredSqlLocalDir -RemotePath $remoteReleaseDir -Recursive" not in text
+
+
+def test_publish_script_syncs_runtime_control_ops_scripts_without_secrets() -> None:
+    text = read_publish_script()
+
+    assert "$opsRuntimeLocalDir = Join-Path $releaseDir 'ops-runtime'" in text
+    assert "$remoteOpsRuntimeDir = '/opt/intruoyi/ops/backup-ops/linux-native'" in text
+    assert "function Copy-ReleaseOpsRuntimePackage" in text
+    assert "script\\backup-ops\\$directoryName" in text
+    assert "script\\deploy\\manage-int-ruoyi-remote-root-disk.ps1" in text
+    assert "Where-Object { $_.Name -ne 'backup-ops.secrets.json' }" in text
+    assert "Runtime-control ops package must not include backup-ops.secrets.json" in text
+    assert "test -f '$remoteOpsRuntimeDir/linux/backup-ops-linux.sh'" in text
+    assert "test -f '$remoteOpsRuntimeDir/script/deploy/manage-int-ruoyi-remote-root-disk.ps1'" in text
+    assert "Copy-ReleaseOpsRuntimePackage" in text[text.index("if ($publishBackend) {\n    Copy-RequiredDatabaseSqlScriptsToServer"):text.index('Info "Reading remote compose services')]
 
 
 def test_publish_runtime_requires_dcc_signature_evidence_secret() -> None:
