@@ -99,8 +99,13 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            MesProEdhrReviewTaskCreateCommand roleCandidateCommand =
+                    reviewCommand("R1C1", 1, 1, 88L, "task-review-a")
+                            .setCandidateSourceType("ROLE_GROUP")
+                            .setCandidateSourceId(7001L)
+                            .setCandidateUserSnapshot("88,89");
             List<MesProEdhrWorkTaskDO> reviewTasks = workTaskService.createReviewTasks(fillTask.getId(), 501L, List.of(
-                    reviewCommand("R1C1", 1, 1, 88L, "task-review-a"),
+                    roleCandidateCommand,
                     reviewCommand("R1C2", 1, 2, 89L, "task-review-b")));
 
             assertEquals(2, reviewTasks.size());
@@ -115,6 +120,13 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                 .map(MesProEdhrWorkTaskDO::getSignatureCellKey)
                 .sorted()
                 .toList());
+        MesProEdhrWorkTaskDO roleCandidateTask = activeReviewTasks.stream()
+                .filter(task -> "R1C1".equals(task.getSignatureCellKey()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("ROLE_GROUP", roleCandidateTask.getCandidateSourceType());
+        assertEquals(7001L, roleCandidateTask.getCandidateSourceId());
+        assertEquals("88,89", roleCandidateTask.getCandidateUserSnapshot());
         assertTrue(activeReviewTasks.stream().allMatch(task -> task.getActionUrl().contains("workTaskId=" + task.getId())));
         verify(notifyMessageSendApi, org.mockito.Mockito.times(2)).sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class));
     }

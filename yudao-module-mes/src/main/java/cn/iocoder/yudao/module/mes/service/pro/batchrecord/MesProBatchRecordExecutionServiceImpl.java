@@ -94,6 +94,7 @@ import java.util.Set;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_BATCH_RECORD_TEMPLATE_NOT_EXISTS;
@@ -1325,10 +1326,24 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                     .setReviewSourceType(assigned.reviewSourceType())
                     .setReviewSourceId(assigned.reviewSourceId())
                     .setReviewSourceName(assigned.reviewSourceName())
+                    .setCandidateSourceType(resolveCandidateSourceType(assigned.reviewSourceType()))
+                    .setCandidateSourceId(assigned.reviewSourceId())
+                    .setCandidateUserSnapshot(assigned.candidateUserIds().stream()
+                            .map(String::valueOf)
+                            .collect(Collectors.joining(",")))
                     .setAssigneeUserId(assigned.assigneeUserId())
                     .setBpmTaskId(task.getId()));
         }
         return commands;
+    }
+
+    private String resolveCandidateSourceType(String reviewSourceType) {
+        return switch (reviewSourceType) {
+            case "USER", "USERS" -> "USER";
+            case "ROLE", "ROLES" -> "ROLE_GROUP";
+            case "DEPT", "DEPTS" -> "DEPT_GROUP";
+            default -> reviewSourceType;
+        };
     }
 
     private List<Long> distinctCandidateUserIds(List<ReviewSignatureAssignment> reviewAssignments) {
