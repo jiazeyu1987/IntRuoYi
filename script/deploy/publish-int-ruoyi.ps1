@@ -3316,6 +3316,20 @@ $imageTar = Join-Path $releaseDir "intruoyi-images_$packageDirectoryName.tar"
 $dbDump = Join-Path $releaseDir 'ruoyi-vue-pro-current.sql'
 $resetDbSqlLocal = Join-Path $releaseDir 'reset-db.sql'
 $postImportSqlLocal = Join-Path $releaseDir 'post-import.sql'
+function Get-ReleaseDatabaseSqlSortKey {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$FileName
+    )
+
+    switch ($FileName) {
+        '20260611_mes_edhr_work_task_flow.sql' { return '20260611_000_mes_edhr_work_task_flow.sql' }
+        '20260611_mes_edhr_multi_signature_approval.sql' { return '20260611_010_mes_edhr_multi_signature_approval.sql' }
+        '20260611_mes_edhr_rejection_revision_flow.sql' { return '20260611_020_mes_edhr_rejection_revision_flow.sql' }
+        default { return $FileName }
+    }
+}
+
 function Get-ReleaseDatabaseSqlScripts {
     $sqlRoot = Join-Path $backendRepo 'sql\mysql'
     if (-not (Test-Path -LiteralPath $sqlRoot -PathType Container)) {
@@ -3325,7 +3339,7 @@ function Get-ReleaseDatabaseSqlScripts {
     $entries = @(
         Get-ChildItem -LiteralPath $sqlRoot -Filter '*.sql' -File |
             Where-Object { $_.Name -match '^20\d{6}_.+\.sql$' } |
-            Sort-Object Name |
+            Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName $_.Name } }, Name |
             ForEach-Object {
                 @{
                     Path = ('sql/mysql/' + $_.Name)
@@ -3461,7 +3475,7 @@ function Get-ReleasePackageDatabaseSqlScripts {
     $entries = @($manifest.artifacts | Where-Object {
         $artifactPath = [string]$_.path
         $artifactPath.StartsWith('required-sql/') -and $artifactPath.EndsWith('.sql')
-    } | Sort-Object path | ForEach-Object {
+    } | Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName ([System.IO.Path]::GetFileName([string]$_.path)) } }, path | ForEach-Object {
         @{
             Path = ('sql/mysql/' + [System.IO.Path]::GetFileName([string]$_.path))
             Environments = @('test', 'prod', 'backup')

@@ -673,9 +673,14 @@ def test_publish_script_does_not_mutate_fixed_showroom_file_config_28() -> None:
 def test_publish_script_packages_and_applies_all_versioned_release_sql_for_all_deploys() -> None:
     text = read_publish_script()
 
+    assert "function Get-ReleaseDatabaseSqlSortKey" in text
+    assert "'20260611_mes_edhr_work_task_flow.sql' { return '20260611_000_mes_edhr_work_task_flow.sql' }" in text
+    assert "'20260611_mes_edhr_multi_signature_approval.sql' { return '20260611_010_mes_edhr_multi_signature_approval.sql' }" in text
+    assert "'20260611_mes_edhr_rejection_revision_flow.sql' { return '20260611_020_mes_edhr_rejection_revision_flow.sql' }" in text
     assert "function Get-ReleaseDatabaseSqlScripts" in text
     assert "Get-ChildItem -LiteralPath $sqlRoot -Filter '*.sql' -File" in text
     assert "$_.Name -match '^20\\d{6}_.+\\.sql$'" in text
+    assert "Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName $_.Name } }, Name" in text
     assert "Path = ('sql/mysql/' + $_.Name)" in text
     assert "$requiredDatabaseSqlScripts = Get-ReleaseDatabaseSqlScripts" in text
     assert "ruoyi-vue-pro.sql" not in text[text.index("function Get-ReleaseDatabaseSqlScripts"):text.index("$requiredSqlLocalDir")]
@@ -732,6 +737,7 @@ def test_deploy_release_uses_required_sql_from_release_manifest_not_current_work
     assert "function Get-ReleasePackageDatabaseSqlScripts" in text
     assert "$requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts" in deploy_block
     assert "$artifactPath.StartsWith('required-sql/')" in text
+    assert "Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName ([System.IO.Path]::GetFileName([string]$_.path)) } }, path" in text
     assert "Release package contains no required SQL artifacts" in text
     assert deploy_block.index("Copy-ReleasePackageFromNas -PackageTag $ReleaseTag") < deploy_block.index(
         "$requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts"
