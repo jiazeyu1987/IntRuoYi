@@ -1,0 +1,14 @@
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_mes_dv_machinery_extend_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260513_mes_dv_machinery_extend.sql").read_text(encoding="utf-8")
+
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_mes_dv_machinery_column" in text
+    assert "CALL intruoyi_add_mes_dv_machinery_column('process_name'" in text
+    assert "CALL intruoyi_add_mes_dv_machinery_column('standard_hourly_capacity'" in text
+    assert "ALTER TABLE `mes_dv_machinery`\n  ADD COLUMN" not in text
