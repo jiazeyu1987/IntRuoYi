@@ -557,9 +557,11 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setProcessId(sourceTask.getProcessId())
                 .setProcessName(sourceTask.getProcessName())
                 .setAssigneeUserId(command.getAssigneeUserId())
-                .setCandidateSourceType(CANDIDATE_SOURCE_TYPE_USER)
-                .setCandidateSourceId(command.getAssigneeUserId())
-                .setCandidateUserSnapshot(command.getAssigneeUserId().toString())
+                .setCandidateSourceType(StrUtil.blankToDefault(command.getCandidateSourceType(), CANDIDATE_SOURCE_TYPE_USER))
+                .setCandidateSourceId(command.getCandidateSourceId() != null
+                        ? command.getCandidateSourceId() : command.getAssigneeUserId())
+                .setCandidateUserSnapshot(StrUtil.blankToDefault(command.getCandidateUserSnapshot(),
+                        command.getAssigneeUserId().toString()))
                 .setSourceUserId(requireLoginUserId())
                 .setSignatureCellKey(command.getSignatureCellKey())
                 .setSignatureRowIndex(command.getSignatureRowIndex())

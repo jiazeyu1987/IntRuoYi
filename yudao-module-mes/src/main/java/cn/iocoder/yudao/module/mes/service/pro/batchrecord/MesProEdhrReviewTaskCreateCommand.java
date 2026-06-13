@@ -19,6 +19,12 @@ public class MesProEdhrReviewTaskCreateCommand {
 
     private String reviewSourceName;
 
+    private String candidateSourceType;
+
+    private Long candidateSourceId;
+
+    private String candidateUserSnapshot;
+
     private Long assigneeUserId;
 
     private String bpmTaskId;
