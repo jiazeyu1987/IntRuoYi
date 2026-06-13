@@ -580,17 +580,23 @@ function Invoke-DccBackupManifestBuild {
     )
 
     $errors = New-Object System.Collections.ArrayList
-    if ($TargetEnvironment -ne 'test') {
-        Add-DccBuilderDiagnostic -Errors $errors -Code 'target_environment_invalid' -Scope 'targetEnvironment' `
-            -Message 'DCC backup manifest builder only accepts targetEnvironment test.' `
-            -Impact 'The manifest cannot prove it belongs to the protected test backup flow.' `
-            -NextStep 'Run the builder with TargetEnvironment test and target host proof.'
+    $expectedTargetHost = switch ($TargetEnvironment) {
+        'test' { '172.30.30.58' }
+        'production' { '172.30.30.57' }
+        'prod' { '172.30.30.57' }
+        default { '' }
     }
-    if ($TargetHost -ne '172.30.30.58') {
+    if ([string]::IsNullOrWhiteSpace($expectedTargetHost)) {
+        Add-DccBuilderDiagnostic -Errors $errors -Code 'target_environment_invalid' -Scope 'targetEnvironment' `
+            -Message 'DCC backup manifest builder only accepts targetEnvironment test, prod, or production.' `
+            -Impact 'The manifest cannot prove it belongs to a protected backup flow.' `
+            -NextStep 'Run the builder with TargetEnvironment test or production and target host proof.'
+    }
+    if ([string]::IsNullOrWhiteSpace($expectedTargetHost) -or $TargetHost -ne $expectedTargetHost) {
         Add-DccBuilderDiagnostic -Errors $errors -Code 'target_host_invalid' -Scope 'targetHost' `
-            -Message "DCC backup manifest target host must be 172.30.30.58; got $TargetHost." `
-            -Impact 'The manifest could be mistaken for a production or backup-server data operation.' `
-            -NextStep 'Regenerate the manifest from the test-server backup point only.'
+            -Message "DCC backup manifest target host is invalid for $TargetEnvironment; expected $expectedTargetHost, got $TargetHost." `
+            -Impact 'The manifest could be mistaken for an unapproved environment.' `
+            -NextStep 'Regenerate the manifest with TargetHost 172.30.30.58 for test or 172.30.30.57 for production.'
     }
 
     try {

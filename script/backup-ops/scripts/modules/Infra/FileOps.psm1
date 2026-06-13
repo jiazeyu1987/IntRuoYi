@@ -253,6 +253,51 @@ function Get-BackupOpsRemoteNasMountRoot {
     throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "测试服务器备份目录不在 NAS 挂载路径下：$BackupPointsRoot。" -Action '请将 servers.test.backupPointsRoot 配置为 /mnt/nas 下的 Backup/BackupPackage 路径后再执行备份。'))
 }
 
+function Get-BackupOpsExpectedBackupTargetHost {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Environment
+    )
+
+    switch ($Environment) {
+        'test' { return '172.30.30.58' }
+        'production' { return '172.30.30.57' }
+        'prod' { return '172.30.30.57' }
+        default { return '' }
+    }
+}
+
+function Test-BackupOpsKnownBackupTarget {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Environment,
+        [Parameter(Mandatory)]
+        [string]$Host
+    )
+
+    $expectedHost = Get-BackupOpsExpectedBackupTargetHost -Environment $Environment
+    return (-not [string]::IsNullOrWhiteSpace($expectedHost)) -and $Host -eq $expectedHost
+}
+
+function Assert-BackupOpsKnownBackupTarget {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Environment,
+        [Parameter(Mandatory)]
+        [string]$Host,
+        [Parameter(Mandatory)]
+        [string]$Code,
+        [Parameter(Mandatory)]
+        [string]$Scope
+    )
+
+    if (Test-BackupOpsKnownBackupTarget -Environment $Environment -Host $Host) {
+        return
+    }
+
+    throw (New-BackupOpsInfraBlockedException -Code $Code -Message (New-BackupOpsOperatorBlockedMessage -Reason "$Scope 目标证明无效：targetEnvironment=$Environment targetHost=$Host；仅允许 test/172.30.30.58 或 production/172.30.30.57。" -Action '请修正 TargetEnvironment 与运行配置，禁止生成无法证明来源环境的数据备份。'))
+}
+
 function Assert-BackupOpsRemoteNasMounted {
     param(
         [Parameter(Mandatory = $true)]
@@ -263,20 +308,32 @@ function Assert-BackupOpsRemoteNasMounted {
 
     Import-BackupOpsSshDependency
     $testRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'test' -Code 'INTBK-2003'
+    $targetEnvironment = if ($Config.PSObject.Properties['environment']) { [string]$Config.environment } else { 'test' }
     $backupPointsRoot = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'test', 'backupPointsRoot') -Code 'INTBK-2003' -Reason '缺少测试服务器备份根目录配置。' -Action '请先补齐 servers.test.backupPointsRoot 后再执行备份。')
     $remoteTargetRoot = $backupPointsRoot.TrimEnd('/')
     $mountRoot = Get-BackupOpsRemoteNasMountRoot -BackupPointsRoot $remoteTargetRoot
     $escapedMountRoot = ConvertTo-BackupBashSingleQuotedString -Value $mountRoot
     $escapedTargetRoot = ConvertTo-BackupBashSingleQuotedString -Value $remoteTargetRoot
     $command = "test -d $escapedMountRoot && mountpoint -q $escapedMountRoot && mkdir -p $escapedTargetRoot && test -w $escapedTargetRoot"
-
-    try {
-        Invoke-BackupSshCommand -Request ($testRequest + @{ Command = $command }) | Out-Null
-    } catch {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "测试服务器 NAS 未就绪或不可写：$remoteTargetRoot。" -Action '请先确认 /mnt/nas 已挂载公司共享盘，并且当前 SSH 用户可写 Backup/BackupPackage 后再执行备份。'))
+    $checkRequests = New-Object System.Collections.Generic.List[object]
+    $checkRequests.Add([pscustomobject]@{ Request = $testRequest; Label = 'backup-repository' })
+    if ($targetEnvironment -in @('production', 'prod')) {
+        $productionRequest = Get-BackupOpsFileSshRequest -Config $Config -Environment 'production' -Code 'INTBK-2003'
+        Assert-BackupOpsKnownBackupTarget -Environment $targetEnvironment -Host ([string]$productionRequest.Host) -Code 'INTBK-2003' -Scope '备份源'
+        if ([string]$productionRequest.Host -ne [string]$testRequest.Host) {
+            $checkRequests.Add([pscustomobject]@{ Request = $productionRequest; Label = 'backup-source' })
+        }
     }
 
-    Write-BackupOpsLog -Session $LogSession -Message "Verified remote NAS mount $mountRoot and writable backup root $remoteTargetRoot on test server."
+    foreach ($entry in $checkRequests) {
+        try {
+            Invoke-BackupSshCommand -Request ($entry.Request + @{ Command = $command }) | Out-Null
+        } catch {
+            throw (New-BackupOpsInfraBlockedException -Code 'INTBK-2003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "$($entry.Label) NAS 未就绪或不可写：$remoteTargetRoot。" -Action '请先确认 /mnt/nas 已挂载公司共享盘，并且当前 SSH 用户可写 Backup/BackupPackage 后再执行备份。'))
+        }
+    }
+
+    Write-BackupOpsLog -Session $LogSession -Message "Verified remote NAS mount $mountRoot and writable backup root $remoteTargetRoot on hosts $(@($checkRequests | ForEach-Object { $_.Request.Host }) -join ',')."
     return [pscustomobject]@{
         operation = 'remote-nas-check'
         status = 'success'
@@ -284,6 +341,7 @@ function Assert-BackupOpsRemoteNasMounted {
         mountRoot = $mountRoot
         backupPointsRoot = $remoteTargetRoot
         host = $testRequest.Host
+        checkedHosts = @($checkRequests | ForEach-Object { $_.Request.Host })
     }
 }
 
@@ -807,8 +865,8 @@ function New-BackupOpsManifest {
     } else {
         ''
     }
-    if ($Status -eq 'success' -and ($targetEnvironment -ne 'test' -or $targetHost -ne '172.30.30.58')) {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-1003' -Message (New-BackupOpsOperatorBlockedMessage -Reason "无法生成成功 manifest：targetEnvironment=test 且 targetHost=172.30.30.58 是强制目标证明；当前 targetEnvironment=$targetEnvironment targetHost=$targetHost。" -Action '请显式使用 -TargetEnvironment test，并确认运行配置把目标服务器固定为 172.30.30.58 后再执行备份。'))
+    if ($Status -eq 'success') {
+        Assert-BackupOpsKnownBackupTarget -Environment $targetEnvironment -Host $targetHost -Code 'INTBK-1003' -Scope '成功 manifest'
     }
 
     $runtimeEnvPath = Join-Path $Workspace.DeployPath 'runtime.env'
@@ -1008,9 +1066,7 @@ function Assert-BackupOpsDccBackupManifestReady {
     if ([string]$manifest.schemaVersion -ne 'dcc-backup-manifest-v1' -or [string]$manifest.status -ne 'success') {
         throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 状态无效：schemaVersion=$($manifest.schemaVersion), status=$($manifest.status)。" -Action '请先修复 DCC backup manifest 生成失败原因，必须得到 dcc-backup-manifest-v1 success 后再继续。'))
     }
-    if ([string]$manifest.targetEnvironment -ne 'test' -or [string]$manifest.targetHost -ne '172.30.30.58') {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 目标证明无效：targetEnvironment=$($manifest.targetEnvironment), targetHost=$($manifest.targetHost)。" -Action '请使用测试服务器 172.30.30.58 的 DCC 快照和对象 inventory 重新生成 manifest。'))
-    }
+    Assert-BackupOpsKnownBackupTarget -Environment ([string]$manifest.targetEnvironment) -Host ([string]$manifest.targetHost) -Code 'INTBK-6001' -Scope 'DCC 备份 manifest'
     $recordCount = if ($manifest.PSObject.Properties['databaseRecords'] -and $null -ne $manifest.databaseRecords) { @($manifest.databaseRecords).Count } else { 0 }
     if ($recordCount -le 0) {
         throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 未包含数据库记录：$manifestPath。" -Action '请先通过真实测试租户前端路径产生或选择 DCC 受控文件数据，再重新导出 DCC 快照并生成 manifest。'))
@@ -1188,22 +1244,26 @@ function New-BackupOpsDccDatabaseSnapshot {
     $databaseUser = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDatabaseUser')
     $databasePassword = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDatabasePassword')
     $defaultsExtraFile = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('backup', 'dccSnapshotDefaultsExtraFile')
+    $targetEnvironment = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('environment')
+    if ([string]::IsNullOrWhiteSpace([string]$targetEnvironment)) {
+        $targetEnvironment = 'production'
+    }
 
     if (-not [string]::IsNullOrWhiteSpace([string]$queryJsonPath)) {
-        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -QueryResultJsonPath ([string]$queryJsonPath) -OutputPath $OutputPath
+        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment ([string]$targetEnvironment) -TargetHost $TargetHost -TenantId $TenantId -QueryResultJsonPath ([string]$queryJsonPath) -OutputPath $OutputPath
     }
     if (-not [string]::IsNullOrWhiteSpace([string]$queryCsvPath)) {
-        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -QueryResultCsvPath ([string]$queryCsvPath) -OutputPath $OutputPath
+        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment ([string]$targetEnvironment) -TargetHost $TargetHost -TenantId $TenantId -QueryResultCsvPath ([string]$queryCsvPath) -OutputPath $OutputPath
     }
     if (-not [string]::IsNullOrWhiteSpace([string]$mysqlCliOutputPath)) {
-        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -MySqlCliOutputPath ([string]$mysqlCliOutputPath) -OutputPath $OutputPath
+        return Invoke-DccDatabaseSnapshotExport -TargetEnvironment ([string]$targetEnvironment) -TargetHost $TargetHost -TenantId $TenantId -MySqlCliOutputPath ([string]$mysqlCliOutputPath) -OutputPath $OutputPath
     }
     if (-not [string]::IsNullOrWhiteSpace([string]$databaseHost) -and
         -not [string]::IsNullOrWhiteSpace([string]$databasePort) -and
         -not [string]::IsNullOrWhiteSpace([string]$databaseName) -and
         -not [string]::IsNullOrWhiteSpace([string]$mysqlPath)) {
         return Invoke-DccDatabaseSnapshotExport `
-            -TargetEnvironment 'test' `
+            -TargetEnvironment ([string]$targetEnvironment) `
             -TargetHost $TargetHost `
             -TenantId $TenantId `
             -DatabaseHost ([string]$databaseHost) `
@@ -1218,7 +1278,7 @@ function New-BackupOpsDccDatabaseSnapshot {
 
     $queryOutputPath = Join-Path (Split-Path -Parent $OutputPath) 'dcc-database-query.tsv'
     $generatedQueryPath = Invoke-BackupOpsDccRemoteSnapshotQuery -Config $Config -TenantId $TenantId -TargetHost $TargetHost -OutputPath $queryOutputPath
-    return Invoke-DccDatabaseSnapshotExport -TargetEnvironment 'test' -TargetHost $TargetHost -TenantId $TenantId -MySqlCliOutputPath $generatedQueryPath -OutputPath $OutputPath
+    return Invoke-DccDatabaseSnapshotExport -TargetEnvironment ([string]$targetEnvironment) -TargetHost $TargetHost -TenantId $TenantId -MySqlCliOutputPath $generatedQueryPath -OutputPath $OutputPath
 }
 
 function New-BackupOpsDccBackupManifest {
@@ -1232,14 +1292,12 @@ function New-BackupOpsDccBackupManifest {
     )
 
     $targetEnvironment = Get-BackupOpsFileConfigValueSafe -InputObject $Config -Path @('environment')
-    if ([string]$targetEnvironment -ne 'test') {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份 manifest 只能在 targetEnvironment=test 的备份流程中生成，当前 environment=$targetEnvironment。" -Action '请显式使用测试环境配置，禁止在未证明目标环境时生成 DCC 备份 manifest。'))
+    if ([string]::IsNullOrWhiteSpace([string]$targetEnvironment)) {
+        $targetEnvironment = 'production'
     }
 
-    $targetHost = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'production', 'host') -Code 'INTBK-6001' -Reason '缺少 DCC 备份源主机证明。' -Action '请补齐 servers.production.host，并确认当前测试备份源固定为 172.30.30.58。')
-    if ($targetHost -ne '172.30.30.58') {
-        throw (New-BackupOpsInfraBlockedException -Code 'INTBK-6001' -Message (New-BackupOpsOperatorBlockedMessage -Reason "DCC 备份源主机不是测试服务器 172.30.30.58：$targetHost。" -Action '请使用测试服务器配置重新执行备份，禁止把正式服或不明环境数据写入 DCC 备份 manifest。'))
-    }
+    $targetHost = [string](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('servers', 'production', 'host') -Code 'INTBK-6001' -Reason '缺少 DCC 备份源主机证明。' -Action '请补齐 servers.production.host，并确认目标环境与源主机匹配。')
+    Assert-BackupOpsKnownBackupTarget -Environment ([string]$targetEnvironment) -Host $targetHost -Code 'INTBK-6001' -Scope 'DCC 备份源'
 
     $tenantId = [long](Get-BackupOpsRequiredFileConfigValue -Config $Config -Path @('backup', 'dccTenantId') -Code 'INTBK-6001' -Reason '缺少 DCC 测试租户 ID，无法限定 DCC 数据库快照范围。' -Action '请配置 backup.dccTenantId 为测试租户 ID 后再执行 DCC 备份 manifest 生成。')
     $objectInventoryPath = Join-Path $Workspace.ObjectsPath 'manifest-object-inventory.json'
@@ -1261,7 +1319,7 @@ function New-BackupOpsDccBackupManifest {
         $buildResult = Invoke-DccBackupManifestBuild `
             -BackupId ([string]$Workspace.BackupId) `
             -RestorePointId ([string]$Workspace.BackupId) `
-            -TargetEnvironment 'test' `
+            -TargetEnvironment ([string]$targetEnvironment) `
             -TargetHost $targetHost `
             -DccSnapshotPath $snapshotPath `
             -ObjectInventoryPath $objectInventoryPath `
@@ -1270,7 +1328,7 @@ function New-BackupOpsDccBackupManifest {
         $buildResult = Invoke-DccBackupManifestBuild `
             -BackupId ([string]$Workspace.BackupId) `
             -RestorePointId ([string]$Workspace.BackupId) `
-            -TargetEnvironment 'test' `
+            -TargetEnvironment ([string]$targetEnvironment) `
             -TargetHost $targetHost `
             -DccSnapshotPath $snapshotPath `
             -ObjectInventoryPath $objectInventoryPath `

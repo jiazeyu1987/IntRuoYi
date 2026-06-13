@@ -102,12 +102,17 @@ def _run_powershell_script(script_text: str) -> subprocess.CompletedProcess[str]
         script_path.unlink(missing_ok=True)
 
 
-def _valid_dcc_backup_manifest(backup_id: str = "20260520-010203") -> dict[str, object]:
+def _valid_dcc_backup_manifest(
+    backup_id: str = "20260520-010203",
+    *,
+    target_environment: str = "test",
+    target_host: str = "172.30.30.58",
+) -> dict[str, object]:
     return {
         "schemaVersion": "dcc-backup-manifest-v1",
         "backupId": backup_id,
-        "targetEnvironment": "test",
-        "targetHost": "172.30.30.58",
+        "targetEnvironment": target_environment,
+        "targetHost": target_host,
         "status": "success",
         "chainStatus": "COMPLETE",
         "backupMode": "full",
@@ -163,11 +168,21 @@ def _dcc_backup_manifest_json(manifest: dict[str, object] | None = None) -> str:
     return json.dumps(manifest or _valid_dcc_backup_manifest(), ensure_ascii=False)
 
 
-def _write_dcc_backup_manifest(manifest_dir: Path, backup_id: str = "20260520-010203") -> None:
+def _write_dcc_backup_manifest(
+    manifest_dir: Path,
+    backup_id: str = "20260520-010203",
+    *,
+    target_environment: str = "test",
+    target_host: str = "172.30.30.58",
+) -> None:
     manifest_dir.mkdir(parents=True, exist_ok=True)
     (manifest_dir / "dcc-backup-manifest.json").write_text(
         json.dumps(
-            _valid_dcc_backup_manifest(backup_id),
+            _valid_dcc_backup_manifest(
+                backup_id,
+                target_environment=target_environment,
+                target_host=target_host,
+            ),
             ensure_ascii=False,
             indent=2,
         )
@@ -339,11 +354,14 @@ def test_backup_mysql_export_records_remote_nas_dump_path_for_test_target() -> N
         "function Import-BackupOpsMySqlDump", 1
     )[0]
 
+    assert "Assert-BackupOpsMySqlBackupSourceHost" in mysql_ops
+    assert "'production' { return '172.30.30.57' }" in mysql_ops
     assert "servers', 'test', 'backupPointsRoot'" in export_wrapper
     assert "RemoteDumpPath = $remoteDumpPath" in export_wrapper
     assert "Workspace | Add-Member" in export_wrapper
     assert "RemoteMySqlDumpPath" in export_wrapper
-    assert "Assert-BackupOpsMySqlRestoreTestHost -Host ([string]$sshRequest.Host)" in export_wrapper
+    assert "Assert-BackupOpsMySqlBackupSourceHost -Environment $targetEnvironment -Host ([string]$sshRequest.Host)" in export_wrapper
+    assert "Assert-BackupOpsMySqlBackupRepositoryHost -Host ([string]$testSshRequest.Host)" in export_wrapper
     assert "OutputPath = $outputPath" not in export_wrapper
 
 
@@ -761,7 +779,7 @@ $path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 
     assert any("test -s" in command and remote_dump_path in command for command in payload["commands"])
 
 
-def test_backup_ops_manifest_blocks_success_without_test_target_proof() -> None:
+def test_backup_ops_manifest_accepts_production_target_proof() -> None:
     root = _backup_root()
     report_module = root / "scripts" / "modules" / "Infra" / "ReportOps.psm1"
     file_module = root / "scripts" / "modules" / "Infra" / "FileOps.psm1"
@@ -781,7 +799,11 @@ def test_backup_ops_manifest_blocks_success_without_test_target_proof() -> None:
         (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
         (mysql / "ruoyi-vue-pro.sql.gz").write_bytes(b"dump")
         (manifest / "checksums.txt").write_text("abc  deploy/runtime.env\n", encoding="utf-8")
-        _write_dcc_backup_manifest(manifest)
+        _write_dcc_backup_manifest(
+            manifest,
+            target_environment="production",
+            target_host="172.30.30.57",
+        )
         (objects / "manifest-object-inventory.json").write_text(
             json.dumps(
                 {
@@ -820,28 +842,21 @@ $workspace = [pscustomobject]@{{
     ObjectsPath = '{objects}'
 }}
 $logSession = [pscustomobject]@{{ startedAt = [System.DateTimeOffset]::Now }}
-$message = ''
-$blocked = $false
-try {{
-    New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{{
-        mysqlDumpCreated = $true
-        objectBackupCreated = $true
-        checksumsGenerated = $true
-        syncedToTestServer = $true
-    }} -OperatorName 'tester' -LogSession $logSession | Out-Null
-}} catch {{
-    $blocked = $true
-    $message = $_.Exception.Message
-}}
-[pscustomobject]@{{ blocked = $blocked; message = $message }} | ConvertTo-Json -Depth 4
+$path = New-BackupOpsManifest -Config $config -Workspace $workspace -BackupType 'manual' -Status 'success' -Validation @{{
+    mysqlDumpCreated = $true
+    objectBackupCreated = $true
+    checksumsGenerated = $true
+    syncedToTestServer = $true
+}} -OperatorName 'tester' -LogSession $logSession
+[System.IO.File]::ReadAllText($path, [System.Text.UTF8Encoding]::new($false))
 """
         completed = _run_powershell_script(script)
         assert completed.returncode == 0, completed.stdout + completed.stderr
         payload = json.loads(completed.stdout)
 
-    assert payload["blocked"] is True
-    assert "targetEnvironment=test" in payload["message"]
-    assert "172.30.30.58" in payload["message"]
+    assert payload["targetEnvironment"] == "production"
+    assert payload["targetHost"] == "172.30.30.57"
+    assert payload["recoverySet"]["status"] == "COMPLETE"
 
 
 def test_backup_ops_manifest_accepts_incremental_object_inventory_marker() -> None:
@@ -3031,8 +3046,11 @@ def test_backup_ops_launcher_projects_backup_now_and_restore_data_target_environ
 
     assert "[string]$TargetEnvironment = 'prod'" in text
     assert "[ValidateSet('prod', 'test', 'backup')]" in text
+    assert "[string]$ProductionBackupConfirmText" in text
     assert "Resolve-BackupOpsTargetEnvironmentConfig" in text
-    assert "backup-now and backup-scheduled require TargetEnvironment test" in text
+    assert "Assert-BackupOpsProductionBackupConfirmation" in text
+    assert "PROD-BACKUP-172.30.30.57" in text
+    assert "Production backup confirmation is required" in text
     assert "$supportedTestTargetModes = @('backup-now', 'backup-scheduled', 'rollback-app', 'restore-data')" in text
     assert "TargetEnvironment test/backup is only supported for backup-now, backup-scheduled, rollback-app and restore-data" in text
     assert "@('test', 'backup')" in text
@@ -3050,6 +3068,70 @@ def test_backup_ops_launcher_projects_backup_now_and_restore_data_target_environ
     assert '"backup": {' in config_text
     assert '"host": "172.30.30.59"' in config_text
     assert '"minioContainer": "intruoyi-minio"' in config_text
+
+
+def test_backup_ops_launcher_blocks_prod_backup_without_explicit_confirmation() -> None:
+    result = _run_backup_ops_mode("backup-now", "-TargetEnvironment", "prod", "-NonInteractive")
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Production backup confirmation is required" in result.stdout
+    assert "PROD-BACKUP-172.30.30.57" in result.stdout
+
+
+def test_backup_ops_launcher_allows_prod_backup_with_exact_confirmation() -> None:
+    root = _backup_root()
+    entry_script = root / "scripts" / "backup-ops.ps1"
+    config_path = root / "config" / "backup-ops.config.example.json"
+    secrets_path = root / "config" / "backup-ops.secrets.example.json"
+
+    script = f"""
+$ErrorActionPreference = 'Stop'
+function Import-Module {{ param($Name, [switch]$Force, [switch]$DisableNameChecking) }}
+function Assert-BackupOpsSupportedMode {{ param($Mode) }}
+function Show-BackupOpsOperationResult {{ param($Result) }}
+function Import-BackupOpsConfiguration {{
+    param($ConfigPath, $SecretsPath)
+    return [System.IO.File]::ReadAllText($ConfigPath, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
+}}
+function Invoke-BackupNowUseCase {{
+    param($Config, $OperatorName, [switch]$NonInteractive)
+    if ($Config.environment -ne 'production') {{
+        throw "Expected production environment, got $($Config.environment)"
+    }}
+    if ($Config.servers.production.host -ne '172.30.30.57') {{
+        throw "Expected production host 172.30.30.57, got $($Config.servers.production.host)"
+    }}
+    return [pscustomobject]@{{
+        action = 'backup-now'
+        status = 'success'
+        code = 'INTBK-0000'
+        message = 'captured'
+        startedAt = (Get-Date).ToString('o')
+        completedAt = (Get-Date).ToString('o')
+        logPath = $null
+        reportPath = $null
+        context = @{{}}
+    }}
+}}
+. '{entry_script}' -Mode 'backup-now' -ConfigPath '{config_path}' -SecretsPath '{secrets_path}' -TargetEnvironment 'prod' -ProductionBackupConfirmText 'PROD-BACKUP-172.30.30.57' -NonInteractive
+"""
+    completed = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
 def test_backup_ops_launcher_projects_backup_minio_container_for_backup_target() -> None:

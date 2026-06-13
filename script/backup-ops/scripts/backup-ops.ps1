@@ -11,6 +11,8 @@
 
     [string]$SelectedImageTag,
 
+    [string]$ProductionBackupConfirmText,
+
     [ValidateSet('prod', 'test', 'backup')]
     [string]$TargetEnvironment = 'prod',
 
@@ -185,18 +187,42 @@ function Get-BackupOpsRequiredLauncherConfigValue {
     return $value
 }
 
+function Assert-BackupOpsProductionBackupConfirmation {
+    param(
+        [AllowEmptyString()]
+        [string]$ConfirmText,
+
+        [Parameter(Mandatory = $true)]
+        [switch]$NonInteractive
+    )
+
+    $expectedConfirmText = 'PROD-BACKUP-172.30.30.57'
+    $resolvedConfirmText = [string]$ConfirmText
+    if ([string]::IsNullOrWhiteSpace($resolvedConfirmText) -and -not $NonInteractive) {
+        $resolvedConfirmText = Read-Host "请输入正式备份确认文本（必须完全一致：$expectedConfirmText）"
+    }
+
+    if ([string]::IsNullOrWhiteSpace($resolvedConfirmText)) {
+        throw (New-BackupOpsLauncherException -Status 'blocked' -Code 'INTBK-1003' -Message "原因：Production backup confirmation is required before running backup-now or backup-scheduled against TargetEnvironment prod.`n建议动作：请显式传入 -ProductionBackupConfirmText '$expectedConfirmText' 后重试。")
+    }
+
+    if ($resolvedConfirmText.Trim() -ne $expectedConfirmText) {
+        throw (New-BackupOpsLauncherException -Status 'blocked' -Code 'INTBK-1003' -Message "原因：正式备份确认文本不正确，必须完全匹配 '$expectedConfirmText'，当前值为 '$resolvedConfirmText'.`n建议动作：请重新输入 -ProductionBackupConfirmText '$expectedConfirmText' 后重试。")
+    }
+}
+
 function Resolve-BackupOpsTargetEnvironmentConfig {
     param(
         [Parameter(Mandatory = $true)]
         [object]$Config
     )
 
-    if ($Mode -in @('backup-now', 'backup-scheduled') -and $TargetEnvironment -ne 'test') {
-        throw (New-BackupOpsLauncherException -Status 'blocked' -Code 'INTBK-1003' -Message "原因：backup-now and backup-scheduled require TargetEnvironment test; production backup is forbidden by the current backup validation task.`n建议动作：请显式传入 -TargetEnvironment test 后再执行备份。")
-    }
-
     if ($Mode -eq 'restore-data' -and $TargetEnvironment -eq 'prod') {
         throw (New-BackupOpsLauncherException -Status 'blocked' -Code 'INTBK-1003' -Message "原因：restore-data only supports TargetEnvironment test or backup; production restore-data is forbidden.`n建议动作：请显式传入 -TargetEnvironment test 或 backup 后再执行恢复。")
+    }
+
+    if ($Mode -in @('backup-now', 'backup-scheduled') -and $TargetEnvironment -eq 'prod') {
+        Assert-BackupOpsProductionBackupConfirmation -ConfirmText $ProductionBackupConfirmText -NonInteractive:$NonInteractive
     }
 
     if ($TargetEnvironment -eq 'prod') {

@@ -39,7 +39,11 @@ def test_linux_runtime_projects_backup_now_and_restore_data_target_environment_e
     config_text = (_backup_root() / "config" / "backup-ops.linux-local.example.json").read_text(encoding="utf-8")
 
     assert "--target-environment" in text
+    assert "--production-backup-confirm-text" in text
     assert "project_target_environment" in text
+    assert "production_backup_confirm_text" in text
+    assert "PROD-BACKUP-172.30.30.57" in text
+    assert "Production backup confirmation is required" in text
     assert '{"test", "backup"}' in text
     assert '{"backup-now", "backup-scheduled", "rollback-app", "restore-data"}' in text
     assert '["servers", target_environment, "runtimeDir"]' in text
