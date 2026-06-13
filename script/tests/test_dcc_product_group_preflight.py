@@ -56,3 +56,9 @@ def test_output_fields_match_confirmed_sql_generator_contract():
     spec.loader.exec_module(module)
 
     assert {"tenant_id", "group_code", "group_name", "dept_id", "user_id", "product_master_id", "manual_confirm"}.issubset(module.OUTPUT_FIELDS)
+
+
+def test_product_query_accepts_enable_status_used_by_mdm_product():
+    text = SCRIPT.read_text(encoding="utf-8")
+
+    assert "p.status = 'ENABLE'" in text

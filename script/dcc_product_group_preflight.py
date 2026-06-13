@@ -109,7 +109,7 @@ SELECT JSON_OBJECT(
 FROM mdm_product p
 WHERE p.tenant_id = {tenant_id}
   AND p.deleted = b'0'
-  AND (p.status IS NULL OR p.status = '0' OR p.status = 'ACTIVE')
+  AND (p.status IS NULL OR p.status = '0' OR p.status = 'ACTIVE' OR p.status = 'ENABLE')
 ORDER BY p.product_code, p.id
 """)
 
