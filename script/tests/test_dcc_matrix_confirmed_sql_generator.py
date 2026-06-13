@@ -84,3 +84,4 @@ def test_generator_writes_transaction_sql_for_confirmed_rows(tmp_path):
     assert "DCC_FVM_DMR_001" in sql
     assert "dcc_matrix_qc_lead" in sql
     assert "can_download" not in sql
+    assert "dcc_directory_access_rule" not in sql
