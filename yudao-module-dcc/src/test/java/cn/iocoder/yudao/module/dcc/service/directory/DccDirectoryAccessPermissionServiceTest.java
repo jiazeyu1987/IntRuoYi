@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -31,6 +33,8 @@ class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
     private AdminUserApi adminUserApi;
     @Mock
     private PermissionApi permissionApi;
+    @Mock
+    private DeptApi deptApi;
 
     @InjectMocks
     private DccDirectoryAccessPermissionServiceImpl permissionService;
@@ -57,6 +61,22 @@ class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getAuthorizedDirectoryIds_deptRuleIncludesChildDepartmentUsers() {
+        when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO()
+                .setId(99L)
+                .setDeptId(11L)
+                .setPostIds(Set.of()));
+        doReturn(List.of(
+                DccDirectoryAccessRuleDO.builder().directoryId(2L).subjectType("DEPT").subjectId(10L).canPreview(true).active(true).build()
+        )).when(accessRuleMapper).selectList(org.mockito.ArgumentMatchers.<SFunction<DccDirectoryAccessRuleDO, ?>>any(), eq(Boolean.TRUE));
+        when(deptApi.getChildDeptList(10L)).thenReturn(List.of(childDept(11L, 10L)));
+
+        Set<Long> actual = permissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW);
+
+        assertEquals(Set.of(2L), actual);
+    }
+
+    @Test
     void hasDirectoryManagementPermission_usesPermissionApi() {
         when(permissionApi.hasAnyPermissions(99L,
                 "dcc:controlled-file:directory:manage", "dcc:controlled-file:access-rule:manage"))
@@ -64,5 +84,12 @@ class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
 
         assertTrue(permissionService.hasDirectoryManagementPermission(99L));
         assertFalse(permissionService.hasDirectoryManagementPermission(null));
+    }
+
+    private DeptRespDTO childDept(Long id, Long parentId) {
+        DeptRespDTO dept = new DeptRespDTO();
+        dept.setId(id);
+        dept.setParentId(parentId);
+        return dept;
     }
 }
