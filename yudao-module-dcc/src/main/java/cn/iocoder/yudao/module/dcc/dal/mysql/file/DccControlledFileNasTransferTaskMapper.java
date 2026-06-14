@@ -14,14 +14,14 @@ public interface DccControlledFileNasTransferTaskMapper extends BaseMapperX<DccC
 
     default DccControlledFileNasTransferTaskDO selectActiveTask() {
         return selectOne(new LambdaQueryWrapperX<DccControlledFileNasTransferTaskDO>()
-                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING", "CANCELLING")
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "UPLOADING", "WAITING", "RUNNING", "CANCELLING")
                 .orderByDesc(DccControlledFileNasTransferTaskDO::getId)
                 .last("LIMIT 1"));
     }
 
     default List<DccControlledFileNasTransferTaskDO> selectActiveTasksForDirectoryDeletion() {
         return selectList(new LambdaQueryWrapperX<DccControlledFileNasTransferTaskDO>()
-                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING", "CANCELLING")
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "UPLOADING", "WAITING", "RUNNING", "CANCELLING")
                 .orderByDesc(DccControlledFileNasTransferTaskDO::getId));
     }
 
@@ -35,7 +35,7 @@ public interface DccControlledFileNasTransferTaskMapper extends BaseMapperX<DccC
 
     default List<DccControlledFileNasTransferTaskDO> selectUnfinishedTasks() {
         return selectList(new LambdaQueryWrapperX<DccControlledFileNasTransferTaskDO>()
-                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "RUNNING", "CANCELLING")
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "UPLOADING", "WAITING", "RUNNING", "CANCELLING")
                 .orderByAsc(DccControlledFileNasTransferTaskDO::getId));
     }
 
@@ -66,7 +66,7 @@ public interface DccControlledFileNasTransferTaskMapper extends BaseMapperX<DccC
     default int cancelWaitingOrCancellingTask(Long taskId, LocalDateTime completedAt, String reason) {
         return update(null, new LambdaUpdateWrapper<DccControlledFileNasTransferTaskDO>()
                 .eq(DccControlledFileNasTransferTaskDO::getId, taskId)
-                .in(DccControlledFileNasTransferTaskDO::getStatus, "WAITING", "CANCELLING")
+                .in(DccControlledFileNasTransferTaskDO::getStatus, "UPLOADING", "WAITING", "CANCELLING")
                 .set(DccControlledFileNasTransferTaskDO::getStatus, "CANCELLED")
                 .set(DccControlledFileNasTransferTaskDO::getCompletedAt, completedAt)
                 .set(DccControlledFileNasTransferTaskDO::getNextCheckAt, null)

@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportBatchReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportSessionCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
@@ -71,6 +73,7 @@ import java.util.stream.Collectors;
 public class DccControlledFileNasTransferServiceImpl implements DccControlledFileNasTransferService {
 
     public static final String TASK_STATUS_WAITING = "WAITING";
+    public static final String TASK_STATUS_UPLOADING = "UPLOADING";
     public static final String TASK_STATUS_RUNNING = "RUNNING";
     public static final String TASK_STATUS_COMPLETED = "COMPLETED";
     public static final String TASK_STATUS_FAILED = "FAILED";
@@ -160,8 +163,100 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         if (activeTask != null) {
             throw new IllegalStateException("nas transfer task already active: " + activeTask.getId());
         }
-        List<LocalFolderFileEntry> fileEntries = buildLocalFolderFileEntries(reqVO, validatedPaths);
+        List<LocalFolderFileEntry> fileEntries = buildLocalFolderFileEntries(reqVO.getFiles(), validatedPaths);
         Long taskId = createLocalFolderTask(userId, reqVO, fileEntries);
+        triggerTaskAsync(TenantContextHolder.getRequiredTenantId());
+        return getTask(userId, taskId);
+    }
+
+    @Override
+    public DccControlledFileNasTransferRespVO createLocalFolderImportSession(
+            Long userId, DccControlledFileLocalFolderImportSessionCreateReqVO reqVO) {
+        requireSelectedCategoryContext(reqVO.getTemplateCategoryId());
+        DccControlledFileNasTransferTaskDO activeTask = taskMapper.selectActiveTask();
+        if (activeTask != null) {
+            throw new IllegalStateException("nas transfer task already active: " + activeTask.getId());
+        }
+        String rootDirectoryName = requireLocalFolderRootDirectoryName(reqVO.getRootDirectoryName());
+        long expectedFileCount = requirePositiveCount(reqVO.getExpectedFileCount(), "expectedFileCount");
+        long expectedTotalBytes = requireNonNegativeCount(reqVO.getExpectedTotalBytes(), "expectedTotalBytes");
+        Long taskId = tx().execute(status -> {
+            DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                    .operatorUserId(userId)
+                    .templateCategoryId(reqVO.getTemplateCategoryId())
+                    .productMasterId(reqVO.getProductMasterId())
+                    .effectiveDate(reqVO.getEffectiveDate())
+                    .selectedNasPathsJson(JsonUtils.toJsonString(List.of(rootDirectoryName)))
+                    .sourceType(SOURCE_TYPE_LOCAL_FOLDER)
+                    .status(TASK_STATUS_UPLOADING)
+                    .expectedFileCount(expectedFileCount)
+                    .expectedTotalBytes(expectedTotalBytes)
+                    .uploadedFileCount(0L)
+                    .uploadedTotalBytes(0L)
+                    .build();
+            taskMapper.insert(task);
+            return task.getId();
+        });
+        return getTask(userId, taskId);
+    }
+
+    @Override
+    public DccControlledFileNasTransferRespVO uploadLocalFolderImportBatch(
+            Long userId, Long taskId, DccControlledFileLocalFolderImportBatchReqVO reqVO) {
+        DccControlledFileNasTransferTaskDO task = requireLocalFolderUploadingTask(userId, taskId);
+        String rootDirectoryName = requireSingleLocalFolderRoot(task);
+        List<ValidatedLocalFolderPath> validatedPaths = validateLocalFolderPaths(
+                reqVO.getFiles(), reqVO.getRelativePaths(), rootDirectoryName);
+        MultipartFile[] files = reqVO.getFiles();
+        long batchFileCount = files.length;
+        long batchTotalBytes = totalFileSize(files);
+        tx().executeWithoutResult(status -> {
+            DccControlledFileNasTransferTaskDO current = requireLocalFolderUploadingTask(userId, taskId);
+            long currentUploadedFileCount =
+                    requireNonNegativeCount(defaultLong(current.getUploadedFileCount()), "uploadedFileCount");
+            long currentUploadedTotalBytes =
+                    requireNonNegativeCount(defaultLong(current.getUploadedTotalBytes()), "uploadedTotalBytes");
+            long currentExpectedFileCount =
+                    requirePositiveCount(defaultLong(current.getExpectedFileCount()), "expectedFileCount");
+            long currentExpectedTotalBytes =
+                    requireNonNegativeCount(defaultLong(current.getExpectedTotalBytes()), "expectedTotalBytes");
+            if (currentUploadedFileCount + batchFileCount > currentExpectedFileCount) {
+                throw new IllegalStateException("local folder uploaded file count exceeds expected count");
+            }
+            if (currentUploadedTotalBytes + batchTotalBytes > currentExpectedTotalBytes) {
+                throw new IllegalStateException("local folder uploaded total bytes exceeds expected total bytes");
+            }
+            List<DccControlledFileNasTransferTaskItemDO> existingItems = requireExistingTaskItems(taskId);
+            assertNoDuplicateLocalFolderPaths(existingItems, validatedPaths);
+            List<LocalFolderFileEntry> fileEntries = buildLocalFolderFileEntries(files, validatedPaths);
+            insertLocalFolderTaskItems(current.getId(), fileEntries, existingItems);
+            current.setUploadedFileCount(currentUploadedFileCount + batchFileCount);
+            current.setUploadedTotalBytes(currentUploadedTotalBytes + batchTotalBytes);
+            current.setLastFailureMessage(null);
+            taskMapper.updateById(current);
+        });
+        return getTask(userId, taskId);
+    }
+
+    @Override
+    public DccControlledFileNasTransferRespVO completeLocalFolderImportSession(Long userId, Long taskId) {
+        DccControlledFileNasTransferTaskDO task = requireLocalFolderUploadingTask(userId, taskId);
+        long expectedFileCount = requirePositiveCount(defaultLong(task.getExpectedFileCount()), "expectedFileCount");
+        long expectedTotalBytes = requireNonNegativeCount(defaultLong(task.getExpectedTotalBytes()), "expectedTotalBytes");
+        long uploadedFileCount = requireNonNegativeCount(defaultLong(task.getUploadedFileCount()), "uploadedFileCount");
+        long uploadedTotalBytes = requireNonNegativeCount(defaultLong(task.getUploadedTotalBytes()), "uploadedTotalBytes");
+        if (uploadedFileCount != expectedFileCount || uploadedTotalBytes != expectedTotalBytes) {
+            throw new IllegalStateException("local folder upload progress does not match expected totals");
+        }
+        if (taskItemMapper.selectPendingItemCountByTaskId(taskId) <= 0) {
+            throw new IllegalStateException("local folder upload has no pending task items");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        task.setStatus(TASK_STATUS_WAITING);
+        task.setUploadCompletedAt(now);
+        task.setNextCheckAt(null);
+        task.setLastFailureMessage(null);
+        taskMapper.updateById(task);
         triggerTaskAsync(TenantContextHolder.getRequiredTenantId());
         return getTask(userId, taskId);
     }
@@ -266,64 +361,83 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                     .selectedNasPathsJson(JsonUtils.toJsonString(List.of(rootDirectoryName)))
                     .sourceType(SOURCE_TYPE_LOCAL_FOLDER)
                     .status(TASK_STATUS_WAITING)
+                    .expectedFileCount((long) fileEntries.size())
+                    .expectedTotalBytes(fileEntries.stream().mapToLong(LocalFolderFileEntry::fileSize).sum())
+                    .uploadedFileCount((long) fileEntries.size())
+                    .uploadedTotalBytes(fileEntries.stream().mapToLong(LocalFolderFileEntry::fileSize).sum())
+                    .uploadCompletedAt(LocalDateTime.now())
                     .build();
             taskMapper.insert(task);
-
-            Map<String, Long> insertedDirectoryItemIds = new LinkedHashMap<>();
-            for (LocalFolderFileEntry fileEntry : fileEntries) {
-                Long parentItemId = null;
-                StringBuilder builtPath = new StringBuilder();
-                String[] segments = fileEntry.relativePath().split("/");
-                for (int index = 0; index < segments.length - 1; index++) {
-                    String segment = segments[index];
-                    if (builtPath.length() > 0) {
-                        builtPath.append('/');
-                    }
-                    builtPath.append(segment);
-                    String currentPath = builtPath.toString();
-                    Long existingItemId = insertedDirectoryItemIds.get(currentPath);
-                    if (existingItemId != null) {
-                        parentItemId = existingItemId;
-                        continue;
-                    }
-                    DccControlledFileNasTransferTaskItemDO directoryItem =
-                            DccControlledFileNasTransferTaskItemDO.builder()
-                                    .taskId(task.getId())
-                                    .parentItemId(parentItemId)
-                                    .itemType(ITEM_TYPE_DIRECTORY)
-                                    .nasPath(currentPath)
-                                    .itemName(segment)
-                                    .status(ITEM_STATUS_WAITING)
-                                    .attemptCount(0)
-                                    .previewDownloadOnly(Boolean.FALSE)
-                                    .build();
-                    taskItemMapper.insert(directoryItem);
-                    insertedDirectoryItemIds.put(currentPath, directoryItem.getId());
-                    parentItemId = directoryItem.getId();
-                }
-
-                DccControlledFileNasTransferTaskItemDO fileItem =
-                        DccControlledFileNasTransferTaskItemDO.builder()
-                                .taskId(task.getId())
-                                .parentItemId(parentItemId)
-                                .itemType(ITEM_TYPE_FILE)
-                                .nasPath(fileEntry.relativePath())
-                                .itemName(fileEntry.fileName())
-                                .sourceFileId(fileEntry.sourceFileId())
-                                .status(ITEM_STATUS_WAITING)
-                                .attemptCount(0)
-                                .previewDownloadOnly(Boolean.FALSE)
-                                .build();
-                taskItemMapper.insert(fileItem);
-            }
+            insertLocalFolderTaskItems(task.getId(), fileEntries, List.of());
             return task.getId();
         });
     }
 
+    private void insertLocalFolderTaskItems(Long taskId,
+                                            List<LocalFolderFileEntry> fileEntries,
+                                            List<DccControlledFileNasTransferTaskItemDO> existingItems) {
+        Map<String, Long> insertedDirectoryItemIds = existingItems.stream()
+                .filter(item -> ITEM_TYPE_DIRECTORY.equals(item.getItemType()))
+                .filter(item -> StrUtil.isNotBlank(item.getNasPath()))
+                .collect(Collectors.toMap(DccControlledFileNasTransferTaskItemDO::getNasPath,
+                        DccControlledFileNasTransferTaskItemDO::getId, (left, right) -> left, LinkedHashMap::new));
+        for (LocalFolderFileEntry fileEntry : fileEntries) {
+            Long parentItemId = null;
+            StringBuilder builtPath = new StringBuilder();
+            String[] segments = fileEntry.relativePath().split("/");
+            for (int index = 0; index < segments.length - 1; index++) {
+                String segment = segments[index];
+                if (builtPath.length() > 0) {
+                    builtPath.append('/');
+                }
+                builtPath.append(segment);
+                String currentPath = builtPath.toString();
+                Long existingItemId = insertedDirectoryItemIds.get(currentPath);
+                if (existingItemId != null) {
+                    parentItemId = existingItemId;
+                    continue;
+                }
+                DccControlledFileNasTransferTaskItemDO directoryItem =
+                        DccControlledFileNasTransferTaskItemDO.builder()
+                                .taskId(taskId)
+                                .parentItemId(parentItemId)
+                                .itemType(ITEM_TYPE_DIRECTORY)
+                                .nasPath(currentPath)
+                                .itemName(segment)
+                                .status(ITEM_STATUS_WAITING)
+                                .attemptCount(0)
+                                .previewDownloadOnly(Boolean.FALSE)
+                                .build();
+                taskItemMapper.insert(directoryItem);
+                insertedDirectoryItemIds.put(currentPath, directoryItem.getId());
+                parentItemId = directoryItem.getId();
+            }
+
+            DccControlledFileNasTransferTaskItemDO fileItem =
+                    DccControlledFileNasTransferTaskItemDO.builder()
+                            .taskId(taskId)
+                            .parentItemId(parentItemId)
+                            .itemType(ITEM_TYPE_FILE)
+                            .nasPath(fileEntry.relativePath())
+                            .itemName(fileEntry.fileName())
+                            .sourceFileId(fileEntry.sourceFileId())
+                            .status(ITEM_STATUS_WAITING)
+                            .attemptCount(0)
+                            .previewDownloadOnly(Boolean.FALSE)
+                            .build();
+            taskItemMapper.insert(fileItem);
+        }
+    }
+
     private List<ValidatedLocalFolderPath> validateLocalFolderPaths(
             DccControlledFileLocalFolderImportReqVO reqVO) {
-        MultipartFile[] files = reqVO.getFiles();
-        List<String> relativePaths = reqVO.getRelativePaths();
+        return validateLocalFolderPaths(reqVO.getFiles(), reqVO.getRelativePaths(), reqVO.getRootDirectoryName());
+    }
+
+    private List<ValidatedLocalFolderPath> validateLocalFolderPaths(
+            MultipartFile[] files,
+            List<String> relativePaths,
+            String rawRootDirectoryName) {
         if (files == null || files.length == 0) {
             throw new IllegalStateException("local folder files required");
         }
@@ -334,7 +448,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             throw new IllegalStateException("local folder files and relative paths count mismatch");
         }
 
-        String rootDirectoryName = requireLocalFolderRootDirectoryName(reqVO.getRootDirectoryName());
+        String rootDirectoryName = requireLocalFolderRootDirectoryName(rawRootDirectoryName);
         Set<String> seenRelativePaths = new HashSet<>();
         List<ValidatedLocalFolderPath> validatedPaths = new ArrayList<>();
         for (int index = 0; index < relativePaths.size(); index++) {
@@ -352,9 +466,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     }
 
     private List<LocalFolderFileEntry> buildLocalFolderFileEntries(
-            DccControlledFileLocalFolderImportReqVO reqVO,
+            MultipartFile[] files,
             List<ValidatedLocalFolderPath> validatedPaths) {
-        MultipartFile[] files = reqVO.getFiles();
         List<LocalFolderFileEntry> fileEntries = new ArrayList<>();
         for (int index = 0; index < files.length; index++) {
             MultipartFile file = files[index];
@@ -369,7 +482,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 fileEntries.add(new LocalFolderFileEntry(
                         validatedPath.relativePath(),
                         validatedPath.fileName(),
-                        sourceFileId
+                        sourceFileId,
+                        file.getSize()
                 ));
             } catch (IOException exception) {
                 throw new IllegalStateException("local folder file read failed: "
@@ -377,6 +491,79 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             }
         }
         return fileEntries;
+    }
+
+    private DccControlledFileNasTransferTaskDO requireLocalFolderUploadingTask(Long userId, Long taskId) {
+        DccControlledFileNasTransferTaskDO task = requireOwnedTask(userId, taskId);
+        if (!SOURCE_TYPE_LOCAL_FOLDER.equals(sourceTypeOf(task))) {
+            throw new IllegalStateException("nas transfer task is not local folder import: " + taskId);
+        }
+        if (!TASK_STATUS_UPLOADING.equals(task.getStatus())) {
+            throw new IllegalStateException("local folder import session is not uploading: " + taskId);
+        }
+        return task;
+    }
+
+    private String requireSingleLocalFolderRoot(DccControlledFileNasTransferTaskDO task) {
+        List<String> roots = JsonUtils.parseArray(
+                StrUtil.blankToDefault(task.getSelectedNasPathsJson(), "[]"), String.class);
+        if (roots.size() != 1) {
+            throw new IllegalStateException("local folder import session root count invalid: " + task.getId());
+        }
+        return requireLocalFolderRootDirectoryName(roots.get(0));
+    }
+
+    private List<DccControlledFileNasTransferTaskItemDO> requireExistingTaskItems(Long taskId) {
+        List<DccControlledFileNasTransferTaskItemDO> existingItems = taskItemMapper.selectListByTaskId(taskId);
+        if (existingItems == null) {
+            throw new IllegalStateException("local folder task items query returned null: " + taskId);
+        }
+        return existingItems;
+    }
+
+    private void assertNoDuplicateLocalFolderPaths(List<DccControlledFileNasTransferTaskItemDO> existingItems,
+                                                   List<ValidatedLocalFolderPath> validatedPaths) {
+        Set<String> existingPaths = existingItems.stream()
+                .map(DccControlledFileNasTransferTaskItemDO::getNasPath)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toSet());
+        for (ValidatedLocalFolderPath validatedPath : validatedPaths) {
+            if (existingPaths.contains(validatedPath.relativePath())) {
+                throw new IllegalStateException("duplicate local folder relative path: "
+                        + validatedPath.relativePath());
+            }
+        }
+    }
+
+    private long totalFileSize(MultipartFile[] files) {
+        long total = 0L;
+        for (MultipartFile file : files) {
+            if (file.getSize() < 0) {
+                throw new IllegalStateException("local folder file size invalid: " + file.getOriginalFilename());
+            }
+            total = Math.addExact(total, file.getSize());
+        }
+        return total;
+    }
+
+    private long requirePositiveCount(Long value, String fieldName) {
+        long count = defaultLong(value);
+        if (count <= 0) {
+            throw new IllegalStateException("local folder " + fieldName + " must be positive");
+        }
+        return count;
+    }
+
+    private long requireNonNegativeCount(Long value, String fieldName) {
+        long count = defaultLong(value);
+        if (count < 0) {
+            throw new IllegalStateException("local folder " + fieldName + " must be non-negative");
+        }
+        return count;
+    }
+
+    private long defaultLong(Long value) {
+        return value == null ? 0L : value;
     }
 
     private String requireLocalFolderRootDirectoryName(String rootDirectoryName) {
@@ -878,6 +1065,11 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         response.setSourceType(sourceTypeOf(task));
         response.setSelectedNasPaths(JsonUtils.parseArray(
                 StrUtil.blankToDefault(task.getSelectedNasPathsJson(), "[]"), String.class));
+        response.setExpectedFileCount(defaultLong(task.getExpectedFileCount()));
+        response.setExpectedTotalBytes(defaultLong(task.getExpectedTotalBytes()));
+        response.setUploadedFileCount(defaultLong(task.getUploadedFileCount()));
+        response.setUploadedTotalBytes(defaultLong(task.getUploadedTotalBytes()));
+        response.setUploadCompletedAt(task.getUploadCompletedAt() == null ? null : task.getUploadCompletedAt().toString());
         response.setLastFailureMessage(task.getLastFailureMessage());
         response.setCompletedAt(task.getCompletedAt() == null ? null : task.getCompletedAt().toString());
         response.setFailureReportPath(task.getFailureReportPath());
@@ -947,6 +1139,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         reqVO.setSelectedNasPaths(JsonUtils.parseArray(
                 StrUtil.blankToDefault(task.getSelectedNasPathsJson(), "[]"), String.class));
         reqVO.setTemplateCategoryId(task.getTemplateCategoryId());
+        reqVO.setProductMasterId(task.getProductMasterId());
         reqVO.setEffectiveDate(task.getEffectiveDate());
         return reqVO;
     }
@@ -1188,7 +1381,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private record ValidatedLocalFolderPath(String relativePath, String fileName) {
     }
 
-    private record LocalFolderFileEntry(String relativePath, String fileName, Long sourceFileId) {
+    private record LocalFolderFileEntry(String relativePath, String fileName, Long sourceFileId, Long fileSize) {
     }
 
     private record DirectoryResolution(DccFileDirectoryDO directory, String outcome) {

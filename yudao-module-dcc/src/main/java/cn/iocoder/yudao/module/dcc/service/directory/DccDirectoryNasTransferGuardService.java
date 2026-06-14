@@ -34,6 +34,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTOR
 public class DccDirectoryNasTransferGuardService {
 
     private static final String TASK_STATUS_WAITING = "WAITING";
+    private static final String TASK_STATUS_UPLOADING = "UPLOADING";
     private static final String TASK_STATUS_RUNNING = "RUNNING";
     private static final String TASK_STATUS_CANCELLING = "CANCELLING";
     private static final String STOP_REASON = "Stopped before deleting DCC directory subtree";
@@ -70,7 +71,7 @@ public class DccDirectoryNasTransferGuardService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        if (TASK_STATUS_WAITING.equals(task.getStatus())) {
+        if (TASK_STATUS_UPLOADING.equals(task.getStatus()) || TASK_STATUS_WAITING.equals(task.getStatus())) {
             taskItemMapper.cancelActiveItemsByTaskId(task.getId(), now);
             taskMapper.cancelWaitingOrCancellingTask(task.getId(), now, STOP_REASON);
             return DccDirectoryActiveNasTransferRespVO.inactive();
@@ -195,6 +196,7 @@ public class DccDirectoryNasTransferGuardService {
 
     private boolean isActiveTaskStatus(String status) {
         return TASK_STATUS_WAITING.equals(status)
+                || TASK_STATUS_UPLOADING.equals(status)
                 || TASK_STATUS_RUNNING.equals(status)
                 || TASK_STATUS_CANCELLING.equals(status);
     }

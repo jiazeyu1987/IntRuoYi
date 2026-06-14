@@ -349,6 +349,26 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSupportLocalFolderImportUploadProgressFields() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260614_dcc_nas_local_folder_large_import.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC local folder large import migration must exist");
+
+        String runtimeSchema = readDccRuntimeSchema(projectDir);
+        assertSchemaIsNonDestructive(runtimeSchema, "local folder large import runtime");
+        assertSchemaHasColumns(runtimeSchema, "dcc_controlled_file_nas_transfer_task",
+                List.of("expected_file_count", "expected_total_bytes", "uploaded_file_count",
+                        "uploaded_total_bytes", "upload_completed_at"));
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_nas_transfer_task",
+                List.of("expected_file_count", "expected_total_bytes", "uploaded_file_count",
+                        "uploaded_total_bytes", "upload_completed_at"));
+    }
+
+    @Test
     void mysqlSchemaShouldAllowNasTransferWithoutProductBinding() throws Exception {
         Path projectDir = findProjectDir();
         Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
