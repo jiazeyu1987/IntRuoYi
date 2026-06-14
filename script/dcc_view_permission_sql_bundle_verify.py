@@ -39,6 +39,8 @@ def verify_sql(path):
             raise ValueError(f"Forbidden token found in {path}: {token}")
     for match in WRITE_PATTERN.finditer(text):
         table = normalize_table(match.group(1))
+        if table.startswith("tmp_dcc_"):
+            continue
         if table not in ALLOWED_WRITE_TABLES:
             raise ValueError(f"Unauthorized write table in {path}: {table}")
     if "START TRANSACTION;" not in text or "COMMIT;" not in text:

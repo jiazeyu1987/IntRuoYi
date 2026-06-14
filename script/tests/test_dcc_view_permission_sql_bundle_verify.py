@@ -49,7 +49,7 @@ def run_verify(bundle):
 def test_verify_accepts_valid_bundle(tmp_path):
     bundle = write_bundle(
         tmp_path,
-        "START TRANSACTION;\nUPDATE dcc_controlled_file SET category_id = 1;\nINSERT INTO system_user_role (user_id) VALUES (1);\nCOMMIT;\n",
+        "START TRANSACTION;\nINSERT INTO tmp_dcc_confirmed_role_member (role_code) VALUES ('x');\nUPDATE dcc_controlled_file SET category_id = 1;\nINSERT INTO system_user_role (user_id) VALUES (1);\nCOMMIT;\n",
         "START TRANSACTION;\nINSERT INTO dcc_product_visibility_group (tenant_id) VALUES (1);\nINSERT INTO dcc_product_visibility_group_member (tenant_id) VALUES (1);\nINSERT INTO dcc_product_visibility_group_product (tenant_id) VALUES (1);\nCOMMIT;\n",
     )
 
