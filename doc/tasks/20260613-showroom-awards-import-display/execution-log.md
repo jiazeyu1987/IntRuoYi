@@ -49,3 +49,33 @@ RED: mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegratio
 GREEN: mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest#publishAwardEndpointShouldFailFastWhenAwardNarrationAudioMissing+publishAwardEndpointShouldPublishTheNarrationBackedDraftRevisionWithoutCreatingAnotherRevision" test -> PASS，奖项发布接口要求提交 `revisionId`，校验请求字段与该修订版一致，并要求 AWARD 中文/英文讲解均已有音频；通过后发布同一个语音来源修订版，不再生成新的未配音修订版。
 
 BLOCKED: NLS credential recheck -> BLOCKED，`ALIYUN_NLS_ACCESS_TOKEN`、`ALIYUN_ACCESS_KEY_ID`、`ALIYUN_ACCESS_KEY_SECRET`、`ALIBABA_CLOUD_ACCESS_KEY_ID`、`ALIBABA_CLOUD_ACCESS_KEY_SECRET` 均未在进程/用户/机器环境变量中配置；真实库 `infra_config` 仍为 `yudao.ai.tts.aliyun-nls.access-token` 长度 32、掩码 `a86d****a02c`、更新时间 `2026-06-06 13:03:03`。本机 48081/48082 后端健康，但缺少有效 NLS token，无法完成奖项中英文语音生成和最终发布 E2E。
+
+GREEN: NLS credential update -> PASS，用户更新 token 后只读复核 `infra_config.config_key='yudao.ai.tts.aliyun-nls.access-token'` 长度 32、掩码 `6c2a****789d`、更新时间 `2026-06-14 10:15:24`。
+
+GREEN: Playwright award audio generation -> PASS，真实登录测试租户 `aoteman`，进入奖项页签编辑 `AWARD-001`，点击 `生成中英文语音` 后后端生成中文语音文件 `9198354891941`、英文语音文件 `9198354891942`。
+
+GREEN: Playwright award publish -> PASS，`AWARD-001` 保存并发布成功，发布修订版 `currentRevisionId=50`，奖项中文/英文讲解与语音门禁通过。
+
+GREEN: Playwright hall mixed item -> PASS，展柜 `hall_id=10` 保存混合展项，`showroom_hall_item` 中存在 `item_type=AWARD`、`item_id=1`、`display_order=24`；画布截图 `D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3\output\playwright\showroom-hall-award-canvas-saved.png` 显示 `社会贡献奖` / `AWARD-001`。
+
+RED: Website release document integrity -> FAIL，release `20260614T051818Z-cdf9733a057e-c9c87d12d97a` 前台加载时报 `SHOWROOM_RELEASE_DOCUMENT_HASH_MISMATCH`，原因是后端奖项详情 `contentHash` 纳入了 `awardCode/subtitle/bilingualPublicFields/attachments`，而 Website 正式完整性负载只包含奖项详情展示必需字段。
+
+GREEN: mvn -pl yudao-module-showroom "-Dtest=ShowroomReleaseAdminPublishIntegrationTest#publishReleaseShouldExposeAwardDocumentFieldsRequiredByWebsiteRuntime" test -> PASS，奖项详情发布测试新增断言：manifest 中 `award-detail` 使用 `awardId` 且 `contentHash` 等于 Website 契约负载 SHA-256。
+
+GREEN: mvn -pl yudao-server -am "-Dmaven.test.skip=true" package -> PASS；第一次 repackage 因本机旧 48081 进程锁定 `yudao-server\target\yudao-server.jar` 失败，停止该锁定进程后重跑通过，并启动新 48081，健康检查为 `UP`。
+
+GREEN: Playwright manual release publish -> PASS，真实登录 `http://127.0.0.1:8081` 测试租户，点击公司信息工作台 `手动发布展厅`，发布 release `20260614T055216Z-cdf9733a057e-21bd7d57e98a`，manifestHash `73930c07ec3c532f011ed3958aaf1038ed6c7b2d9fe25fa16fda890f7c0b3c09`。
+
+GREEN: Public manifest award hash verification -> PASS，公开 manifest 中 `award-detail-1` 为 `awardId=1` 且不含 `productId`；按 Website `createDocumentIntegrityPayload` 同口径计算得到 `bd6bcfadc9eda0a87e19c072ad7c7ed385b8a321fef929b2babc62d0895324b8`，与 manifest `contentHash` 一致。
+
+GREEN: Playwright Website award detail -> PASS，打开 `http://localhost:5173`，切换展柜后可见 `社会贡献奖` 奖项卡片，点击后进入 `[data-product-detail-id][data-item-type="AWARD"]`，详情展示 `社会贡献奖`、`嘉定区江桥镇人民政府` 与语音面板，控制台无 `SHOWROOM_RELEASE_DOCUMENT_HASH_MISMATCH`。
+
+GREEN: mvn -pl yudao-module-showroom "-Dtest=ShowroomHallMixedItemContentTest,ShowroomReleaseAdminPublishIntegrationTest#publishReleaseShouldExposeAwardDocumentFieldsRequiredByWebsiteRuntime+publishAwardEndpointShouldFailFastWhenAwardNarrationAudioMissing+publishAwardEndpointShouldPublishTheNarrationBackedDraftRevisionWithoutCreatingAnotherRevision" test -> PASS，5 tests / 0 failures / 0 errors。
+
+RED: pnpm ts:check -> FAIL，默认 Node heap 约 4GB 下 `vue-tsc` OOM，退出码 134；未发现类型错误输出。
+
+GREEN: NODE_OPTIONS=--max-old-space-size=8192 pnpm ts:check -> PASS。
+
+GREEN: node tests\e2e\showroom-award-audio-static.spec.js -> PASS。
+
+GREEN: npm test (D:\ProjectPackage\Website) -> PASS，11 files / 142 tests。

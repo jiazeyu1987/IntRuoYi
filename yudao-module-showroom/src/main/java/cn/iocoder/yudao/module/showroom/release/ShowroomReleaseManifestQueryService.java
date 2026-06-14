@@ -300,7 +300,10 @@ public class ShowroomReleaseManifestQueryService {
                     Map<String, Object> map = new LinkedHashMap<>();
                     map.put("documentId", document.getDocumentId());
                     map.put("kind", document.getKind());
-                    if (document.getProductId() != null) {
+                    if (ShowroomReleaseConstants.DOCUMENT_KIND_AWARD_DETAIL.equals(document.getKind())
+                            && document.getProductId() != null) {
+                        map.put("awardId", String.valueOf(document.getProductId()));
+                    } else if (document.getProductId() != null) {
                         map.put("productId", String.valueOf(document.getProductId()));
                     }
                     map.put("contentHash", document.getContentHash());
