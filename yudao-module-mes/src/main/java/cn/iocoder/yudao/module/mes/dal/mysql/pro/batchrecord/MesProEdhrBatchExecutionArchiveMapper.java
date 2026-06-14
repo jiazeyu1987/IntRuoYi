@@ -13,6 +13,7 @@ public interface MesProEdhrBatchExecutionArchiveMapper extends BaseMapperX<MesPr
     default List<MesProEdhrBatchExecutionArchiveDO> selectListByBatchExecutionId(Long batchExecutionId) {
         return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionArchiveDO>()
                 .eq(MesProEdhrBatchExecutionArchiveDO::getBatchExecutionId, batchExecutionId)
+                .eq(MesProEdhrBatchExecutionArchiveDO::getDeleted, false)
                 .orderByDesc(MesProEdhrBatchExecutionArchiveDO::getArchiveVersion)
                 .orderByDesc(MesProEdhrBatchExecutionArchiveDO::getId));
     }
