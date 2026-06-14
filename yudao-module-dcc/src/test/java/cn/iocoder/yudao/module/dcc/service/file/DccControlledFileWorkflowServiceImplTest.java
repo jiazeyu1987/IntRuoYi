@@ -511,6 +511,38 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void submitControlledFileWithoutApproval_allowsEmptyProductBinding() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setProductMasterId(null);
+        reqVO.setProductCode(null);
+        mockCommonSubmitDependencies();
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录")));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(700L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(906L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO);
+
+        assertEquals(906L, fileId);
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertNull(fileCaptor.getValue().getProductMasterId());
+        assertNull(fileCaptor.getValue().getProductCode());
+        assertNull(fileCaptor.getValue().getProductName());
+        verify(productApi, never()).getEnabledDccProduct(any());
+        verify(finalizationService).activateWithoutApproval(906L, true);
+    }
+
+    @Test
     void submitControlledFileWithoutApproval_externalReviewProcessType_persistsKnownType() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
         reqVO.setProcessType(DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode());

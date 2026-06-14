@@ -31,7 +31,6 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_MASTER_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
@@ -107,15 +106,24 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
 
     private NormalizedMetadata validateAndNormalize(DccControlledFileMetadataUpdateReqVO reqVO) {
         if (reqVO == null || reqVO.getCategoryId() == null || reqVO.getDirectoryId() == null
-                || reqVO.getProductMasterId() == null
                 || StrUtil.isBlank(reqVO.getFileName()) || StrUtil.isBlank(reqVO.getFileNumber())) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
+        if (reqVO.getProductMasterId() == null) {
+            if (StrUtil.isNotBlank(reqVO.getProductCode()) || StrUtil.isNotBlank(reqVO.getProductName())) {
+                throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
+            }
+            return new NormalizedMetadata(
+                    null,
+                    null,
+                    StrUtil.trim(reqVO.getFileName()),
+                    null,
+                    StrUtil.trim(reqVO.getFileNumber()),
+                    reqVO.getCategoryId(),
+                    reqVO.getDirectoryId());
+        }
         MdmProductRespDTO product = resolveDccProduct(reqVO.getProductMasterId());
         String productCode = StrUtil.trimToNull(product.getDccProductCode());
-        if (productCode != null && !productCode.matches("[A-Za-z0-9]{14}")) {
-            throw exception(CONTROLLED_FILE_PRODUCT_CODE_INVALID);
-        }
         return new NormalizedMetadata(
                 product.getId(),
                 StrUtil.trim(product.getNameCn()),
