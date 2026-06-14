@@ -6,6 +6,7 @@ import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
@@ -115,6 +116,9 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_NOT_UNIQUE;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_SIGNATURE_CELL_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID;
@@ -133,6 +137,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final List<Integer> ACTIVE_EXECUTION_STATUSES = List.of(
             EXECUTION_STATUS_DRAFT, EXECUTION_STATUS_SUBMITTED);
     private static final String EDHR_PROCESS_DEFINITION_KEY = "mes-edhr-approval-v1";
+    private static final String EDHR_APPROVAL_TASK_DEFINITION_KEY = "approveNode";
+    private static final String EDHR_APPROVAL_TASK_ASSIGNEE_VARIABLE = "approveNode_assignee";
     private static final String EDHR_BUSINESS_KEY_PREFIX = "EDHR_EXECUTION:";
     private static final String APPROVAL_STATUS_SUBMITTED = "SUBMITTED";
     private static final String APPROVAL_STATUS_APPROVED = "APPROVED";
@@ -252,9 +258,17 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     @Override
     public MesProBatchRecordExecutionRespVO getBatchRecordExecution(Long id) {
+        return getBatchRecordExecution(id, null);
+    }
+
+    @Override
+    public MesProBatchRecordExecutionRespVO getBatchRecordExecution(Long id, Long workTaskId) {
         MesProBatchRecordExecutionDO execution = executionMapper.selectById(id);
         if (execution == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
+        }
+        if (workTaskId != null) {
+            workTaskService.validateWritableFillTaskForExecution(workTaskId, execution.getId());
         }
         return buildResp(execution);
     }
@@ -362,6 +376,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProBatchRecordDomainTraceDetailRespVO domainTrace = domainTraceService.verifyForSubmit(execution.getId());
         ApprovalExecutionContext approvalContext = validateApprovalSubmissionPrerequisites(execution);
         List<ReviewSignatureAssignment> reviewAssignments = resolveReviewSignatureAssignments(execution);
+        reviewAssignments = applyReviewAssigneeSelections(reviewAssignments, reqVO.getReviewAssigneeSelections());
         Long userId = requireLoginUserId();
         LocalDateTime now = LocalDateTime.now();
         Long submitSignatureId = executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment());
@@ -387,7 +402,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                     .snapshotJson(snapshotJson)
                     .snapshotHash(DigestUtil.sha256Hex(snapshotJson))
                     .currentBpmTaskId(null)
-                    .currentTaskDefinitionKey("approveNode")
+                    .currentTaskDefinitionKey(EDHR_APPROVAL_TASK_DEFINITION_KEY)
                     .submitSignatureId(submitSignatureId)
                     .submittedBy(userId)
                     .submittedAt(now)
@@ -415,6 +430,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     public MesProBatchRecordExecutionFormReviewSignRespVO cosignBatchRecordExecution(
             MesProBatchRecordExecutionFormReviewSignReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getActiveExecution(reqVO.getExecutionId());
+        workTaskService.validateWritableFillTaskForExecution(reqVO.getWorkTaskId(), execution.getId());
         FieldAuditEvidence fieldAuditEvidence = validateFieldAuditEvidence(execution);
         Long signatureId = executionSignatureService.recordFormReviewSignature(execution.getId(), reqVO.getPassword(),
                 reqVO.getComment(), fieldAuditEvidence.fieldAuditRevision(), fieldAuditEvidence.fieldAuditHeadHash(),
@@ -1242,7 +1258,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             }
             Set<Long> userIds = permissionApi.getUserRoleIdListByRoleIds(Set.of(reviewSourceId));
             users = userIds == null || userIds.isEmpty() ? List.of() : adminUserApi.getUserList(userIds);
-            return requireUniqueEnabledReviewCandidate(signatureCellKey, users);
+            return requireEnabledReviewCandidates(signatureCellKey, users);
         } else if (Objects.equals("USER", reviewSourceType)) {
             if (reviewSourceId == null) {
                 throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey);
@@ -1255,6 +1271,18 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             }
             Set<Long> userIds = permissionApi.getUserRoleIdListByRoleIds(new LinkedHashSet<>(reviewSourceIds));
             users = userIds == null || userIds.isEmpty() ? List.of() : adminUserApi.getUserList(userIds);
+            return requireEnabledReviewCandidates(signatureCellKey, users);
+        } else if (Objects.equals("DEPT", reviewSourceType)) {
+            if (reviewSourceId == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey);
+            }
+            users = adminUserApi.getUserListByDeptIds(Set.of(reviewSourceId));
+            return requireEnabledReviewCandidates(signatureCellKey, users);
+        } else if (Objects.equals("DEPTS", reviewSourceType)) {
+            if (reviewSourceIds == null || reviewSourceIds.isEmpty()) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey);
+            }
+            users = adminUserApi.getUserListByDeptIds(new LinkedHashSet<>(reviewSourceIds));
             return requireEnabledReviewCandidates(signatureCellKey, users);
         } else if (Objects.equals("USERS", reviewSourceType)) {
             if (reviewSourceIds == null || reviewSourceIds.isEmpty()) {
@@ -1297,44 +1325,115 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     private List<MesProEdhrReviewTaskCreateCommand> buildReviewTaskCreateCommands(
             String processInstanceId, List<ReviewSignatureAssignment> reviewAssignments) {
-        List<Long> distinctCandidateUserIds = distinctCandidateUserIds(reviewAssignments);
-        List<Task> tasks = bpmTaskService.getRunningTaskListByProcessInstanceId(processInstanceId, true, "approveNode");
+        List<Task> tasks = bpmTaskService.getRunningTaskListByProcessInstanceId(processInstanceId, null,
+                EDHR_APPROVAL_TASK_DEFINITION_KEY);
         if (tasks == null || tasks.isEmpty()) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH);
-        }
-        for (Task task : tasks) {
-            Long assigneeUserId = parseNullableLong(task.getAssignee());
-            if (assigneeUserId == null || !distinctCandidateUserIds.contains(assigneeUserId)) {
-                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH);
-            }
+            throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH,
+                    "processInstanceId=" + processInstanceId + ", taskDefinitionKey="
+                            + EDHR_APPROVAL_TASK_DEFINITION_KEY + ", tasks=empty");
         }
         List<MesProEdhrReviewTaskCreateCommand> commands = new ArrayList<>();
         for (ReviewSignatureAssignment assignment : reviewAssignments) {
             List<Task> matchedTasks = tasks.stream()
-                    .filter(task -> assignment.candidateUserIds().contains(parseNullableLong(task.getAssignee())))
+                    .filter(task -> {
+                        Long bpmAssigneeUserId = resolveBpmTaskAssigneeUserId(task);
+                        return bpmAssigneeUserId != null && assignment.reviewTaskUserIds().contains(bpmAssigneeUserId);
+                    })
                     .toList();
-            if (matchedTasks.size() != 1) {
-                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH);
+            if (matchedTasks.isEmpty()) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH,
+                        buildBpmTaskMismatchDetail(assignment, tasks));
             }
-            Task task = matchedTasks.get(0);
-            Long assigneeUserId = parseNullableLong(task.getAssignee());
-            ReviewSignatureAssignment assigned = assignment.withAssignee(assigneeUserId);
-            commands.add(new MesProEdhrReviewTaskCreateCommand()
-                    .setSignatureCellKey(assigned.signatureCellKey())
-                    .setSignatureRowIndex(assigned.signatureRowIndex())
-                    .setSignatureColumnIndex(assigned.signatureColumnIndex())
-                    .setReviewSourceType(assigned.reviewSourceType())
-                    .setReviewSourceId(assigned.reviewSourceId())
-                    .setReviewSourceName(assigned.reviewSourceName())
-                    .setCandidateSourceType(resolveCandidateSourceType(assigned.reviewSourceType()))
-                    .setCandidateSourceId(assigned.reviewSourceId())
-                    .setCandidateUserSnapshot(assigned.candidateUserIds().stream()
-                            .map(String::valueOf)
-                            .collect(Collectors.joining(",")))
-                    .setAssigneeUserId(assigned.assigneeUserId())
-                    .setBpmTaskId(task.getId()));
+            for (Task task : matchedTasks) {
+                Long assigneeUserId = resolveBpmTaskAssigneeUserId(task);
+                ReviewSignatureAssignment assigned = assignment.withAssignee(assigneeUserId);
+                commands.add(new MesProEdhrReviewTaskCreateCommand()
+                        .setSignatureCellKey(assigned.signatureCellKey())
+                        .setSignatureRowIndex(assigned.signatureRowIndex())
+                        .setSignatureColumnIndex(assigned.signatureColumnIndex())
+                        .setReviewSourceType(assigned.reviewSourceType())
+                        .setReviewSourceId(assigned.reviewSourceId())
+                        .setReviewSourceName(assigned.reviewSourceName())
+                        .setCandidateSourceType(resolveCandidateSourceType(assigned.reviewSourceType()))
+                        .setCandidateSourceId(assigned.reviewSourceId())
+                        .setCandidateUserSnapshot(assigned.candidateUserIds().stream()
+                                .map(String::valueOf)
+                                .collect(Collectors.joining(",")))
+                        .setAssigneeUserId(assigned.assigneeUserId())
+                        .setBpmTaskId(task.getId()));
+            }
         }
         return commands;
+    }
+
+    private List<ReviewSignatureAssignment> applyReviewAssigneeSelections(
+            List<ReviewSignatureAssignment> reviewAssignments,
+            List<MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection> selections) {
+        if (selections == null || selections.isEmpty()) {
+            String missingCells = reviewAssignments.stream()
+                    .map(ReviewSignatureAssignment::signatureCellKey)
+                    .collect(Collectors.joining(","));
+            throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED, missingCells);
+        }
+        Map<String, Long> selectedUserIdByCell = new LinkedHashMap<>();
+        for (MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection selection : selections) {
+            if (selection == null || StrUtil.isBlank(selection.getSignatureCellKey())
+                    || selection.getSelectedUserId() == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED, "empty selection");
+            }
+            String signatureCellKey = StrUtil.trim(selection.getSignatureCellKey());
+            if (selectedUserIdByCell.putIfAbsent(signatureCellKey, selection.getSelectedUserId()) != null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID, signatureCellKey);
+            }
+        }
+        Set<String> expectedCells = reviewAssignments.stream()
+                .map(ReviewSignatureAssignment::signatureCellKey)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        for (String selectedCell : selectedUserIdByCell.keySet()) {
+            if (!expectedCells.contains(selectedCell)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID, selectedCell);
+            }
+        }
+        List<ReviewSignatureAssignment> selectedAssignments = new ArrayList<>();
+        for (ReviewSignatureAssignment assignment : reviewAssignments) {
+            Long selectedUserId = selectedUserIdByCell.get(assignment.signatureCellKey());
+            if (selectedUserId == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED,
+                        assignment.signatureCellKey());
+            }
+            if (!assignment.candidateUserIds().contains(selectedUserId)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID,
+                        assignment.signatureCellKey() + ":" + selectedUserId);
+            }
+            selectedAssignments.add(assignment.withAssignee(selectedUserId));
+        }
+        return selectedAssignments;
+    }
+
+    private String buildBpmTaskMismatchDetail(ReviewSignatureAssignment assignment, List<Task> tasks) {
+        String taskSummary = tasks.stream()
+                .map(task -> task.getId() + "/" + task.getTaskDefinitionKey() + "/assignee=" + task.getAssignee()
+                        + "/local=" + (task.getTaskLocalVariables() != null
+                        ? task.getTaskLocalVariables().get(EDHR_APPROVAL_TASK_ASSIGNEE_VARIABLE)
+                        : null))
+                .collect(Collectors.joining(";"));
+        return "signatureCellKey=" + assignment.signatureCellKey()
+                + ", candidateUserIds=" + assignment.candidateUserIds()
+                + ", tasks=" + taskSummary;
+    }
+
+    private Long resolveBpmTaskAssigneeUserId(Task task) {
+        Long assigneeUserId = parseNullableLong(task.getAssignee());
+        if (assigneeUserId != null) {
+            return assigneeUserId;
+        }
+        Object localAssignee = task.getTaskLocalVariables() != null
+                ? task.getTaskLocalVariables().get(EDHR_APPROVAL_TASK_ASSIGNEE_VARIABLE)
+                : null;
+        if (localAssignee instanceof Number number) {
+            return number.longValue();
+        }
+        return parseNullableLong(localAssignee != null ? String.valueOf(localAssignee) : null);
     }
 
     private String resolveCandidateSourceType(String reviewSourceType) {
@@ -1348,7 +1447,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     private List<Long> distinctCandidateUserIds(List<ReviewSignatureAssignment> reviewAssignments) {
         LinkedHashSet<Long> userIds = new LinkedHashSet<>();
-        reviewAssignments.forEach(assignment -> userIds.addAll(assignment.candidateUserIds()));
+        reviewAssignments.forEach(assignment -> userIds.addAll(assignment.reviewTaskUserIds()));
         return new ArrayList<>(userIds);
     }
 
@@ -1410,7 +1509,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         reqDTO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
         reqDTO.setBusinessKey(buildBusinessKey(execution.getId()));
         reqDTO.setVariables(variables);
-        reqDTO.setStartUserSelectAssignees(Map.of("approveNode", distinctCandidateUserIds(reviewAssignments)));
+        reqDTO.setStartUserSelectAssignees(Map.of(EDHR_APPROVAL_TASK_DEFINITION_KEY,
+                distinctCandidateUserIds(reviewAssignments)));
         return reqDTO;
     }
 
@@ -1734,11 +1834,42 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setSignatureSummaries(signatureMapper.selectListByExecutionId(execution.getId()).stream()
                     .map(this::buildSignatureResp)
                     .toList());
+            if (Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)) {
+                try {
+                    respVO.setReviewAssigneeOptions(toReviewAssigneeOptions(resolveReviewSignatureAssignments(execution)));
+                } catch (ServiceException ex) {
+                    respVO.setReviewAssigneeOptions(List.of());
+                    respVO.setReviewAssigneeOptionError(ex.getMessage());
+                }
+            }
             respVO.setAttachmentSummaries(attachmentMapper.selectListByExecutionId(execution.getId()).stream()
                     .map(this::buildAttachmentSummary)
                     .toList());
         }
         return respVO;
+    }
+
+    private List<MesProBatchRecordExecutionRespVO.ReviewAssigneeOption> toReviewAssigneeOptions(
+            List<ReviewSignatureAssignment> assignments) {
+        return assignments.stream().map(assignment -> {
+            MesProBatchRecordExecutionRespVO.ReviewAssigneeOption option =
+                    new MesProBatchRecordExecutionRespVO.ReviewAssigneeOption();
+            option.setSignatureCellKey(assignment.signatureCellKey());
+            option.setSignatureRowIndex(assignment.signatureRowIndex());
+            option.setSignatureColumnIndex(assignment.signatureColumnIndex());
+            option.setReviewSourceType(assignment.reviewSourceType());
+            option.setReviewSourceId(assignment.reviewSourceId());
+            option.setReviewSourceIds(assignment.reviewSourceIds());
+            option.setReviewSourceName(assignment.reviewSourceName());
+            option.setCandidates(assignment.candidateUsers().stream().map(candidate -> {
+                MesProBatchRecordExecutionRespVO.CandidateUser user =
+                        new MesProBatchRecordExecutionRespVO.CandidateUser();
+                user.setUserId(candidate.userId());
+                user.setUserName(candidate.userName());
+                return user;
+            }).toList());
+            return option;
+        }).toList();
     }
 
     private MesProBatchRecordExecutionRespVO.AttachmentSummary buildAttachmentSummary(
@@ -2168,6 +2299,13 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             return candidateUsers.stream()
                     .map(ReviewCandidateUser::userId)
                     .toList();
+        }
+
+        private List<Long> reviewTaskUserIds() {
+            if (assigneeUserId != null) {
+                return List.of(assigneeUserId);
+            }
+            return candidateUserIds();
         }
 
         private ReviewSignatureAssignment withAssignee(Long assigneeUserId) {

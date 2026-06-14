@@ -128,7 +128,7 @@ class MesProScheduleCalendarServiceImplTest {
         var rules = service.getRules();
 
         assertFalse(rules.getSkipStatutoryHolidays());
-        assertEquals("DOUBLE", rules.getWeekendRestMode());
+        assertEquals("SINGLE", rules.getWeekendRestMode());
         assertTrue(rules.getDateShiftModeByDate().isEmpty());
         assertFalse(rules.getTemporaryFreezeEnabled());
         assertNotNull(rules.getSimulationCurrentDate());

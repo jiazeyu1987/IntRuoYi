@@ -503,9 +503,13 @@ class ShowroomVersionCenterServiceTest extends AbstractShowroomReleaseDbTest {
         ShowroomProductRevision blocked = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "P-BLOCKER", "阻断产品", "Blocking Product",
                         Map.of("target_market", "阻断市场", "target_market_en", "Blocking Market"))).revisionId(), 904L);
-        contentService.replaceHallProductMappings(fixture.hallId(), List.of(
-                new ShowroomHallProductMapping(fixture.productId(), 1),
-                new ShowroomHallProductMapping(blocked.productId(), 2)
+        contentService.replaceHallCanvasLayout(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1,
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE),
+                new ShowroomHallProductMapping(blocked.productId(), 2,
+                        new java.math.BigDecimal("0.5"), java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE)
         ));
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,

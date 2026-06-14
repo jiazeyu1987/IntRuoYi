@@ -123,6 +123,7 @@ public class ShowroomAssignmentService {
                 .notifyMessageId(notifyMessageId)
                 .createdAt(now)
                 .build();
+        assignment.setTenantId(TenantContextHolder.getRequiredTenantId());
         assignmentMapper.insert(assignment);
         return toAssignment(assignment);
     }

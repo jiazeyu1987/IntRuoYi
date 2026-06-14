@@ -80,7 +80,7 @@ final class MesProScheduleCalendarRuleSupport {
                                        Set<String> holidayDateSet) {
         return resolveDateShiftMode(date,
                 rules != null ? rules.getSkipStatutoryHolidays() : Boolean.FALSE,
-                rules != null ? rules.getWeekendRestMode() : WEEKEND_MODE_DOUBLE,
+                rules != null ? rules.getWeekendRestMode() : WEEKEND_MODE_SINGLE,
                 rules != null ? rules.getDateShiftModeByDate() : Collections.emptyMap(),
                 holidayDateSet);
     }
@@ -143,7 +143,7 @@ final class MesProScheduleCalendarRuleSupport {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("skipStatutoryHolidays", rules != null ? rules.getSkipStatutoryHolidays() : Boolean.FALSE);
         payload.put("weekendRestMode", normalizeWeekendRestMode(
-                rules != null ? rules.getWeekendRestMode() : WEEKEND_MODE_DOUBLE));
+                rules != null ? rules.getWeekendRestMode() : WEEKEND_MODE_SINGLE));
         payload.put("dateShiftModeByDate", new TreeMap<>(rules != null && rules.getDateShiftModeByDate() != null
                 ? rules.getDateShiftModeByDate() : Collections.emptyMap()));
         payload.put("simulationCurrentDate", rules != null ? rules.getSimulationCurrentDate() : "");

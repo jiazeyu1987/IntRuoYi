@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
@@ -16,6 +18,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPublishReqVO;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
@@ -168,14 +171,20 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                 null, "P-SKIP-001", "缺少发布版本产品", "Product Without Live Revision",
                 java.util.Map.of("target_market", "must-block")));
 
-        contentService.replaceHallProductMappings(fixture.hallId(), java.util.List.of(
-                new ShowroomHallProductMapping(fixture.productId(), 1),
-                new ShowroomHallProductMapping(invalidProduct.productId(), 2)
+        contentService.replaceHallCanvasLayout(fixture.hallId(), java.util.List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1,
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE),
+                new ShowroomHallProductMapping(invalidProduct.productId(), 2,
+                        new java.math.BigDecimal("0.5"), java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE)
         ));
         var invalidOnlyHall = contentService.createHall("HALL_SKIP_ONLY", "仅坏产品展厅", "Invalid Only Hall",
                 "仅坏产品展厅说明", "Invalid only hall summary");
-        contentService.replaceHallProductMappings(invalidOnlyHall.hallId(), java.util.List.of(
-                new ShowroomHallProductMapping(invalidProduct.productId(), 1)
+        contentService.replaceHallCanvasLayout(invalidOnlyHall.hallId(), java.util.List.of(
+                new ShowroomHallProductMapping(invalidProduct.productId(), 1,
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, java.math.BigDecimal.ONE,
+                        java.math.BigDecimal.ONE)
         ));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -187,6 +196,51 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
             assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PRODUCT_BLOCKED"));
             assertTrue(exception.getMessage().contains("P-SKIP-001"));
             assertTrue(exception.getMessage().contains("live product revision not found"));
+        }
+    }
+
+    @Test
+    void publishAwardEndpointShouldFailFastWhenAwardNarrationAudioMissing() {
+        ShowroomAwardRevision draft = contentService.saveAwardDraft(new ShowroomAwardDraft(
+                null, "AWARD-API-001", "社会贡献奖", "Social Contribution Award",
+                "中文讲解", "English narration", "嘉定区江桥镇人民政府", "2022年度",
+                "/admin-api/infra/file/11/get/showroom/award/social-award.png"));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
+                    () -> adminController.publishAward(new AwardPublishReqVO(draft.awardId(), draft.revisionId(),
+                            draft.awardCode(), draft.nameCn(), draft.nameEn(), draft.fields().get("description_zh"),
+                            draft.fields().get("description_en"), draft.fields().get("issuer"),
+                            draft.fields().get("award_date_text"), draft.fields().get("cover_image"))));
+
+            assertTrue(exception.getMessage().contains("AWARD_NARRATION_ZH_MISSING"));
+        }
+    }
+
+    @Test
+    void publishAwardEndpointShouldPublishTheNarrationBackedDraftRevisionWithoutCreatingAnotherRevision() {
+        ShowroomAwardRevision draft = contentService.saveAwardDraft(new ShowroomAwardDraft(
+                null, "AWARD-API-002", "质量奖", "Quality Award",
+                "质量奖中文讲解", "Quality award English narration", "行业协会", "2026",
+                "/admin-api/infra/file/11/get/showroom/award/quality-award.png"));
+        publishNarration(ShowroomNarrationTargetType.AWARD, draft.awardId(), draft.revisionId(),
+                ShowroomNarrationLanguage.ZH, draft.fields().get("description_zh"), 2301L);
+        publishNarration(ShowroomNarrationTargetType.AWARD, draft.awardId(), draft.revisionId(),
+                ShowroomNarrationLanguage.EN, draft.fields().get("description_en"), 2302L);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(300L);
+
+            var result = adminController.publishAward(new AwardPublishReqVO(draft.awardId(), draft.revisionId(),
+                    draft.awardCode(), draft.nameCn(), draft.nameEn(), draft.fields().get("description_zh"),
+                    draft.fields().get("description_en"), draft.fields().get("issuer"),
+                    draft.fields().get("award_date_text"), draft.fields().get("cover_image")));
+
+            assertEquals(0, result.getCode());
+            assertEquals(draft.revisionId(), result.getData().revisionId());
+            assertEquals(draft.revisionId(), contentService.requireCurrentAwardRevision(draft.awardId()).revisionId());
         }
     }
 
@@ -353,8 +407,9 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                         "cover_image", "/admin-api/infra/file/11/get/showroom/product/product.png")))
                 .revisionId(), 902L);
         ShowroomHall hall = contentService.createHall(hallCode, "心内介入展厅", "Cardiology Hall", "展厅简介", "Hall summary");
-        contentService.replaceHallProductMappings(hall.hallId(), java.util.List.of(new ShowroomHallProductMapping(
-                product.productId(), 1)));
+        contentService.replaceHallCanvasLayout(hall.hallId(), java.util.List.of(new ShowroomHallProductMapping(
+                product.productId(), 1, java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                java.math.BigDecimal.ONE, java.math.BigDecimal.ONE)));
 
         publishPreviewAsset(ShowroomPreviewAssetTargetType.COMPANY, company.companyId(), company.revisionId(), 101L);
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 102L);

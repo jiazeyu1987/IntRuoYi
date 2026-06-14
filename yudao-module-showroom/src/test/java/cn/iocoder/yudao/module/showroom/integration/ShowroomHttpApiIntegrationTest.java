@@ -77,6 +77,7 @@ import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApiImpl;
 import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyMessageDO;
@@ -446,10 +447,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 ShowroomNarrationLanguage.ZH, "心内展厅说明", 625L, "ruoxi");
         publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
                 ShowroomNarrationLanguage.EN, "Cardiology hall overview", 626L, "ruoxi");
-        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
-                hall.hallId(), List.of(
-                new ShowroomAdminController.HallProductMappingReqVO(secondProduct.productId(), 2),
-                new ShowroomAdminController.HallProductMappingReqVO(firstProduct.productId(), 1))));
+        saveHallCanvasLayout(hall.hallId(), firstProduct.productId(), secondProduct.productId());
 
         Object payload = getWebsiteConfigPayload();
         Object company = recordAccessor(payload, "company");
@@ -613,10 +611,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
                 "COVER_ONLY", "仅封面展厅", "Cover Only Hall", "用于验证缺封面产品失败", "Fail on missing cover product")).getCheckedData();
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 721L);
-        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
-                hall.hallId(), List.of(
-                new ShowroomAdminController.HallProductMappingReqVO(missingCoverProduct.productId(), 1),
-                new ShowroomAdminController.HallProductMappingReqVO(validProduct.productId(), 2))));
+        mockFile(725L, 29L, "showroom/narration/hall-cover-only-zh.wav", "audio/wav");
+        mockFile(726L, 29L, "showroom/narration/hall-cover-only-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "仅封面展厅说明", 725L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Cover only hall overview", 726L, "ruoxi");
+        saveHallCanvasLayout(hall.hallId(), missingCoverProduct.productId(), validProduct.productId());
 
         RuntimeException exception = assertThrows(RuntimeException.class, this::getWebsiteConfigPayload);
         assertTrue(String.valueOf(exception.getMessage()).contains("product cover_image is required"));
@@ -2818,9 +2819,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 "cardiology", "心内介入类", "Cardiology Hall", "心内介入产品展厅", "Cardiology product hall")).getCheckedData();
         mockFile(99014L, 28L, "showroom/preview/hall-runtime-test.png", "image/png");
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 99014L);
-        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
-                hall.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(
-                liveRevision.productId(), 1))));
+        mockFile(99015L, 29L, "showroom/narration/hall-runtime-test-zh.wav", "audio/wav");
+        mockFile(99016L, 29L, "showroom/narration/hall-runtime-test-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "心内介入产品展厅", 99015L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Cardiology product hall", 99016L, "ruoxi");
+        saveHallCanvasLayout(hall.hallId(), liveRevision.productId());
 
         var liveCompany = contentService.publishCompanyRevision(contentService.saveCompanyDraft(
                 new ShowroomCompanyDraft(null, "MAIN", "盈泰医疗", "Yingtai Medical",
@@ -2900,9 +2905,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 "双语产品展厅说明", "Bilingual product hall overview")).getCheckedData();
         mockFile(793L, 28L, "showroom/preview/hall-bilingual-product.png", "image/png");
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 793L);
-        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
-                hall.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(
-                liveRevision.productId(), 1))));
+        mockFile(794L, 29L, "showroom/narration/hall-bilingual-product-zh.wav", "audio/wav");
+        mockFile(795L, 29L, "showroom/narration/hall-bilingual-product-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "双语产品展厅说明", 794L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Bilingual product hall overview", 795L, "ruoxi");
+        saveHallCanvasLayout(hall.hallId(), liveRevision.productId());
 
         Object payload = getWebsiteConfigPayload();
         Object product = recordListAccessor(recordListAccessor(payload, "showrooms").get(0), "products").get(0);
@@ -2958,9 +2967,13 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 "封面优先展厅说明", "Cover priority hall overview")).getCheckedData();
         mockFile(894L, 28L, "showroom/preview/hall-cover-priority.png", "image/png");
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 894L);
-        adminController.updateHallProductMapping(new ShowroomAdminController.HallMappingReqVO(
-                hall.hallId(), List.of(new ShowroomAdminController.HallProductMappingReqVO(
-                liveRevision.productId(), 1))));
+        mockFile(895L, 29L, "showroom/narration/hall-cover-priority-zh.wav", "audio/wav");
+        mockFile(896L, 29L, "showroom/narration/hall-cover-priority-en.wav", "audio/wav");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "封面优先展厅说明", 895L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Cover priority hall overview", 896L, "ruoxi");
+        saveHallCanvasLayout(hall.hallId(), liveRevision.productId());
 
         Object payload = getWebsiteConfigPayload();
         Object product = recordListAccessor(recordListAccessor(payload, "showrooms").get(0), "products").get(0);
@@ -3886,6 +3899,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         role.setType(2);
         role.setDataScope(1);
         role.setCreateTime(LocalDateTime.now());
+        role.setTenantId(TenantContextHolder.getRequiredTenantId());
         roleMapper.insert(role);
 
         if (assignEditorRole) {
@@ -3934,7 +3948,11 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
             role.setType(2);
             role.setDataScope(1);
             role.setCreateTime(LocalDateTime.now());
+            role.setTenantId(TenantContextHolder.getRequiredTenantId());
             roleMapper.insert(role);
+        } else if (!TenantContextHolder.getRequiredTenantId().equals(role.getTenantId())) {
+            role.setTenantId(TenantContextHolder.getRequiredTenantId());
+            roleMapper.updateById(role);
         }
 
         Long publicityRoleId = role.getId();
@@ -3975,6 +3993,23 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         bindDefaultSiteStage();
         releasePublisherService.publishRelease(900L, Instant.parse("2026-05-23T10:15:00Z"),
                 DEFAULT_SITE_KEY, DEFAULT_STAGE);
+    }
+
+    private void saveHallCanvasLayout(Long hallId, Long... productIds) {
+        List<ShowroomAdminController.HallProductMappingReqVO> products = new java.util.ArrayList<>();
+        java.math.BigDecimal width = java.math.BigDecimal.ONE.divide(
+                java.math.BigDecimal.valueOf(productIds.length), 6, java.math.RoundingMode.HALF_UP);
+        for (int index = 0; index < productIds.length; index++) {
+            products.add(new ShowroomAdminController.HallProductMappingReqVO(
+                    productIds[index], index + 1,
+                    width.multiply(java.math.BigDecimal.valueOf(index)),
+                    java.math.BigDecimal.ZERO,
+                    index == productIds.length - 1
+                            ? java.math.BigDecimal.ONE.subtract(width.multiply(java.math.BigDecimal.valueOf(index)))
+                            : width,
+                    java.math.BigDecimal.ONE));
+        }
+        adminController.updateHallCanvasLayout(new ShowroomAdminController.HallMappingReqVO(hallId, products));
     }
 
     private void bindDefaultSiteStage() {
@@ -4027,8 +4062,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 ShowroomNarrationLanguage.ZH, "占位展厅说明", 98005L, "ruoxi");
         publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
                 ShowroomNarrationLanguage.EN, "Placeholder hall overview", 98006L, "ruoxi");
-        contentService.replaceHallProductMappings(hall.hallId(),
-                List.of(new ShowroomHallProductMapping(productRevision.productId(), 1)));
+        contentService.replaceHallCanvasLayout(hall.hallId(),
+                List.of(new ShowroomHallProductMapping(productRevision.productId(), 1,
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                        java.math.BigDecimal.ONE, java.math.BigDecimal.ONE)));
     }
 
     private static boolean hasDisplayMethod(String methodName, Class<?>... parameterTypes) {

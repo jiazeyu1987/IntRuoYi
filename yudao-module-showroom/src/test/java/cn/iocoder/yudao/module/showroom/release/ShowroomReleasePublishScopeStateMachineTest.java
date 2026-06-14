@@ -155,9 +155,13 @@ class ShowroomReleasePublishScopeStateMachineTest extends AbstractShowroomReleas
                                 "target_market_en", "Peripheral intervention",
                                 "core_selling_points", "更稳定",
                                 "core_selling_points_en", "More stable"))).revisionId(), 903L);
-        contentService.replaceHallProductMappings(fixture.hallId(), List.of(
-                new ShowroomHallProductMapping(fixture.productId(), 1),
-                new ShowroomHallProductMapping(previewOnlyProduct.productId(), 2)));
+        contentService.replaceHallCanvasLayout(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1,
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE),
+                new ShowroomHallProductMapping(previewOnlyProduct.productId(), 2,
+                        new java.math.BigDecimal("0.5"), java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE)));
         publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, previewOnlyProduct.productId(),
                 previewOnlyProduct.revisionId(), 108L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, previewOnlyProduct.productId(),

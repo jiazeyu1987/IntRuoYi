@@ -33,6 +33,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import jakarta.validation.constraints.NotNull;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Arrays;
@@ -59,11 +61,11 @@ class MesProBatchRecordExecutionControllerTest {
     @Test
     void pageGetSaveDraftSubmit_delegateToService() {
         MesProBatchRecordExecutionRespVO detail = new MesProBatchRecordExecutionRespVO();
-        when(executionService.getBatchRecordExecution(1L)).thenReturn(detail);
+        when(executionService.getBatchRecordExecution(1L, null)).thenReturn(detail);
         when(executionService.getBatchRecordExecutionPage(any()))
                 .thenReturn(new PageResult<>(List.of(detail), 1L));
 
-        assertSame(detail, executionController.getExecution(1L).getData());
+        assertSame(detail, executionController.getExecution(1L, null).getData());
         assertEquals(1L, executionController.getExecutionPage(new MesProBatchRecordExecutionPageReqVO())
                 .getData().getTotal());
 
@@ -134,8 +136,8 @@ class MesProBatchRecordExecutionControllerTest {
                 .setBpmTaskId("task-1")
                 .setCanApprove(true)
                 .setCanReject(true);
-        when(executionService.getApprovalDetail(1L, "task-1")).thenReturn(approvalDetail);
-        assertSame(approvalDetail, executionController.getApprovalDetail(1L, "task-1").getData());
+        when(executionService.getApprovalDetail(1L, "task-1", null)).thenReturn(approvalDetail);
+        assertSame(approvalDetail, executionController.getApprovalDetail(1L, "task-1", null).getData());
 
         MesProBatchRecordExecutionTrackingRespVO trackingResp = new MesProBatchRecordExecutionTrackingRespVO()
                 .setExecutionId(1L)
@@ -171,6 +173,7 @@ class MesProBatchRecordExecutionControllerTest {
         MesProBatchRecordExecutionFormReviewSignReqVO cosignReq =
                 new MesProBatchRecordExecutionFormReviewSignReqVO()
                         .setExecutionId(1L)
+                        .setWorkTaskId(7001L)
                         .setPassword("review-secret")
                         .setComment("复核无异常");
         assertSame(cosignResp, executionController.cosign(cosignReq).getData());
@@ -182,9 +185,11 @@ class MesProBatchRecordExecutionControllerTest {
                 MesProBatchRecordExecutionPageReqVO.class);
         assertArrayEquals(new String[]{"/page"}, pageMethod.getAnnotation(GetMapping.class).value());
 
-        Method getMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("getExecution", Long.class);
+        Method getMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("getExecution",
+                Long.class, Long.class);
         assertArrayEquals(new String[]{"/get"}, getMethod.getAnnotation(GetMapping.class).value());
         assertEquals("id", getMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("workTaskId", getMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
 
         Method saveDraftMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("saveDraft",
                 MesProBatchRecordExecutionSaveDraftReqVO.class);
@@ -199,6 +204,8 @@ class MesProBatchRecordExecutionControllerTest {
         assertArrayEquals(new String[]{"/cosign"}, cosignMethod.getAnnotation(PutMapping.class).value());
         assertEquals("@ss.hasPermission('mes:pro-batch-record-execution:update')",
                 cosignMethod.getAnnotation(PreAuthorize.class).value());
+        Field cosignWorkTaskIdField = MesProBatchRecordExecutionFormReviewSignReqVO.class.getDeclaredField("workTaskId");
+        assertNotNull(cosignWorkTaskIdField.getAnnotation(NotNull.class));
 
         Method approveMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("approve",
                 MesProBatchRecordExecutionApproveReqVO.class);
@@ -209,11 +216,13 @@ class MesProBatchRecordExecutionControllerTest {
         assertArrayEquals(new String[]{"/reject"}, rejectMethod.getAnnotation(PutMapping.class).value());
 
         Method approvalDetailMethod = MesProBatchRecordExecutionController.class.getDeclaredMethod("getApprovalDetail",
-                Long.class, String.class);
+                Long.class, String.class, Long.class);
         assertArrayEquals(new String[]{"/approval-detail"}, approvalDetailMethod.getAnnotation(GetMapping.class).value());
         assertEquals("id", approvalDetailMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("bpmTaskId", approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
-        assertEquals(true, approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).required());
+        assertEquals(false, approvalDetailMethod.getParameters()[1].getAnnotation(RequestParam.class).required());
+        assertEquals("workTaskId", approvalDetailMethod.getParameters()[2].getAnnotation(RequestParam.class).value());
+        assertEquals(false, approvalDetailMethod.getParameters()[2].getAnnotation(RequestParam.class).required());
         assertEquals("@ss.hasPermission('mes:pro-batch-record-execution:approve')",
                 approvalDetailMethod.getAnnotation(PreAuthorize.class).value());
 

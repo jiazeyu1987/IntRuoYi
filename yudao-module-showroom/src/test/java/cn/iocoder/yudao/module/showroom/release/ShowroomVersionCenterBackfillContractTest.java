@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.release;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomCompanyRevisionDO;
@@ -136,6 +137,7 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
                 .incompleteFlag(Boolean.FALSE)
                 .status("LIVE")
                 .build();
+        company.setTenantId(TenantContextHolder.getRequiredTenantId());
         companyMapper.insert(company);
         ShowroomCompanyRevisionDO revision = ShowroomCompanyRevisionDO.builder()
                 .companyId(company.getId())
@@ -148,6 +150,7 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
                 .approvedBy(900L)
                 .publishedAt(publishedAt)
                 .build();
+        revision.setTenantId(TenantContextHolder.getRequiredTenantId());
         companyRevisionMapper.insert(revision);
         company.setCurrentRevisionId(revision.getId());
         companyMapper.updateById(company);
@@ -162,6 +165,7 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
                 .incompleteFlag(Boolean.FALSE)
                 .status("LIVE")
                 .build();
+        product.setTenantId(TenantContextHolder.getRequiredTenantId());
         productMapper.insert(product);
         ShowroomProductRevisionDO revision = ShowroomProductRevisionDO.builder()
                 .productId(product.getId())
@@ -174,6 +178,7 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
                 .approvedBy(901L)
                 .publishedAt(publishedAt)
                 .build();
+        revision.setTenantId(TenantContextHolder.getRequiredTenantId());
         productRevisionMapper.insert(revision);
         product.setCurrentRevisionId(revision.getId());
         productMapper.updateById(product);
@@ -182,7 +187,7 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
 
     private void insertNarration(String targetType, Long targetId, Long revisionId, String language, int versionNo,
                                  LocalDateTime publishedAt) {
-        narrationVersionMapper.insert(ShowroomNarrationVersionDO.builder()
+        ShowroomNarrationVersionDO narration = ShowroomNarrationVersionDO.builder()
                 .targetType(targetType)
                 .targetId(targetId)
                 .sourceRevisionId(revisionId)
@@ -197,12 +202,14 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
                 .status("PUBLISHED")
                 .generatedByAi(Boolean.FALSE)
                 .publishedAt(publishedAt)
-                .build());
+                .build();
+        narration.setTenantId(TenantContextHolder.getRequiredTenantId());
+        narrationVersionMapper.insert(narration);
     }
 
     private void insertPreview(Long targetId, Long revisionId, int versionNo, Long imageFileId,
                                LocalDateTime publishedAt) {
-        previewAssetVersionMapper.insert(ShowroomPreviewAssetVersionDO.builder()
+        ShowroomPreviewAssetVersionDO previewAsset = ShowroomPreviewAssetVersionDO.builder()
                 .targetType("PRODUCT")
                 .targetId(targetId)
                 .sourceRevisionId(revisionId)
@@ -211,6 +218,8 @@ class ShowroomVersionCenterBackfillContractTest extends BaseDbUnitTest {
                 .status("PUBLISHED")
                 .generatedByAi(Boolean.FALSE)
                 .publishedAt(publishedAt)
-                .build());
+                .build();
+        previewAsset.setTenantId(TenantContextHolder.getRequiredTenantId());
+        previewAssetVersionMapper.insert(previewAsset);
     }
 }

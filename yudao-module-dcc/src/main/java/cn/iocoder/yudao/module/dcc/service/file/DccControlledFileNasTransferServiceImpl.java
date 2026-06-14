@@ -1001,6 +1001,15 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     private DirectoryResolution resolveLocalFolderDirectoryForItem(DccControlledFileNasTransferTaskItemDO item,
                                                                    SelectedCategoryContext selectedCategory,
                                                                    Snapshot snapshot) {
+        DccFileDirectoryDO bindingDirectory = snapshot.directoriesById().get(selectedCategory.bindingDirectoryId());
+        if (bindingDirectory == null || !Boolean.TRUE.equals(bindingDirectory.getActive())) {
+            throw new IllegalStateException("selected category bound directory missing or inactive: "
+                    + selectedCategory.bindingDirectoryId());
+        }
+        if (item.getResolvedDirectoryId() == null && item.getParentItemId() == null
+                && Objects.equals(bindingDirectory.getName(), item.getItemName())) {
+            return new DirectoryResolution(bindingDirectory, OUTCOME_REUSED);
+        }
         return resolveDirectoryForItem(item, snapshot, selectedCategory.bindingDirectoryId(),
                 "Created from local folder import task");
     }

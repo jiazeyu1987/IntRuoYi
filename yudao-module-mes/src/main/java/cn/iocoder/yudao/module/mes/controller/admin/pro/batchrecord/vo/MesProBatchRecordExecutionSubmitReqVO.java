@@ -5,6 +5,8 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
+import java.util.List;
+
 @Data
 @Accessors(chain = true)
 public class MesProBatchRecordExecutionSubmitReqVO {
@@ -19,4 +21,17 @@ public class MesProBatchRecordExecutionSubmitReqVO {
     private String password;
 
     private String comment;
+
+    private List<ReviewAssigneeSelection> reviewAssigneeSelections;
+
+    @Data
+    @Accessors(chain = true)
+    public static class ReviewAssigneeSelection {
+
+        @NotBlank(message = "signatureCellKey 不能为空")
+        private String signatureCellKey;
+
+        @NotNull(message = "selectedUserId 不能为空")
+        private Long selectedUserId;
+    }
 }

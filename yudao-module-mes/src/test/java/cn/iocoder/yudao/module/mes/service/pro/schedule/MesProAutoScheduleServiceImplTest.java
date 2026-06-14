@@ -33,6 +33,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.EdhrScheduleCompletionCreateCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
@@ -126,6 +128,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProFeedbackMapper feedbackMapper;
     @Mock
     private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
+    @Mock
+    private MesProEdhrBatchExecutionService edhrBatchExecutionService;
 
     private MesProWorkOrderDO workOrder;
     private MesProRouteProductDO routeProduct;
@@ -147,6 +151,7 @@ class MesProAutoScheduleServiceImplTest {
                 .id(1L)
                 .code("WO-001")
                 .productId(100L)
+                .batchCode("BATCH-SCHEDULE-001")
                 .quantity(BigDecimal.ONE)
                 .clientId(10L)
                 .build();
@@ -220,6 +225,8 @@ class MesProAutoScheduleServiceImplTest {
                 .workOrderId(1L)
                 .code("SCH-001")
                 .erpWorkOrderCode("WO-001")
+                .productId(100L)
+                .routeId(20L)
                 .build();
         scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
                 .id(601L)
@@ -465,6 +472,40 @@ class MesProAutoScheduleServiceImplTest {
         verify(workOrderMapper).updateQuantityScheduled(eq(1L), quantityCaptor.capture());
         assertEquals(0, BigDecimal.ONE.compareTo(quantityCaptor.getValue()));
         verify(scheduleIssueMapper, never()).insertBatch(any());
+    }
+
+    @Test
+    void apply_shouldTriggerEdhrBatchCreationAfterScheduleComplete() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(900L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        autoScheduleService.apply(applyReq);
+
+        ArgumentCaptor<EdhrScheduleCompletionCreateCommand> captor =
+                ArgumentCaptor.forClass(EdhrScheduleCompletionCreateCommand.class);
+        verify(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(captor.capture());
+        EdhrScheduleCompletionCreateCommand command = captor.getValue();
+        assertEquals(1L, command.getWorkOrderId());
+        assertEquals("BATCH-SCHEDULE-001", command.getBatchCode());
+        assertEquals(20L, command.getRouteId());
+        assertEquals(100L, command.getProductId());
     }
 
     @Test

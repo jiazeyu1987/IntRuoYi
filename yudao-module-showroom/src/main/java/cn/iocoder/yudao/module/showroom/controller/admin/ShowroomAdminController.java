@@ -1208,9 +1208,10 @@ public class ShowroomAdminController {
     }
 
     public record HallPageRespVO(Long hallId, String hallCode, String name, String nameEn, String description,
-                                 String descriptionEn,
-                                 List<HallProductMappingReqVO> productMappings, int productCount,
-                                 LatestNarrationRespVO zhNarration, LatestNarrationRespVO enNarration) {
+                                  String descriptionEn,
+                                  List<HallProductMappingReqVO> productMappings, int productCount,
+                                  List<HallItemMappingItemReqVO> itemMappings,
+                                  LatestNarrationRespVO zhNarration, LatestNarrationRespVO enNarration) {
     }
 
     public record HallProductOptionRespVO(Long productId, Long productMasterId, String productCode, String nameCn, Integer revisionNo,

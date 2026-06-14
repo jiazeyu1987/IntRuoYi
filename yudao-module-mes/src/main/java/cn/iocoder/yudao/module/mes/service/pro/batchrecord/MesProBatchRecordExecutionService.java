@@ -34,6 +34,8 @@ public interface MesProBatchRecordExecutionService {
 
     MesProBatchRecordExecutionRespVO getBatchRecordExecution(Long id);
 
+    MesProBatchRecordExecutionRespVO getBatchRecordExecution(Long id, Long workTaskId);
+
     void saveBatchRecordExecutionDraft(MesProBatchRecordExecutionSaveDraftReqVO reqVO);
 
     MesProBatchRecordExecutionEntryContextRespVO getEntryContext(MesProBatchRecordExecutionEntryContextReqVO reqVO);

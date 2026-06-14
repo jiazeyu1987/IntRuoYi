@@ -17,6 +17,9 @@ public class MesProBatchRecordExecutionFieldAuditSaveChangesReqVO {
     @NotNull(message = "executionId 不能为空")
     private Long executionId;
 
+    @NotNull(message = "workTaskId 不能为空")
+    private Long workTaskId;
+
     @NotBlank(message = "idempotencyKey 不能为空")
     private String idempotencyKey;
 

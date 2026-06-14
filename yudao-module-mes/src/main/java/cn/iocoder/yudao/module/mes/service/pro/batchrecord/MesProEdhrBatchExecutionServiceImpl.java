@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
@@ -53,6 +54,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchDoss
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -90,6 +92,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STERILIZATION_BATCH_REQUIRED;
@@ -140,6 +143,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String ARCHIVE_STATUS_SEALED = "SEALED";
     private static final String ARTIFACT_TYPE_BATCH_FINAL_PDF = "BATCH_FINAL_PDF";
     private static final Set<String> OPEN_RECORD_CHANGE_STATUSES = Set.of("DRAFT", "SUBMITTED", "APPROVED");
+    private static final String WORK_TASK_TYPE_FILL = "FILL";
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
     public static final String DOSSIER_ITEM_TYPE_FINAL_INSPECTION =
@@ -203,6 +207,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrWorkTaskService workTaskService;
     @Resource
     private MesProEdhrRecordChangeEventMapper recordChangeEventMapper;
+    @Resource
+    private MesProEdhrWorkTaskAssignmentRuleMapper workTaskAssignmentRuleMapper;
 
     @Override
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
@@ -273,6 +279,124 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
         workTaskService.createInitialFillTask(latest);
         return toResp(latest);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrBatchExecutionRespVO openOrCreateFromScheduleCompletion(EdhrScheduleCompletionCreateCommand command) {
+        MesProWorkOrderDO workOrder = command == null || command.getWorkOrderId() == null
+                ? null : workOrderMapper.selectById(command.getWorkOrderId());
+        MesProRouteDO route = command == null || command.getRouteId() == null
+                ? null : routeMapper.selectById(command.getRouteId());
+        List<MesProRouteProcessDO> routeProcesses = route == null
+                ? Collections.emptyList() : routeProcessMapper.selectListByRouteId(route.getId());
+        List<String> missingItems = collectScheduleCompletionMissingItems(command, workOrder, route, routeProcesses);
+        if (!missingItems.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING,
+                    String.join("、", missingItems));
+        }
+
+        MesProEdhrBatchExecutionDO existing = batchExecutionMapper.selectByContext(
+                command.getWorkOrderId(), command.getBatchCode().trim(), command.getRouteId());
+        if (existing != null) {
+            validateScheduleCompletionExistingContext(existing, command);
+            return toResp(existing);
+        }
+        return openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(command.getWorkOrderId())
+                .setBatchCode(command.getBatchCode())
+                .setRouteId(command.getRouteId())
+                .setRemark(StrUtil.blankToDefault(command.getRemark(), "排产完成自动创建")));
+    }
+
+    private List<String> collectScheduleCompletionMissingItems(EdhrScheduleCompletionCreateCommand command,
+                                                              MesProWorkOrderDO workOrder,
+                                                              MesProRouteDO route,
+                                                              List<MesProRouteProcessDO> routeProcesses) {
+        List<String> missingItems = new ArrayList<>();
+        if (command == null || command.getWorkOrderId() == null || workOrder == null) {
+            missingItems.add("工单");
+        }
+        if (command == null || StrUtil.isBlank(command.getBatchCode())) {
+            missingItems.add("批次号");
+        }
+        Long commandProductId = command == null ? null : command.getProductId();
+        Long workOrderProductId = workOrder == null ? null : workOrder.getProductId();
+        if (commandProductId == null && workOrderProductId == null) {
+            missingItems.add("产品");
+        }
+        if (command == null || command.getRouteId() == null || route == null) {
+            missingItems.add("工艺路线");
+        }
+        if (route != null && routeProcesses.isEmpty()) {
+            missingItems.add("工序");
+        }
+        MesProRouteProcessDO firstRouteProcess = route == null || routeProcesses.isEmpty()
+                ? null : resolveFirstBatchRecordRouteProcess(route.getId(), routeProcesses, missingItems);
+        if (firstRouteProcess != null && !hasInitialFillAssignmentRule(firstRouteProcess.getId())) {
+            missingItems.add("首任务责任来源/候选池");
+        }
+        return missingItems.stream().distinct().toList();
+    }
+
+    private MesProRouteProcessDO resolveFirstBatchRecordRouteProcess(Long routeId,
+                                                                     List<MesProRouteProcessDO> routeProcesses,
+                                                                     List<String> missingItems) {
+        String batchUseType = MesProRouteUseTypeEnum.BATCH.getType();
+        Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> left));
+        List<MesProRouteUseProcessConfigDO> enabledConfigs =
+                routeUseProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType).stream()
+                        .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
+                        .toList();
+        Set<Long> enabledRouteProcessIds = enabledConfigs.stream()
+                .map(MesProRouteUseProcessConfigDO::getRouteProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        List<MesProRouteUseProcessBatchRecordDO> batchRecords =
+                routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(enabledRouteProcessIds, batchUseType);
+        Set<Long> boundRouteProcessIds = batchRecords.stream()
+                .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
+                .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
+                .map(MesProRouteUseProcessBatchRecordDO::getRouteProcessId)
+                .collect(Collectors.toSet());
+        if (enabledConfigs.isEmpty() || batchRecords.isEmpty() || boundRouteProcessIds.isEmpty()
+                || !routeProcessMap.keySet().containsAll(enabledRouteProcessIds)) {
+            missingItems.add("工序与批记录绑定");
+            return null;
+        }
+        return routeProcesses.stream()
+                .filter(process -> boundRouteProcessIds.contains(process.getId()))
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(MesProRouteProcessDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean hasInitialFillAssignmentRule(Long routeProcessId) {
+        MesProEdhrWorkTaskAssignmentRuleDO rule =
+                workTaskAssignmentRuleMapper.selectEnabledByRouteProcessAndType(routeProcessId, WORK_TASK_TYPE_FILL);
+        if (rule == null) {
+            return false;
+        }
+        String sourceType = StrUtil.blankToDefault(rule.getCandidateSourceType(), "USER");
+        if ("USER".equals(sourceType)) {
+            return rule.getCandidateSourceId() != null || rule.getAssigneeUserId() != null;
+        }
+        return rule.getCandidateSourceId() != null;
+    }
+
+    private void validateScheduleCompletionExistingContext(MesProEdhrBatchExecutionDO existing,
+                                                           EdhrScheduleCompletionCreateCommand command) {
+        List<String> conflicts = new ArrayList<>();
+        if (command.getProductId() != null && existing.getProductId() != null
+                && !Objects.equals(command.getProductId(), existing.getProductId())) {
+            conflicts.add("产品");
+        }
+        if (!conflicts.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING,
+                    "已存在批次上下文冲突：" + String.join("、", conflicts));
+        }
     }
 
     @Override
@@ -1375,6 +1499,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     taskManifest.put("attachmentManifests", attachments.stream()
                             .map(this::toArchiveAttachmentManifest)
                             .toList());
+                    taskManifest.put("attachmentRuleSummaries", buildArchiveAttachmentRuleSummaries(task));
                     return taskManifest;
                 })
                 .toList());
@@ -1404,6 +1529,40 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 })
                 .toList());
         return manifest.toString();
+    }
+
+    private List<Map<String, Object>> buildArchiveAttachmentRuleSummaries(MesProEdhrBatchExecutionTaskDO task) {
+        if (task.getExecutionId() == null) {
+            return List.of();
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
+        if (execution == null || StrUtil.isBlank(execution.getExecutionSnapshotJson())) {
+            return List.of();
+        }
+        JSONObject snapshot = JSON.parseObject(execution.getExecutionSnapshotJson());
+        List<JSONObject> fields = snapshot.getJSONArray("fields") == null
+                ? List.of() : snapshot.getJSONArray("fields").toJavaList(JSONObject.class);
+        return fields.stream()
+                .filter(field -> field.getJSONObject("attachmentRule") != null
+                        && !field.getJSONObject("attachmentRule").isEmpty())
+                .map(field -> toArchiveAttachmentRuleSummary(task, field))
+                .toList();
+    }
+
+    private Map<String, Object> toArchiveAttachmentRuleSummary(MesProEdhrBatchExecutionTaskDO task, JSONObject field) {
+        JSONObject attachmentRule = field.getJSONObject("attachmentRule");
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("executionId", task.getExecutionId());
+        summary.put("batchTaskId", task.getId());
+        summary.put("fieldPath", field.getString("fieldPath"));
+        summary.put("fieldKey", field.getString("fieldKey"));
+        summary.put("label", field.getString("label"));
+        summary.put("required", attachmentRule.getBoolean("required"));
+        summary.put("minCount", attachmentRule.getInteger("minCount"));
+        summary.put("maxCount", attachmentRule.getInteger("maxCount"));
+        summary.put("attachmentType", attachmentRule.getString("attachmentType"));
+        summary.put("groupKey", attachmentRule.getString("groupKey"));
+        return summary;
     }
 
     private Map<String, Object> toArchiveDossierItemManifest(MesProEdhrBatchDossierItemDO item) {

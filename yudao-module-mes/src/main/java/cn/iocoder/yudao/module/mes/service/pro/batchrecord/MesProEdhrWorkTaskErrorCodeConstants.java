@@ -26,4 +26,6 @@ public interface MesProEdhrWorkTaskErrorCodeConstants {
             new ErrorCode(1_040_751_409, "eDHR 工作任务候选池为空");
     ErrorCode PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID =
             new ErrorCode(1_040_751_410, "eDHR 工作任务候选来源无效");
+    ErrorCode PRO_EDHR_WORK_TASK_ADVANCE_PREREQUISITE_MISSING =
+            new ErrorCode(1_040_751_411, "eDHR 推进前置条件缺失：{}");
 }
