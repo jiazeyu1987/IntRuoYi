@@ -91,14 +91,20 @@ CREATE TEMPORARY TABLE tmp_dcc_confirmed_product_group (
   user_id bigint NOT NULL,
   product_master_id bigint NOT NULL,
   PRIMARY KEY (tenant_id, group_code, user_id, product_master_id)
-) ENGINE=Memory DEFAULT CHARSET=utf8mb4;
+) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO tmp_dcc_confirmed_product_group
   (tenant_id, group_code, group_name, dept_id, user_id, product_master_id)
 VALUES
 {values};
 
-IF EXISTS (
+DROP TEMPORARY TABLE IF EXISTS tmp_dcc_product_group_precheck_error;
+CREATE TEMPORARY TABLE tmp_dcc_product_group_precheck_error (
+  id int NOT NULL PRIMARY KEY
+) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO tmp_dcc_product_group_precheck_error (id)
+SELECT 1
+FROM (
   SELECT 1
   FROM tmp_dcc_confirmed_product_group tmp
   LEFT JOIN system_dept dept
@@ -116,21 +122,24 @@ IF EXISTS (
   WHERE dept.id IS NULL
      OR user_record.id IS NULL
      OR product.id IS NULL
-) THEN
-  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DCC_PRODUCT_GROUP_CONFIRMED_PRECHECK_FAILED';
-END IF;
+  LIMIT 1
+) missing_precheck;
+INSERT INTO tmp_dcc_product_group_precheck_error (id) VALUES (1);
 
-IF EXISTS (
+TRUNCATE TABLE tmp_dcc_product_group_precheck_error;
+INSERT INTO tmp_dcc_product_group_precheck_error (id)
+SELECT 1
+FROM (
   SELECT 1
   FROM tmp_dcc_confirmed_product_group tmp
   JOIN system_users user_record
     ON user_record.id = tmp.user_id
-   AND user_record.tenant_id = tmp.tenant_id
-   AND user_record.deleted = b'0'
+    AND user_record.tenant_id = tmp.tenant_id
+    AND user_record.deleted = b'0'
   WHERE user_record.dept_id <> tmp.dept_id
-) THEN
-  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DCC_PRODUCT_GROUP_CONFIRMED_USER_DEPT_MISMATCH';
-END IF;
+  LIMIT 1
+) dept_mismatch_precheck;
+INSERT INTO tmp_dcc_product_group_precheck_error (id) VALUES (1);
 
 INSERT INTO dcc_product_visibility_group
   (tenant_id, dept_id, name, active, remark, creator, create_time, updater, update_time, deleted)
@@ -170,14 +179,17 @@ JOIN dcc_product_visibility_group product_group
  AND product_group.name = tmp.group_name
  AND product_group.deleted = b'0';
 
-IF EXISTS (
+TRUNCATE TABLE tmp_dcc_product_group_precheck_error;
+INSERT INTO tmp_dcc_product_group_precheck_error (id)
+SELECT 1
+FROM (
   SELECT 1
   FROM tmp_dcc_confirmed_product_group_resolved
   GROUP BY tenant_id, group_code
   HAVING COUNT(DISTINCT group_id) <> 1
-) THEN
-  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DCC_PRODUCT_GROUP_CONFIRMED_GROUP_RESOLVE_FAILED';
-END IF;
+  LIMIT 1
+) group_resolve_precheck;
+INSERT INTO tmp_dcc_product_group_precheck_error (id) VALUES (1);
 
 INSERT INTO dcc_product_visibility_group_member
   (tenant_id, group_id, user_id, active, remark, creator, create_time, updater, update_time, deleted)
