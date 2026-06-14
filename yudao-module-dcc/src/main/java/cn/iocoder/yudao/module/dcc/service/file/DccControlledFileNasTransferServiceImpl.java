@@ -212,6 +212,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
                     .operatorUserId(userId)
                     .templateCategoryId(reqVO.getTemplateCategoryId())
+                    .productMasterId(reqVO.getProductMasterId())
                     .effectiveDate(reqVO.getEffectiveDate())
                     .selectedNasPathsJson(JsonUtils.toJsonString(collapsedRoots))
                     .sourceType(SOURCE_TYPE_NAS)
@@ -260,6 +261,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
                     .operatorUserId(userId)
                     .templateCategoryId(reqVO.getTemplateCategoryId())
+                    .productMasterId(reqVO.getProductMasterId())
                     .effectiveDate(reqVO.getEffectiveDate())
                     .selectedNasPathsJson(JsonUtils.toJsonString(List.of(rootDirectoryName)))
                     .sourceType(SOURCE_TYPE_LOCAL_FOLDER)
@@ -648,6 +650,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 DccControlledFileSubmitReqVO submitReqVO = new DccControlledFileSubmitReqVO();
                 submitReqVO.setCategoryId(latestParent.getResolvedCategoryId());
                 submitReqVO.setDirectoryId(latestParent.getResolvedDirectoryId());
+                submitReqVO.setProductMasterId(task.getProductMasterId());
                 submitReqVO.setOriginalFileId(originalFileId);
                 submitReqVO.setFileName(sourceFile.name());
                 submitReqVO.setFileNumber(fileNumberOf(sourceFile.name(), item.getNasPath()));
@@ -721,6 +724,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 DccControlledFileSubmitReqVO submitReqVO = new DccControlledFileSubmitReqVO();
                 submitReqVO.setCategoryId(latestParent.getResolvedCategoryId());
                 submitReqVO.setDirectoryId(latestParent.getResolvedDirectoryId());
+                submitReqVO.setProductMasterId(task.getProductMasterId());
                 submitReqVO.setOriginalFileId(current.getSourceFileId());
                 submitReqVO.setFileName(fileName);
                 submitReqVO.setFileNumber(fileNumberOf(fileName, item.getNasPath()));
