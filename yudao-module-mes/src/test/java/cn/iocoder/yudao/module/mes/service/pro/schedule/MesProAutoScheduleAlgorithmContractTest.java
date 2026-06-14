@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
@@ -73,6 +74,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -220,14 +222,28 @@ class MesProAutoScheduleAlgorithmContractTest {
     }
 
     @Test
-    void apply_shouldMarkDelayAndStartRiskWhenPlanStartsAfterLatestStart() {
+    void previewAndApply_shouldHoldScheduleOrderWhenPlanStartsAfterLatestStart() {
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
         lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
         MesProAutoSchedulePreviewReqVO reqVO = req(List.of(501L), LocalDateTime.of(2026, 5, 16, 8, 0));
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
         reqVO.setCalendarContextToken(preview.getCalendarContextToken());
 
-        autoScheduleService.apply(reqVO);
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(1, preview.getTasks().stream().filter(task -> Integer.valueOf(301).equals(task.getType())).count());
+        assertEquals(0, preview.getTasks().stream().filter(task -> Integer.valueOf(303).equals(task.getType())).count());
+        assertTrue(preview.getIssues().stream()
+                .anyMatch(issue -> "LATEST_START".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())
+                        && issue.getMessage().contains("晚于最晚开工")));
+
+        var response = autoScheduleService.apply(reqVO);
+
+        assertTrue(response.getApplied());
+        assertEquals(0, response.getCreatedTaskIds().size());
+        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
+        verify(taskScheduleExtMapper, never()).insert(any(MesProTaskScheduleExtDO.class));
+        verify(edhrBatchExecutionService, never()).openOrCreateFromScheduleCompletion(any());
 
         ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
         verify(scheduleOrderMapper, org.mockito.Mockito.atLeastOnce()).updateById(orderCaptor.capture());
@@ -239,6 +255,16 @@ class MesProAutoScheduleAlgorithmContractTest {
         assertEquals(LocalDateTime.of(2026, 5, 14, 13, 0), urgentUpdate.getLatestStartTime());
         assertTrue(urgentUpdate.getDelayRiskFlag());
         assertTrue(urgentUpdate.getStartRiskFlag());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MesProScheduleIssueDO>> issueCaptor =
+                (ArgumentCaptor<List<MesProScheduleIssueDO>>) (ArgumentCaptor<?>) ArgumentCaptor.forClass(List.class);
+        verify(scheduleIssueMapper).insertBatch(issueCaptor.capture());
+        assertTrue(issueCaptor.getValue().stream()
+                .anyMatch(issue -> "LATEST_START".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())
+                        && Long.valueOf(1L).equals(issue.getWorkOrderId())
+                        && issue.getMessage().contains("晚于最晚开工")));
     }
 
     @Test

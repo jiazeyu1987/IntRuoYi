@@ -92,6 +92,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_CALENDAR = "CALENDAR";
     private static final String ISSUE_TYPE_CAPACITY = "CAPACITY";
     private static final String ISSUE_TYPE_PROTECTED = "PROTECTED_TASK";
+    private static final String ISSUE_TYPE_LATEST_START = "LATEST_START";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
     private static final String ISSUE_SEVERITY_WARNING = "WARNING";
     private static final String SCHEDULE_SOURCE_AUTO = "AUTO";
@@ -314,6 +315,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     return workOrderService.getWorkOrderMap(ids);
                 }));
         for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
+            if (computation.latestStartRejectedPlans.containsKey(scheduleOrder.getWorkOrderId())
+                    || CollUtil.isEmpty(computation.finalSteps.get(scheduleOrder.getWorkOrderId()))) {
+                continue;
+            }
             MesProWorkOrderDO workOrder = workOrderMap.get(scheduleOrder.getWorkOrderId());
             edhrBatchExecutionService.openOrCreateFromScheduleCompletion(new EdhrScheduleCompletionCreateCommand()
                     .setScheduleOrderId(scheduleOrder.getId())
@@ -723,6 +728,22 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (selectedPlan == null) {
                 continue;
             }
+            MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
+            if (violatesLatestStartConstraint(computation, scheduleOrder, selectedPlan.steps)) {
+                LocalDateTime latestStartTime = calculateLatestStartTime(computation, scheduleOrder, selectedPlan.steps);
+                computation.latestStartRejectedPlans.put(workOrder.getId(),
+                        RejectedLatestStartPlan.from(selectedPlan, latestStartTime));
+                computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_LATEST_START, workOrder.getId(), null, null, null,
+                        "计划开工时间晚于最晚开工时间"));
+                List<PreviewStep> preservedSteps = selectedPlan.steps.stream()
+                        .filter(step -> !step.generated)
+                        .toList();
+                if (CollUtil.isNotEmpty(preservedSteps)) {
+                    computation.finalSteps.put(workOrder.getId(), preservedSteps);
+                }
+                computation.workOrderAnalyses.add(selectedPlan.analysis);
+                continue;
+            }
             computation.generatedTasks.addAll(selectedPlan.plans);
             computation.finalSteps.put(workOrder.getId(), selectedPlan.steps);
             selectedPlan.processAvailableUntilByKey.forEach((key, endTime) ->
@@ -732,6 +753,24 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         buildLinkPlans(computation);
+    }
+
+    private boolean violatesLatestStartConstraint(ScheduleComputation computation,
+                                                  MesProScheduleOrderDO scheduleOrder,
+                                                  List<PreviewStep> steps) {
+        if (scheduleOrder == null || CollUtil.isEmpty(steps)) {
+            return false;
+        }
+        LocalDateTime latestStartTime = calculateLatestStartTime(computation, scheduleOrder, steps);
+        if (latestStartTime == null) {
+            return false;
+        }
+        LocalDateTime plannedStartTime = steps.stream()
+                .map(step -> step.startTime)
+                .filter(Objects::nonNull)
+                .min(LocalDateTime::compareTo)
+                .orElse(null);
+        return plannedStartTime != null && plannedStartTime.isAfter(latestStartTime);
     }
 
     private Comparator<MesProScheduleOrderDO> scheduleOrderComparator() {
@@ -964,15 +1003,19 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private MesProScheduleOrderProcessDO findScheduleOrderProcess(ScheduleComputation computation, Long workOrderId, Long processId) {
-        MesProScheduleOrderDO scheduleOrder = computation.scheduleOrders.stream()
-                .filter(order -> ObjUtil.equal(order.getWorkOrderId(), workOrderId))
-                .findFirst()
-                .orElse(null);
+        MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrderId);
         if (scheduleOrder == null) {
             return null;
         }
         return computation.scheduleOrderProcessesByOrderId.getOrDefault(scheduleOrder.getId(), Collections.emptyList()).stream()
                 .filter(process -> ObjUtil.equal(process.getProcessId(), processId))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private MesProScheduleOrderDO findScheduleOrderByWorkOrderId(ScheduleComputation computation, Long workOrderId) {
+        return computation.scheduleOrders.stream()
+                .filter(order -> ObjUtil.equal(order.getWorkOrderId(), workOrderId))
                 .findFirst()
                 .orElse(null);
     }
@@ -1373,6 +1416,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
             List<PreviewStep> steps = computation.finalSteps.getOrDefault(scheduleOrder.getWorkOrderId(), Collections.emptyList());
             if (CollUtil.isEmpty(steps)) {
+                syncLatestStartRejectedPlan(computation, scheduleOrder);
                 continue;
             }
             LocalDateTime plannedStartTime = steps.stream()
@@ -1397,6 +1441,23 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     && plannedStartTime.isAfter(latestStartTime));
             scheduleOrderMapper.updateById(updateObj);
         }
+    }
+
+    private void syncLatestStartRejectedPlan(ScheduleComputation computation, MesProScheduleOrderDO scheduleOrder) {
+        RejectedLatestStartPlan rejectedPlan = computation.latestStartRejectedPlans.get(scheduleOrder.getWorkOrderId());
+        if (rejectedPlan == null) {
+            return;
+        }
+        MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
+        updateObj.setId(scheduleOrder.getId());
+        updateObj.setPlannedStartTime(rejectedPlan.plannedStartTime);
+        updateObj.setPlannedEndTime(rejectedPlan.plannedEndTime);
+        updateObj.setLatestStartTime(rejectedPlan.latestStartTime);
+        updateObj.setDelayRiskFlag(rejectedPlan.plannedEndTime != null && scheduleOrder.getPromiseDate() != null
+                && rejectedPlan.plannedEndTime.toLocalDate().isAfter(scheduleOrder.getPromiseDate()));
+        updateObj.setStartRiskFlag(rejectedPlan.plannedStartTime != null && rejectedPlan.latestStartTime != null
+                && rejectedPlan.plannedStartTime.isAfter(rejectedPlan.latestStartTime));
+        scheduleOrderMapper.updateById(updateObj);
     }
 
     private LocalDateTime calculateLatestStartTime(ScheduleComputation computation, MesProScheduleOrderDO scheduleOrder, List<PreviewStep> steps) {
@@ -2158,6 +2219,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private List<PlannedTask> generatedTasks = new ArrayList<>();
         private List<ScheduleIssueDraft> issues = new ArrayList<>();
         private Map<Long, List<PreviewStep>> finalSteps = new LinkedHashMap<>();
+        private Map<Long, RejectedLatestStartPlan> latestStartRejectedPlans = new LinkedHashMap<>();
         private List<LinkPlan> linkPlans = new ArrayList<>();
         private List<GanttDataRespVO> previewTasks = new ArrayList<>();
         private List<GanttLinkRespVO> previewLinks = new ArrayList<>();
@@ -2211,6 +2273,20 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             this.workOrderId = workOrderId;
             this.sourceProcessId = sourceProcessId;
             this.targetProcessId = targetProcessId;
+        }
+    }
+
+    private static final class RejectedLatestStartPlan {
+        private LocalDateTime plannedStartTime;
+        private LocalDateTime plannedEndTime;
+        private LocalDateTime latestStartTime;
+
+        private static RejectedLatestStartPlan from(CandidateLinePlan selectedPlan, LocalDateTime latestStartTime) {
+            RejectedLatestStartPlan plan = new RejectedLatestStartPlan();
+            plan.plannedStartTime = selectedPlan.startTime;
+            plan.plannedEndTime = selectedPlan.endTime;
+            plan.latestStartTime = latestStartTime;
+            return plan;
         }
     }
 
