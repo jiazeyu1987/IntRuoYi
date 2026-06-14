@@ -17,7 +17,7 @@ BEGIN
     file_name varchar(128) NOT NULL,
     category_code varchar(64) NOT NULL,
     PRIMARY KEY (category_code)
-  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4;
+  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
   INSERT INTO tmp_dcc_file_view_matrix_category
     (matrix_group, matrix_sort, file_number_pattern, file_name, category_code)
@@ -89,7 +89,7 @@ BEGIN
     parent_dept_name varchar(64) NOT NULL,
     subject_lookup_name varchar(128) NOT NULL,
     PRIMARY KEY (matrix_department)
-  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4;
+  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
   INSERT INTO tmp_dcc_file_view_matrix_department
     (matrix_department, dept_name, parent_dept_name, subject_lookup_name)
@@ -114,7 +114,7 @@ BEGIN
     role_code varchar(100) NOT NULL,
     role_remark varchar(500) NOT NULL,
     PRIMARY KEY (role_code)
-  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4;
+  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
   INSERT INTO tmp_dcc_file_view_matrix_role
     (matrix_department, role_name, role_code, role_remark)
@@ -135,7 +135,7 @@ BEGIN
     subject_lookup_name varchar(128) NOT NULL,
     access_note varchar(128) NOT NULL,
     PRIMARY KEY (category_code, matrix_department)
-  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4;
+  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
   INSERT INTO tmp_dcc_file_view_matrix_grant
     (category_code, matrix_department, marker, action_type, subject_type, subject_lookup_name, access_note)
@@ -302,7 +302,20 @@ BEGIN
   END IF;
 
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_resolved_subject;
-  CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_resolved_subject AS
+  CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_resolved_subject (
+    category_code varchar(64) NOT NULL,
+    matrix_department varchar(64) NOT NULL,
+    marker varchar(4) NOT NULL,
+    action_type varchar(32) NOT NULL,
+    subject_type varchar(32) NOT NULL,
+    subject_id bigint NOT NULL,
+    subject_lookup_name varchar(128) NOT NULL,
+    access_note varchar(128) NOT NULL,
+    scope_type varchar(32) NOT NULL
+  ) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+  INSERT INTO tmp_dcc_file_view_matrix_resolved_subject
+    (category_code, matrix_department, marker, action_type, subject_type, subject_id, subject_lookup_name, access_note, scope_type)
   SELECT grant_rule.category_code,
          grant_rule.matrix_department,
          grant_rule.marker,
@@ -321,8 +334,10 @@ BEGIN
   FROM tmp_dcc_file_view_matrix_grant grant_rule
   JOIN tmp_dcc_file_view_matrix_resolved_dept resolved_dept
     ON grant_rule.subject_type = 'DEPT'
-   AND resolved_dept.matrix_department = grant_rule.matrix_department
-  UNION ALL
+   AND resolved_dept.matrix_department = grant_rule.matrix_department;
+
+  INSERT INTO tmp_dcc_file_view_matrix_resolved_subject
+    (category_code, matrix_department, marker, action_type, subject_type, subject_id, subject_lookup_name, access_note, scope_type)
   SELECT grant_rule.category_code,
          grant_rule.matrix_department,
          grant_rule.marker,
@@ -364,6 +379,32 @@ BEGIN
     updater = VALUES(updater),
     deleted = VALUES(deleted);
 
+  UPDATE `dcc_file_category_permission_rule` legacy_rule
+  JOIN tmp_dcc_file_view_matrix_category_resolved category_resolved
+    ON category_resolved.category_id = legacy_rule.category_id
+  LEFT JOIN tmp_dcc_file_view_matrix_resolved_subject subject_resolved
+    ON subject_resolved.category_code = category_resolved.category_code
+   AND subject_resolved.action_type = legacy_rule.action_type
+   AND subject_resolved.subject_type = legacy_rule.subject_type
+   AND subject_resolved.subject_id = legacy_rule.subject_id
+   AND subject_resolved.scope_type = legacy_rule.scope_type
+  SET legacy_rule.active = 0,
+      legacy_rule.deleted = 1,
+      legacy_rule.remark = LEFT(CONCAT('DCC_FILE_VIEW_MATRIX_LEGACY_PERMISSION_DISABLED: ', COALESCE(legacy_rule.remark, '')), 255),
+      legacy_rule.update_time = NOW(),
+      legacy_rule.updater = @dcc_fvm_actor
+  WHERE legacy_rule.tenant_id = @dcc_fvm_tenant_id
+    AND legacy_rule.deleted = 0
+    AND legacy_rule.active = 1
+    AND (
+      legacy_rule.action_type = 'DOWNLOAD'
+      OR legacy_rule.subject_type = 'USER'
+      OR (
+        legacy_rule.action_type = 'VIEW'
+        AND subject_resolved.category_code IS NULL
+      )
+    );
+
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_directory_subject;
   CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_directory_subject AS
   SELECT DISTINCT directory_subject.`subject_type`, directory_subject.`subject_id`
@@ -395,6 +436,7 @@ BEGIN
    AND subject_resolved.subject_id = access_rule.subject_id
   SET access_rule.can_query = 1,
       access_rule.can_preview = 1,
+      access_rule.can_download = 0,
       access_rule.active = 1,
       access_rule.change_reason = '文件查阅矩阵：允许查询与预览，不自动开放下载',
       access_rule.update_time = NOW(),
@@ -445,7 +487,7 @@ BEGIN
   JOIN dcc_file_category category_record ON category_record.id = controlled_file.category_id
   WHERE controlled_file.tenant_id = @dcc_fvm_tenant_id
     AND controlled_file.deleted = 0
-    AND category_record.name = '其他'
+    AND category_record.name = CONVERT(UNHEX('E585B6E4BB96') USING utf8mb4) COLLATE utf8mb4_unicode_ci
   ORDER BY controlled_file.id;
 END$$
 DELIMITER ;

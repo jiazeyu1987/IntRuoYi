@@ -79,6 +79,7 @@ def test_dcc_file_view_matrix_grants_are_deduped_and_do_not_open_download() -> N
         sql,
         re.IGNORECASE | re.DOTALL,
     )
+    assert "access_rule.can_download = 0" in sql
     assert "can_download = 1" not in sql.lower()
     assert re.search(r"`action_type`[^;]+DOWNLOAD", sql, re.IGNORECASE | re.DOTALL) is None
 
@@ -90,6 +91,17 @@ def test_dcc_file_view_matrix_grants_are_deduped_and_do_not_open_download() -> N
         grants_by_file_name[category_by_code[category_code][3]].add(department)
     assert grants_by_file_name["产品技术要求"] == EXPECTED_PRODUCT_TECH_DEPTS
     assert grants_by_file_name["产品说明书"] == EXPECTED_PRODUCT_MANUAL_DEPTS
+
+
+def test_dcc_file_view_matrix_seed_disables_legacy_non_matrix_rules() -> None:
+    sql = read_seed_sql()
+
+    assert "UPDATE `dcc_file_category_permission_rule` legacy_rule" in sql
+    assert "legacy_rule.active = 0" in sql
+    assert "legacy_rule.deleted = 1" in sql
+    assert "DCC_FILE_VIEW_MATRIX_LEGACY_PERMISSION_DISABLED" in sql
+    assert "legacy_rule.action_type = 'DOWNLOAD'" in sql
+    assert "legacy_rule.subject_type = 'USER'" in sql
 
 
 def test_dcc_file_view_matrix_subject_mapping_is_explicit() -> None:
@@ -128,6 +140,25 @@ def test_dcc_file_view_matrix_seed_preflights_subjects_and_directories() -> None
     ]
     for snippet in required_snippets:
         assert snippet in sql
+
+
+def test_dcc_file_view_matrix_seed_pins_collation_for_mysql8() -> None:
+    sql = read_seed_sql()
+
+    assert sql.count("ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci") >= 4
+    assert "category_record.name = '其他'" not in sql
+    assert (
+        "category_record.name = CONVERT(UNHEX('E585B6E4BB96') USING utf8mb4) "
+        "COLLATE utf8mb4_unicode_ci"
+    ) in sql
+
+
+def test_dcc_file_view_matrix_seed_avoids_reopening_grant_temp_table() -> None:
+    sql = read_seed_sql()
+
+    assert "CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_resolved_subject AS" not in sql
+    assert "CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_resolved_subject (" in sql
+    assert sql.count("INSERT INTO tmp_dcc_file_view_matrix_resolved_subject") == 2
 
 
 def read_seed_sql() -> str:
