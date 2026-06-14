@@ -346,6 +346,15 @@ public class ShowroomReleaseAssembler {
             detailPayload.put("awardId", String.valueOf(award.snapshot().awardId()));
             detailPayload.put("awardCode", requireText(award.snapshot().awardCode(),
                     "SHOWROOM_REQUIRED_FIELD_MISSING: award code is required"));
+            detailPayload.put("nameCn", requireText(award.revision().nameCn(),
+                    "SHOWROOM_REQUIRED_FIELD_MISSING: award name_cn is required"));
+            detailPayload.put("nameEn", nullToEmpty(award.revision().nameEn()));
+            detailPayload.put("descriptionZh", requireText(award.revision().fields().get("description_zh"),
+                    "SHOWROOM_SCRIPT_MISSING: award ZH narration text is required"));
+            detailPayload.put("descriptionEn", requireText(award.revision().fields().get("description_en"),
+                    "SHOWROOM_SCRIPT_MISSING: award EN narration text is required"));
+            detailPayload.put("issuer", nullToEmpty(award.revision().fields().get("issuer")));
+            detailPayload.put("awardDateText", nullToEmpty(award.revision().fields().get("award_date_text")));
             detailPayload.put("subtitleZh", requireText(award.narrations().zh().scriptText(),
                     "SHOWROOM_SCRIPT_MISSING: award ZH narration text is required"));
             detailPayload.put("subtitleEn", requireText(award.narrations().en().scriptText(),
@@ -356,7 +365,7 @@ public class ShowroomReleaseAssembler {
                     award.narrations().enAudio(), "award-audio-en", materializedAt));
             detailPayload.put("bilingualPublicFields", awardBilingualFields(award.revision()));
             detailPayload.put("attachments", List.of());
-            String detailHash = hashJsonWithoutField(detailPayload, "contentHash");
+            String detailHash = hashAwardDetailDocument(detailPayload);
             detailPayload.put("contentHash", detailHash);
             String detailBody = JsonUtils.toJsonString(detailPayload);
             documents.add(new ShowroomMaterializedRelease.MaterializedDocument(documentId,
@@ -373,7 +382,10 @@ public class ShowroomReleaseAssembler {
                     Map<String, Object> map = new LinkedHashMap<>();
                     map.put("documentId", document.documentId());
                     map.put("kind", document.kind());
-                    if (document.productId() != null) {
+                    if (ShowroomReleaseConstants.DOCUMENT_KIND_AWARD_DETAIL.equals(document.kind())
+                            && document.productId() != null) {
+                        map.put("awardId", String.valueOf(document.productId()));
+                    } else if (document.productId() != null) {
                         map.put("productId", String.valueOf(document.productId()));
                     }
                     map.put("contentHash", document.contentHash());
@@ -817,13 +829,8 @@ public class ShowroomReleaseAssembler {
 
     private List<Map<String, Object>> awardBilingualFields(ShowroomAwardRevision revision) {
         List<Map<String, Object>> result = new ArrayList<>();
-        result.add(Map.of(
-                "fieldCode", "name",
-                "labelZh", "奖项名称",
-                "labelEn", "Award Name",
-                "valueZh", nullToEmpty(revision.nameCn()),
-                "valueEn", nullToEmpty(revision.nameEn())
-        ));
+        addAwardBilingualField(result, "name", "奖项名称", "Award Name",
+                revision.nameCn(), revision.nameEn());
         addAwardBilingualField(result, "award_date_text", "日期/期限", "Date / Period",
                 revision.fields().get("award_date_text"), revision.fields().get("award_date_text"));
         addAwardBilingualField(result, "issuer", "颁发单位", "Issuer",
@@ -836,13 +843,13 @@ public class ShowroomReleaseAssembler {
     private static void addAwardBilingualField(List<Map<String, Object>> result, String fieldCode,
                                                String labelZh, String labelEn, String valueZh, String valueEn) {
         if (hasText(valueZh) || hasText(valueEn)) {
-            result.add(Map.of(
-                    "fieldCode", fieldCode,
-                    "labelZh", labelZh,
-                    "labelEn", labelEn,
-                    "valueZh", nullToEmpty(valueZh),
-                    "valueEn", nullToEmpty(valueEn)
-            ));
+            Map<String, Object> field = new LinkedHashMap<>();
+            field.put("fieldCode", fieldCode);
+            field.put("labelZh", labelZh);
+            field.put("labelEn", labelEn);
+            field.put("valueZh", nullToEmpty(valueZh));
+            field.put("valueEn", nullToEmpty(valueEn));
+            result.add(field);
         }
     }
 
@@ -850,6 +857,23 @@ public class ShowroomReleaseAssembler {
         Map<String, Object> copy = new LinkedHashMap<>(payload);
         copy.remove(hashFieldName);
         return ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(copy));
+    }
+
+    private String hashAwardDetailDocument(Map<String, Object> payload) {
+        Map<String, Object> integrityPayload = new LinkedHashMap<>();
+        integrityPayload.put("documentId", payload.get("documentId"));
+        integrityPayload.put("kind", payload.get("kind"));
+        integrityPayload.put("releaseId", payload.get("releaseId"));
+        integrityPayload.put("awardId", payload.get("awardId"));
+        integrityPayload.put("nameCn", payload.get("nameCn"));
+        integrityPayload.put("nameEn", payload.get("nameEn"));
+        integrityPayload.put("descriptionZh", payload.get("descriptionZh"));
+        integrityPayload.put("descriptionEn", payload.get("descriptionEn"));
+        integrityPayload.put("issuer", payload.get("issuer"));
+        integrityPayload.put("awardDateText", payload.get("awardDateText"));
+        integrityPayload.put("audioZh", payload.get("audioZh"));
+        integrityPayload.put("audioEn", payload.get("audioEn"));
+        return ShowroomReleaseHashSupport.sha256Hex(JsonUtils.toJsonString(integrityPayload));
     }
 
     private String buildReleaseId(ShowroomReleaseScope scope, Instant publishedAt,

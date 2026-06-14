@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -44,6 +45,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService.AUTO_PUBLISH_STATE_KEY;
@@ -242,6 +244,86 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
             assertEquals(draft.revisionId(), result.getData().revisionId());
             assertEquals(draft.revisionId(), contentService.requireCurrentAwardRevision(draft.awardId()).revisionId());
         }
+    }
+
+    @Test
+    void publishReleaseShouldExposeAwardDocumentFieldsRequiredByWebsiteRuntime() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        mockFile(110L, 11L, "showroom/award/social-award.png", "image/png", "award-cover");
+        mockFile(111L, 12L, "showroom/audio/award-zh.mp3", "audio/mpeg", "award-audio-zh");
+        mockFile(112L, 12L, "showroom/audio/award-en.mp3", "audio/mpeg", "award-audio-en");
+        ShowroomAwardRevision award = contentService.publishAwardRevision(contentService.saveAwardDraft(
+                new ShowroomAwardDraft(null, "AWARD-API-003", "社会贡献奖", "Social Contribution Award",
+                        "社会贡献奖中文讲解", "Social contribution award English narration",
+                        "嘉定区江桥镇人民政府", "2022年度",
+                        "/admin-api/infra/file/11/get/showroom/award/social-award.png")).revisionId(), 903L);
+        publishNarration(ShowroomNarrationTargetType.AWARD, award.awardId(), award.revisionId(),
+                ShowroomNarrationLanguage.ZH, award.fields().get("description_zh"), 111L);
+        publishNarration(ShowroomNarrationTargetType.AWARD, award.awardId(), award.revisionId(),
+                ShowroomNarrationLanguage.EN, award.fields().get("description_en"), 112L);
+        contentService.replaceHallItemCanvasLayout(fixture.hallId(), java.util.List.of(
+                new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_PRODUCT, fixture.productId(), 1,
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE),
+                new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_AWARD, award.awardId(), 2,
+                        new java.math.BigDecimal("0.5"), java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
+                        java.math.BigDecimal.ONE)));
+        bindDefaultSiteStage();
+
+        ShowroomMaterializedRelease release = publisherService.publishRelease(900L, fixture.publishedAt(),
+                DEFAULT_SITE_KEY, DEFAULT_STAGE);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> manifest = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(
+                release.manifestJson(), Map.class);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> awardEntry = ((java.util.List<Map<String, Object>>) manifest.get("documents")).stream()
+                .filter(document -> "award-detail".equals(document.get("kind")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(String.valueOf(award.awardId()), awardEntry.get("awardId"));
+        assertTrue(!awardEntry.containsKey("productId"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> persistedManifest = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(
+                manifestQueryService.queryManifestJson(defaultReleaseScope(), release.releaseId()), Map.class);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> persistedAwardEntry = ((java.util.List<Map<String, Object>>) persistedManifest.get("documents")).stream()
+                .filter(document -> "award-detail".equals(document.get("kind")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(String.valueOf(award.awardId()), persistedAwardEntry.get("awardId"));
+        assertTrue(!persistedAwardEntry.containsKey("productId"));
+        String awardDetail = release.documents().stream()
+                .filter(document -> document.documentId().equals("award-detail-" + award.awardId()))
+                .findFirst()
+                .orElseThrow()
+                .payloadJson();
+        assertTrue(awardDetail.contains("\"awardId\":\"" + award.awardId() + "\""));
+        assertTrue(awardDetail.contains("\"nameCn\":\"社会贡献奖\""));
+        assertTrue(awardDetail.contains("\"nameEn\":\"Social Contribution Award\""));
+        assertTrue(awardDetail.contains("\"descriptionZh\":\"社会贡献奖中文讲解\""));
+        assertTrue(awardDetail.contains("\"descriptionEn\":\"Social contribution award English narration\""));
+        assertTrue(awardDetail.contains("\"issuer\":\"嘉定区江桥镇人民政府\""));
+        assertTrue(awardDetail.contains("\"awardDateText\":\"2022年度\""));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> awardDetailPayload = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(
+                awardDetail, Map.class);
+        Map<String, Object> websiteIntegrityPayload = new LinkedHashMap<>();
+        websiteIntegrityPayload.put("documentId", awardDetailPayload.get("documentId"));
+        websiteIntegrityPayload.put("kind", awardDetailPayload.get("kind"));
+        websiteIntegrityPayload.put("releaseId", awardDetailPayload.get("releaseId"));
+        websiteIntegrityPayload.put("awardId", awardDetailPayload.get("awardId"));
+        websiteIntegrityPayload.put("nameCn", awardDetailPayload.get("nameCn"));
+        websiteIntegrityPayload.put("nameEn", awardDetailPayload.get("nameEn"));
+        websiteIntegrityPayload.put("descriptionZh", awardDetailPayload.get("descriptionZh"));
+        websiteIntegrityPayload.put("descriptionEn", awardDetailPayload.get("descriptionEn"));
+        websiteIntegrityPayload.put("issuer", awardDetailPayload.get("issuer"));
+        websiteIntegrityPayload.put("awardDateText", awardDetailPayload.get("awardDateText"));
+        websiteIntegrityPayload.put("audioZh", awardDetailPayload.get("audioZh"));
+        websiteIntegrityPayload.put("audioEn", awardDetailPayload.get("audioEn"));
+        assertEquals(ShowroomReleaseHashSupport.sha256Hex(
+                        cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(websiteIntegrityPayload)),
+                awardEntry.get("contentHash"));
     }
 
     @Test
