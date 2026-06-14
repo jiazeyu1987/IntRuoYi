@@ -29,8 +29,9 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .eqIfPresent(MesProScheduleOrderDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(MesProScheduleOrderDO::getDiffStatus, reqVO.getDiffStatus())
                 .betweenIfPresent(MesProScheduleOrderDO::getPromiseDate, reqVO.getPromiseDate())
+                .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
                 .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
-                .orderByDesc(MesProScheduleOrderDO::getId));
+                .orderByAsc(MesProScheduleOrderDO::getId));
     }
 
     default MesProScheduleOrderDO selectEffectiveByWorkOrderId(Long workOrderId) {

@@ -89,6 +89,8 @@ public class MesProScheduleOrderProcessDO extends BaseDO {
 
     private Long calendarRuleId;
 
+    private Boolean keyProcessFlag;
+
     private LocalDate planDate;
 
     private LocalDateTime plannedStartTime;

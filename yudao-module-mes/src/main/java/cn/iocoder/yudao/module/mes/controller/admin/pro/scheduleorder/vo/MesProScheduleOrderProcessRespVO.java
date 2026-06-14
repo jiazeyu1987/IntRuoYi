@@ -73,4 +73,7 @@ public class MesProScheduleOrderProcessRespVO {
     @Schema(description = "是否瓶颈", example = "false")
     private Boolean bottleneckFlag;
 
+    @Schema(description = "是否关键工序", example = "true")
+    private Boolean keyProcessFlag;
+
 }

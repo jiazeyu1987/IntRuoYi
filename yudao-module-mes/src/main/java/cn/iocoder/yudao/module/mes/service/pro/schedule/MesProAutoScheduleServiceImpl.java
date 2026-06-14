@@ -134,6 +134,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Resource
     private MesProScheduleCalendarService scheduleCalendarService;
     @Resource
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
+    @Resource
     private MesMdItemService itemService;
     @Resource
     private MesProProcessService processService;
@@ -514,6 +516,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.calendarSummary = Objects.requireNonNull(
                 scheduleCalendarService.getRules(),
                 "Schedule calendar rules are required for auto schedule");
+        computation.processCalendarSummariesByRuleId = loadProcessCalendarSummaries(computation);
         computation.requestStartTime = resolveEffectiveRequestStartTime(computation.requestStartTime, computation.calendarSummary);
         LocalDateTime capacityStart = reqDateStart(computation.requestStartTime);
         List<MesProCapacityPlanDO> capacityPlanList = capacityPlanMapper.selectListByLineIdsAndDate(lineIds, capacityStart);
@@ -525,8 +528,31 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
         }
         computation.processResourcePoolByLineProcessKey = buildProcessResourcePools(computation, workstations);
-        computation.calendarContext = buildCalendarContext(computation, capacityPlanList, capacityActualList);
+        computation.calendarContext = buildCalendarContext(computation, capacityPlanList, capacityActualList,
+                computation.calendarSummary, true);
+        computation.processCalendarContextByRuleId = buildProcessCalendarContexts(computation, capacityPlanList,
+                capacityActualList);
         computation.shiftWindowsByLineId = buildShiftWindows(computation, capacityPlanList, capacityActualList);
+    }
+
+    private Map<Long, MesProScheduleCalendarRulesRespVO> loadProcessCalendarSummaries(ScheduleComputation computation) {
+        Set<Long> calendarRuleIds = computation.scheduleOrderProcessesByOrderId.values().stream()
+                .flatMap(Collection::stream)
+                .map(MesProScheduleOrderProcessDO::getCalendarRuleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isEmpty(calendarRuleIds)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, MesProScheduleCalendarRulesRespVO> result = new LinkedHashMap<>();
+        for (Long calendarRuleId : calendarRuleIds) {
+            MesProScheduleCalendarRuleDO rule = scheduleCalendarRuleMapper.selectById(calendarRuleId);
+            if (rule == null) {
+                throw new IllegalStateException("工序绑定的日历规则不存在，calendarRuleId=" + calendarRuleId);
+            }
+            result.put(calendarRuleId, toCalendarRulesResp(rule, computation.calendarSummary.getSimulationCurrentDate()));
+        }
+        return result;
     }
 
     private void collectExistingTasks(ScheduleComputation computation) {
@@ -964,8 +990,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                               MesProScheduleOrderProcessDO scheduleOrderProcess) {
         boolean nightShiftEnabled = scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
         return windows.stream()
-                .filter(window -> isWindowAllowedByCalendarMode(window, nightShiftEnabled))
-                .filter(window -> nightShiftEnabled || !isNightShift(computation.shiftMap.get(window.shiftId)))
+                .filter(window -> isWindowAllowedByCalendarMode(
+                        resolveCalendarShiftMode(computation, window.calendarDate, scheduleOrderProcess),
+                        window.shift, nightShiftEnabled))
+                .filter(window -> nightShiftEnabled || !isNightShift(window.shift))
                 .toList();
     }
 
@@ -980,17 +1008,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return null;
     }
 
-    private boolean isWindowAllowedByCalendarMode(ShiftWindow window, boolean nightShiftEnabled) {
-        if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_BOTH.equals(window.dateShiftMode)) {
+    private boolean isWindowAllowedByCalendarMode(String dateShiftMode, MesCalPlanShiftDO shift,
+                                                  boolean nightShiftEnabled) {
+        if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_BOTH.equals(dateShiftMode)) {
             return true;
         }
-        if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(window.dateShiftMode)) {
+        if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(dateShiftMode)) {
             return false;
         }
-        if (nightShiftEnabled && MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(window.dateShiftMode)) {
+        if (nightShiftEnabled && MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(dateShiftMode)) {
             return true;
         }
-        return MesProScheduleCalendarRuleSupport.isShiftAvailable(window.dateShiftMode, window.shift);
+        return MesProScheduleCalendarRuleSupport.isShiftAvailable(dateShiftMode, shift);
     }
 
     private boolean isNightShift(MesCalPlanShiftDO shift) {
@@ -1477,10 +1506,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (plan.getEndDate() != null && date.isAfter(plan.getEndDate().toLocalDate())) {
             return;
         }
-        String shiftMode = resolveCalendarShiftMode(computation, date);
-        if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(shiftMode)) {
-            return;
-        }
         LocalDateTime shiftStart = buildShiftDateTime(date, shift.getStartTime());
         LocalDateTime shiftEnd = buildShiftDateTime(date, shift.getEndTime());
         if (!shiftEnd.isAfter(shiftStart)) {
@@ -1494,7 +1519,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             return;
         }
         windowsByLineId.computeIfAbsent(lineId, key -> new ArrayList<>())
-                .add(new ShiftWindow(lineId, shiftId, shift, shiftMode, shiftStart, usableEnd));
+                .add(new ShiftWindow(lineId, shiftId, shift, date, shiftStart, usableEnd));
     }
 
     private ScheduleWindowResult allocateWindow(LocalDateTime availableFrom, int requiredMinutes, List<ShiftWindow> windows) {
@@ -1732,13 +1757,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private AutoScheduleCalendarContext buildCalendarContext(ScheduleComputation computation,
                                                              List<MesProCapacityPlanDO> capacityPlanList,
-                                                             List<MesProCapacityActualDO> capacityActualList) {
+                                                             List<MesProCapacityActualDO> capacityActualList,
+                                                             MesProScheduleCalendarRulesRespVO calendarSummary,
+                                                             boolean includeProcessCalendarRules) {
         LocalDate horizonStartDate = computation.requestStartTime.toLocalDate();
         LocalDate horizonEndDate = resolveCalendarHorizonEnd(computation, capacityPlanList, capacityActualList, horizonStartDate);
         Set<String> holidayDateSet = loadHolidayDateSet(horizonStartDate, horizonEndDate);
         Map<String, String> effectiveShiftModeByDate = new LinkedHashMap<>();
         for (LocalDate cursor = horizonStartDate; !cursor.isAfter(horizonEndDate); cursor = cursor.plusDays(1)) {
-            effectiveShiftModeByDate.put(cursor.toString(), resolveDateShiftMode(computation.calendarSummary, cursor, holidayDateSet));
+            effectiveShiftModeByDate.put(cursor.toString(), resolveDateShiftMode(calendarSummary, cursor, holidayDateSet));
         }
 
         Map<String, Object> tokenPayload = new LinkedHashMap<>();
@@ -1747,22 +1774,60 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         tokenPayload.put("requestStartTime", computation.requestStartTime.toString());
         tokenPayload.put("horizonStartDate", horizonStartDate.toString());
         tokenPayload.put("horizonEndDate", horizonEndDate.toString());
-        tokenPayload.put("simulationCurrentDate", computation.calendarSummary.getSimulationCurrentDate());
+        tokenPayload.put("simulationCurrentDate", calendarSummary.getSimulationCurrentDate());
         tokenPayload.put("weekendRestMode",
-                normalizeWeekendRestMode(computation.calendarSummary.getWeekendRestMode()));
+                normalizeWeekendRestMode(calendarSummary.getWeekendRestMode()));
         tokenPayload.put("skipStatutoryHolidays",
-                Boolean.TRUE.equals(computation.calendarSummary.getSkipStatutoryHolidays()));
+                Boolean.TRUE.equals(calendarSummary.getSkipStatutoryHolidays()));
         tokenPayload.put("dateShiftModeByDate",
                 filterDateShiftModeByDate(
-                        normalizeDateShiftModeByDate(computation.calendarSummary.getDateShiftModeByDate()),
+                        normalizeDateShiftModeByDate(calendarSummary.getDateShiftModeByDate()),
                         horizonStartDate,
                         horizonEndDate));
         tokenPayload.put("holidayDateSet", new ArrayList<>(holidayDateSet));
         tokenPayload.put("effectiveShiftModeByDate", effectiveShiftModeByDate);
         tokenPayload.put("lineIds", computation.lineMap.keySet().stream().sorted().toList());
+        if (includeProcessCalendarRules) {
+            tokenPayload.put("processCalendarRules", buildProcessCalendarRuleTokenPayload(computation,
+                    horizonStartDate, horizonEndDate));
+        }
         String token = DigestUtil.sha256Hex(JsonUtils.toJsonString(tokenPayload));
 
         return new AutoScheduleCalendarContext(horizonStartDate, horizonEndDate, holidayDateSet, effectiveShiftModeByDate, token);
+    }
+
+    private Map<Long, AutoScheduleCalendarContext> buildProcessCalendarContexts(ScheduleComputation computation,
+                                                                                List<MesProCapacityPlanDO> capacityPlanList,
+                                                                                List<MesProCapacityActualDO> capacityActualList) {
+        if (CollUtil.isEmpty(computation.processCalendarSummariesByRuleId)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, AutoScheduleCalendarContext> result = new LinkedHashMap<>();
+        for (Map.Entry<Long, MesProScheduleCalendarRulesRespVO> entry : computation.processCalendarSummariesByRuleId.entrySet()) {
+            result.put(entry.getKey(), buildCalendarContext(computation, capacityPlanList, capacityActualList,
+                    entry.getValue(), false));
+        }
+        return result;
+    }
+
+    private Map<String, Object> buildProcessCalendarRuleTokenPayload(ScheduleComputation computation,
+                                                                     LocalDate horizonStartDate,
+                                                                     LocalDate horizonEndDate) {
+        if (CollUtil.isEmpty(computation.processCalendarSummariesByRuleId)) {
+            return Collections.emptyMap();
+        }
+        Map<String, Object> payload = new TreeMap<>();
+        for (Map.Entry<Long, MesProScheduleCalendarRulesRespVO> entry : computation.processCalendarSummariesByRuleId.entrySet()) {
+            MesProScheduleCalendarRulesRespVO rule = entry.getValue();
+            Map<String, Object> rulePayload = new LinkedHashMap<>();
+            rulePayload.put("id", entry.getKey());
+            rulePayload.put("weekendRestMode", normalizeWeekendRestMode(rule.getWeekendRestMode()));
+            rulePayload.put("skipStatutoryHolidays", Boolean.TRUE.equals(rule.getSkipStatutoryHolidays()));
+            rulePayload.put("dateShiftModeByDate", filterDateShiftModeByDate(
+                    normalizeDateShiftModeByDate(rule.getDateShiftModeByDate()), horizonStartDate, horizonEndDate));
+            payload.put(String.valueOf(entry.getKey()), rulePayload);
+        }
+        return payload;
     }
 
     private LocalDate resolveCalendarHorizonEnd(ScheduleComputation computation,
@@ -1803,6 +1868,57 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             return mode;
         }
         return resolveDateShiftMode(computation.calendarSummary, date, computation.calendarContext.holidayDateSet);
+    }
+
+    private String resolveCalendarShiftMode(ScheduleComputation computation, LocalDate date,
+                                            MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        AutoScheduleCalendarContext calendarContext = resolveCalendarContext(computation, scheduleOrderProcess);
+        MesProScheduleCalendarRulesRespVO calendarSummary = resolveCalendarSummary(computation, scheduleOrderProcess);
+        String mode = calendarContext.effectiveShiftModeByDate.get(date.toString());
+        if (mode != null) {
+            return mode;
+        }
+        return resolveDateShiftMode(calendarSummary, date, calendarContext.holidayDateSet);
+    }
+
+    private AutoScheduleCalendarContext resolveCalendarContext(ScheduleComputation computation,
+                                                               MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        Long calendarRuleId = scheduleOrderProcess == null ? null : scheduleOrderProcess.getCalendarRuleId();
+        if (calendarRuleId == null) {
+            return computation.calendarContext;
+        }
+        AutoScheduleCalendarContext context = computation.processCalendarContextByRuleId.get(calendarRuleId);
+        if (context == null) {
+            throw new IllegalStateException("工序绑定的日历规则未加载，calendarRuleId=" + calendarRuleId);
+        }
+        return context;
+    }
+
+    private MesProScheduleCalendarRulesRespVO resolveCalendarSummary(ScheduleComputation computation,
+                                                                     MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        Long calendarRuleId = scheduleOrderProcess == null ? null : scheduleOrderProcess.getCalendarRuleId();
+        if (calendarRuleId == null) {
+            return computation.calendarSummary;
+        }
+        MesProScheduleCalendarRulesRespVO calendarSummary = computation.processCalendarSummariesByRuleId.get(calendarRuleId);
+        if (calendarSummary == null) {
+            throw new IllegalStateException("工序绑定的日历规则未加载，calendarRuleId=" + calendarRuleId);
+        }
+        return calendarSummary;
+    }
+
+    private MesProScheduleCalendarRulesRespVO toCalendarRulesResp(MesProScheduleCalendarRuleDO rule,
+                                                                  String simulationCurrentDate) {
+        MesProScheduleCalendarRulesRespVO response = new MesProScheduleCalendarRulesRespVO();
+        response.setId(rule.getId());
+        response.setSkipStatutoryHolidays(Boolean.TRUE.equals(rule.getSkipStatutoryHolidays()));
+        response.setWeekendRestMode(normalizeWeekendRestMode(rule.getWeekendRestMode()));
+        response.setDateShiftModeByDate(MesProScheduleCalendarRuleSupport.parseDateShiftModeByDate(
+                rule.getDateShiftModeByDateJson()));
+        response.setSimulationCurrentDate(simulationCurrentDate);
+        response.setTemporaryFreezeEnabled(Boolean.TRUE.equals(rule.getTemporaryFreezeEnabled()));
+        response.setCalendarContextToken(MesProScheduleCalendarRuleSupport.buildCalendarContextToken(response));
+        return response;
     }
 
     private String resolveDateShiftMode(MesProScheduleCalendarRulesRespVO calendarSummary,
@@ -2007,6 +2123,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private Boolean preserveManualLockedTasks;
         private MesProScheduleCalendarRulesRespVO calendarSummary;
         private AutoScheduleCalendarContext calendarContext;
+        private Map<Long, MesProScheduleCalendarRulesRespVO> processCalendarSummariesByRuleId = new LinkedHashMap<>();
+        private Map<Long, AutoScheduleCalendarContext> processCalendarContextByRuleId = new LinkedHashMap<>();
         private List<MesProWorkOrderDO> workOrders = new ArrayList<>();
         private Map<Long, MesProWorkOrderDO> workOrderMap = new LinkedHashMap<>();
         private List<MesProScheduleOrderDO> scheduleOrders = new ArrayList<>();
@@ -2100,16 +2218,16 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private final Long lineId;
         private final Long shiftId;
         private final MesCalPlanShiftDO shift;
-        private final String dateShiftMode;
+        private final LocalDate calendarDate;
         private final LocalDateTime startTime;
         private final LocalDateTime usableEnd;
 
-        private ShiftWindow(Long lineId, Long shiftId, MesCalPlanShiftDO shift, String dateShiftMode,
+        private ShiftWindow(Long lineId, Long shiftId, MesCalPlanShiftDO shift, LocalDate calendarDate,
                             LocalDateTime startTime, LocalDateTime usableEnd) {
             this.lineId = lineId;
             this.shiftId = shiftId;
             this.shift = shift;
-            this.dateShiftMode = dateShiftMode;
+            this.calendarDate = calendarDate;
             this.startTime = startTime;
             this.usableEnd = usableEnd;
         }

@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_schedule_order_process` (
   `remaining_quantity` decimal(18, 6) NOT NULL DEFAULT 0 COMMENT '剩余数量',
   `planned_start_time` datetime NULL DEFAULT NULL COMMENT '计划开始时间',
   `planned_end_time` datetime NULL DEFAULT NULL COMMENT '计划结束时间',
+  `key_process_flag` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否关键工序',
   `bottleneck_flag` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否瓶颈',
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '创建者',

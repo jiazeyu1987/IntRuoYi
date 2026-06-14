@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
@@ -22,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityActualMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskDependencyMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
@@ -98,6 +100,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesMdItemService itemService;
     @Mock private MesProProcessService processService;
     @Mock private MesMdAutoCodeRecordService autoCodeRecordService;
+    @Mock private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock private MesProCapacityPlanMapper capacityPlanMapper;
     @Mock private MesProCapacityActualMapper capacityActualMapper;
     @Mock private MesProTaskScheduleExtMapper taskScheduleExtMapper;
@@ -308,6 +311,34 @@ class MesProAutoScheduleAlgorithmContractTest {
     }
 
     @Test
+    void preview_shouldUseScheduleProcessCalendarRuleInsteadOfGlobalCalendarWhenConfigured() {
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
+                        new BigDecimal("5"), null, null, false, 900L),
+                scheduleOrderProcess(602L, 501L, 301L, 2, MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(),
+                        null, new BigDecimal("0"), new BigDecimal("30"), false, 900L)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+        MesProScheduleCalendarRulesRespVO globalRules = calendarRules();
+        globalRules.setDateShiftModeByDate(Map.of("2026-05-13", "REST"));
+        lenient().when(scheduleCalendarService.getRules()).thenReturn(globalRules);
+        when(scheduleCalendarRuleMapper.selectById(900L)).thenReturn(MesProScheduleCalendarRuleDO.builder()
+                .id(900L)
+                .skipStatutoryHolidays(Boolean.FALSE)
+                .weekendRestMode("NONE")
+                .dateShiftModeByDateJson("{\"2026-05-13\":\"DAY\"}")
+                .build());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
+
+        List<GanttDataRespVO> tasks = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .toList();
+        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(0).getEndDate());
+    }
+
+    @Test
     void preview_shouldUseScheduleOrderProcessHourlyCapacityWhenResourcePoolCapacityIsZero() {
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
         lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
@@ -373,12 +404,19 @@ class MesProAutoScheduleAlgorithmContractTest {
     private MesProScheduleOrderProcessDO scheduleOrderProcess(Long id, Long scheduleOrderId, Long processId, Integer sort,
             String capacityMode, BigDecimal hourlyCapacity, BigDecimal quantityFactor, BigDecimal baseMinutes,
             Boolean nightShiftEnabled) {
+        return scheduleOrderProcess(id, scheduleOrderId, processId, sort, capacityMode, hourlyCapacity, quantityFactor,
+                baseMinutes, nightShiftEnabled, null);
+    }
+
+    private MesProScheduleOrderProcessDO scheduleOrderProcess(Long id, Long scheduleOrderId, Long processId, Integer sort,
+            String capacityMode, BigDecimal hourlyCapacity, BigDecimal quantityFactor, BigDecimal baseMinutes,
+            Boolean nightShiftEnabled, Long calendarRuleId) {
         return MesProScheduleOrderProcessDO.builder()
                 .id(id).scheduleOrderId(scheduleOrderId).processId(processId).sort(sort).enabled(Boolean.TRUE)
                 .capacityMode(capacityMode).hourlyCapacityTotal(hourlyCapacity)
                 .infiniteDurationQuantityFactor(quantityFactor).infiniteDurationBaseMinutes(baseMinutes)
                 .plannedQuantity(new BigDecimal("10")).remainingQuantity(new BigDecimal("10"))
-                .nightShiftEnabled(nightShiftEnabled).build();
+                .nightShiftEnabled(nightShiftEnabled).calendarRuleId(calendarRuleId).build();
     }
 
     private MesProScheduleCalendarRulesRespVO calendarRules() {
