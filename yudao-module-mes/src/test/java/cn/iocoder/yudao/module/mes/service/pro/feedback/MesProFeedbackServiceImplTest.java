@@ -2,15 +2,25 @@ package cn.iocoder.yudao.module.mes.service.pro.feedback;
 
 import cn.hutool.core.collection.ListUtil;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.productproduce.MesWmProductProduceDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.productproduce.MesWmProductProduceLineDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.MesWmQualityStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.task.MesProTaskService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.wm.itemconsume.MesWmItemConsumeService;
@@ -22,6 +32,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
@@ -41,6 +52,10 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
 
     @Resource
     private MesProFeedbackMapper feedbackMapper;
+    @MockitoBean
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @MockitoBean
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
 
     @MockitoBean
     private MesProWorkOrderService workOrderService;
@@ -51,11 +66,81 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
     @MockitoBean
     private MesProTaskService taskService;
     @MockitoBean
+    private MesProScheduleOrderService scheduleOrderService;
+    @MockitoBean
     private MesWmItemConsumeService itemConsumeService;
     @MockitoBean
     private MesWmProductProduceService productProduceService;
     @MockitoBean
     private MesWmProductProduceLineService produceLineService;
+
+    @Test
+    public void testCreateFeedback_autoLinksScheduleOrderAndProcessSnapshot() {
+        Long workOrderId = randomLongId();
+        Long taskId = randomLongId();
+        Long routeId = randomLongId();
+        Long processId = randomLongId();
+        Long itemId = randomLongId();
+        Long workstationId = randomLongId();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(randomLongId())
+                .code("SCH-FB-001")
+                .workOrderId(workOrderId)
+                .productId(itemId)
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(randomLongId())
+                .scheduleOrderId(scheduleOrder.getId())
+                .processId(processId)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("100.000000"))
+                .reportedQuantity(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("100.000000"))
+                .build();
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrderId)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()))
+                .thenReturn(ListUtil.of(scheduleOrderProcess));
+
+        MesProFeedbackSaveReqVO reqVO = new MesProFeedbackSaveReqVO();
+        reqVO.setCode("FB-AUTO-LINK-001");
+        reqVO.setType(1);
+        reqVO.setWorkstationId(workstationId);
+        reqVO.setRouteId(routeId);
+        reqVO.setProcessId(processId);
+        reqVO.setWorkOrderId(workOrderId);
+        reqVO.setTaskId(taskId);
+        reqVO.setItemId(itemId);
+        reqVO.setFeedbackQuantity(new BigDecimal("10.000000"));
+        reqVO.setQualifiedQuantity(new BigDecimal("10.000000"));
+        reqVO.setUnqualifiedQuantity(BigDecimal.ZERO);
+        reqVO.setFeedbackUserId(randomLongId());
+        reqVO.setFeedbackTime(LocalDateTime.of(2026, 6, 14, 12, 0));
+        reqVO.setApproveUserId(randomLongId());
+
+        when(workstationService.validateWorkstationExists(workstationId))
+                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(processId).build());
+        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId))
+                .thenReturn(MesProRouteProcessDO.builder().routeId(routeId).processId(processId)
+                        .checkFlag(Boolean.FALSE).build());
+        when(workOrderService.validateWorkOrderConfirmed(workOrderId))
+                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId).productId(itemId).build());
+        when(taskService.validateTaskNotFinished(taskId)).thenReturn(MesProTaskDO.builder()
+                .id(taskId)
+                .workOrderId(workOrderId)
+                .workstationId(workstationId)
+                .routeId(routeId)
+                .processId(processId)
+                .itemId(itemId)
+                .build());
+
+        Long feedbackId = feedbackService.createFeedback(reqVO);
+
+        MesProFeedbackDO feedback = feedbackMapper.selectById(feedbackId);
+        assertEquals(scheduleOrder.getId(), feedback.getScheduleOrderId());
+        assertEquals(scheduleOrderProcess.getId(), feedback.getScheduleOrderProcessId());
+    }
 
     @Test
     public void testUpdateProFeedbackWhenIpqcFinish_success_withUnqualified() {
@@ -302,6 +387,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
             o.setUncheckQuantity(BigDecimal.ZERO);
             o.setRouteId(routeId);
             o.setProcessId(processId);
+            o.setScheduleOrderId(9001L);
         });
         feedbackMapper.insert(feedback);
 
@@ -325,6 +411,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         // 断言 3：不生成产出单，不更新任务/工单
         verify(productProduceService, never()).generateProductProduce(any(), anyBoolean());
         verify(taskService, never()).updateProducedQuantity(anyLong(), any(), any(), any());
+        verify(scheduleOrderService).syncFeedbackProgress(9001L);
     }
 
     @Test

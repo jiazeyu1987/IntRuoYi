@@ -36,6 +36,15 @@ public interface MesProRouteService {
     Long copyRoute(Long sourceRouteId, String targetCode, String targetName);
 
     /**
+     * 工艺路线工序变更后维护路线版本。
+     *
+     * 已被排产引用的激活版本必须封存并生成新版本；未被引用的激活版本只刷新快照。
+     *
+     * @param routeId 工艺路线编号
+     */
+    void maintainRouteVersionAfterProcessChange(Long routeId);
+
+    /**
      * 更新工艺路线状态（启用/禁用）
      *
      * @param id 编号

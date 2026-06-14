@@ -108,13 +108,14 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
     }
 
     default int updateProgressSummary(Long id, BigDecimal totalQuantity, BigDecimal completedQuantity,
-            BigDecimal uncompletedQuantity, BigDecimal progressPercent) {
+            BigDecimal uncompletedQuantity, BigDecimal progressPercent, Integer status) {
         MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
         updateObj.setId(id);
         updateObj.setTotalQuantity(totalQuantity);
         updateObj.setCompletedQuantity(completedQuantity);
         updateObj.setUncompletedQuantity(uncompletedQuantity);
         updateObj.setProgressPercent(progressPercent);
+        updateObj.setStatus(status);
         return updateById(updateObj);
     }
 

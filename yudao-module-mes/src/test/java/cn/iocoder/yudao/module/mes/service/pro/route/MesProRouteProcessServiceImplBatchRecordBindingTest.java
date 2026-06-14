@@ -56,4 +56,26 @@ class MesProRouteProcessServiceImplBatchRecordBindingTest {
 
         verify(routeProcessMapper, never()).insert(any(MesProRouteProcessDO.class));
     }
+
+    @Test
+    void createRouteProcess_shouldMaintainRouteVersionAfterProcessChainRebuild() {
+        MesProRouteProcessSaveReqVO reqVO = new MesProRouteProcessSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setProcessId(20L);
+        reqVO.setSort(1);
+        reqVO.setKeyFlag(Boolean.FALSE);
+
+        when(routeService.getRoute(10L)).thenReturn(MesProRouteDO.builder().id(10L).build());
+        when(processService.getProcess(20L)).thenReturn(MesProProcessDO.builder().id(20L).build());
+        when(routeProcessMapper.selectByRouteIdAndSort(10L, 1)).thenReturn(null);
+        when(routeProcessMapper.selectByRouteIdAndProcessId(10L, 20L)).thenReturn(null);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(java.util.List.of(
+                MesProRouteProcessDO.builder().id(100L).routeId(10L).processId(20L).sort(1).build()
+        ));
+
+        routeProcessService.createRouteProcess(reqVO);
+
+        verify(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
+        verify(routeService).maintainRouteVersionAfterProcessChange(10L);
+    }
 }

@@ -228,7 +228,24 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
         ProgressSummary summary = calculateSerialProgressSummary(scheduleOrder.getQuantity(), processes);
         scheduleOrderMapper.updateProgressSummary(scheduleOrderId, summary.totalQuantity(), summary.completedQuantity(),
-                summary.uncompletedQuantity(), summary.progressPercent());
+                summary.uncompletedQuantity(), summary.progressPercent(),
+                resolveProgressStatus(scheduleOrder, summary, feedbackList));
+    }
+
+    private Integer resolveProgressStatus(MesProScheduleOrderDO scheduleOrder,
+                                          ProgressSummary summary,
+                                          List<MesProFeedbackDO> feedbackList) {
+        if (ObjUtil.equal(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.CANCELED.getStatus())) {
+            return MesProScheduleOrderStatusEnum.CANCELED.getStatus();
+        }
+        if (summary.totalQuantity().compareTo(BigDecimal.ZERO) > 0
+                && summary.completedQuantity().compareTo(summary.totalQuantity()) >= 0) {
+            return MesProScheduleOrderStatusEnum.FINISHED.getStatus();
+        }
+        if (CollUtil.isNotEmpty(feedbackList) || summary.completedQuantity().compareTo(BigDecimal.ZERO) > 0) {
+            return MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus();
+        }
+        return scheduleOrder.getStatus();
     }
 
     @Override

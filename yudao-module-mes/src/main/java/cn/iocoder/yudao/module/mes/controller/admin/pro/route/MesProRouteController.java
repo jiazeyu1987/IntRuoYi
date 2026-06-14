@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteCopyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -54,6 +55,13 @@ public class MesProRouteController {
     @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
     public CommonResult<Long> createRoute(@Valid @RequestBody MesProRouteSaveReqVO createReqVO) {
         return success(routeService.createRoute(createReqVO));
+    }
+
+    @PostMapping("/copy")
+    @Operation(summary = "复制工艺路线并继承排产配置")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
+    public CommonResult<Long> copyRoute(@Valid @RequestBody MesProRouteCopyReqVO reqVO) {
+        return success(routeService.copyRoute(reqVO.getSourceRouteId(), reqVO.getTargetCode(), reqVO.getTargetName()));
     }
 
     @PostMapping("/import-intgy-md")

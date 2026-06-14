@@ -9,6 +9,8 @@ import java.util.Map;
 @Data
 public class MesProScheduleCalendarRulesRespVO {
 
+    private Long id;
+
     private Boolean skipStatutoryHolidays;
 
     private String weekendRestMode;

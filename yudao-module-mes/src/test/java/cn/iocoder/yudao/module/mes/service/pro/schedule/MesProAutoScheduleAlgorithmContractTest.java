@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityMetrics;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
@@ -106,6 +107,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock private MesProFeedbackMapper feedbackMapper;
     @Mock private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
+    @Mock private MesProEdhrBatchExecutionService edhrBatchExecutionService;
 
     private MesProWorkOrderDO urgentWorkOrder;
     private MesProWorkOrderDO laterWorkOrder;
@@ -203,7 +205,7 @@ class MesProAutoScheduleAlgorithmContractTest {
                 .findFirst().orElseThrow();
         assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), urgentUpdate.getPlannedStartTime());
         assertEquals(LocalDateTime.of(2026, 5, 13, 11, 0), urgentUpdate.getPlannedEndTime());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 21, 0), urgentUpdate.getLatestStartTime());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 13, 0), urgentUpdate.getLatestStartTime());
         assertFalse(urgentUpdate.getDelayRiskFlag());
         assertFalse(urgentUpdate.getStartRiskFlag());
 
@@ -231,7 +233,7 @@ class MesProAutoScheduleAlgorithmContractTest {
                 .findFirst().orElseThrow();
         assertEquals(LocalDateTime.of(2026, 5, 16, 8, 0), urgentUpdate.getPlannedStartTime());
         assertEquals(LocalDateTime.of(2026, 5, 16, 11, 0), urgentUpdate.getPlannedEndTime());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 21, 0), urgentUpdate.getLatestStartTime());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 13, 0), urgentUpdate.getLatestStartTime());
         assertTrue(urgentUpdate.getDelayRiskFlag());
         assertTrue(urgentUpdate.getStartRiskFlag());
     }
@@ -250,12 +252,15 @@ class MesProAutoScheduleAlgorithmContractTest {
         List<GanttDataRespVO> tasks = preview.getTasks().stream()
                 .filter(task -> Integer.valueOf(303).equals(task.getType()))
                 .toList();
+        assertEquals(4, tasks.size());
         assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), tasks.get(0).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 21, 59), tasks.get(0).getEndDate());
         assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), tasks.get(1).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 14, 8, 1), tasks.get(1).getEndDate());
         assertEquals(LocalDateTime.of(2026, 5, 14, 8, 1), tasks.get(2).getStartDate());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 1), tasks.get(2).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), tasks.get(2).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 20, 0), tasks.get(3).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 20, 1), tasks.get(3).getEndDate());
     }
 
     @Test
@@ -300,6 +305,48 @@ class MesProAutoScheduleAlgorithmContractTest {
         assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(0).getEndDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(1).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 11, 0), tasks.get(1).getEndDate());
+    }
+
+    @Test
+    void preview_shouldUseScheduleOrderProcessHourlyCapacityWhenResourcePoolCapacityIsZero() {
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), new BigDecimal("5"), null, null, false),
+                scheduleOrderProcess(602L, 501L, 301L, 2, MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), null, new BigDecimal("0"), new BigDecimal("30"), false)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+        lenient().when(workstationCapacityService.getCapacityMetrics(any(), any())).thenReturn(Map.of(
+                800L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ZERO).build(),
+                801L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ONE).build()));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        List<GanttDataRespVO> tasks = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .toList();
+        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(0).getEndDate());
+    }
+
+    @Test
+    void preview_shouldSplitFiniteDayShiftProcessAcrossShiftWindows() {
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), new BigDecimal("5"), null, null, false),
+                scheduleOrderProcess(602L, 501L, 301L, 2, MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), null, new BigDecimal("0"), new BigDecimal("30"), false)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(req(List.of(501L), LocalDateTime.of(2026, 5, 13, 15, 0)));
+
+        List<GanttDataRespVO> tasks = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .toList();
+        assertEquals(LocalDateTime.of(2026, 5, 13, 15, 0), tasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 16, 0), tasks.get(0).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), tasks.get(1).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), tasks.get(1).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), tasks.get(2).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 30), tasks.get(2).getEndDate());
     }
 
     private MesProAutoSchedulePreviewReqVO req() {

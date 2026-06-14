@@ -13,6 +13,14 @@ public interface MesProBatchRecordApprovalSnapshotMapper extends BaseMapperX<Mes
                 .eq(MesProBatchRecordApprovalSnapshotDO::getExecutionId, executionId));
     }
 
+    default MesProBatchRecordApprovalSnapshotDO selectLatestByExecutionId(Long executionId) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordApprovalSnapshotDO>()
+                .eq(MesProBatchRecordApprovalSnapshotDO::getExecutionId, executionId)
+                .orderByDesc(MesProBatchRecordApprovalSnapshotDO::getCreateTime)
+                .orderByDesc(MesProBatchRecordApprovalSnapshotDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default MesProBatchRecordApprovalSnapshotDO selectByProcessInstanceId(String processInstanceId) {
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordApprovalSnapshotDO>()
                 .eq(MesProBatchRecordApprovalSnapshotDO::getProcessInstanceId, processInstanceId));

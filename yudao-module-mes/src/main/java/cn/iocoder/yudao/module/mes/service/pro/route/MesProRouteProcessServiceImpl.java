@@ -66,6 +66,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
 
         // 3. 更新工序链
         rebuildProcessChain(createReqVO.getRouteId());
+        routeService.maintainRouteVersionAfterProcessChange(createReqVO.getRouteId());
         return routeProcess.getId();
     }
 
@@ -90,6 +91,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
 
         // 3. 重建工序链
         rebuildProcessChain(updateReqVO.getRouteId());
+        routeService.maintainRouteVersionAfterProcessChange(updateReqVO.getRouteId());
     }
 
     @Override
@@ -105,6 +107,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
 
         // 3. 重建工序链
         rebuildProcessChain(routeProcess.getRouteId());
+        routeService.maintainRouteVersionAfterProcessChange(routeProcess.getRouteId());
     }
 
     /**
@@ -116,11 +119,13 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
             return;
         }
         // 按 sort 排序
-        list.sort(Comparator.comparing(MesProRouteProcessDO::getSort));
-        for (int i = 0; i < list.size(); i++) {
-            MesProRouteProcessDO item = list.get(i);
-            if (i + 1 < list.size()) {
-                item.setNextProcessId(list.get(i + 1).getProcessId());
+        List<MesProRouteProcessDO> sortedList = list.stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
+                .toList();
+        for (int i = 0; i < sortedList.size(); i++) {
+            MesProRouteProcessDO item = sortedList.get(i);
+            if (i + 1 < sortedList.size()) {
+                item.setNextProcessId(sortedList.get(i + 1).getProcessId());
             } else {
                 item.setNextProcessId(null);
             }

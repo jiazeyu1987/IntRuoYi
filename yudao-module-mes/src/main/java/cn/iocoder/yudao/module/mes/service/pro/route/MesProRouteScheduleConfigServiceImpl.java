@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
@@ -54,6 +55,15 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         config.setId(existing.getId());
         routeScheduleConfigMapper.updateById(config);
         return existing.getId();
+    }
+
+    @Override
+    public List<MesProRouteScheduleConfigDO> getConfigListByRouteVersionId(Long routeVersionId) {
+        MesProRouteVersionDO routeVersion = routeVersionMapper.selectById(routeVersionId);
+        if (routeVersion == null) {
+            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+        }
+        return routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
     }
 
     private void validateCapacity(MesProRouteScheduleConfigSaveReqVO reqVO) {

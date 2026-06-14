@@ -48,6 +48,12 @@ public class MesProRouteRespVO {
     @Schema(description = "关联产品编号", example = "PRD-TAB-STD-001、PRD-TAB-PKG-002")
     private String productCodes;
 
+    @Schema(description = "当前激活路线版本编号", example = "100")
+    private Long activeRouteVersionId;
+
+    @Schema(description = "当前激活路线版本号", example = "V2")
+    private String activeRouteVersionNo;
+
     @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
     @ExcelProperty("创建时间")
     private LocalDateTime createTime;

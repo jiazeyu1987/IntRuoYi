@@ -224,7 +224,14 @@ public class MesProTaskServiceImpl implements MesProTaskService {
                                        BigDecimal incrQualifyQuantity,
                                        BigDecimal incrUnqualifyQuantity) {
         // 校验任务存在
-        validateTaskExists(id);
+        MesProTaskDO task = validateTaskExists(id);
+        if (MesProTaskStatusEnum.PREPARE.getStatus().equals(task.getStatus())
+                && incrProducedQuantity != null
+                && incrProducedQuantity.signum() > 0) {
+            taskMapper.updateById(new MesProTaskDO()
+                    .setId(id)
+                    .setStatus(MesProTaskStatusEnum.IN_PROGRESS.getStatus()));
+        }
         // 更新数量
         taskMapper.updateProducedQuantity(id, incrProducedQuantity, incrQualifyQuantity, incrUnqualifyQuantity);
     }

@@ -9,16 +9,21 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedba
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.itemconsume.MesWmItemConsumeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.productproduce.MesWmProductProduceDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.productproduce.MesWmProductProduceLineDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.MesWmQualityStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.task.MesProTaskService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.wm.itemconsume.MesWmItemConsumeService;
@@ -47,6 +52,10 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
 
     @Resource
     private MesProFeedbackMapper feedbackMapper;
+    @Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
 
     @Resource
     private MesProWorkOrderService workOrderService;
@@ -57,6 +66,9 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     @Resource
     @Lazy // 避免循环依赖
     private MesProTaskService taskService;
+    @Resource
+    @Lazy
+    private MesProScheduleOrderService scheduleOrderService;
     @Resource
     private MesWmItemConsumeService itemConsumeService;
     @Resource
@@ -73,6 +85,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         MesProFeedbackDO feedback = BeanUtils.toBean(createReqVO, MesProFeedbackDO.class)
                 .setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus())
                 .setItemId(task.getItemId());
+        fillScheduleOrderSnapshot(feedback);
         feedbackMapper.insert(feedback);
         return feedback.getId();
     }
@@ -87,6 +100,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         // 2. 更新（自动填充 itemId）
         MesProFeedbackDO updateObj = BeanUtils.toBean(updateReqVO, MesProFeedbackDO.class)
                 .setItemId(task.getItemId());
+        fillScheduleOrderSnapshot(updateObj);
         feedbackMapper.updateById(updateObj);
     }
 
@@ -180,6 +194,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         feedbackMapper.updateById(new MesProFeedbackDO().setId(id)
                 .setStatus(MesProFeedbackStatusEnum.FINISHED.getStatus())
                 .setUncheckQuantity(BigDecimal.ZERO));
+        syncScheduleOrderProgressIfLinked(feedback);
         return true; // 已完成
     }
 
@@ -335,6 +350,28 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         // 4. 更新任务/工单的已生产数量
         feedback.setQualifiedQuantity(qualifiedQty).setUnqualifiedQuantity(unqualifiedQty);
         updateTaskAndWorkOrderByFeedback(feedback);
+        syncScheduleOrderProgressIfLinked(feedback);
+    }
+
+    private void fillScheduleOrderSnapshot(MesProFeedbackDO feedback) {
+        MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectEffectiveByWorkOrderId(feedback.getWorkOrderId());
+        if (scheduleOrder == null) {
+            return;
+        }
+        MesProScheduleOrderProcessDO scheduleOrderProcess = scheduleOrderProcessMapper
+                .selectListByScheduleOrderId(scheduleOrder.getId()).stream()
+                .filter(process -> ObjUtil.equal(process.getProcessId(), feedback.getProcessId()))
+                .findFirst()
+                .orElseThrow(() -> exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS));
+        feedback.setScheduleOrderId(scheduleOrder.getId());
+        feedback.setScheduleOrderProcessId(scheduleOrderProcess.getId());
+    }
+
+    private void syncScheduleOrderProgressIfLinked(MesProFeedbackDO feedback) {
+        if (feedback.getScheduleOrderId() == null) {
+            return;
+        }
+        scheduleOrderService.syncFeedbackProgress(feedback.getScheduleOrderId());
     }
 
 }

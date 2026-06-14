@@ -10,9 +10,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
-import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -46,9 +44,6 @@ class MesProRouteVersionAndCopyTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
-    @Mock
-    private MesProScheduleOrderMapper scheduleOrderMapper;
-
     @Test
     void updateRoute_shouldCreateNewVersionWhenActiveVersionIsReferencedByScheduleOrder() {
         Long routeId = 10L;
@@ -74,7 +69,6 @@ class MesProRouteVersionAndCopyTest {
         when(routeMapper.selectById(routeId)).thenReturn(existing);
         when(routeMapper.selectByCode("R-001")).thenReturn(existing);
         when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(oldVersion);
-        when(scheduleOrderMapper.selectCount(any(Wrapper.class))).thenReturn(1L);
         when(routeVersionMapper.selectMaxVersionNoByRouteId(routeId)).thenReturn("R-001-V1");
         doAnswer(invocation -> {
             MesProRouteVersionDO data = invocation.getArgument(0);
@@ -171,5 +165,134 @@ class MesProRouteVersionAndCopyTest {
         assertEquals("FINITE_HOURLY", copiedConfig.getCapacityMode());
         assertEquals(new BigDecimal("12"), copiedConfig.getHourlyCapacity());
         assertEquals(Boolean.TRUE, copiedConfig.getNightShiftEnabled());
+    }
+
+    @Test
+    void maintainRouteVersionAfterProcessChange_shouldCreateNewVersionAndCopyExistingProcessConfigsWhenReferenced() {
+        Long routeId = 30L;
+        MesProRouteDO route = MesProRouteDO.builder()
+                .id(routeId)
+                .code("R-PROC")
+                .name("process route")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteVersionDO oldVersion = MesProRouteVersionDO.builder()
+                .id(600L)
+                .routeId(routeId)
+                .versionNo("R-PROC-V1")
+                .active(Boolean.TRUE)
+                .build();
+        MesProRouteProcessDO existingProcess = MesProRouteProcessDO.builder()
+                .id(700L)
+                .routeId(routeId)
+                .processId(800L)
+                .sort(1)
+                .build();
+        MesProRouteScheduleConfigDO keptConfig = MesProRouteScheduleConfigDO.builder()
+                .id(900L)
+                .routeVersionId(600L)
+                .routeProcessId(700L)
+                .capacityMode("FINITE_HOURLY")
+                .hourlyCapacity(new BigDecimal("16"))
+                .build();
+        MesProRouteScheduleConfigDO deletedProcessConfig = MesProRouteScheduleConfigDO.builder()
+                .id(901L)
+                .routeVersionId(600L)
+                .routeProcessId(701L)
+                .capacityMode("FINITE_HOURLY")
+                .hourlyCapacity(new BigDecimal("8"))
+                .build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(oldVersion);
+        when(routeVersionMapper.selectMaxVersionNoByRouteId(routeId)).thenReturn("R-PROC-V1");
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(existingProcess));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(600L))
+                .thenReturn(List.of(keptConfig, deletedProcessConfig));
+        doAnswer(invocation -> {
+            MesProRouteVersionDO data = invocation.getArgument(0);
+            data.setId(601L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        routeService.maintainRouteVersionAfterProcessChange(routeId);
+
+        ArgumentCaptor<MesProRouteVersionDO> versionUpdateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(versionUpdateCaptor.capture());
+        assertEquals(600L, versionUpdateCaptor.getValue().getId());
+        assertEquals(Boolean.FALSE, versionUpdateCaptor.getValue().getActive());
+
+        ArgumentCaptor<MesProRouteVersionDO> versionInsertCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).insert(versionInsertCaptor.capture());
+        assertEquals("R-PROC-V2", versionInsertCaptor.getValue().getVersionNo());
+        assertEquals(600L, versionInsertCaptor.getValue().getSourceRouteVersionId());
+
+        ArgumentCaptor<MesProRouteScheduleConfigDO> configCaptor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper).insert(configCaptor.capture());
+        MesProRouteScheduleConfigDO copiedConfig = configCaptor.getValue();
+        assertEquals(601L, copiedConfig.getRouteVersionId());
+        assertEquals(700L, copiedConfig.getRouteProcessId());
+        assertEquals(900L, copiedConfig.getCopiedFromConfigId());
+        assertEquals(new BigDecimal("16"), copiedConfig.getHourlyCapacity());
+    }
+
+    @Test
+    void maintainRouteVersionAfterProcessChange_shouldCreateNewVersionWhenNotReferenced() {
+        Long routeId = 31L;
+        MesProRouteDO route = MesProRouteDO.builder()
+                .id(routeId)
+                .code("R-PROC-OPEN")
+                .name("open route")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteVersionDO oldVersion = MesProRouteVersionDO.builder()
+                .id(610L)
+                .routeId(routeId)
+                .versionNo("R-PROC-OPEN-V1")
+                .active(Boolean.TRUE)
+                .build();
+        MesProRouteProcessDO existingProcess = MesProRouteProcessDO.builder()
+                .id(710L)
+                .routeId(routeId)
+                .processId(810L)
+                .sort(1)
+                .build();
+        MesProRouteScheduleConfigDO keptConfig = MesProRouteScheduleConfigDO.builder()
+                .id(910L)
+                .routeVersionId(610L)
+                .routeProcessId(710L)
+                .capacityMode("FINITE_HOURLY")
+                .hourlyCapacity(new BigDecimal("20"))
+                .build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(oldVersion);
+        when(routeVersionMapper.selectMaxVersionNoByRouteId(routeId)).thenReturn("R-PROC-OPEN-V1");
+        when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(existingProcess));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(610L)).thenReturn(List.of(keptConfig));
+        doAnswer(invocation -> {
+            MesProRouteVersionDO data = invocation.getArgument(0);
+            data.setId(611L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        routeService.maintainRouteVersionAfterProcessChange(routeId);
+
+        ArgumentCaptor<MesProRouteVersionDO> versionUpdateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(versionUpdateCaptor.capture());
+        assertEquals(610L, versionUpdateCaptor.getValue().getId());
+        assertEquals(Boolean.FALSE, versionUpdateCaptor.getValue().getActive());
+
+        ArgumentCaptor<MesProRouteVersionDO> versionInsertCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).insert(versionInsertCaptor.capture());
+        assertEquals("R-PROC-OPEN-V2", versionInsertCaptor.getValue().getVersionNo());
+        assertEquals(610L, versionInsertCaptor.getValue().getSourceRouteVersionId());
+
+        ArgumentCaptor<MesProRouteScheduleConfigDO> configCaptor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper).insert(configCaptor.capture());
+        assertEquals(611L, configCaptor.getValue().getRouteVersionId());
+        assertEquals(910L, configCaptor.getValue().getCopiedFromConfigId());
     }
 }

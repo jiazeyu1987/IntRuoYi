@@ -24,6 +24,12 @@ public enum MesProTaskStatusEnum implements ArrayValuable<Integer> {
      */
     PREPARE(MesOrderStatusConstants.PREPARE, "草稿"),
     /**
+     * 生产中
+     *
+     * 首次正式报工后进入该状态，重排时需要冻结。
+     */
+    IN_PROGRESS(MesOrderStatusConstants.CONFIRMED, "生产中"),
+    /**
      * 已完成
      *
      * 对应 MesProTaskService#finishTaskByOrderId 方法
