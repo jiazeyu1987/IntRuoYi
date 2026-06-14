@@ -56,6 +56,7 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationDraftCommand;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationLanguage;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationOperations;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationStatus;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
@@ -672,8 +673,7 @@ public class ShowroomApiRuntime {
                     narrationSourceRevisionId);
             ProductNarrationPair draftPair = draftProductNarrationPair(published.productId(),
                     published.revisionId(), sourcePair);
-            ProductNarrationPair publishPair = canCarryForwardPublishedProductNarrationAudio(published.productId(),
-                    sourcePair)
+            ProductNarrationPair publishPair = canCarryForwardDraftProductNarrationAudio(sourcePair)
                     ? carryForwardProductNarrationAudioPair(draftPair, sourcePair)
                     : generateProductNarrationAudioPair(draftPair);
             publishProductNarrationPair(publishPair);
@@ -1156,11 +1156,53 @@ public class ShowroomApiRuntime {
 
     public AwardDetailRespVO publishAward(AwardPublishReqVO req,
                                                                   Long operatorUserId) {
-        ShowroomAwardRevision savedDraft = saveAwardDraft(new AwardDraftReqVO(
-                req.awardId(), req.awardCode(), req.nameCn(), req.nameEn(), req.descriptionZh(),
-                req.descriptionEn(), req.issuer(), req.awardDateText(), req.coverImage()));
-        ShowroomAwardRevision published = contentService.publishAwardRevision(savedDraft.revisionId(), operatorUserId);
+        Long revisionId = requireId(req.revisionId(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: award publish requires revisionId");
+        ShowroomAwardRevision revision = contentService.getAwardRevision(revisionId);
+        validateAwardPublishRequestMatchesRevision(req, revision);
+        validateAwardNarrationReadyForPublish(revision);
+        ShowroomAwardRevision published = contentService.publishAwardRevision(revision.revisionId(), operatorUserId);
         return buildAwardDetail(contentService.getAward(published.awardId()), published, true);
+    }
+
+    private void validateAwardPublishRequestMatchesRevision(AwardPublishReqVO req, ShowroomAwardRevision revision) {
+        if (!Objects.equals(req.awardId(), revision.awardId())) {
+            throw new IllegalStateException("SHOWROOM_AWARD_PUBLISH_STALE: awardId does not match revision");
+        }
+        requireSameText(req.awardCode(), revision.awardCode(), "awardCode");
+        requireSameText(req.nameCn(), revision.nameCn(), "nameCn");
+        requireSameText(req.nameEn(), revision.nameEn(), "nameEn");
+        requireSameText(req.descriptionZh(), revision.fields().get("description_zh"), "descriptionZh");
+        requireSameText(req.descriptionEn(), revision.fields().get("description_en"), "descriptionEn");
+        requireSameText(req.issuer(), revision.fields().get("issuer"), "issuer");
+        requireSameText(req.awardDateText(), revision.fields().get("award_date_text"), "awardDateText");
+        requireSameText(req.coverImage(), revision.fields().get("cover_image"), "coverImage");
+    }
+
+    private void validateAwardNarrationReadyForPublish(ShowroomAwardRevision revision) {
+        for (ShowroomNarrationLanguage language : List.of(ShowroomNarrationLanguage.ZH, ShowroomNarrationLanguage.EN)) {
+            ShowroomNarrationVersion latest = narrationService.latest(new ShowroomNarrationKey(
+                    ShowroomNarrationTargetType.AWARD, revision.awardId(), ShowroomNarrationAudienceType.PUBLIC,
+                    language), revision.revisionId()).orElse(null);
+            if (latest == null || latest.audioFileId() == null) {
+                throw new IllegalStateException("AWARD_NARRATION_" + language.name()
+                        + "_MISSING: award narration audio is required before award publish");
+            }
+            if (latest.status() != ShowroomNarrationStatus.PUBLISHED) {
+                narrationService.publishDirectly(latest.id());
+            }
+        }
+    }
+
+    private static void requireSameText(String requestValue, String revisionValue, String fieldName) {
+        if (!Objects.equals(normalizeComparableText(requestValue), normalizeComparableText(revisionValue))) {
+            throw new IllegalStateException("SHOWROOM_AWARD_PUBLISH_STALE: award " + fieldName
+                    + " differs from saved revision");
+        }
+    }
+
+    private static String normalizeComparableText(String value) {
+        return value == null ? "" : value.trim();
     }
 
     public void deleteAward(Long awardId) {
@@ -2290,9 +2332,14 @@ public class ShowroomApiRuntime {
                         mapping.displayOrder(), mapping.layoutX(), mapping.layoutY(),
                         mapping.layoutWidth(), mapping.layoutHeight()))
                 .toList();
+        List<ShowroomAdminController.HallItemMappingItemReqVO> itemMappings = hall.itemMappings().stream()
+                .map(mapping -> new ShowroomAdminController.HallItemMappingItemReqVO(mapping.itemType(),
+                        mapping.itemId(), mapping.displayOrder(), mapping.layoutX(), mapping.layoutY(),
+                        mapping.layoutWidth(), mapping.layoutHeight()))
+                .toList();
         return new ShowroomAdminController.HallPageRespVO(hall.hallId(), hall.hallCode(), hall.name(),
                 hall.nameEn(), nullToEmpty(hall.description()), nullToEmpty(hall.descriptionEn()),
-                productMappings, productMappings.size(),
+                productMappings, itemMappings.size(), itemMappings,
                 latestNarrationSummary(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
                         ShowroomNarrationLanguage.ZH),
                 latestNarrationSummary(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
@@ -3231,6 +3278,15 @@ public class ShowroomApiRuntime {
         }
         return liveProductNarrationMatchesSource(productId, ShowroomNarrationLanguage.ZH, sourcePair.zh())
                 && liveProductNarrationMatchesSource(productId, ShowroomNarrationLanguage.EN, sourcePair.en());
+    }
+
+    private boolean canCarryForwardDraftProductNarrationAudio(ProductNarrationPair sourcePair) {
+        return ShowroomNarrationStatus.DRAFT.equals(sourcePair.zh().status())
+                && ShowroomNarrationStatus.DRAFT.equals(sourcePair.en().status())
+                && !sourcePair.zh().generatedByAi()
+                && !sourcePair.en().generatedByAi()
+                && hasReusableProductNarrationAudio(sourcePair.zh())
+                && hasReusableProductNarrationAudio(sourcePair.en());
     }
 
     private boolean liveProductNarrationMatchesSource(Long productId, ShowroomNarrationLanguage language,

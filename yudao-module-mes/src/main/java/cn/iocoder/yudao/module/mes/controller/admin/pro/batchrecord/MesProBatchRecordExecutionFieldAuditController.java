@@ -81,6 +81,7 @@ public class MesProBatchRecordExecutionFieldAuditController {
             MesProBatchRecordExecutionFieldAuditSaveChangesReqVO reqVO) {
         return new MesProBatchRecordExecutionFieldAuditSaveChangesCommand()
                 .setExecutionId(reqVO.getExecutionId())
+                .setWorkTaskId(reqVO.getWorkTaskId())
                 .setIdempotencyKey(reqVO.getIdempotencyKey())
                 .setBaseCellValuesHash(reqVO.getBaseCellValuesHash())
                 .setBaseFieldAuditRevision(reqVO.getBaseFieldAuditRevision())

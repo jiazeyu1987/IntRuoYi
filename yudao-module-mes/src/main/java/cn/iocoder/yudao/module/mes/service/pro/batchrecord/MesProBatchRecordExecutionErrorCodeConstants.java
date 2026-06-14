@@ -82,6 +82,12 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_248, "eDHR 审批来源必须解析为唯一启用用户：{}");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH =
             new ErrorCode(1_040_750_249, "eDHR BPM 并行审核任务数量与模板审核人不一致");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH =
+            new ErrorCode(1_040_750_260, "eDHR BPM 并行审核任务与模板审核人不匹配：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED =
+            new ErrorCode(1_040_750_261, "eDHR 提交审核必须选择审核/批准人：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID =
+            new ErrorCode(1_040_750_262, "eDHR 提交审核选择的审核/批准人不在候选范围内：{}");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING =
             new ErrorCode(1_040_750_250, "eDHR 必填字段未填写：{}");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_FILE_METADATA_INVALID =
@@ -100,4 +106,6 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_257, "eDHR 变更事件状态不允许该操作");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_GROUP_NOT_EXISTS =
             new ErrorCode(1_040_750_258, "eDHR 附件组不存在，不能替换或作废");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID =
+            new ErrorCode(1_040_750_259, "eDHR 表单写入任务无效：{}");
 }

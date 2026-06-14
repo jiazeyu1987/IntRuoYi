@@ -106,6 +106,7 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
                 .notifyMessageId(803L)
                 .createdAt(now)
                 .build();
+        assignment.setTenantId(TenantContextHolder.getRequiredTenantId());
         fieldAssignmentMapper.insert(assignment);
         assertNotNull(assignment.getId());
         assertEquals(assignment.getId(),
@@ -136,6 +137,7 @@ class ShowroomSchemaMapperContractTest extends BaseDbUnitTest {
                 .generatedAt(now)
                 .publishedAt(now)
                 .build();
+        previewAsset.setTenantId(TenantContextHolder.getRequiredTenantId());
         previewAssetVersionMapper.insert(previewAsset);
         assertNotNull(previewAsset.getId());
         assertEquals(previewAsset.getId(),

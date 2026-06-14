@@ -21,6 +21,8 @@ public interface MesProEdhrBatchExecutionService {
 
     EdhrBatchExecutionRespVO openOrCreate(EdhrBatchExecutionOpenOrCreateReqVO reqVO);
 
+    EdhrBatchExecutionRespVO openOrCreateFromScheduleCompletion(EdhrScheduleCompletionCreateCommand command);
+
     EdhrBatchExecutionTaskOpenRespVO openTask(EdhrBatchExecutionTaskOpenReqVO reqVO);
 
     EdhrBatchExecutionRespVO skipSpecialNode(Long taskId);

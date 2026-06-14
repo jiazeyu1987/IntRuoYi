@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.workflow;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
@@ -305,6 +306,7 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         role.setType(2);
         role.setDataScope(1);
         role.setCreateTime(LocalDateTime.now());
+        role.setTenantId(TenantContextHolder.getRequiredTenantId());
         roleMapper.insert(role);
 
         var publicityRole = new cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO();
@@ -316,6 +318,7 @@ class ShowroomAssignmentWorkflowTest extends BaseDbUnitTest {
         publicityRole.setType(2);
         publicityRole.setDataScope(1);
         publicityRole.setCreateTime(LocalDateTime.now());
+        publicityRole.setTenantId(TenantContextHolder.getRequiredTenantId());
         roleMapper.insert(publicityRole);
 
         UserRoleDO publicityUserRole = new UserRoleDO();

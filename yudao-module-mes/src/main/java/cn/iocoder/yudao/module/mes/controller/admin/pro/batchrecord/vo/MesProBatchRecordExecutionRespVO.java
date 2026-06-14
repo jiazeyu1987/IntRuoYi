@@ -115,6 +115,10 @@ public class MesProBatchRecordExecutionRespVO {
 
     private List<MesProBatchRecordExecutionSignatureRespVO> signatureSummaries;
 
+    private List<ReviewAssigneeOption> reviewAssigneeOptions;
+
+    private String reviewAssigneeOptionError;
+
     private List<AttachmentSummary> attachmentSummaries;
 
     private String sheetLayoutJson;
@@ -174,5 +178,33 @@ public class MesProBatchRecordExecutionRespVO {
         private LocalDateTime operatedAt;
         private String reasonCategory;
         private String reasonText;
+    }
+
+    @Data
+    public static class ReviewAssigneeOption {
+
+        private String signatureCellKey;
+
+        private Integer signatureRowIndex;
+
+        private Integer signatureColumnIndex;
+
+        private String reviewSourceType;
+
+        private Long reviewSourceId;
+
+        private List<Long> reviewSourceIds;
+
+        private String reviewSourceName;
+
+        private List<CandidateUser> candidates;
+    }
+
+    @Data
+    public static class CandidateUser {
+
+        private Long userId;
+
+        private String userName;
     }
 }

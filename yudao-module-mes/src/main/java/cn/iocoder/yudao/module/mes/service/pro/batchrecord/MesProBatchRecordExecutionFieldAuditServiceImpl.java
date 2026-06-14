@@ -113,6 +113,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
     @Resource
     private MesProBatchRecordExecutionAttachmentService attachmentService;
+    @Resource
+    private MesProEdhrWorkTaskService workTaskService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -130,6 +132,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         if (!Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
+        workTaskService.validateWritableFillTaskForExecution(command.getWorkTaskId(), execution.getId());
         validateBaselineAvailable(execution);
         validateBaselineMatches(command, execution);
 
@@ -752,7 +755,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     }
 
     private void validateCommandShape(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command) {
-        if (command == null || command.getExecutionId() == null || StrUtil.isBlank(command.getIdempotencyKey())
+        if (command == null || command.getExecutionId() == null || command.getWorkTaskId() == null
+                || StrUtil.isBlank(command.getIdempotencyKey())
                 || StrUtil.isBlank(command.getBaseCellValuesHash())
                 || command.getBaseFieldAuditRevision() == null
                 || StrUtil.isBlank(command.getBaseFieldAuditHeadHash())

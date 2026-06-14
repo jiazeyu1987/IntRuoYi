@@ -11,6 +11,8 @@ public class MesProBatchRecordExecutionFieldAuditSaveChangesCommand {
 
     private Long executionId;
 
+    private Long workTaskId;
+
     private String idempotencyKey;
 
     private String baseCellValuesHash;

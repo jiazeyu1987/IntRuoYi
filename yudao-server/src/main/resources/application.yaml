@@ -12,8 +12,8 @@ spring:
   servlet:
     # 文件上传相关配置项
     multipart:
-      max-file-size: 256MB # 单个文件默认上限；部署环境可按业务策略覆盖
-      max-request-size: 300MB # 单次请求默认上限；部署环境可按业务策略覆盖
+      max-file-size: 2048MB # 单个文件默认上限；需与前端导入上限和 Nginx client_max_body_size 对齐
+      max-request-size: 2048MB # 单次请求默认上限；需与前端导入上限和 Nginx client_max_body_size 对齐
 
   # Jackson 配置项
   jackson:

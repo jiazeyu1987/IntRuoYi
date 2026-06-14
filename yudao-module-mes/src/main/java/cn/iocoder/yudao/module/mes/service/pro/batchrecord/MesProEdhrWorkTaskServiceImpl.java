@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
@@ -21,6 +22,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskS
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -35,10 +37,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.UNAUTHORIZED;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_ADVANCE_PREREQUISITE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH;
@@ -63,6 +68,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
+    private MesProEdhrBatchExecutionMapper batchExecutionMapper;
+    @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
@@ -72,6 +79,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private MesProRouteMapper routeMapper;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private PermissionApi permissionApi;
 
     @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getMyPage(MesProEdhrWorkTaskPageReqVO reqVO) {
@@ -172,6 +181,27 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public MesProEdhrWorkTaskDO validateWritableFillTaskForExecution(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        if (workTask == null) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        if (!Objects.equals(workTask.getTaskType(), TASK_TYPE_FILL)) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        if (!Objects.equals(workTask.getExecutionId(), executionId)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "非当前活动表单，禁止写入");
+        }
+        if (!Objects.equals(workTask.getAssigneeUserId(), requireLoginUserId())) {
+            throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
+        }
+        if (!isProcessableStatus(workTask.getStatus())) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        return workTask;
+    }
+
+    @Override
     public MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType) {
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
         validateAssignedTask(workTask, executionId, expectedTaskType);
@@ -206,7 +236,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (firstTask == null) {
             return;
         }
-        createFillTask(batch, firstTask, null);
+        createFillTask(batch, firstTask, null, null);
     }
 
     @Override
@@ -228,7 +258,10 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setBatchCode(batch.getBatchCode())
                 .setRouteId(batch.getRouteId())
                 .setProcessName("最终归档")
-                .setAssigneeUserId(rule.getAssigneeUserId())
+                .setAssigneeUserId(resolveCandidateAssigneeUserId(rule))
+                .setCandidateSourceType(resolveCandidateSourceType(rule))
+                .setCandidateSourceId(resolveCandidateSourceId(rule))
+                .setCandidateUserSnapshot(resolveCandidateUserSnapshot(rule))
                 .setSourceUserId(requireLoginUserId())
                 .setRemark("eDHR最终归档任务");
         createTask(task);
@@ -284,9 +317,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (reviewTasks == null || reviewTasks.isEmpty()) {
             throw exception(PRO_EDHR_WORK_TASK_REVIEW_USER_MISSING);
         }
-        Set<String> signatureCellKeys = new LinkedHashSet<>();
+        Set<String> reviewTaskKeys = new LinkedHashSet<>();
         for (MesProEdhrReviewTaskCreateCommand reviewTask : reviewTasks) {
-            validateReviewTaskCreateCommand(reviewTask, signatureCellKeys);
+            validateReviewTaskCreateCommand(reviewTask, reviewTaskKeys);
         }
         completeTask(workTask);
         List<MesProEdhrWorkTaskDO> createdTasks = new ArrayList<>();
@@ -423,7 +456,13 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (currentBatchTask == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
-        MesProEdhrBatchExecutionTaskDO nextTask = batchTaskMapper.selectListByBatchExecutionId(reviewTask.getBatchExecutionId()).stream()
+        List<MesProEdhrBatchExecutionTaskDO> batchTasks =
+                batchTaskMapper.selectListByBatchExecutionId(reviewTask.getBatchExecutionId());
+        if (hasPendingReviewForCurrentExecution(reviewTask)
+                || hasUnsatisfiedParallelPeer(currentBatchTask, batchTasks)) {
+            return;
+        }
+        MesProEdhrBatchExecutionTaskDO nextTask = batchTasks.stream()
                 .filter(task -> !Boolean.FALSE.equals(task.getRequiredFlag()))
                 .filter(task -> Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_WAITING))
                 .filter(task -> task.getRouteProcessSort() == null || currentBatchTask.getRouteProcessSort() == null
@@ -433,14 +472,64 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                         .thenComparing(MesProEdhrBatchExecutionTaskDO::getId))
                 .orElse(null);
         if (nextTask != null) {
-            MesProEdhrBatchExecutionDO batch = new MesProEdhrBatchExecutionDO()
-                    .setId(reviewTask.getBatchExecutionId())
-                    .setWorkOrderId(reviewTask.getWorkOrderId())
-                    .setWorkOrderCode(reviewTask.getWorkOrderCode())
-                    .setBatchCode(reviewTask.getBatchCode())
-                    .setRouteId(reviewTask.getRouteId());
-            createFillTask(batch, nextTask, requireLoginUserId());
+            if (hasUnsatisfiedSpecialBeforeNext(nextTask, batchTasks)
+                    || hasActiveFillForBatchTask(nextTask.getId())) {
+                return;
+            }
+            MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(reviewTask.getBatchExecutionId());
+            if (batch == null) {
+                batch = new MesProEdhrBatchExecutionDO()
+                        .setId(reviewTask.getBatchExecutionId())
+                        .setWorkOrderId(reviewTask.getWorkOrderId())
+                        .setWorkOrderCode(reviewTask.getWorkOrderCode())
+                        .setBatchCode(reviewTask.getBatchCode())
+                        .setRouteId(reviewTask.getRouteId());
+            }
+            createFillTask(batch, nextTask, requireLoginUserId(), reviewTask.getSignatureCellKey());
         }
+    }
+
+    private boolean hasPendingReviewForCurrentExecution(MesProEdhrWorkTaskDO reviewTask) {
+        return workTaskMapper.selectActiveListByExecutionAndType(reviewTask.getExecutionId(), TASK_TYPE_REVIEW).stream()
+                .anyMatch(task -> !Objects.equals(task.getId(), reviewTask.getId())
+                        && Objects.equals(task.getBatchTaskId(), reviewTask.getBatchTaskId()));
+    }
+
+    private boolean hasUnsatisfiedParallelPeer(MesProEdhrBatchExecutionTaskDO currentTask,
+                                               List<MesProEdhrBatchExecutionTaskDO> batchTasks) {
+        if (!"PARALLEL".equals(currentTask.getExecutionMode())) {
+            return false;
+        }
+        return batchTasks.stream()
+                .filter(task -> !Boolean.FALSE.equals(task.getRequiredFlag()))
+                .filter(task -> Objects.equals(task.getNodeType(), "ROUTE_FORM"))
+                .filter(task -> "PARALLEL".equals(task.getExecutionMode()))
+                .filter(task -> Objects.equals(task.getRouteProcessSort(), currentTask.getRouteProcessSort()))
+                .anyMatch(task -> !isApprovedOrSkipped(task));
+    }
+
+    private boolean hasUnsatisfiedSpecialBeforeNext(MesProEdhrBatchExecutionTaskDO nextTask,
+                                                    List<MesProEdhrBatchExecutionTaskDO> batchTasks) {
+        return batchTasks.stream()
+                .filter(task -> !Boolean.FALSE.equals(task.getRequiredFlag()))
+                .filter(task -> !Objects.equals(task.getNodeType(), "ROUTE_FORM"))
+                .filter(task -> task.getRouteProcessSort() == null || nextTask.getRouteProcessSort() == null
+                        || task.getRouteProcessSort() <= nextTask.getRouteProcessSort())
+                .anyMatch(task -> !isApprovedOrSkipped(task));
+    }
+
+    private boolean hasActiveFillForBatchTask(Long batchTaskId) {
+        return workTaskMapper.selectList().stream()
+                .anyMatch(task -> Objects.equals(task.getBatchTaskId(), batchTaskId)
+                        && TASK_TYPE_FILL.equals(task.getTaskType())
+                        && (MesProEdhrWorkTaskStatus.TODO.equals(task.getStatus())
+                        || MesProEdhrWorkTaskStatus.DOING.equals(task.getStatus())
+                        || MesProEdhrWorkTaskStatus.OVERDUE.equals(task.getStatus())));
+    }
+
+    private boolean isApprovedOrSkipped(MesProEdhrBatchExecutionTaskDO task) {
+        return Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
+                || Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED);
     }
 
     @Override
@@ -502,21 +591,25 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private void validateReviewTaskCreateCommand(MesProEdhrReviewTaskCreateCommand command,
-                                                 Set<String> signatureCellKeys) {
+                                                 Set<String> reviewTaskKeys) {
         if (command == null || StrUtil.isBlank(command.getSignatureCellKey())
                 || command.getSignatureRowIndex() == null || command.getSignatureColumnIndex() == null
                 || StrUtil.isBlank(command.getReviewSourceType()) || command.getReviewSourceId() == null
                 || command.getAssigneeUserId() == null || StrUtil.isBlank(command.getBpmTaskId())) {
             throw exception(PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID, "缺少签字格、来源、审核人或 BPM 任务");
         }
-        if (!signatureCellKeys.add(command.getSignatureCellKey())) {
+        String reviewTaskKey = command.getSignatureCellKey() + ":" + command.getAssigneeUserId();
+        if (!reviewTaskKeys.add(reviewTaskKey)) {
             throw exception(PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID,
-                    "签字格重复：" + command.getSignatureCellKey());
+                    "签字格候选人重复：" + command.getSignatureCellKey());
         }
     }
 
-    private void createFillTask(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO batchTask, Long sourceUserId) {
-        MesProEdhrWorkTaskAssignmentRuleDO rule = requireRule(batchTask.getRouteProcessId(), TASK_TYPE_FILL);
+    private void createFillTask(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO batchTask,
+                                Long sourceUserId, String requiredSignatureCellKey) {
+        MesProEdhrWorkTaskAssignmentRuleDO rule = findRule(batchTask.getRouteProcessId(), TASK_TYPE_FILL);
+        validateAdvancePrerequisites(batch, batchTask, rule, requiredSignatureCellKey);
+        validateCandidateSource(rule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_FILL)
                 .setBatchExecutionId(batch.getId())
@@ -535,6 +628,42 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setSourceUserId(sourceUserId)
                 .setRemark("eDHR填写任务");
         createTask(task);
+    }
+
+    private void validateAdvancePrerequisites(MesProEdhrBatchExecutionDO batch,
+                                              MesProEdhrBatchExecutionTaskDO batchTask,
+                                              MesProEdhrWorkTaskAssignmentRuleDO rule,
+                                              String requiredSignatureCellKey) {
+        List<String> missingItems = new ArrayList<>();
+        if (batch == null || batch.getWorkOrderId() == null || StrUtil.isBlank(batch.getWorkOrderCode())) {
+            missingItems.add("工单");
+        }
+        if (batch == null || StrUtil.isBlank(batch.getBatchCode())) {
+            missingItems.add("批次");
+        }
+        if (batch == null || batch.getProductId() == null) {
+            missingItems.add("产品");
+        }
+        if (batch == null || batch.getRouteId() == null) {
+            missingItems.add("路线");
+        }
+        if (batchTask == null || batchTask.getRouteProcessId() == null || batchTask.getProcessId() == null
+                || StrUtil.isBlank(batchTask.getProcessName())) {
+            missingItems.add("工序");
+        }
+        if (batchTask == null || StrUtil.isBlank(batchTask.getBatchRecordReportId())) {
+            missingItems.add("批记录绑定");
+        }
+        if (requiredSignatureCellKey != null && StrUtil.isBlank(requiredSignatureCellKey)) {
+            missingItems.add("签名位");
+        }
+        if (rule == null || !hasCandidateSource(rule)) {
+            missingItems.add("权限");
+        }
+        if (!missingItems.isEmpty()) {
+            throw exception(PRO_EDHR_WORK_TASK_ADVANCE_PREREQUISITE_MISSING,
+                    String.join("、", missingItems));
+        }
     }
 
     private void createTask(String taskType, MesProEdhrWorkTaskDO sourceTask, Long assigneeUserId,
@@ -635,19 +764,22 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private MesProEdhrWorkTaskAssignmentRuleDO requireRule(Long routeProcessId, String taskType) {
-        MesProEdhrWorkTaskAssignmentRuleDO rule =
-                assignmentRuleMapper.selectEnabledByRouteProcessAndType(routeProcessId, taskType);
-        if (rule == null || rule.getAssigneeUserId() == null) {
+        MesProEdhrWorkTaskAssignmentRuleDO rule = findRule(routeProcessId, taskType);
+        if (rule == null || !hasCandidateSource(rule)) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING);
         }
         validateCandidateSource(rule);
         return rule;
     }
 
+    private MesProEdhrWorkTaskAssignmentRuleDO findRule(Long routeProcessId, String taskType) {
+        return assignmentRuleMapper.selectEnabledByRouteProcessAndType(routeProcessId, taskType);
+    }
+
     private MesProEdhrWorkTaskAssignmentRuleDO requireRouteRule(Long routeId, String taskType) {
         MesProEdhrWorkTaskAssignmentRuleDO rule =
                 assignmentRuleMapper.selectEnabledByScopeAndType(RULE_SCOPE_TYPE_ROUTE, routeId, taskType);
-        if (rule == null || rule.getAssigneeUserId() == null) {
+        if (rule == null || !hasCandidateSource(rule)) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING);
         }
         validateCandidateSource(rule);
@@ -659,12 +791,20 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (!SUPPORTED_CANDIDATE_SOURCE_TYPES.contains(sourceType)) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
         }
-        if (!CANDIDATE_SOURCE_TYPE_USER.equals(sourceType)) {
+        if ("USER_GROUP".equals(sourceType)) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
         }
         if (resolveCandidateUserSnapshot(rule).isBlank()) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
         }
+    }
+
+    private boolean hasCandidateSource(MesProEdhrWorkTaskAssignmentRuleDO rule) {
+        String sourceType = resolveCandidateSourceType(rule);
+        if (CANDIDATE_SOURCE_TYPE_USER.equals(sourceType)) {
+            return rule.getCandidateSourceId() != null || rule.getAssigneeUserId() != null;
+        }
+        return rule.getCandidateSourceId() != null;
     }
 
     private String resolveCandidateSourceType(MesProEdhrWorkTaskAssignmentRuleDO rule) {
@@ -676,7 +816,44 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private String resolveCandidateUserSnapshot(MesProEdhrWorkTaskAssignmentRuleDO rule) {
-        return rule.getAssigneeUserId() == null ? "" : rule.getAssigneeUserId().toString();
+        String sourceType = resolveCandidateSourceType(rule);
+        if (CANDIDATE_SOURCE_TYPE_USER.equals(sourceType)) {
+            Long sourceId = resolveCandidateSourceId(rule);
+            return sourceId == null ? "" : sourceId.toString();
+        }
+        Long sourceId = rule.getCandidateSourceId();
+        if (sourceId == null) {
+            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
+        }
+        List<AdminUserRespDTO> users;
+        if ("ROLE_GROUP".equals(sourceType)) {
+            Set<Long> userIds = permissionApi.getUserRoleIdListByRoleIds(Set.of(sourceId));
+            users = userIds == null || userIds.isEmpty() ? List.of() : adminUserApi.getUserList(userIds);
+        } else if ("DEPT_GROUP".equals(sourceType)) {
+            users = adminUserApi.getUserListByDeptIds(Set.of(sourceId));
+        } else {
+            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
+        }
+        String snapshot = users == null ? "" : users.stream()
+                .filter(Objects::nonNull)
+                .filter(user -> user.getId() != null && CommonStatusEnum.isEnable(user.getStatus()))
+                .map(AdminUserRespDTO::getId)
+                .distinct()
+                .sorted()
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
+        if (snapshot.isBlank()) {
+            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
+        }
+        return snapshot;
+    }
+
+    private Long resolveCandidateAssigneeUserId(MesProEdhrWorkTaskAssignmentRuleDO rule) {
+        String snapshot = resolveCandidateUserSnapshot(rule);
+        if (StrUtil.isBlank(snapshot)) {
+            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
+        }
+        return Long.valueOf(snapshot.split(",")[0].trim());
     }
 
     private boolean containsCandidate(String candidateUserSnapshot, Long userId) {

@@ -72,8 +72,10 @@ public class MesProBatchRecordExecutionController {
 
     @GetMapping("/get")
     @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-execution:query')")
-    public CommonResult<MesProBatchRecordExecutionRespVO> getExecution(@RequestParam("id") Long id) {
-        return success(executionService.getBatchRecordExecution(id));
+    public CommonResult<MesProBatchRecordExecutionRespVO> getExecution(@RequestParam("id") Long id,
+                                                                       @RequestParam(value = "workTaskId", required = false)
+                                                                       Long workTaskId) {
+        return success(executionService.getBatchRecordExecution(id, workTaskId));
     }
 
     @PutMapping("/save-draft")

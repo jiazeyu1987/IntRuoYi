@@ -17,11 +17,11 @@ class UploadMultipartLimitConfigTest {
     private static final Pattern MAX_REQUEST_SIZE_UNLIMITED =
             Pattern.compile("(?m)^\\s*max-request-size:\\s*-1\\s*(#.*)?$");
     private static final Pattern MAX_FILE_SIZE_LIMITED =
-            Pattern.compile("(?m)^\\s*max-file-size:\\s*256MB\\s*(#.*)?$");
+            Pattern.compile("(?m)^\\s*max-file-size:\\s*2048MB\\s*(#.*)?$");
     private static final Pattern MAX_REQUEST_SIZE_LIMITED =
-            Pattern.compile("(?m)^\\s*max-request-size:\\s*300MB\\s*(#.*)?$");
+            Pattern.compile("(?m)^\\s*max-request-size:\\s*2048MB\\s*(#.*)?$");
     private static final Pattern FRONTEND_NGINX_CLIENT_MAX_BODY_SIZE =
-            Pattern.compile("(?m)^\\s*client_max_body_size\\s+300m;\\s*(#.*)?$");
+            Pattern.compile("(?m)^\\s*client_max_body_size\\s+2048m;\\s*(#.*)?$");
     private static final Pattern FORCE_RESPONSE_DISABLED =
             Pattern.compile("(?m)^\\s*force-response:\\s*false\\s*(#.*)?$");
     private static final Pattern FORCE_ENCODING_ENABLED =
@@ -38,9 +38,9 @@ class UploadMultipartLimitConfigTest {
         assertFalse(MAX_REQUEST_SIZE_UNLIMITED.matcher(content).find(),
                 "application.yaml must not leave spring.servlet.multipart.max-request-size unlimited");
         assertTrue(MAX_FILE_SIZE_LIMITED.matcher(content).find(),
-                "application.yaml must set spring.servlet.multipart.max-file-size to 256MB");
+                "application.yaml must set spring.servlet.multipart.max-file-size to 2048MB");
         assertTrue(MAX_REQUEST_SIZE_LIMITED.matcher(content).find(),
-                "application.yaml must set spring.servlet.multipart.max-request-size to 300MB");
+                "application.yaml must set spring.servlet.multipart.max-request-size to 2048MB");
     }
 
     @Test
@@ -48,7 +48,7 @@ class UploadMultipartLimitConfigTest {
         String content = Files.readString(projectDir.resolve("script/deploy/int-ruoyi-test/nginx.conf"));
 
         assertTrue(FRONTEND_NGINX_CLIENT_MAX_BODY_SIZE.matcher(content).find(),
-                "frontend Nginx must set client_max_body_size 300m to match Spring multipart max-request-size");
+                "frontend Nginx must set client_max_body_size 2048m to match Spring multipart max-request-size");
     }
 
     @Test

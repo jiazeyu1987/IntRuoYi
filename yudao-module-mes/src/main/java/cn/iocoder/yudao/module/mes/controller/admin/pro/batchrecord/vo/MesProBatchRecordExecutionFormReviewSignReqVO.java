@@ -12,6 +12,9 @@ public class MesProBatchRecordExecutionFormReviewSignReqVO {
     @NotNull(message = "executionId 不能为空")
     private Long executionId;
 
+    @NotNull(message = "workTaskId 不能为空")
+    private Long workTaskId;
+
     @NotBlank(message = "password 不能为空")
     private String password;
 

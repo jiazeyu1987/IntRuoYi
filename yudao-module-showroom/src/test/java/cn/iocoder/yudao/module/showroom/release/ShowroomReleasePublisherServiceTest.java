@@ -12,6 +12,7 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -51,9 +52,11 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
                                 "core_selling_points", "更稳定",
                                 "core_selling_points_en", "More stable"))).revisionId(), 903L);
 
-        contentService.replaceHallProductMappings(fixture.hallId(), List.of(
-                new ShowroomHallProductMapping(fixture.productId(), 1),
-                new ShowroomHallProductMapping(previewOnlyProduct.productId(), 2)));
+        contentService.replaceHallCanvasLayout(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1,
+                        BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("0.5"), BigDecimal.ONE),
+                new ShowroomHallProductMapping(previewOnlyProduct.productId(), 2,
+                        new BigDecimal("0.5"), BigDecimal.ZERO, new BigDecimal("0.5"), BigDecimal.ONE)));
         publishPreviewAsset(ShowroomPreviewAssetTargetType.PRODUCT, previewOnlyProduct.productId(),
                 previewOnlyProduct.revisionId(), 108L);
         publishNarration(ShowroomNarrationTargetType.PRODUCT, previewOnlyProduct.productId(),
@@ -87,9 +90,11 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
                                 "cover_image", "/admin-api/infra/file/11/get/showroom/product/missing-narration-cover.png")))
                         .revisionId(), 905L);
 
-        contentService.replaceHallProductMappings(fixture.hallId(), List.of(
-                new ShowroomHallProductMapping(fixture.productId(), 1),
-                new ShowroomHallProductMapping(missingNarrationProduct.productId(), 2)));
+        contentService.replaceHallCanvasLayout(fixture.hallId(), List.of(
+                new ShowroomHallProductMapping(fixture.productId(), 1,
+                        BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("0.5"), BigDecimal.ONE),
+                new ShowroomHallProductMapping(missingNarrationProduct.productId(), 2,
+                        new BigDecimal("0.5"), BigDecimal.ZERO, new BigDecimal("0.5"), BigDecimal.ONE)));
         publishNarration(ShowroomNarrationTargetType.PRODUCT, missingNarrationProduct.productId(),
                 missingNarrationProduct.revisionId(), ShowroomNarrationLanguage.ZH, "缺少英文讲解产品中文讲解", 114L);
 
@@ -123,9 +128,11 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
                                     "core_selling_points_en", "More precise",
                                     "cover_image", coverUrl))).revisionId(), 904L);
 
-            contentService.replaceHallProductMappings(fixture.hallId(), List.of(
-                    new ShowroomHallProductMapping(fixture.productId(), 1),
-                    new ShowroomHallProductMapping(httpCoverProduct.productId(), 2)));
+            contentService.replaceHallCanvasLayout(fixture.hallId(), List.of(
+                    new ShowroomHallProductMapping(fixture.productId(), 1,
+                            BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("0.5"), BigDecimal.ONE),
+                    new ShowroomHallProductMapping(httpCoverProduct.productId(), 2,
+                            new BigDecimal("0.5"), BigDecimal.ZERO, new BigDecimal("0.5"), BigDecimal.ONE)));
             publishNarration(ShowroomNarrationTargetType.PRODUCT, httpCoverProduct.productId(),
                     httpCoverProduct.revisionId(), ShowroomNarrationLanguage.ZH, "HTTP封面产品中文讲解", 111L);
             publishNarration(ShowroomNarrationTargetType.PRODUCT, httpCoverProduct.productId(),

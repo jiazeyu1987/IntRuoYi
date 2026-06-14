@@ -51,6 +51,8 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapaci
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationCapacityService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.EdhrScheduleCompletionCreateCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
@@ -155,6 +157,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProFeedbackMapper feedbackMapper;
     @Resource
     private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
+    @Resource
+    private MesProEdhrBatchExecutionService edhrBatchExecutionService;
 
     @Override
     public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
@@ -285,6 +289,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
         syncQuantityScheduled(reqVO.getWorkOrderIds());
         syncScheduleOrderPlanFields(computation);
+        createEdhrBatchExecutionsAfterScheduleCompletion(computation);
 
         MesProAutoScheduleApplyRespVO respVO = new MesProAutoScheduleApplyRespVO();
         respVO.setApplied(Boolean.TRUE);
@@ -294,6 +299,29 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         respVO.setPreservedTaskIds(computation.preservedTasks.stream().map(MesProTaskDO::getId).toList());
         respVO.setIssues(Collections.emptyList());
         return respVO;
+    }
+
+    private void createEdhrBatchExecutionsAfterScheduleCompletion(ScheduleComputation computation) {
+        Map<Long, MesProWorkOrderDO> workOrderMap = computation.scheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getWorkOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.collectingAndThen(Collectors.toSet(), ids -> {
+                    if (ids.isEmpty()) {
+                        return Collections.<Long, MesProWorkOrderDO>emptyMap();
+                    }
+                    return workOrderService.getWorkOrderMap(ids);
+                }));
+        for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
+            MesProWorkOrderDO workOrder = workOrderMap.get(scheduleOrder.getWorkOrderId());
+            edhrBatchExecutionService.openOrCreateFromScheduleCompletion(new EdhrScheduleCompletionCreateCommand()
+                    .setScheduleOrderId(scheduleOrder.getId())
+                    .setScheduleOrderCode(scheduleOrder.getCode())
+                    .setWorkOrderId(scheduleOrder.getWorkOrderId())
+                    .setBatchCode(workOrder == null ? null : workOrder.getBatchCode())
+                    .setProductId(scheduleOrder.getProductId())
+                    .setRouteId(scheduleOrder.getRouteId())
+                    .setRemark("排产完成自动创建"));
+        }
     }
 
     @Override

@@ -386,6 +386,8 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
         mockFile(982L, 29L, "showroom/narration/minimal-product-zh.wav", "audio/wav");
         mockFile(983L, 29L, "showroom/narration/minimal-product-en.wav", "audio/wav");
         mockFile(984L, 28L, "showroom/preview/minimal-hall.png", "image/png");
+        mockFile(985L, 29L, "showroom/narration/minimal-hall-zh.wav", "audio/wav");
+        mockFile(986L, 29L, "showroom/narration/minimal-hall-en.wav", "audio/wav");
 
         ShowroomProductRevision productRevision = contentService.publishProductRevision(contentService.saveProductDraft(
                 new ShowroomProductDraft(null, "YT-APPCFG-001", "公司字段占位产品", "Company Field Placeholder Product",
@@ -407,8 +409,14 @@ class ShowroomAppConfigCompanyFieldsContractTest extends BaseDbUnitTest {
         ShowroomHall hall = contentService.createHall("APP_CFG", "公司字段展厅", "Company Field Hall",
                 "占位展厅说明", "Placeholder hall overview");
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, hall.hallId(), hall.hallId(), 984L);
-        contentService.replaceHallProductMappings(hall.hallId(),
-                List.of(new ShowroomHallProductMapping(productRevision.productId(), 1)));
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.ZH, "占位展厅说明", 985L, "ruoxi");
+        publishNarration(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
+                ShowroomNarrationLanguage.EN, "Placeholder hall overview", 986L, "ruoxi");
+        contentService.replaceHallCanvasLayout(hall.hallId(),
+                List.of(new ShowroomHallProductMapping(productRevision.productId(), 1,
+                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO,
+                        java.math.BigDecimal.ONE, java.math.BigDecimal.ONE)));
     }
 
     private static boolean hasMethod(String name, Class<?>... parameterTypes) {

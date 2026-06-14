@@ -398,7 +398,7 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
         }
         MesProScheduleCalendarRuleDO create = MesProScheduleCalendarRuleDO.builder()
                 .skipStatutoryHolidays(Boolean.FALSE)
-                .weekendRestMode("DOUBLE")
+                .weekendRestMode("SINGLE")
                 .dateShiftModeByDateJson("{}")
                 .temporaryFreezeEnabled(Boolean.FALSE)
                 .remark("INIT")

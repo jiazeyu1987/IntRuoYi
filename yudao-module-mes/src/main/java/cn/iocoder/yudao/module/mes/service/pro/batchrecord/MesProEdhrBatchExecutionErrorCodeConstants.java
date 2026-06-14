@@ -36,4 +36,6 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_414, "普通模板表单不允许跳过");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_STERILIZATION_BATCH_REQUIRED =
             new ErrorCode(1_040_750_415, "灭菌批次必填");
+    ErrorCode PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING =
+            new ErrorCode(1_040_750_416, "排产完成创建 eDHR 批次缺少前置条件：{}");
 }

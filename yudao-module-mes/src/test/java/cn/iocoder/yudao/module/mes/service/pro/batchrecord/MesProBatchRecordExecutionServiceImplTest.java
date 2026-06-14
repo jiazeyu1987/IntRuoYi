@@ -80,6 +80,7 @@ import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
@@ -95,9 +96,14 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REQUIRED_FIELD_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -108,6 +114,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
@@ -279,14 +286,17 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setId(executionId)
                 .setWorkTaskId(8001L)
                 .setPassword("secret")
-                .setComment("submit note");
+                .setComment("submit note")
+                .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                        .setSignatureCellKey("R1C1")
+                        .setSelectedUserId(88L)));
         attachDefaultApprovalContext(executionId);
         attachReviewSignatureSnapshot(executionId);
         Task task = mockTask("task-submit", "process-submit", "approveNode", "审批");
         when(executionSignatureService.recordSubmitSignature(executionId, "secret", "submit note")).thenReturn(1001L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit");
-        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit", true, "approveNode")).thenReturn(List.of(task));
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit", null, "approveNode")).thenReturn(List.of(task));
         TenantContextHolder.setTenantId(122L);
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
@@ -321,7 +331,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1101L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-bpm");
-        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-bpm", true, "approveNode"))
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-bpm", null, "approveNode"))
                 .thenReturn(List.of(task));
 
         TenantContextHolder.setTenantId(122L);
@@ -331,7 +341,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     .setId(execution.getId())
                     .setWorkTaskId(8001L)
                     .setPassword("secret")
-                    .setComment("提交审批"));
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(88L))));
         } finally {
             TenantContextHolder.clear();
         }
@@ -393,6 +406,31 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submitBatchRecordExecution_singleCandidateStillRequiresExplicitSelection() {
+        MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
+                insertExecution(0, "BRE-SUBMIT-T7-SINGLE-MISSING", "BATCH-T7-SINGLE-MISSING"));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                            .setId(execution.getId())
+                            .setWorkTaskId(8001L)
+                            .setPassword("secret")
+                            .setComment("提交审批")));
+            assertEquals(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED.getCode(), exception.getCode());
+            assertTrue(exception.getMessage().contains("R1C1"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
     @SuppressWarnings({"rawtypes", "unchecked"})
     void submitBatchRecordExecution_usesMultiUserReviewSourceAsBpmCandidatePoolAndCreatesAssignedReviewTask() {
         MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-USERS", "BATCH-SUBMIT-USERS");
@@ -407,7 +445,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1201L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-users");
-        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-users", true, "approveNode"))
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-users", null, "approveNode"))
                 .thenReturn(List.of(task));
 
         TenantContextHolder.setTenantId(122L);
@@ -417,14 +455,17 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     .setId(execution.getId())
                     .setWorkTaskId(8001L)
                     .setPassword("secret")
-                    .setComment("提交审批"));
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(89L))));
         } finally {
             TenantContextHolder.clear();
         }
 
         ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor = ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
         verify(processInstanceApi).createProcessInstance(eq(99L), bpmCaptor.capture());
-        assertEquals(List.of(88L, 89L), bpmCaptor.getValue().getStartUserSelectAssignees().get("approveNode"));
+        assertEquals(List.of(89L), bpmCaptor.getValue().getStartUserSelectAssignees().get("approveNode"));
         assertTrue(String.valueOf(bpmCaptor.getValue().getVariables().get("edhrReviewSignatureCells"))
                 .contains("\"reviewSourceIds\":[88,89]"));
 
@@ -434,7 +475,271 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, reviewTaskCommands.size());
         assertEquals(89L, reviewTaskCommands.get(0).getAssigneeUserId());
         assertEquals("USERS", reviewTaskCommands.get(0).getReviewSourceType());
+        assertEquals("USER", reviewTaskCommands.get(0).getCandidateSourceType());
+        assertNull(reviewTaskCommands.get(0).getCandidateSourceId());
+        assertEquals("88,89", reviewTaskCommands.get(0).getCandidateUserSnapshot());
         assertEquals("task-submit-users", reviewTaskCommands.get(0).getBpmTaskId());
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        JSONObject snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
+        JSONObject assignment = snapshotJson.getJSONArray("reviewAssignments").getJSONObject(0);
+        assertEquals(89L, assignment.getLong("assigneeUserId"));
+        assertEquals("审核人B", assignment.getString("assigneeUserName"));
+    }
+
+    @Test
+    void submitBatchRecordExecution_multiCandidateMissingSelectionFailsBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-T7-MISSING", "BATCH-T7-MISSING");
+        attachDefaultApprovalContext(execution.getId());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson()));
+        when(adminUserApi.getUserList(any())).thenReturn(List.of(
+                enabledReviewUser(88L, "审核人A"),
+                enabledReviewUser(89L, "审核人B")));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                            .setId(execution.getId())
+                            .setWorkTaskId(8001L)
+                            .setPassword("secret")
+                            .setComment("提交审批")));
+            assertEquals(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED.getCode(), exception.getCode());
+            assertTrue(exception.getMessage().contains("R1C1"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
+    void submitBatchRecordExecution_selectedAssigneeOutsideCandidatePoolFailsBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-T7-INVALID", "BATCH-T7-INVALID");
+        attachDefaultApprovalContext(execution.getId());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson()));
+        when(adminUserApi.getUserList(any())).thenReturn(List.of(
+                enabledReviewUser(88L, "审核人A"),
+                enabledReviewUser(89L, "审核人B")));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                            .setId(execution.getId())
+                            .setWorkTaskId(8001L)
+                            .setPassword("secret")
+                            .setComment("提交审批")
+                            .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                                    .setSignatureCellKey("R1C1")
+                                    .setSelectedUserId(188L)))));
+            assertEquals(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID.getCode(), exception.getCode());
+            assertTrue(exception.getMessage().contains("R1C1:188"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
+    void submitBatchRecordExecution_unknownSelectionCellFailsBeforeSignatureAndBpm() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-T7-UNKNOWN", "BATCH-T7-UNKNOWN");
+        attachDefaultApprovalContext(execution.getId());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(multiUserReviewExecutionSnapshotJson()));
+        when(adminUserApi.getUserList(any())).thenReturn(List.of(
+                enabledReviewUser(88L, "审核人A"),
+                enabledReviewUser(89L, "审核人B")));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                            .setId(execution.getId())
+                            .setWorkTaskId(8001L)
+                            .setPassword("secret")
+                            .setComment("提交审批")
+                            .setReviewAssigneeSelections(List.of(
+                                    new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                                            .setSignatureCellKey("R1C1")
+                                            .setSelectedUserId(89L),
+                                    new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                                            .setSignatureCellKey("R9C9")
+                                            .setSelectedUserId(89L)))));
+            assertEquals(PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID.getCode(), exception.getCode());
+            assertTrue(exception.getMessage().contains("R9C9"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService, never()).recordSubmitSignature(anyLong(), any(), any());
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void submitBatchRecordExecution_roleReviewSourceCreatesRoleCandidateSnapshotCommand() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-ROLE", "BATCH-SUBMIT-ROLE");
+        attachDefaultApprovalContext(execution.getId());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("ROLE", 7001L, "QA 角色")));
+        when(permissionApi.getUserRoleIdListByRoleIds(Set.of(7001L))).thenReturn(Set.of(88L, 89L));
+        when(adminUserApi.getUserList(Set.of(88L, 89L))).thenReturn(List.of(
+                enabledReviewUser(88L, "审核人A"),
+                enabledReviewUser(89L, "审核人B")));
+        Task firstTask = mockTask("task-submit-role-t5-a", "process-submit-role-t5", "approveNode", "审批", "88");
+        Task secondTask = mockTask("task-submit-role-t5-b", "process-submit-role-t5", "approveNode", "审批", null);
+        when(secondTask.getTaskLocalVariables()).thenReturn(Map.of("approveNode_assignee", 89L));
+        Task flowableCandidateTask = mockTask("task-submit-role-t5-candidate", "process-submit-role-t5",
+                "approveNode", "审批", null);
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1301L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-role-t5");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-role-t5", null, "approveNode"))
+                .thenReturn(List.of(firstTask, secondTask, flowableCandidateTask));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(89L))));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor = ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
+        verify(processInstanceApi).createProcessInstance(eq(99L), bpmCaptor.capture());
+        assertEquals(List.of(89L), bpmCaptor.getValue().getStartUserSelectAssignees().get("approveNode"));
+
+        ArgumentCaptor<List> reviewTasksCaptor = ArgumentCaptor.forClass(List.class);
+        verify(workTaskService).createReviewTasks(eq(8001L), eq(execution.getId()), reviewTasksCaptor.capture());
+        List<MesProEdhrReviewTaskCreateCommand> commands =
+                (List<MesProEdhrReviewTaskCreateCommand>) reviewTasksCaptor.getValue();
+        assertEquals(1, commands.size());
+        assertEquals(List.of(89L), commands.stream()
+                .map(MesProEdhrReviewTaskCreateCommand::getAssigneeUserId)
+                .toList());
+        assertEquals(List.of("task-submit-role-t5-b"), commands.stream()
+                .map(MesProEdhrReviewTaskCreateCommand::getBpmTaskId)
+                .toList());
+        assertTrue(commands.stream().allMatch(command -> "ROLE".equals(command.getReviewSourceType())));
+        assertTrue(commands.stream().allMatch(command -> Long.valueOf(7001L).equals(command.getReviewSourceId())));
+        assertTrue(commands.stream().allMatch(command -> "ROLE_GROUP".equals(command.getCandidateSourceType())));
+        assertTrue(commands.stream().allMatch(command -> Long.valueOf(7001L).equals(command.getCandidateSourceId())));
+        assertTrue(commands.stream().allMatch(command -> "88,89".equals(command.getCandidateUserSnapshot())));
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void submitBatchRecordExecution_deptReviewSourceCreatesDeptCandidateSnapshotCommand() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-DEPT", "BATCH-SUBMIT-DEPT");
+        attachDefaultApprovalContext(execution.getId());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("DEPT", 8001L, "QA 部门")));
+        when(adminUserApi.getUserListByDeptIds(Set.of(8001L))).thenReturn(List.of(
+                enabledReviewUser(88L, "审核人A"),
+                enabledReviewUser(89L, "审核人B")));
+        Task task = mockTask("task-submit-dept-t5", "process-submit-dept-t5", "approveNode", "审批", "89");
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1302L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-dept-t5");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-dept-t5", null, "approveNode"))
+                .thenReturn(List.of(task));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(89L))));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        ArgumentCaptor<List> reviewTasksCaptor = ArgumentCaptor.forClass(List.class);
+        verify(workTaskService).createReviewTasks(eq(8001L), eq(execution.getId()), reviewTasksCaptor.capture());
+        MesProEdhrReviewTaskCreateCommand command =
+                (MesProEdhrReviewTaskCreateCommand) reviewTasksCaptor.getValue().get(0);
+        assertEquals("DEPT", command.getReviewSourceType());
+        assertEquals(8001L, command.getReviewSourceId());
+        assertEquals("DEPT_GROUP", command.getCandidateSourceType());
+        assertEquals(8001L, command.getCandidateSourceId());
+        assertEquals("88,89", command.getCandidateUserSnapshot());
+        assertEquals(89L, command.getAssigneeUserId());
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void submitBatchRecordExecution_usesDeptReviewSourceAsCandidatePoolSnapshot() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-DEPT", "BATCH-SUBMIT-DEPT");
+        attachDefaultApprovalContext(execution.getId());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(deptReviewExecutionSnapshotJson()));
+        Task task = mockTask("task-submit-dept", "process-submit-dept", "approveNode", "审批", "188");
+        when(adminUserApi.getUserListByDeptIds(any())).thenReturn(List.of(
+                enabledReviewUser(188L, "部门审核人A"),
+                enabledReviewUser(189L, "部门审核人B")));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1301L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-dept");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-dept", null, "approveNode"))
+                .thenReturn(List.of(task));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(188L))));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor = ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
+        verify(processInstanceApi).createProcessInstance(eq(99L), bpmCaptor.capture());
+        assertEquals(List.of(188L), bpmCaptor.getValue().getStartUserSelectAssignees().get("approveNode"));
+
+        ArgumentCaptor<List> reviewTasksCaptor = ArgumentCaptor.forClass(List.class);
+        verify(workTaskService).createReviewTasks(eq(8001L), eq(execution.getId()), reviewTasksCaptor.capture());
+        List<MesProEdhrReviewTaskCreateCommand> reviewTaskCommands = reviewTasksCaptor.getValue();
+        assertEquals(1, reviewTaskCommands.size());
+        assertEquals("DEPT", reviewTaskCommands.get(0).getReviewSourceType());
+        assertEquals("DEPT_GROUP", reviewTaskCommands.get(0).getCandidateSourceType());
+        assertEquals(8001L, reviewTaskCommands.get(0).getCandidateSourceId());
+        assertEquals("188,189", reviewTaskCommands.get(0).getCandidateUserSnapshot());
+        assertEquals(188L, reviewTaskCommands.get(0).getAssigneeUserId());
     }
 
     @Test
@@ -487,7 +792,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1301L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-required-ok");
-        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-ok", true, "approveNode"))
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-ok", null, "approveNode"))
                 .thenReturn(List.of(task));
 
         TenantContextHolder.setTenantId(122L);
@@ -497,7 +802,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     .setId(execution.getId())
                     .setWorkTaskId(8001L)
                     .setPassword("secret")
-                    .setComment("提交审批"));
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(88L))));
         } finally {
             TenantContextHolder.clear();
         }
@@ -525,7 +833,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1302L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-required-zero");
-        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-zero", true, "approveNode"))
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-required-zero", null, "approveNode"))
                 .thenReturn(List.of(task));
 
         TenantContextHolder.setTenantId(122L);
@@ -535,7 +843,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     .setId(execution.getId())
                     .setWorkTaskId(8001L)
                     .setPassword("secret")
-                    .setComment("提交审批"));
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(88L))));
         } finally {
             TenantContextHolder.clear();
         }
@@ -553,7 +864,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1201L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-compensate");
-        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-compensate", true, "approveNode"))
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-compensate", null, "approveNode"))
                 .thenReturn(List.of(task));
         doThrow(new IllegalStateException("attach submit signature failed"))
                 .when(executionSignatureService)
@@ -567,7 +878,10 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                         .setId(execution.getId())
                         .setWorkTaskId(8001L)
                         .setPassword("secret")
-                        .setComment("提交审批")));
+                        .setComment("提交审批")
+                        .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                                .setSignatureCellKey("R1C1")
+                                .setSelectedUserId(88L)))));
         } finally {
             TenantContextHolder.clear();
         }
@@ -587,19 +901,25 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1202L);
         when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
                 .thenReturn("process-submit-no-task");
-        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-no-task", true, "approveNode"))
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-no-task", null, "approveNode"))
                 .thenReturn(List.of());
 
         TenantContextHolder.setTenantId(122L);
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
-            assertServiceException(() -> executionService.submitBatchRecordExecution(
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> executionService.submitBatchRecordExecution(
                             new MesProBatchRecordExecutionSubmitReqVO()
                                     .setId(execution.getId())
                                     .setWorkTaskId(8001L)
                                     .setPassword("secret")
-                                    .setComment("提交审批")),
-                    PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH);
+                                    .setComment("提交审批")
+                                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                                            .setSignatureCellKey("R1C1")
+                                            .setSelectedUserId(88L)))));
+            assertEquals(PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH.getCode(), exception.getCode());
+            assertTrue(exception.getMessage().contains("processInstanceId=process-submit-no-task"));
+            assertTrue(exception.getMessage().contains("tasks=empty"));
         } finally {
             TenantContextHolder.clear();
         }
@@ -655,6 +975,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     @Test
     void cosignBatchRecordExecution_activeExecutionRecordsFormReviewSignatureWithCurrentAuditEvidence() {
         MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-COSIGN-001", "BATCH-COSIGN-001");
+        when(workTaskService.validateWritableFillTaskForExecution(7001L, execution.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO().setId(7001L));
         when(executionSignatureService.recordFormReviewSignature(execution.getId(), "review-secret", "复核无异常",
                 execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash()))
                 .thenReturn(3101L);
@@ -662,6 +984,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         MesProBatchRecordExecutionFormReviewSignRespVO response =
                 executionService.cosignBatchRecordExecution(new MesProBatchRecordExecutionFormReviewSignReqVO()
                         .setExecutionId(execution.getId())
+                        .setWorkTaskId(7001L)
                         .setPassword("review-secret")
                         .setComment("复核无异常"));
 
@@ -673,9 +996,44 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(execution.getCellValuesHash(), response.getCellValuesHash());
         assertEquals(execution.getFieldAuditRevision(), response.getFieldAuditRevision());
         assertEquals(execution.getFieldAuditHeadHash(), response.getFieldAuditHeadHash());
-        verify(executionSignatureService).recordFormReviewSignature(execution.getId(), "review-secret", "复核无异常",
+        InOrder inOrder = inOrder(workTaskService, executionSignatureService);
+        inOrder.verify(workTaskService).validateWritableFillTaskForExecution(7001L, execution.getId());
+        inOrder.verify(executionSignatureService).recordFormReviewSignature(execution.getId(), "review-secret", "复核无异常",
                 execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash());
         verify(processInstanceApi, never()).createProcessInstance(any(), any());
+    }
+
+    @Test
+    void cosignBatchRecordExecution_missingWorkTaskIdFailsFastWithoutSignature() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-COSIGN-MISSING-TASK", "BATCH-COSIGN-MISSING-TASK");
+        when(workTaskService.validateWritableFillTaskForExecution(isNull(), eq(execution.getId())))
+                .thenThrow(new ServiceException(PRO_EDHR_WORK_TASK_NOT_EXISTS));
+
+        assertServiceException(() -> executionService.cosignBatchRecordExecution(
+                        new MesProBatchRecordExecutionFormReviewSignReqVO()
+                                .setExecutionId(execution.getId())
+                                .setPassword("review-secret")
+                                .setComment("missing task")),
+                PRO_EDHR_WORK_TASK_NOT_EXISTS);
+
+        verify(executionSignatureService, never()).recordFormReviewSignature(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void cosignBatchRecordExecution_wrongWorkTaskIdFailsFastWithoutSignature() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-COSIGN-WRONG-TASK", "BATCH-COSIGN-WRONG-TASK");
+        when(workTaskService.validateWritableFillTaskForExecution(7002L, execution.getId()))
+                .thenThrow(new ServiceException(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID));
+
+        assertServiceException(() -> executionService.cosignBatchRecordExecution(
+                        new MesProBatchRecordExecutionFormReviewSignReqVO()
+                                .setExecutionId(execution.getId())
+                                .setWorkTaskId(7002L)
+                                .setPassword("review-secret")
+                                .setComment("wrong task")),
+                PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID);
+
+        verify(executionSignatureService, never()).recordFormReviewSignature(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -2167,6 +2525,55 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                   }
                 }
                 """;
+    }
+
+    private String deptReviewExecutionSnapshotJson() {
+        return """
+                {
+                  "from": "test",
+                  "rows": {
+                    "1": {
+                      "cells": {
+                        "1": {
+                          "edhrSignature": {
+                            "enabled": true,
+                            "actionType": "APPROVE",
+                            "signatureCellKey": "R1C1",
+                            "reviewSourceType": "DEPT",
+                            "reviewSourceId": 8001,
+                            "reviewSourceName": "质量部"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
+    }
+
+    private String reviewSourceExecutionSnapshotJson(String reviewSourceType, Long reviewSourceId,
+                                                     String reviewSourceName) {
+        return """
+                {
+                  "from": "test",
+                  "rows": {
+                    "1": {
+                      "cells": {
+                        "1": {
+                          "edhrSignature": {
+                            "enabled": true,
+                            "actionType": "APPROVE",
+                            "signatureCellKey": "R1C1",
+                            "reviewSourceType": "%s",
+                            "reviewSourceId": %d,
+                            "reviewSourceName": "%s"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """.formatted(reviewSourceType, reviewSourceId, reviewSourceName);
     }
 
     private String requiredFieldExecutionSnapshotJson() {
