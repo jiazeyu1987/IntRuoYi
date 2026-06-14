@@ -99,7 +99,8 @@ def test_generator_writes_fail_fast_transaction_sql(tmp_path):
     assert cp.returncode == 0, cp.stderr
     sql = output.read_text(encoding="utf-8")
     assert "START TRANSACTION;" in sql
-    assert "SIGNAL SQLSTATE '45000'" in sql
+    assert "tmp_dcc_product_group_precheck_error" in sql
+    assert "SIGNAL SQLSTATE '45000'" not in sql
     assert "dcc_product_visibility_group" in sql
     assert "dcc_product_visibility_group_member" in sql
     assert "dcc_product_visibility_group_product" in sql
@@ -107,6 +108,5 @@ def test_generator_writes_fail_fast_transaction_sql(tmp_path):
     assert "system_users" in sql
     assert "mdm_product" in sql
     assert "np-alpha" in sql
-    assert "DCC_PRODUCT_GROUP_CONFIRMED_PRECHECK_FAILED" in sql
     assert "dcc_file_category_permission_rule" not in sql
     assert "system_user_role" not in sql

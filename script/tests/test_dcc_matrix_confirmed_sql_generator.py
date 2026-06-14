@@ -78,7 +78,8 @@ def test_generator_writes_transaction_sql_for_confirmed_rows(tmp_path):
     assert cp.returncode == 0, cp.stderr
     sql = output.read_text(encoding="utf-8")
     assert "START TRANSACTION;" in sql
-    assert "SIGNAL SQLSTATE '45000'" in sql
+    assert "tmp_dcc_confirmed_precheck_error" in sql
+    assert "SIGNAL SQLSTATE '45000'" not in sql
     assert "UPDATE dcc_controlled_file" in sql
     assert "INSERT INTO system_user_role" in sql
     assert "DCC_FVM_DMR_001" in sql
