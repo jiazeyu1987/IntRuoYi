@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchDossierItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
@@ -61,6 +62,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchReco
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
@@ -76,6 +78,7 @@ import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeC
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_CLOSED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
@@ -313,11 +316,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(5, batch.getTasks().size());
         assertEquals(Boolean.TRUE, routeTask(batch, 0).getRequiredFlag());
 
-        assertServiceException(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+        assertCloseBlocked(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                 .setId(batch.getId())
                 .setPassword("secret")
-                .setComment("close")),
-                PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED);
+                .setComment("close")));
 
         bindApprovedExecution(routeTask(batch, 0).getId(), 7101L, true, true, true);
         skipAllSpecialNodes(batch);
@@ -434,11 +436,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         bindApprovedExecution(routeTask(batch, 1).getId(), 7002L, true, true, true);
         completeFinalInspectionDossier(batch.getId());
 
-        assertServiceException(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+        assertCloseBlocked(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                 .setId(batch.getId())
                 .setPassword("secret")
-                .setComment("close batch")),
-                PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED);
+                .setComment("close batch")));
 
         insertSignature(7001L, "FORM_REVIEW");
         skipAllSpecialNodes(batch);
@@ -547,11 +548,34 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .reasonText("补录审批未完成")
                 .build());
 
-        assertServiceException(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+        assertCloseBlocked(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                         .setId(created.getId())
                         .setPassword("secret")
-                        .setComment("close")),
-                PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED);
+                        .setComment("close")));
+    }
+
+    @Test
+    void close_withBlockersReturnsDetailsAndKeepsBatchUnchanged() {
+        Fixture fixture = insertRouteFixture(true, false);
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-CLOSE-BLOCKERS")
+                .setRouteId(fixture.routeId()));
+        MesProEdhrBatchExecutionDO before = batchExecutionMapper.selectById(created.getId());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                        .setId(created.getId())
+                        .setPassword("secret")
+                        .setComment("close with blockers")));
+
+        assertEquals(PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("第一工序: 未打开电子批记录"));
+        assertTrue(exception.getMessage().contains("成品检卷宗项"));
+        MesProEdhrBatchExecutionDO after = batchExecutionMapper.selectById(created.getId());
+        assertEquals(before.getStatus(), after.getStatus());
+        assertEquals(before.getClosedAt(), after.getClosedAt());
+        assertEquals(before.getCloseSignatureId(), after.getCloseSignatureId());
     }
 
     @Test
@@ -723,8 +747,22 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setArtifactType("BATCH_FINAL_PDF")
                 .setWorkTaskId(9902L));
         assertNotNull(archive.getId());
+        MesProEdhrBatchExecutionArchiveDO deletedArchive = new MesProEdhrBatchExecutionArchiveDO()
+                .setBatchExecutionId(batch.getId())
+                .setArtifactType("BATCH_FINAL_PDF")
+                .setArchiveVersion(99)
+                .setArchiveStatus("SEALED")
+                .setFileName("deleted-hash-only.pdf")
+                .setContentType("application/pdf")
+                .setFileSize(694L)
+                .setContentHash("deleted-hash-only")
+                .setSourceManifestJson("{deleted=true}");
+        deletedArchive.setDeleted(true);
+        batchArchiveMapper.insert(deletedArchive);
         assertEquals(1, batchArchiveMapper.selectListByBatchExecutionId(batch.getId()).size());
         assertEquals(archive.getId(), batchExecutionService.getLatestArchive(batch.getId()).getId());
+        assertServiceException(() -> batchExecutionService.downloadArchive(deletedArchive.getId()),
+                PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS);
         verify(workTaskService).validateArchiveTask(9902L, batch.getId());
         verify(workTaskService).completeArchiveTask(9902L, batch.getId());
 
@@ -1064,6 +1102,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         return batch.getTasks().stream()
                 .filter(task -> task.getBatchRecordReportId() != null)
                 .toList();
+    }
+
+    private void assertCloseBlocked(Executable executable) {
+        ServiceException exception = assertThrows(ServiceException.class, executable);
+        assertEquals(PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED.getCode(), exception.getCode());
     }
 
     private EdhrBatchExecutionTaskRespVO routeTask(EdhrBatchExecutionRespVO batch, int index) {

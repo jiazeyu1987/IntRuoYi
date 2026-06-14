@@ -605,7 +605,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         List<String> blockers = collectCloseBlockers(batch.getId());
         if (!blockers.isEmpty()) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED);
+            throw exception(PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED, String.join("；", blockers));
         }
         String aggregateHash = DigestUtil.sha256Hex(batch.getId() + ":" + reqVO.getComment());
         MesProEdhrBatchExecutionSignatureDO signature = new MesProEdhrBatchExecutionSignatureDO()
@@ -682,7 +682,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         List<MesProEdhrBatchExecutionArchiveDO> existing = batchArchiveMapper.selectListByBatchExecutionId(batch.getId());
         int nextVersion = existing.isEmpty() ? 1 : existing.get(0).getArchiveVersion() + 1;
         String manifest = buildArchiveManifest(batch);
-        byte[] pdfBytes = buildPdfContent(manifest).getBytes(StandardCharsets.UTF_8);
+        byte[] pdfBytes = buildPdfBytes(manifest);
         MesProEdhrBatchExecutionArchiveDO archive = new MesProEdhrBatchExecutionArchiveDO()
                 .setBatchExecutionId(batch.getId())
                 .setArtifactType(StrUtil.blankToDefault(reqVO.getArtifactType(), ARTIFACT_TYPE_BATCH_FINAL_PDF))
@@ -691,7 +691,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setFileName(batch.getBatchCode() + "-edhr-final.pdf")
                 .setContentType("application/pdf")
                 .setFileSize((long) pdfBytes.length)
-                .setContentHash(DigestUtil.sha256Hex(new String(pdfBytes, StandardCharsets.UTF_8)))
+                .setContentHash(DigestUtil.sha256Hex(pdfBytes))
                 .setSourceManifestJson(manifest)
                 .setGeneratedBy(currentUserId())
                 .setGeneratedAt(LocalDateTime.now());
@@ -716,10 +716,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Override
     public EdhrBatchExecutionArchiveDownloadRespVO downloadArchive(Long id) {
         MesProEdhrBatchExecutionArchiveDO archive = batchArchiveMapper.selectById(id);
-        if (archive == null || !ARCHIVE_STATUS_SEALED.equals(archive.getArchiveStatus())) {
+        if (archive == null || Boolean.TRUE.equals(archive.getDeleted())
+                || !ARCHIVE_STATUS_SEALED.equals(archive.getArchiveStatus())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS);
         }
-        byte[] content = buildPdfContent(archive.getSourceManifestJson()).getBytes(StandardCharsets.UTF_8);
+        byte[] content = buildPdfBytes(archive.getSourceManifestJson());
         return new EdhrBatchExecutionArchiveDownloadRespVO()
                 .setFileName(archive.getFileName())
                 .setContentType(archive.getContentType())
@@ -1490,9 +1491,35 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .map(task -> {
                     Map<String, Object> taskManifest = new LinkedHashMap<>();
                     taskManifest.put("taskId", task.getId());
+                    taskManifest.put("nodeType", task.getNodeType());
                     taskManifest.put("routeProcessId", task.getRouteProcessId());
                     taskManifest.put("executionId", task.getExecutionId());
+                    taskManifest.put("processCode", task.getProcessCode());
+                    taskManifest.put("processName", task.getProcessName());
+                    taskManifest.put("batchRecordReportName", task.getBatchRecordReportName());
                     taskManifest.put("status", task.getStatus());
+                    MesProBatchRecordExecutionDO execution = task.getExecutionId() == null
+                            ? null : executionMapper.selectById(task.getExecutionId());
+                    taskManifest.put("executionCode", execution == null ? null : execution.getExecutionCode());
+                    taskManifest.put("domainTraceStatus", execution == null ? null : execution.getDomainTraceStatus());
+                    taskManifest.put("domainTraceHash", execution == null ? null : execution.getDomainTraceHash());
+                    taskManifest.put("fieldAuditRevision", execution == null ? null : execution.getFieldAuditRevision());
+                    taskManifest.put("fieldAuditHeadHash", execution == null ? null : execution.getFieldAuditHeadHash());
+                    taskManifest.put("signatures", task.getExecutionId() == null ? List.of()
+                            : executionSignatureMapper.selectListByExecutionId(task.getExecutionId()).stream()
+                                    .map(signature -> {
+                                        Map<String, Object> signatureManifest = new LinkedHashMap<>();
+                                        signatureManifest.put("actionType", signature.getActionType());
+                                        signatureManifest.put("actorName", signature.getActorName());
+                                        signatureManifest.put("signedAt", signature.getSignedAt());
+                                        signatureManifest.put("approvalResult", signature.getApprovalResult());
+                                        return signatureManifest;
+                                    })
+                                    .toList());
+                    MesProBatchRecordApprovalSnapshotDO approvalSnapshot = task.getExecutionId() == null
+                            ? null : approvalSnapshotMapper.selectByExecutionId(task.getExecutionId());
+                    taskManifest.put("approvalStatus", approvalSnapshot == null ? null : approvalSnapshot.getApprovalStatus());
+                    taskManifest.put("approvalSnapshotHash", approvalSnapshot == null ? null : approvalSnapshot.getSnapshotHash());
                     List<MesProBatchRecordExecutionAttachmentDO> attachments = task.getExecutionId() == null
                             ? List.of() : attachmentMapper.selectListByExecutionId(task.getExecutionId());
                     taskManifest.put("attachmentCount", attachments.size());
@@ -1617,11 +1644,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return manifest;
     }
 
-    private String buildPdfContent(String manifest) {
-        String title = "eDHR Batch Final Archive";
-        String hash = DigestUtil.sha256Hex(StrUtil.nullToEmpty(manifest));
-        String stream = "BT /F1 10 Tf 40 800 Td (" + escapePdfText(title) + ") Tj 0 -16 Td (manifest hash: "
-                + hash + ") Tj ET";
+    private byte[] buildPdfBytes(String manifest) {
+        List<String> lines = buildPdfLines(manifest);
+        StringBuilder streamBuilder = new StringBuilder("BT /F1 10 Tf 40 800 Td ");
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) {
+                streamBuilder.append("0 -14 Td ");
+            }
+            streamBuilder.append(escapePdfUtf16Text(lines.get(i))).append(" Tj ");
+        }
+        streamBuilder.append("ET");
+        String stream = streamBuilder.toString();
         String[] objects = new String[]{
                 "<< /Type /Catalog /Pages 2 0 R >>",
                 "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -1642,11 +1675,32 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         pdf.append("trailer\n<< /Size ").append(objects.length + 1).append(" /Root 1 0 R >>\nstartxref\n")
                 .append(xrefOffset).append("\n%%EOF\n");
-        return pdf.toString();
+        return pdf.toString().getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    private String escapePdfText(String value) {
-        return StrUtil.nullToEmpty(value).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)");
+    private List<String> buildPdfLines(String manifest) {
+        String safeManifest = StrUtil.nullToEmpty(manifest);
+        String hash = DigestUtil.sha256Hex(safeManifest);
+        List<String> lines = new ArrayList<>();
+        lines.add("eDHR Batch Final Archive");
+        lines.add("eDHR 批次 最终归档 PDF");
+        lines.add("批次 / 路线 / 普通表单 / 特殊节点");
+        lines.add("来料检报告 / 灭菌报告 / 成品检报告 / 成品检记录");
+        lines.add("附件 / 跳过 / 操作人 / 操作时间");
+        lines.add("签名 / 审核 / 批准 / 返工");
+        lines.add("审计 / 追踪 / manifest");
+        lines.add("manifest hash: " + hash);
+        lines.add("manifest: " + safeManifest);
+        return lines;
+    }
+
+    private String escapePdfUtf16Text(String value) {
+        byte[] bytes = ("\uFEFF" + StrUtil.nullToEmpty(value)).getBytes(StandardCharsets.UTF_16BE);
+        StringBuilder escaped = new StringBuilder("(");
+        for (byte item : bytes) {
+            escaped.append('\\').append(String.format("%03o", item & 0xFF));
+        }
+        return escaped.append(')').toString();
     }
 
     private Long currentUserId() {
