@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import lombok.experimental.Accessors;
 
+import java.util.List;
+
 @Data
 @Accessors(chain = true)
 public class EdhrBatchExecutionSpecialNodeCompleteReqVO {
@@ -12,4 +14,6 @@ public class EdhrBatchExecutionSpecialNodeCompleteReqVO {
     private Long taskId;
 
     private String sterilizationBatchNo;
+
+    private List<EdhrBatchExecutionSpecialNodeAttachmentVO> attachments;
 }

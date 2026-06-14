@@ -198,6 +198,29 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void validateWritableFillTaskForExecution_allowsCandidatePoolMemberAndRejectsOutsider() {
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(2001L, 9101L, "candidate-fill")
+                .setCandidateSourceType("ROLE_GROUP")
+                .setCandidateSourceId(7001L)
+                .setCandidateUserSnapshot("99,100");
+        workTaskMapper.updateById(fillTask);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(100L);
+            MesProEdhrWorkTaskDO validated =
+                    workTaskService.validateWritableFillTaskForExecution(fillTask.getId(), 2001L);
+            assertEquals(fillTask.getId(), validated.getId());
+        }
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> workTaskService.validateWritableFillTaskForExecution(fillTask.getId(), 2001L));
+            assertEquals(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH.getCode(), exception.getCode());
+        }
+    }
+
+    @Test
     void createNextFillAfterReview_pendingPeerReviewDoesNotCreateNextFill() {
         insertBatch(batchForInitialFill(3020L, 4120L));
         MesProEdhrBatchExecutionTaskDO currentTask = batchTask(3020L, 9120L, 5120L,

@@ -5,6 +5,8 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveDownloadRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveGenerateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveRespVO;
@@ -81,6 +83,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
@@ -147,6 +150,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @MockitoBean
     private MesProEdhrWorkTaskService workTaskService;
+    @MockitoBean
+    private FileService fileService;
 
     @BeforeEach
     void setTenant() {
@@ -302,6 +307,116 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void prepareSpecialNodeAttachmentUpload_returnsTaskScopedMetadata() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SPECIAL-UPLOAD")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO incoming = batch.getTasks().stream()
+                .filter(task -> "INCOMING_INSPECTION_REPORT".equals(task.getNodeType()))
+                .findFirst()
+                .orElseThrow();
+        byte[] content = "incoming inspection attachment".getBytes(StandardCharsets.UTF_8);
+        String directory = "edhr/special-nodes/" + batch.getId() + "/" + incoming.getId() + "/attachments";
+        when(fileService.createFileAndReturnId(content, "incoming.pdf", directory, "application/pdf"))
+                .thenReturn(9201L);
+        when(fileService.getFile(9201L)).thenReturn(FileDO.builder()
+                .id(9201L)
+                .configId(28L)
+                .name("incoming.pdf")
+                .path(directory + "/incoming.pdf")
+                .url("http://127.0.0.1:9000/yudao/" + directory + "/incoming.pdf")
+                .type("application/pdf")
+                .size((long) content.length)
+                .build());
+
+        MesProEdhrSpecialNodeAttachmentPrepareUploadResult result =
+                batchExecutionService.prepareSpecialNodeAttachmentUpload(
+                        new MesProEdhrSpecialNodeAttachmentPrepareUploadCommand()
+                                .setTaskId(incoming.getId())
+                                .setFileName("incoming.pdf")
+                                .setContentType("application/pdf")
+                                .setContent(content));
+
+        assertEquals(9201L, result.getFileId());
+        assertEquals(28L, result.getStorageConfigId());
+        assertEquals(directory + "/incoming.pdf", result.getStoragePath());
+        assertEquals("incoming.pdf", result.getFileName());
+        assertEquals("application/pdf", result.getContentType());
+        assertEquals(content.length, result.getFileSize());
+        assertTrue(result.getUploadToken().startsWith("EDHR_SPECIAL_NODE_ATTACHMENT:"));
+        assertTrue(result.getUploadToken().contains(String.valueOf(incoming.getId())));
+    }
+
+    @Test
+    void completeSpecialNode_persistsAttachmentsAndArchiveManifestContainsSpecialEvidence() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SPECIAL-ARCHIVE")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO incoming = batch.getTasks().stream()
+                .filter(task -> "INCOMING_INSPECTION_REPORT".equals(task.getNodeType()))
+                .findFirst()
+                .orElseThrow();
+        String sha256 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+        String retentionJson = "{\"fileId\":9301,\"storageConfigId\":28,\"storagePath\":\"edhr/special/incoming.pdf\",\"sha256\":\""
+                + sha256 + "\"}";
+        MesProEdhrSpecialNodeAttachment attachment = new MesProEdhrSpecialNodeAttachment()
+                .setUploadToken("EDHR_SPECIAL_NODE_ATTACHMENT:" + incoming.getId() + ":9301:" + sha256)
+                .setFileId(9301L)
+                .setFileUrl("http://127.0.0.1:9000/yudao/edhr/special/incoming.pdf")
+                .setStorageConfigId(28L)
+                .setStoragePath("edhr/special/incoming.pdf")
+                .setFileName("incoming-special.pdf")
+                .setContentType("application/pdf")
+                .setFileSize(2048L)
+                .setSha256(sha256)
+                .setStorageRetentionJson(retentionJson)
+                .setStorageRetentionHash(MesProBatchRecordExecutionFieldAuditHasher.sha256(
+                        "EDHR_SPECIAL_NODE_ATTACHMENT_V1:RETENTION\n"
+                                + MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(retentionJson)));
+        when(fileService.getFile(9301L)).thenReturn(FileDO.builder()
+                .id(9301L)
+                .configId(28L)
+                .name("incoming-special.pdf")
+                .path("edhr/special/incoming.pdf")
+                .url("http://127.0.0.1:9000/yudao/edhr/special/incoming.pdf")
+                .type("application/pdf")
+                .size(2048L)
+                .build());
+
+        batchExecutionService.completeSpecialNode(incoming.getId(), null, List.of(attachment));
+
+        MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(incoming.getId());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED, persistedTask.getStatus());
+        assertTrue(persistedTask.getSpecialPayloadJson().contains("incoming-special.pdf"));
+        assertTrue(persistedTask.getSpecialPayloadJson().contains("completedBy"));
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
+                .setAggregateHash("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+                .setClosedAt(LocalDateTime.now()));
+        when(workTaskService.validateArchiveTask(9940L, batch.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO()
+                        .setId(9940L)
+                        .setBatchExecutionId(batch.getId())
+                        .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE));
+
+        EdhrBatchExecutionArchiveRespVO archive = batchExecutionService.generateArchive(new EdhrBatchExecutionArchiveGenerateReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setArtifactType("BATCH_FINAL_PDF")
+                .setWorkTaskId(9940L));
+
+        String manifest = batchArchiveMapper.selectById(archive.getId()).getSourceManifestJson();
+        assertTrue(manifest.contains("specialPayloadJson"));
+        assertTrue(manifest.contains("specialAttachments"));
+        assertTrue(manifest.contains("incoming-special.pdf"));
+        assertTrue(manifest.contains("completedBy"));
+    }
+
+    @Test
     void openOrCreate_skipsUnconfiguredRouteProcessAndCloseRequiresConfiguredTasks() {
         Fixture fixture = insertRouteFixture(true, false);
 
@@ -324,6 +439,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         bindApprovedExecution(routeTask(batch, 0).getId(), 7101L, true, true, true);
         skipAllSpecialNodes(batch);
         completeFinalInspectionDossier(batch.getId());
+        markBatchOwner(batch.getId(), 0L);
         EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                 .setId(batch.getId())
                 .setPassword("secret")
@@ -443,6 +559,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
         insertSignature(7001L, "FORM_REVIEW");
         skipAllSpecialNodes(batch);
+        markBatchOwner(batch.getId(), 0L);
         EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                 .setId(batch.getId())
                 .setPassword("secret")
@@ -589,6 +706,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         bindApprovedExecution(routeTask(batch, 1).getId(), 7012L, true, true, true);
         skipAllSpecialNodes(batch);
         completeFinalInspectionDossier(batch.getId());
+        markBatchOwner(batch.getId(), 0L);
 
         EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                 .setId(batch.getId())
@@ -601,6 +719,40 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         verify(workTaskService).createArchiveTaskAfterBatchClose(batchCaptor.capture());
         assertEquals(batch.getId(), batchCaptor.getValue().getId());
         assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED, batchCaptor.getValue().getStatus());
+    }
+
+    @Test
+    void close_rejectsNonBatchCreatorAndAllowsBatchOwner() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-CLOSE-OWNER")
+                .setRouteId(fixture.routeId()));
+        bindApprovedExecution(routeTask(batch, 0).getId(), 7021L, true, true, true);
+        bindApprovedExecution(routeTask(batch, 1).getId(), 7022L, true, true, true);
+        skipAllSpecialNodes(batch);
+        completeFinalInspectionDossier(batch.getId());
+        markBatchOwner(batch.getId(), 188L);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(189L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                            .setId(batch.getId())
+                            .setPassword("secret")
+                            .setComment("non owner close")));
+            assertEquals(PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID.getCode(), exception.getCode());
+        }
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
+                    .setId(batch.getId())
+                    .setPassword("secret")
+                    .setComment("owner close"));
+            assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED, closed.getStatus());
+            assertEquals(188L, batchExecutionMapper.selectById(batch.getId()).getClosedBy());
+        }
     }
 
     @Test
@@ -1344,6 +1496,12 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         }
         completed.setId(item.getId());
         dossierItemMapper.updateById(completed);
+    }
+
+    private void markBatchOwner(Long batchExecutionId, Long ownerUserId) {
+        MesProEdhrBatchExecutionDO owner = new MesProEdhrBatchExecutionDO().setId(batchExecutionId);
+        owner.setCreator(String.valueOf(ownerUserId));
+        batchExecutionMapper.updateById(owner);
     }
 
     private void insertAttachmentEvent(Long batchExecutionId, Long batchTaskId, Long executionId,

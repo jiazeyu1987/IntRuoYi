@@ -192,7 +192,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (!Objects.equals(workTask.getExecutionId(), executionId)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "非当前活动表单，禁止写入");
         }
-        if (!Objects.equals(workTask.getAssigneeUserId(), requireLoginUserId())) {
+        if (!isAssignedOrCandidate(workTask, requireLoginUserId())) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
         }
         if (!isProcessableStatus(workTask.getStatus())) {
@@ -215,7 +215,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (!Objects.equals(workTask.getExecutionId(), executionId)) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
-        if (!Objects.equals(workTask.getAssigneeUserId(), requireLoginUserId())) {
+        if (!isAssignedOrCandidate(workTask, requireLoginUserId())) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
         }
         if (!Objects.equals(workTask.getTaskType(), expectedTaskType)) {
@@ -334,7 +334,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (workTask == null || !Objects.equals(workTask.getExecutionId(), executionId)) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
-        if (!Objects.equals(workTask.getAssigneeUserId(), requireLoginUserId())) {
+        if (!isAssignedOrCandidate(workTask, requireLoginUserId())) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
         }
         boolean submitTaskType = TASK_TYPE_FILL.equals(workTask.getTaskType())
@@ -867,6 +867,12 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             }
         }
         return false;
+    }
+
+    private boolean isAssignedOrCandidate(MesProEdhrWorkTaskDO workTask, Long userId) {
+        return workTask != null
+                && (Objects.equals(workTask.getAssigneeUserId(), userId)
+                || containsCandidate(workTask.getCandidateUserSnapshot(), userId));
     }
 
     private void validateRouteExists(Long routeId) {
