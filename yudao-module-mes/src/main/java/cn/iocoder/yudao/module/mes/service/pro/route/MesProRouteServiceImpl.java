@@ -7,7 +7,6 @@ import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
-import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
@@ -19,14 +18,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -37,8 +34,9 @@ import org.springframework.validation.annotation.Validated;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -69,8 +67,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
-    @Resource
-    private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
     private MesProProcessMapper processMapper;
 
@@ -229,18 +225,29 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             return;
         }
         MesProRouteDO snapshotRoute = mergeRouteForSnapshot(oldRoute, updatedRoute);
-        if (isRouteVersionReferenced(activeVersion.getId())) {
-            MesProRouteVersionDO inactiveVersion = new MesProRouteVersionDO();
-            inactiveVersion.setId(activeVersion.getId());
-            inactiveVersion.setActive(Boolean.FALSE);
-            routeVersionMapper.updateById(inactiveVersion);
-            createRouteVersion(snapshotRoute, nextVersionNo(updatedRoute.getId()), activeVersion.getId());
+        MesProRouteVersionDO newVersion = inactiveActiveVersionAndCreateNext(snapshotRoute, activeVersion);
+        copyExistingProcessScheduleConfigs(activeVersion.getId(), newVersion.getId(), updatedRoute.getId());
+    }
+
+    @Override
+    public void maintainRouteVersionAfterProcessChange(Long routeId) {
+        MesProRouteDO route = validateRouteExists(routeId);
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(routeId);
+        if (activeVersion == null) {
+            createRouteVersion(route, "V1", null);
             return;
         }
-        MesProRouteVersionDO versionUpdate = new MesProRouteVersionDO();
-        versionUpdate.setId(activeVersion.getId());
-        versionUpdate.setRouteSnapshotJson(buildRouteSnapshotJson(snapshotRoute));
-        routeVersionMapper.updateById(versionUpdate);
+        MesProRouteVersionDO newVersion = inactiveActiveVersionAndCreateNext(route, activeVersion);
+        copyExistingProcessScheduleConfigs(activeVersion.getId(), newVersion.getId(), routeId);
+    }
+
+    private MesProRouteVersionDO inactiveActiveVersionAndCreateNext(MesProRouteDO route,
+                                                                    MesProRouteVersionDO activeVersion) {
+        MesProRouteVersionDO inactiveVersion = new MesProRouteVersionDO();
+        inactiveVersion.setId(activeVersion.getId());
+        inactiveVersion.setActive(Boolean.FALSE);
+        routeVersionMapper.updateById(inactiveVersion);
+        return createRouteVersion(route, nextVersionNo(route.getId()), activeVersion.getId());
     }
 
     private MesProRouteDO mergeRouteForSnapshot(MesProRouteDO oldRoute, MesProRouteDO updatedRoute) {
@@ -252,12 +259,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 .status(oldRoute.getStatus())
                 .remark(StrUtil.blankToDefault(updatedRoute.getRemark(), oldRoute.getRemark()))
                 .build();
-    }
-
-    private boolean isRouteVersionReferenced(Long routeVersionId) {
-        Long count = scheduleOrderMapper.selectCount(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
-                .eq(MesProScheduleOrderDO::getRouteVersionId, routeVersionId));
-        return count != null && count > 0;
     }
 
     private MesProRouteVersionDO createRouteVersion(MesProRouteDO route, String versionNo, Long sourceRouteVersionId) {
@@ -296,6 +297,23 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             targetConfig.setId(null);
             targetConfig.setRouteVersionId(targetRouteVersionId);
             targetConfig.setRouteProcessId(targetRouteProcessId);
+            targetConfig.setCopiedFromConfigId(sourceConfig.getId());
+            routeScheduleConfigMapper.insert(targetConfig);
+        }
+    }
+
+    private void copyExistingProcessScheduleConfigs(Long sourceRouteVersionId, Long targetRouteVersionId, Long routeId) {
+        Set<Long> currentRouteProcessIds = routeProcessMapper.selectListByRouteId(routeId).stream()
+                .map(MesProRouteProcessDO::getId)
+                .collect(Collectors.toSet());
+        for (MesProRouteScheduleConfigDO sourceConfig :
+                routeScheduleConfigMapper.selectListByRouteVersionId(sourceRouteVersionId)) {
+            if (!currentRouteProcessIds.contains(sourceConfig.getRouteProcessId())) {
+                continue;
+            }
+            MesProRouteScheduleConfigDO targetConfig = BeanUtils.toBean(sourceConfig, MesProRouteScheduleConfigDO.class);
+            targetConfig.setId(null);
+            targetConfig.setRouteVersionId(targetRouteVersionId);
             targetConfig.setCopiedFromConfigId(sourceConfig.getId());
             routeScheduleConfigMapper.insert(targetConfig);
         }
@@ -402,11 +420,18 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         Map<Long, String> keyProcessByRouteId = buildKeyProcessByRouteId(routeIds);
         Map<Long, String> lastProcessByRouteId = buildLastProcessByRouteId(routeIds);
         Map<Long, String> productCodesByRouteId = buildProductCodesByRouteId(routeIds);
+        Map<Long, MesProRouteVersionDO> activeVersionByRouteId = routeVersionMapper.selectListByRouteIds(routeIds).stream()
+                .filter(version -> Boolean.TRUE.equals(version.getActive()))
+                .collect(Collectors.toMap(MesProRouteVersionDO::getRouteId, version -> version, (left, right) -> left,
+                        LinkedHashMap::new));
         for (MesProRouteRespVO route : routes) {
             route.setOwnerName(StrUtil.blankToDefault(route.getOwnerName(), ownerByRouteId.get(route.getId())));
             route.setKeyProcessName(keyProcessByRouteId.get(route.getId()));
             route.setLastProcessName(lastProcessByRouteId.get(route.getId()));
             route.setProductCodes(productCodesByRouteId.get(route.getId()));
+            MesProRouteVersionDO activeVersion = activeVersionByRouteId.get(route.getId());
+            route.setActiveRouteVersionId(activeVersion == null ? null : activeVersion.getId());
+            route.setActiveRouteVersionNo(activeVersion == null ? null : activeVersion.getVersionNo());
         }
     }
 

@@ -20,6 +20,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -110,5 +112,23 @@ class MesProTaskServiceImplTest {
         assertEquals(30L, update.getId());
         assertFalse(update.getLocked());
         assertEquals(null, update.getLockedReason());
+    }
+
+    @Test
+    void updateProducedQuantity_shouldMarkPrepareTaskInProgress() {
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(4L)
+                .status(MesProTaskStatusEnum.PREPARE.getStatus())
+                .build();
+        when(taskMapper.selectById(4L)).thenReturn(task);
+
+        taskService.updateProducedQuantity(4L, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO);
+
+        ArgumentCaptor<MesProTaskDO> updateCaptor = ArgumentCaptor.forClass(MesProTaskDO.class);
+        verify(taskMapper).updateById(updateCaptor.capture());
+        MesProTaskDO update = updateCaptor.getValue();
+        assertEquals(4L, update.getId());
+        assertEquals(MesProTaskStatusEnum.IN_PROGRESS.getStatus(), update.getStatus());
+        verify(taskMapper).updateProducedQuantity(4L, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO);
     }
 }

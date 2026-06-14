@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteCopyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.access.prepost.PreAuthorize;
 
@@ -33,6 +35,25 @@ class MesProRouteControllerPermissionTest {
                         .getAnnotation(PreAuthorize.class).value());
         assertEquals("@ss.hasPermission('mes:pro-route:delete')",
                 MesProRouteController.class.getDeclaredMethod("deleteRoute", Long.class)
+                        .getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void copyRoute_keepsOriginalRouteCreatePermission() throws Exception {
+        assertEquals("@ss.hasPermission('mes:pro-route:create')",
+                MesProRouteController.class.getDeclaredMethod("copyRoute", MesProRouteCopyReqVO.class)
+                        .getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void scheduleConfigEndpoints_useScheduleRoutePermissions() throws Exception {
+        assertEquals("@ss.hasPermission('mes:pro-schedule-route:update')",
+                MesProRouteScheduleConfigController.class.getDeclaredMethod(
+                        "saveConfig", MesProRouteScheduleConfigSaveReqVO.class)
+                        .getAnnotation(PreAuthorize.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-schedule-route:query')",
+                MesProRouteScheduleConfigController.class.getDeclaredMethod(
+                        "getConfigListByRouteVersion", Long.class)
                         .getAnnotation(PreAuthorize.class).value());
     }
 }

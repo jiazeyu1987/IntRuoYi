@@ -664,6 +664,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesProScheduleCalendarRulesRespVO toRulesResp(MesProScheduleCalendarRuleDO rule,
                                                           MesProScheduleCalendarSimulationDO simulation) {
         MesProScheduleCalendarRulesRespVO response = new MesProScheduleCalendarRulesRespVO();
+        response.setId(rule.getId());
         response.setSkipStatutoryHolidays(rule.getSkipStatutoryHolidays());
         response.setWeekendRestMode(rule.getWeekendRestMode());
         response.setDateShiftModeByDate(parseDateShiftModeByDate(rule.getDateShiftModeByDateJson()));

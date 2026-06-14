@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -72,7 +73,8 @@ class MesProScheduleOrderProgressServiceTest {
         verify(scheduleOrderProcessMapper).updateProgress(702L, new BigDecimal("25.000000"),
                 new BigDecimal("75.000000"), new BigDecimal("25.000000"));
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("25.000000"), new BigDecimal("75.000000"), new BigDecimal("25.000000"));
+                new BigDecimal("25.000000"), new BigDecimal("75.000000"), new BigDecimal("25.000000"),
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
     @Test
@@ -138,7 +140,33 @@ class MesProScheduleOrderProgressServiceTest {
         verify(scheduleOrderProcessMapper).updateProgress(702L, new BigDecimal("100.000000"),
                 BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"));
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6));
+                BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6),
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+    }
+
+    @Test
+    void syncFeedbackProgress_shouldMarkScheduleOrderFinishedWhenSerialProgressCompleted() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .quantity(new BigDecimal("100.000000"))
+                .build();
+        MesProScheduleOrderProcessDO first = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        MesProScheduleOrderProcessDO second = process(702L, 501L, 12L, 2, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first, second));
+        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "100.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
+                feedback(9002L, 501L, 702L, 12L, "100.000000", LocalDateTime.of(2026, 6, 10, 11, 0))
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
+                new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"),
+                MesProScheduleOrderStatusEnum.FINISHED.getStatus());
     }
 
     @Test

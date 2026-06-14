@@ -7,10 +7,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,6 +39,8 @@ class MesProRouteServiceImplDisplayFieldsTest {
     private MesProRouteProductMapper routeProductMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProProcessMapper processMapper;
     @Mock
@@ -76,6 +80,9 @@ class MesProRouteServiceImplDisplayFieldsTest {
                 MesProProcessDO.builder().id(11L).code("PROC-001").name("首道工序").status(0).build(),
                 MesProProcessDO.builder().id(12L).code("PROC-999").name("末道工序A").status(0).build()
         ));
+        when(routeVersionMapper.selectListByRouteIds(Set.of(1L))).thenReturn(List.of(
+                MesProRouteVersionDO.builder().id(900L).routeId(1L).versionNo("V2").active(Boolean.TRUE).build()
+        ));
 
         MesProRoutePageReqVO reqVO = new MesProRoutePageReqVO();
         reqVO.setPageNo(1);
@@ -90,6 +97,8 @@ class MesProRouteServiceImplDisplayFieldsTest {
         assertEquals("首道工序", row.getKeyProcessName());
         assertEquals("末道工序A", row.getLastProcessName());
         assertEquals("ITEM-001", row.getProductCodes());
+        assertEquals(900L, row.getActiveRouteVersionId());
+        assertEquals("V2", row.getActiveRouteVersionNo());
     }
 
     @Test
@@ -105,6 +114,7 @@ class MesProRouteServiceImplDisplayFieldsTest {
         when(routeMapper.selectPage(any())).thenReturn(new PageResult<>(List.of(route), 1L));
         when(routeProductMapper.selectListByRouteIds(Set.of(2L))).thenReturn(List.of());
         when(routeProcessMapper.selectListByRouteIds(Set.of(2L))).thenReturn(List.of());
+        when(routeVersionMapper.selectListByRouteIds(Set.of(2L))).thenReturn(List.of());
 
         MesProRoutePageReqVO reqVO = new MesProRoutePageReqVO();
         reqVO.setPageNo(1);
@@ -138,6 +148,7 @@ class MesProRouteServiceImplDisplayFieldsTest {
         when(routeMapper.selectByCode("ROUTE-LIST-003")).thenReturn(null);
         when(routeProductMapper.selectListByRouteIds(Set.of(3L))).thenReturn(List.of());
         when(routeProcessMapper.selectListByRouteIds(Set.of(3L))).thenReturn(List.of());
+        when(routeVersionMapper.selectActiveByRouteId(3L)).thenReturn(null);
 
         var saveReqVO = new cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO();
         saveReqVO.setId(3L);
@@ -162,9 +173,14 @@ class MesProRouteServiceImplDisplayFieldsTest {
                 .status(0)
                 .remark("[owner]李四[/owner]\n用户备注")
                 .build());
+        when(routeVersionMapper.selectListByRouteIds(Set.of(3L))).thenReturn(List.of(
+                MesProRouteVersionDO.builder().id(901L).routeId(3L).versionNo("V1").active(Boolean.TRUE).build()
+        ));
 
         MesProRouteRespVO respVO = routeService.getRouteRespVO(3L);
         assertEquals("李四", respVO.getOwnerName());
         assertEquals("用户备注", respVO.getRemark());
+        assertEquals(901L, respVO.getActiveRouteVersionId());
+        assertEquals("V1", respVO.getActiveRouteVersionNo());
     }
 }

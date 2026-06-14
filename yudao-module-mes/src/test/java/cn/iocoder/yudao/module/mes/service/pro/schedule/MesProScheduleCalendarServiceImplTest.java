@@ -159,6 +159,7 @@ class MesProScheduleCalendarServiceImplTest {
 
         var resp = service.saveRules(reqVO);
 
+        assertEquals(10L, resp.getId());
         assertTrue(resp.getSkipStatutoryHolidays());
         assertTrue(resp.getTemporaryFreezeEnabled());
         assertEquals("SINGLE", resp.getWeekendRestMode());
