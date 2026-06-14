@@ -29,6 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DccControlledFileLocalFolderImportControllerTest extends BaseMockitoUnitTest {
 
     private static final String LOCAL_FOLDER_IMPORT_PATH = "/dcc/controlled-files/local-folder-import";
+    private static final String LOCAL_FOLDER_IMPORT_SESSION_PATH =
+            "/dcc/controlled-files/local-folder-import/sessions";
+    private static final String LOCAL_FOLDER_IMPORT_BATCH_PATH =
+            "/dcc/controlled-files/local-folder-import/sessions/{taskId}/batches";
+    private static final String LOCAL_FOLDER_IMPORT_COMPLETE_PATH =
+            "/dcc/controlled-files/local-folder-import/sessions/{taskId}/complete";
 
     @Mock
     private DccControlledFileNasTransferService nasTransferService;
@@ -50,6 +56,29 @@ class DccControlledFileLocalFolderImportControllerTest extends BaseMockitoUnitTe
         assertTrue(preAuthorize.value().contains("dcc:controlled-file:submit"));
         assertTrue(preAuthorize.value().contains("dcc:controlled-file:directory:manage"));
         assertTrue(preAuthorize.value().contains("dcc:controlled-file:category:manage"));
+    }
+
+    @Test
+    void largeLocalFolderImport_mapsSessionBatchAndCompleteEndpointsWithSameDccPermissions() {
+        Method sessionMethod = findMappedMethod(PostMapping.class, LOCAL_FOLDER_IMPORT_SESSION_PATH);
+        assertCommonResultType(sessionMethod, DccControlledFileNasTransferRespVO.class);
+        assertTrue(Arrays.stream(sessionMethod.getParameterTypes())
+                        .anyMatch(type -> "DccControlledFileLocalFolderImportSessionCreateReqVO"
+                                .equals(type.getSimpleName())),
+                "large local folder import session endpoint must bind a typed JSON request VO");
+        assertDccTransferPermissions(sessionMethod);
+
+        Method batchMethod = findMappedMethod(PostMapping.class, LOCAL_FOLDER_IMPORT_BATCH_PATH);
+        assertCommonResultType(batchMethod, DccControlledFileNasTransferRespVO.class);
+        assertTrue(Arrays.stream(batchMethod.getParameterTypes())
+                        .anyMatch(type -> "DccControlledFileLocalFolderImportBatchReqVO"
+                                .equals(type.getSimpleName())),
+                "large local folder import batch endpoint must bind a typed multipart request VO");
+        assertDccTransferPermissions(batchMethod);
+
+        Method completeMethod = findMappedMethod(PostMapping.class, LOCAL_FOLDER_IMPORT_COMPLETE_PATH);
+        assertCommonResultType(completeMethod, DccControlledFileNasTransferRespVO.class);
+        assertDccTransferPermissions(completeMethod);
     }
 
     @Test
@@ -106,6 +135,14 @@ class DccControlledFileLocalFolderImportControllerTest extends BaseMockitoUnitTe
         ParameterizedType parameterizedType = (ParameterizedType) genericReturnType;
         assertEquals(CommonResult.class, parameterizedType.getRawType());
         assertEquals(expectedDataType, parameterizedType.getActualTypeArguments()[0]);
+    }
+
+    private void assertDccTransferPermissions(Method method) {
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize, "Missing @PreAuthorize on local folder import endpoint");
+        assertTrue(preAuthorize.value().contains("dcc:controlled-file:submit"));
+        assertTrue(preAuthorize.value().contains("dcc:controlled-file:directory:manage"));
+        assertTrue(preAuthorize.value().contains("dcc:controlled-file:category:manage"));
     }
 
     private String normalizePath(String path) {

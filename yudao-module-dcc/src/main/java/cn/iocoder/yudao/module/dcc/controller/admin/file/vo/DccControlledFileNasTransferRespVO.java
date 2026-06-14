@@ -12,6 +12,11 @@ public class DccControlledFileNasTransferRespVO {
     private String status;
     private String sourceType;
     private List<String> selectedNasPaths = new ArrayList<>();
+    private Long expectedFileCount = 0L;
+    private Long expectedTotalBytes = 0L;
+    private Long uploadedFileCount = 0L;
+    private Long uploadedTotalBytes = 0L;
+    private String uploadCompletedAt;
     private Integer createdDirectoryCount = 0;
     private Integer reusedDirectoryCount = 0;
     private Integer createdCategoryCount = 0;

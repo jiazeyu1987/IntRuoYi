@@ -39,6 +39,16 @@ public class DccControlledFileNasTransferTaskDO extends BaseDO {
 
     private String status;
 
+    private Long expectedFileCount;
+
+    private Long expectedTotalBytes;
+
+    private Long uploadedFileCount;
+
+    private Long uploadedTotalBytes;
+
+    private LocalDateTime uploadCompletedAt;
+
     private LocalDateTime nextCheckAt;
 
     private LocalDateTime lastRunAt;

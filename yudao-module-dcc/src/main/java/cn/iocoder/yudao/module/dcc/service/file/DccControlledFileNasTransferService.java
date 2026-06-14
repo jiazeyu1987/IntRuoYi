@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportBatchReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportSessionCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 
@@ -9,6 +11,14 @@ public interface DccControlledFileNasTransferService {
     DccControlledFileNasTransferRespVO transfer(Long userId, DccControlledFileNasTransferReqVO reqVO);
 
     DccControlledFileNasTransferRespVO importLocalFolder(Long userId, DccControlledFileLocalFolderImportReqVO reqVO);
+
+    DccControlledFileNasTransferRespVO createLocalFolderImportSession(
+            Long userId, DccControlledFileLocalFolderImportSessionCreateReqVO reqVO);
+
+    DccControlledFileNasTransferRespVO uploadLocalFolderImportBatch(
+            Long userId, Long taskId, DccControlledFileLocalFolderImportBatchReqVO reqVO);
+
+    DccControlledFileNasTransferRespVO completeLocalFolderImportSession(Long userId, Long taskId);
 
     DccControlledFileNasTransferRespVO getTask(Long userId, Long taskId);
 

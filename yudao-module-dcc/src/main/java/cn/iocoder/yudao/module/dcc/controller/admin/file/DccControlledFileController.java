@@ -11,7 +11,9 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApp
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportBatchReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportSessionCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
@@ -245,6 +247,31 @@ public class DccControlledFileController {
     public CommonResult<DccControlledFileNasTransferRespVO> importLocalFolder(
             @Valid DccControlledFileLocalFolderImportReqVO reqVO) {
         return success(nasTransferService.importLocalFolder(getLoginUserId(), reqVO));
+    }
+
+    @PostMapping("/local-folder-import/sessions")
+    @Operation(summary = "Create one local folder import upload session")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit') and @ss.hasPermission('dcc:controlled-file:directory:manage') and @ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccControlledFileNasTransferRespVO> createLocalFolderImportSession(
+            @Valid @RequestBody DccControlledFileLocalFolderImportSessionCreateReqVO reqVO) {
+        return success(nasTransferService.createLocalFolderImportSession(getLoginUserId(), reqVO));
+    }
+
+    @PostMapping("/local-folder-import/sessions/{taskId}/batches")
+    @Operation(summary = "Upload one local folder import batch")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit') and @ss.hasPermission('dcc:controlled-file:directory:manage') and @ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccControlledFileNasTransferRespVO> uploadLocalFolderImportBatch(
+            @PathVariable("taskId") Long taskId,
+            @Valid DccControlledFileLocalFolderImportBatchReqVO reqVO) {
+        return success(nasTransferService.uploadLocalFolderImportBatch(getLoginUserId(), taskId, reqVO));
+    }
+
+    @PostMapping("/local-folder-import/sessions/{taskId}/complete")
+    @Operation(summary = "Complete one local folder import upload session")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit') and @ss.hasPermission('dcc:controlled-file:directory:manage') and @ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccControlledFileNasTransferRespVO> completeLocalFolderImportSession(
+            @PathVariable("taskId") Long taskId) {
+        return success(nasTransferService.completeLocalFolderImportSession(getLoginUserId(), taskId));
     }
 
     @GetMapping("/nas-transfer/tasks/{taskId}")
