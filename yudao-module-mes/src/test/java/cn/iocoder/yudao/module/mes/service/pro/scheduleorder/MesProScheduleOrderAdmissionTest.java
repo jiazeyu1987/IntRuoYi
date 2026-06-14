@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
@@ -62,6 +63,8 @@ class MesProScheduleOrderAdmissionTest {
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesMdWorkstationMapper workstationMapper;
     @Mock

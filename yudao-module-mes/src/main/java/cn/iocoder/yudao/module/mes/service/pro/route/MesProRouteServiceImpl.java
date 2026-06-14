@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
@@ -65,6 +66,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private MesProRouteProductBomMapper routeProductBomMapper;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
@@ -126,6 +129,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 .build();
         routeMapper.insert(targetRoute);
 
+        copyProductBindings(sourceRouteId, targetRoute.getId());
+
         Map<Long, Long> copiedRouteProcessIds = new HashMap<>();
         for (MesProRouteProcessDO sourceProcess : routeProcessMapper.selectListByRouteId(sourceRouteId)) {
             MesProRouteProcessDO targetProcess = BeanUtils.toBean(sourceProcess, MesProRouteProcessDO.class);
@@ -142,6 +147,29 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             copyScheduleConfigs(sourceVersion.getId(), targetVersion.getId(), copiedRouteProcessIds);
         }
         return targetRoute.getId();
+    }
+
+    private void copyProductBindings(Long sourceRouteId, Long targetRouteId) {
+        List<MesProRouteProductDO> sourceProducts = routeProductMapper.selectListByRouteId(sourceRouteId);
+        if (CollUtil.isNotEmpty(sourceProducts)) {
+            for (MesProRouteProductDO sourceProduct : sourceProducts) {
+                MesProRouteProductDO targetProduct = BeanUtils.toBean(sourceProduct, MesProRouteProductDO.class);
+                targetProduct.setId(null);
+                targetProduct.setRouteId(targetRouteId);
+                routeProductMapper.insert(targetProduct);
+            }
+        }
+
+        List<MesProRouteProductBomDO> sourceProductBoms = routeProductBomMapper.selectList(sourceRouteId, null, null);
+        if (CollUtil.isNotEmpty(sourceProductBoms)) {
+            for (MesProRouteProductBomDO sourceProductBom : sourceProductBoms) {
+                MesProRouteProductBomDO targetProductBom = BeanUtils.toBean(sourceProductBom,
+                        MesProRouteProductBomDO.class);
+                targetProductBom.setId(null);
+                targetProductBom.setRouteId(targetRouteId);
+                routeProductBomMapper.insert(targetProductBom);
+            }
+        }
     }
 
     @Override

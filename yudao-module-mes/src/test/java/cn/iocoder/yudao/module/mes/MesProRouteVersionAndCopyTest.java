@@ -4,10 +4,14 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
@@ -40,6 +44,10 @@ class MesProRouteVersionAndCopyTest {
     private MesProRouteMapper routeMapper;
     @Mock
     private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteProductMapper routeProductMapper;
+    @Mock
+    private MesProRouteProductBomMapper routeProductBomMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
@@ -165,6 +173,74 @@ class MesProRouteVersionAndCopyTest {
         assertEquals("FINITE_HOURLY", copiedConfig.getCapacityMode());
         assertEquals(new BigDecimal("12"), copiedConfig.getHourlyCapacity());
         assertEquals(Boolean.TRUE, copiedConfig.getNightShiftEnabled());
+    }
+
+    @Test
+    void copyRoute_shouldCopyProductAndProductBomBindingsToTargetRoute() {
+        Long sourceRouteId = 22L;
+        Long targetRouteId = 23L;
+        MesProRouteDO sourceRoute = MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("R-PRODUCT")
+                .name("source product route")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteProductDO sourceProduct = MesProRouteProductDO.builder()
+                .id(600L)
+                .routeId(sourceRouteId)
+                .itemId(700L)
+                .quantity(10)
+                .productionTime(new BigDecimal("2.5"))
+                .timeUnitType("HOUR")
+                .remark("source product binding")
+                .build();
+        MesProRouteProductBomDO sourceProductBom = MesProRouteProductBomDO.builder()
+                .id(601L)
+                .routeId(sourceRouteId)
+                .processId(800L)
+                .productId(700L)
+                .itemId(900L)
+                .quantity(new BigDecimal("1.25"))
+                .remark("source bom binding")
+                .build();
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
+        when(routeMapper.selectByCode("R-PRODUCT-COPY")).thenReturn(null);
+        when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of());
+        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(null);
+        when(routeProductMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceProduct));
+        when(routeProductBomMapper.selectList(sourceRouteId, null, null)).thenReturn(List.of(sourceProductBom));
+        doAnswer(invocation -> {
+            MesProRouteDO data = invocation.getArgument(0);
+            data.setId(targetRouteId);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+
+        Long copiedRouteId = routeService.copyRoute(sourceRouteId, "R-PRODUCT-COPY", "copied product route");
+
+        assertEquals(targetRouteId, copiedRouteId);
+        ArgumentCaptor<MesProRouteProductDO> productCaptor = ArgumentCaptor.forClass(MesProRouteProductDO.class);
+        verify(routeProductMapper).insert(productCaptor.capture());
+        MesProRouteProductDO copiedProduct = productCaptor.getValue();
+        assertNotEquals(600L, copiedProduct.getId());
+        assertEquals(targetRouteId, copiedProduct.getRouteId());
+        assertEquals(700L, copiedProduct.getItemId());
+        assertEquals(10, copiedProduct.getQuantity());
+        assertEquals(new BigDecimal("2.5"), copiedProduct.getProductionTime());
+        assertEquals("HOUR", copiedProduct.getTimeUnitType());
+        assertEquals("source product binding", copiedProduct.getRemark());
+
+        ArgumentCaptor<MesProRouteProductBomDO> productBomCaptor =
+                ArgumentCaptor.forClass(MesProRouteProductBomDO.class);
+        verify(routeProductBomMapper).insert(productBomCaptor.capture());
+        MesProRouteProductBomDO copiedProductBom = productBomCaptor.getValue();
+        assertNotEquals(601L, copiedProductBom.getId());
+        assertEquals(targetRouteId, copiedProductBom.getRouteId());
+        assertEquals(800L, copiedProductBom.getProcessId());
+        assertEquals(700L, copiedProductBom.getProductId());
+        assertEquals(900L, copiedProductBom.getItemId());
+        assertEquals(new BigDecimal("1.25"), copiedProductBom.getQuantity());
+        assertEquals("source bom binding", copiedProductBom.getRemark());
     }
 
     @Test
