@@ -16,7 +16,6 @@ public class DccControlledFileNasTransferReqVO {
     @NotNull(message = "templateCategoryId is required")
     private Long templateCategoryId;
 
-    @NotNull(message = "productMasterId is required")
     private Long productMasterId;
 
     @NotNull(message = "effectiveDate is required")

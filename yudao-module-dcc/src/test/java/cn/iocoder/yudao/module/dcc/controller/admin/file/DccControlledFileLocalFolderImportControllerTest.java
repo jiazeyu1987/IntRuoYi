@@ -2,8 +2,11 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
+import jakarta.validation.constraints.NotNull;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -20,6 +23,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DccControlledFileLocalFolderImportControllerTest extends BaseMockitoUnitTest {
@@ -46,6 +50,20 @@ class DccControlledFileLocalFolderImportControllerTest extends BaseMockitoUnitTe
         assertTrue(preAuthorize.value().contains("dcc:controlled-file:submit"));
         assertTrue(preAuthorize.value().contains("dcc:controlled-file:directory:manage"));
         assertTrue(preAuthorize.value().contains("dcc:controlled-file:category:manage"));
+    }
+
+    @Test
+    void nasTransferAndLocalFolderImportProductBindingMustBeOptional() throws Exception {
+        assertNull(
+                DccControlledFileNasTransferReqVO.class
+                        .getDeclaredField("productMasterId")
+                        .getAnnotation(NotNull.class),
+                "NAS transfer productMasterId must be optional for non-product DCC files");
+        assertNull(
+                DccControlledFileLocalFolderImportReqVO.class
+                        .getDeclaredField("productMasterId")
+                        .getAnnotation(NotNull.class),
+                "Local folder import productMasterId must be optional for non-product DCC files");
     }
 
     private Method findMappedMethod(Class<? extends Annotation> mappingAnnotationType, String expectedFullPath) {

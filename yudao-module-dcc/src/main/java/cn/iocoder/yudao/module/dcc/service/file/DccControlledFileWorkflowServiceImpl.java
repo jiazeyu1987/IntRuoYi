@@ -748,11 +748,13 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 || reqVO.getCategoryId() == null
                 || StrUtil.isBlank(reqVO.getFileName())
                 || StrUtil.isBlank(reqVO.getFileNumber())
-                || reqVO.getProductMasterId() == null
                 || reqVO.getDirectoryId() == null
                 || StrUtil.isBlank(reqVO.getVersionNo())
                 || reqVO.getEffectiveDate() == null) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+        }
+        if (reqVO.getProductMasterId() == null && StrUtil.isNotBlank(reqVO.getProductCode())) {
+            throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
         }
         boolean hasUploadTicket = hasAnyUploadTicket(reqVO);
         if (requireUploadTickets && hasAnyRawFileId(reqVO)) {
@@ -769,6 +771,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     }
 
     private void validateScreenshotProductCode(ResolvedDccProduct product) {
+        if (product == null || product.id() == null) {
+            return;
+        }
         if (!isValidProductCode(product.dccProductCode())) {
             throw exception(CONTROLLED_FILE_PRODUCT_CODE_INVALID);
         }
@@ -1026,7 +1031,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
 
     private ResolvedDccProduct resolveDccProduct(Long productMasterId) {
         if (productMasterId == null) {
-            throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
+            return new ResolvedDccProduct(null, null, null);
         }
         MdmProductRespDTO product;
         try {

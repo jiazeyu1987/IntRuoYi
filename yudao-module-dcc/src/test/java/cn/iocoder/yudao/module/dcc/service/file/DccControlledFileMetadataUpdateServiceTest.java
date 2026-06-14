@@ -30,6 +30,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_MASTER_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -90,6 +91,30 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertEquals("离心泵", fileCaptor.getValue().getProductName());
         assertEquals(null, fileCaptor.getValue().getStatus());
         assertEquals(null, fileCaptor.getValue().getProcessInstanceId());
+    }
+
+    @Test
+    void updateMetadata_allowsClearingProductBinding() {
+        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
+        reqVO.setProductMasterId(null);
+        reqVO.setProductName(null);
+        reqVO.setProductCode(null);
+        DccControlledFileDO file = activeFile();
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
+                .thenReturn(true);
+        mockTargetCategoryAndDirectory();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
+        when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(file));
+
+        metadataUpdateService.updateMetadata(99L, 900L, reqVO);
+
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(fileCaptor.capture());
+        assertNull(fileCaptor.getValue().getProductMasterId());
+        assertNull(fileCaptor.getValue().getProductCode());
+        assertNull(fileCaptor.getValue().getProductName());
+        verify(productApi, never()).getEnabledDccProduct(any());
     }
 
     @Test

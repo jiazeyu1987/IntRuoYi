@@ -349,6 +349,31 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldAllowNasTransferWithoutProductBinding() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260614_dcc_optional_product_binding.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC optional product binding migration must exist");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertColumnNullable(baseSchema, "dcc_controlled_file_nas_transfer_task", "product_master_id",
+                "base NAS transfer task");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "optional product binding");
+        assertTrue(Pattern.compile(
+                        "MODIFY\\s+COLUMN\\s+`product_master_id`\\s+bigint\\s+DEFAULT\\s+NULL",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(migrationSchema).find(),
+                "DCC optional product binding migration must make NAS transfer product_master_id nullable");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertColumnNullable(testSchema, "dcc_controlled_file_nas_transfer_task", "product_master_id",
+                "test NAS transfer task");
+    }
+
+    @Test
     void mysqlSchemaShouldSupportLongNasFileNames() throws Exception {
         Path projectDir = findProjectDir();
         Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
@@ -600,6 +625,15 @@ class DccBaseSchemaTest {
         assertNotNull(createBlock, "Missing table " + tableName + " in " + schemaName + " schema");
         assertSchemaContainsVarcharLengthAtLeast(createBlock, column, minLength,
                 schemaName + " " + tableName + "." + column);
+    }
+
+    private static void assertColumnNullable(String schema, String tableName, String column, String schemaName) {
+        String createBlock = findCreateBlock(schema, tableName);
+        assertNotNull(createBlock, "Missing table " + tableName + " in " + schemaName + " schema");
+        Matcher matcher = Pattern.compile("`" + Pattern.quote(column) + "`\\s+bigint\\s+(?:DEFAULT\\s+)?NULL",
+                Pattern.CASE_INSENSITIVE).matcher(createBlock);
+        assertTrue(matcher.find(), "DCC " + schemaName + " schema must allow nullable "
+                + tableName + "." + column);
     }
 
     private static void assertSchemaContainsVarcharLengthAtLeast(String schema, String column, int minLength,
