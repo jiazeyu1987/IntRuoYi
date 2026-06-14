@@ -80,6 +80,7 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
         controlledFileMasterMapper.updateById(DccControlledFileMasterDO.builder()
                 .id(master.getId())
                 .categoryId(metadata.categoryId())
+                .directoryId(selectedDirectoryId)
                 .fileName(metadata.fileName())
                 .fileNumber(metadata.fileNumber())
                 .currentActiveControlledFileId(resolveCurrentActiveControlledFileId(master, file))
@@ -187,8 +188,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
 
     private void validateNoTargetChainConflict(DccControlledFileMasterDO currentMaster, DccControlledFileDO file,
                                                NormalizedMetadata metadata) {
-        DccControlledFileMasterDO targetMaster = controlledFileMasterMapper.selectByCategoryIdAndFileName(
-                metadata.categoryId(), metadata.fileName());
+        DccControlledFileMasterDO targetMaster = controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(
+                metadata.categoryId(), metadata.directoryId(), metadata.fileName());
         if (targetMaster == null || Objects.equals(targetMaster.getId(), currentMaster.getId())) {
             return;
         }

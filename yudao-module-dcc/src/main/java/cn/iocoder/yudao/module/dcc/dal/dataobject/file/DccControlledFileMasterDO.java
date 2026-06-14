@@ -22,6 +22,7 @@ public class DccControlledFileMasterDO extends BaseDO {
     @TableId
     private Long id;
     private Long categoryId;
+    private Long directoryId;
     private String fileName;
     private String fileNumber;
     private Long currentActiveControlledFileId;

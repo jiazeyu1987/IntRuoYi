@@ -35,7 +35,8 @@ class DccBaseSchemaTest {
             Map.entry("dcc_category_approval_route_node", List.of(
                     "stage_code", "stage_order", "candidate_source_ids", "require_all_approvals")),
             Map.entry("dcc_controlled_file_master", List.of(
-                    "category_id", "file_name", "file_number", "current_active_controlled_file_id", "status")),
+                    "category_id", "directory_id", "file_name", "file_number",
+                    "current_active_controlled_file_id", "status")),
             Map.entry("dcc_controlled_file", List.of(
                     "master_id", "file_name", "file_number", "source_file_id", "published_file_id",
                     "submitter_id", "published_time", "obsoleted_by", "obsoleted_time",
@@ -391,6 +392,38 @@ class DccBaseSchemaTest {
         String testSchema = Files.readString(testSchemaFile);
         assertColumnNullable(testSchema, "dcc_controlled_file_nas_transfer_task", "product_master_id",
                 "test NAS transfer task");
+    }
+
+    @Test
+    void mysqlSchemaShouldKeepControlledFileMasterDistinctPerDirectory() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260614_dcc_master_directory_identity.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC master directory identity migration must exist");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertSchemaHasColumns(baseSchema, "dcc_controlled_file_master", List.of("directory_id"));
+        assertTrue(baseSchema.contains(
+                        "`uk_dcc_controlled_file_master_chain` (`category_id`, `directory_id`, `file_name`)"),
+                "base DCC master unique key must include directory_id");
+
+        String repairSchema = Files.readString(repairSchemaFile);
+        assertSchemaIsNonDestructive(repairSchema, "DCC master directory identity runtime repair");
+        assertTrue(repairSchema.contains("'dcc_controlled_file_master'"),
+                "runtime repair must patch DCC master table");
+        assertTrue(repairSchema.contains("'directory_id'"),
+                "runtime repair must add the DCC master directory_id column");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "DCC master directory identity");
+        assertTrue(migrationSchema.contains("`category_id`, `directory_id`, `file_name`"),
+                "DCC master directory identity migration must rebuild the unique key with directory_id");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_master", List.of("directory_id"));
     }
 
     @Test

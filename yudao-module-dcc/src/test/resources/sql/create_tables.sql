@@ -198,6 +198,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_id` BIGINT NOT NULL,
+  `directory_id` BIGINT NULL,
   `file_name` VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `file_number` VARCHAR(64) NOT NULL,
   `current_active_controlled_file_id` BIGINT NULL,
@@ -208,7 +209,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `creator` VARCHAR(64) NULL,
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_controlled_file_master_chain` UNIQUE (`category_id`, `directory_id`, `file_name`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (

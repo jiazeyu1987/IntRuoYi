@@ -73,6 +73,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         verify(controlledFileMasterMapper).updateById(masterCaptor.capture());
         assertEquals(700L, masterCaptor.getValue().getId());
         assertEquals(11L, masterCaptor.getValue().getCategoryId());
+        assertEquals(31L, masterCaptor.getValue().getDirectoryId());
         assertEquals("NEW-SOP", masterCaptor.getValue().getFileName());
         assertEquals("DOC-NEW", masterCaptor.getValue().getFileNumber());
         assertEquals(900L, masterCaptor.getValue().getCurrentActiveControlledFileId());
@@ -188,10 +189,11 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(900L)).thenReturn(activeFile());
         when(controlledFileMasterMapper.selectById(700L)).thenReturn(oldMaster());
         when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(activeFile()));
-        when(controlledFileMasterMapper.selectByCategoryIdAndFileName(11L, "NEW-SOP")).thenReturn(
+        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(11L, 31L, "NEW-SOP")).thenReturn(
                 DccControlledFileMasterDO.builder()
                         .id(800L)
                         .categoryId(11L)
+                        .directoryId(31L)
                         .fileName("NEW-SOP")
                         .fileNumber("OTHER-NUMBER")
                         .currentActiveControlledFileId(901L)
@@ -239,6 +241,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         return DccControlledFileMasterDO.builder()
                 .id(700L)
                 .categoryId(10L)
+                .directoryId(21L)
                 .fileName("OLD-SOP")
                 .fileNumber("DOC-OLD")
                 .currentActiveControlledFileId(900L)
