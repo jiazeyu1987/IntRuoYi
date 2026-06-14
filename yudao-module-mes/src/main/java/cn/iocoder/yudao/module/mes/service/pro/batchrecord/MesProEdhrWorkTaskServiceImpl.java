@@ -186,7 +186,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (workTask == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
-        if (!Objects.equals(workTask.getTaskType(), TASK_TYPE_FILL)) {
+        boolean fillTaskType = Objects.equals(workTask.getTaskType(), TASK_TYPE_FILL)
+                || Objects.equals(workTask.getTaskType(), TASK_TYPE_REWORK);
+        if (!fillTaskType) {
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
         if (!Objects.equals(workTask.getExecutionId(), executionId)) {
