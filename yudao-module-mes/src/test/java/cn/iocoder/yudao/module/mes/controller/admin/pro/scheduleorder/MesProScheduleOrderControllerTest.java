@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdatePriorityReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
@@ -43,6 +44,18 @@ class MesProScheduleOrderControllerTest {
 
     @InjectMocks
     private MesProScheduleOrderController controller;
+
+    @Test
+    void updatePriority_delegatesToServiceAndReturnsTrue() {
+        MesProScheduleOrderUpdatePriorityReqVO reqVO = new MesProScheduleOrderUpdatePriorityReqVO();
+        reqVO.setId(10L);
+        reqVO.setPriorityNo(3);
+
+        CommonResult<Boolean> response = controller.updatePriority(reqVO);
+
+        assertEquals(Boolean.TRUE, response.getData());
+        verify(scheduleOrderService).updatePriority(10L, 3);
+    }
 
     @Test
     void getScheduleOrderPage_returnsProgressAggregatedFromProcessSnapshots() {
@@ -88,12 +101,18 @@ class MesProScheduleOrderControllerTest {
                         .build()));
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L)))
                 .thenReturn(List.of(firstProcess, secondProcess));
+        when(scheduleOrderService.calculateSerialProgressSummary(any(), any()))
+                .thenReturn(new MesProScheduleOrderService.ProgressSummary(
+                        new BigDecimal("100.000000"),
+                        new BigDecimal("50.000000"),
+                        new BigDecimal("50.000000"),
+                        new BigDecimal("50.000000")));
 
         CommonResult<PageResult<MesProScheduleOrderRespVO>> response =
                 controller.getScheduleOrderPage(new MesProScheduleOrderPageReqVO());
 
         MesProScheduleOrderRespVO vo = response.getData().getList().get(0);
-        assertEquals(50, vo.getProgressPercent());
+        assertEquals(new BigDecimal("50.000000"), vo.getProgressPercent());
         assertEquals("ITEM-001", vo.getProductCode());
         assertEquals("工艺路线", vo.getRouteName());
         verify(scheduleOrderService).getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L));

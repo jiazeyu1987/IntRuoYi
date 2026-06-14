@@ -47,6 +47,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -95,6 +96,30 @@ class MesProScheduleOrderServiceImplTest {
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Mock
     private MesProProcessMapper processMapper;
+
+    @Test
+    void updatePriority_shouldPersistPriorityOnExistingScheduleOrder() {
+        when(scheduleOrderMapper.selectById(900L))
+                .thenReturn(MesProScheduleOrderDO.builder().id(900L).priorityNo(100).build());
+
+        scheduleOrderService.updatePriority(900L, 5);
+
+        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
+        verify(scheduleOrderMapper).updateById(orderCaptor.capture());
+        MesProScheduleOrderDO updated = orderCaptor.getValue();
+        assertEquals(900L, updated.getId());
+        assertEquals(5, updated.getPriorityNo());
+    }
+
+    @Test
+    void updatePriority_shouldRejectPriorityLessThanOneBeforeUpdating() {
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.updatePriority(900L, 0));
+
+        assertEquals(PRO_SCHEDULE_ORDER_PRIORITY_INVALID.getCode(), exception.getCode());
+        verify(scheduleOrderMapper, never()).selectById(900L);
+        verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+    }
 
     @Test
     void createFromWorkOrder_shouldCreateUniqueScheduleOrderAndProcessSnapshots() {

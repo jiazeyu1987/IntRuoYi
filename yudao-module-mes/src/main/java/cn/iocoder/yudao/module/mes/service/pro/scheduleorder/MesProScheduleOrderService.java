@@ -27,6 +27,14 @@ public interface MesProScheduleOrderService {
     Long createFromWorkOrder(@Valid MesProScheduleOrderCreateFromWorkOrderReqVO reqVO);
 
     /**
+     * 更新排产工单优先级。
+     *
+     * @param id 排产工单编号
+     * @param priorityNo 优先级排序
+     */
+    void updatePriority(Long id, Integer priorityNo);
+
+    /**
      * 获得排产工单。
      */
     MesProScheduleOrderDO getScheduleOrder(Long id);
