@@ -254,7 +254,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void processWaitingTasks_importsLocalFolderWithoutNasTraversalOrAclSnapshot() {
+    void processWaitingTasks_importsLocalFolderUnderSelectedCategoryDirectoryWithoutNasTraversalOrAclSnapshot() {
         ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
         TenantContextHolder.setTenantId(1L);
         when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
@@ -263,7 +263,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         Map<Long, DccControlledFileNasTransferTaskItemDO> items = new LinkedHashMap<>();
         AtomicLong nextDirectoryId = new AtomicLong(200L);
         List<DccFileDirectoryDO> directories = new ArrayList<>(List.of(
-                directory(1L, null, "3.DMR", 1)
+                directory(1L, null, "DCC Local Imports", 1)
         ));
         tasks.put(10L, DccControlledFileNasTransferTaskDO.builder()
                 .id(10L)
@@ -376,15 +376,25 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
 
         assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_COMPLETED, result.getStatus());
         assertEquals("LOCAL_FOLDER", readStringProperty(result, "sourceType"));
-        assertEquals(1, result.getCreatedDirectoryCount());
+        assertEquals(2, result.getCreatedDirectoryCount());
         assertEquals(1, result.getCreatedFileCount());
         assertEquals(0, result.getFailedFileCount());
         assertEquals(0, result.getRemainingPendingCount());
+        DccFileDirectoryDO importedRoot = directories.stream()
+                .filter(directory -> "3.DMR".equals(directory.getName()) && Long.valueOf(1L).equals(directory.getParentId()))
+                .findFirst()
+                .orElseThrow();
+        DccFileDirectoryDO importedSub = directories.stream()
+                .filter(directory -> "Sub".equals(directory.getName())
+                        && importedRoot.getId().equals(directory.getParentId()))
+                .findFirst()
+                .orElseThrow();
         ArgumentCaptor<DccControlledFileSubmitReqVO> submitCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSubmitReqVO.class);
         verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
         assertEquals(7002L, submitCaptor.getValue().getOriginalFileId());
         assertEquals("Spec.pdf", submitCaptor.getValue().getFileName());
+        assertEquals(importedSub.getId(), submitCaptor.getValue().getDirectoryId());
         assertEquals("Local folder import source: 3.DMR/Sub/Spec.pdf", submitCaptor.getValue().getRemark());
         verify(nasBrowserService, never()).listFiles(anyString());
         verify(nasBrowserService, never()).readFile(anyString());

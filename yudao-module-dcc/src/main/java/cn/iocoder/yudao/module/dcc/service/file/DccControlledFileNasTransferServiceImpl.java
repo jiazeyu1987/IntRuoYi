@@ -473,7 +473,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 }
                 if (ITEM_TYPE_DIRECTORY.equals(nextItem.getItemType())) {
                     if (localFolderTask) {
-                        processLocalFolderDirectoryItem(nextItem, snapshot);
+                        processLocalFolderDirectoryItem(nextItem, selectedCategory, snapshot);
                     } else {
                         processDirectoryItem(nextItem, snapshot, runtime);
                     }
@@ -568,6 +568,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     }
 
     private void processLocalFolderDirectoryItem(DccControlledFileNasTransferTaskItemDO item,
+                                                 SelectedCategoryContext selectedCategory,
                                                  Snapshot snapshot) {
         if (taskItemMapper.claimWaitingItem(item.getId()) == 0) {
             return;
@@ -576,7 +577,8 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
         try {
             tx().executeWithoutResult(status -> {
                 DccControlledFileNasTransferTaskItemDO current = taskItemMapper.selectById(item.getId());
-                DirectoryResolution directoryResolution = resolveDirectoryForItem(current, snapshot);
+                DirectoryResolution directoryResolution = resolveLocalFolderDirectoryForItem(current,
+                        selectedCategory, snapshot);
                 current.setResolvedDirectoryId(directoryResolution.directory().getId());
                 current.setDirectoryOutcome(directoryResolution.outcome());
                 current.setStatus(ITEM_STATUS_COMPLETED);
@@ -993,6 +995,20 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
 
     private DirectoryResolution resolveDirectoryForItem(DccControlledFileNasTransferTaskItemDO item,
                                                         Snapshot snapshot) {
+        return resolveDirectoryForItem(item, snapshot, null, "Created from NAS transfer task");
+    }
+
+    private DirectoryResolution resolveLocalFolderDirectoryForItem(DccControlledFileNasTransferTaskItemDO item,
+                                                                   SelectedCategoryContext selectedCategory,
+                                                                   Snapshot snapshot) {
+        return resolveDirectoryForItem(item, snapshot, selectedCategory.bindingDirectoryId(),
+                "Created from local folder import task");
+    }
+
+    private DirectoryResolution resolveDirectoryForItem(DccControlledFileNasTransferTaskItemDO item,
+                                                        Snapshot snapshot,
+                                                        Long rootParentDirectoryId,
+                                                        String createdRemark) {
         if (item.getResolvedDirectoryId() != null) {
             DccFileDirectoryDO existing = snapshot.directoriesById().get(item.getResolvedDirectoryId());
             if (existing != null) {
@@ -1000,7 +1016,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                         StrUtil.blankToDefault(item.getDirectoryOutcome(), OUTCOME_REUSED));
             }
         }
-        Long parentDirectoryId = null;
+        Long parentDirectoryId = rootParentDirectoryId;
         if (item.getParentItemId() != null) {
             DccControlledFileNasTransferTaskItemDO parentItem = taskItemMapper.selectById(item.getParentItemId());
             if (parentItem == null || parentItem.getResolvedDirectoryId() == null) {
@@ -1022,7 +1038,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 .name(item.getItemName())
                 .active(Boolean.TRUE)
                 .sort(snapshot.nextDirectorySort(parentDirectoryId))
-                .remark("Created from NAS transfer task")
+                .remark(createdRemark)
                 .build();
         directoryMapper.insert(created);
         cloneDirectoryAccessRules(parentDirectoryId, created.getId(), snapshot);
