@@ -302,11 +302,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     public ProgressSummary calculateSerialProgressSummary(BigDecimal scheduleOrderQuantity,
                                                           List<MesProScheduleOrderProcessDO> processes) {
         BigDecimal totalQuantity = normalizeQuantity(scheduleOrderQuantity);
+        List<MesProScheduleOrderProcessDO> serialProcesses = selectSerialProgressBoundaryProcesses(processes);
         BigDecimal serialCompletedQuantity = null;
-        for (MesProScheduleOrderProcessDO process : processes) {
-            if (!Boolean.TRUE.equals(process.getEnabled())) {
-                continue;
-            }
+        for (MesProScheduleOrderProcessDO process : serialProcesses) {
             BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
             BigDecimal reportedQuantity = normalizeQuantity(process.getReportedQuantity());
             if (reportedQuantity.compareTo(plannedQuantity) > 0) {
@@ -320,6 +318,30 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         BigDecimal uncompletedQuantity = totalQuantity.subtract(completedQuantity).max(BigDecimal.ZERO).setScale(6);
         return new ProgressSummary(totalQuantity, completedQuantity, uncompletedQuantity,
                 calculateProgressPercent(completedQuantity, totalQuantity));
+    }
+
+    private List<MesProScheduleOrderProcessDO> selectSerialProgressBoundaryProcesses(
+            List<MesProScheduleOrderProcessDO> processes) {
+        List<MesProScheduleOrderProcessDO> enabledProcesses = processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .toList();
+        Integer lastKeyOrInfiniteSort = enabledProcesses.stream()
+                .filter(this::isKeyOrInfiniteProcess)
+                .map(MesProScheduleOrderProcessDO::getSort)
+                .filter(Objects::nonNull)
+                .max(Integer::compareTo)
+                .orElse(null);
+        if (lastKeyOrInfiniteSort == null) {
+            return enabledProcesses;
+        }
+        return enabledProcesses.stream()
+                .filter(process -> process.getSort() == null || process.getSort() <= lastKeyOrInfiniteSort)
+                .toList();
+    }
+
+    private boolean isKeyOrInfiniteProcess(MesProScheduleOrderProcessDO process) {
+        return Boolean.TRUE.equals(process.getKeyProcessFlag())
+                || MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(process.getCapacityMode());
     }
 
     private Map<Long, BigDecimal> sumFeedbackByScheduleOrderProcessId(List<MesProFeedbackDO> feedbackList) {
@@ -521,6 +543,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .remainingQuantity(quantity)
                 .nightShiftEnabled(scheduleConfig == null ? Boolean.FALSE : Boolean.TRUE.equals(scheduleConfig.getNightShiftEnabled()))
                 .calendarRuleId(scheduleConfig == null ? null : scheduleConfig.getCalendarRuleId())
+                .keyProcessFlag(Boolean.TRUE.equals(routeProcess.getKeyFlag()))
                 .bottleneckFlag(Boolean.FALSE)
                 .remark(routeProcess.getRemark())
                 .build();

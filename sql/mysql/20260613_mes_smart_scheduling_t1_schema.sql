@@ -225,7 +225,18 @@ DEALLOCATE PREPARE stmt;
 
 SET @sql := (
   SELECT IF(COUNT(*) = 0,
-    'ALTER TABLE `mes_pro_schedule_order_process` ADD COLUMN `plan_date` date NULL COMMENT ''计划日期'' AFTER `calendar_rule_id`',
+    'ALTER TABLE `mes_pro_schedule_order_process` ADD COLUMN `key_process_flag` bit(1) NOT NULL DEFAULT b''0'' COMMENT ''是否关键工序'' AFTER `calendar_rule_id`',
+    'SELECT 1')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_schedule_order_process' AND COLUMN_NAME = 'key_process_flag'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql := (
+  SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE `mes_pro_schedule_order_process` ADD COLUMN `plan_date` date NULL COMMENT ''计划日期'' AFTER `key_process_flag`',
     'SELECT 1')
   FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_schedule_order_process' AND COLUMN_NAME = 'plan_date'

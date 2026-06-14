@@ -145,6 +145,32 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
+    void syncFeedbackProgress_shouldUseKeyAndInfiniteProcessesAsSerialProgressBoundary() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("100.000000")).build();
+        MesProScheduleOrderProcessDO keyProcess = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10), Boolean.TRUE);
+        MesProScheduleOrderProcessDO infiniteProcess = process(702L, 501L, 12L, 2,
+                MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), "100.000000",
+                LocalDate.of(2026, 6, 10), Boolean.FALSE);
+        MesProScheduleOrderProcessDO ordinaryProcess = process(703L, 501L, 13L, 3, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10), Boolean.FALSE);
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                keyProcess, infiniteProcess, ordinaryProcess));
+        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "80.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
+                feedback(9002L, 501L, 702L, 12L, "60.000000", LocalDateTime.of(2026, 6, 10, 10, 0))
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
+                new BigDecimal("60.000000"), new BigDecimal("40.000000"), new BigDecimal("60.000000"),
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+    }
+
+    @Test
     void syncFeedbackProgress_shouldMarkScheduleOrderFinishedWhenSerialProgressCompleted() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L)
@@ -192,6 +218,12 @@ class MesProScheduleOrderProgressServiceTest {
 
     private MesProScheduleOrderProcessDO process(Long id, Long scheduleOrderId, Long processId, Integer sort,
                                                  String capacityMode, String plannedQuantity, LocalDate planDate) {
+        return process(id, scheduleOrderId, processId, sort, capacityMode, plannedQuantity, planDate, Boolean.FALSE);
+    }
+
+    private MesProScheduleOrderProcessDO process(Long id, Long scheduleOrderId, Long processId, Integer sort,
+                                                 String capacityMode, String plannedQuantity, LocalDate planDate,
+                                                 Boolean keyProcessFlag) {
         return MesProScheduleOrderProcessDO.builder()
                 .id(id)
                 .scheduleOrderId(scheduleOrderId)
@@ -201,6 +233,7 @@ class MesProScheduleOrderProgressServiceTest {
                 .capacityMode(capacityMode)
                 .plannedQuantity(new BigDecimal(plannedQuantity))
                 .planDate(planDate)
+                .keyProcessFlag(keyProcessFlag)
                 .build();
     }
 

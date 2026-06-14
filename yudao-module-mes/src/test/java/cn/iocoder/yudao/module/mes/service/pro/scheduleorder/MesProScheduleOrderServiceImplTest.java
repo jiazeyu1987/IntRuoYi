@@ -110,8 +110,10 @@ class MesProScheduleOrderServiceImplTest {
                 .build();
         MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().id(200L).routeId(30L).itemId(20L).build();
         MesProRouteDO route = MesProRouteDO.builder().id(30L).code("ROUTE-A").status(CommonStatusEnum.ENABLE.getStatus()).build();
-        MesProRouteProcessDO firstProcess = MesProRouteProcessDO.builder().id(300L).routeId(30L).processId(40L).sort(1).build();
-        MesProRouteProcessDO secondProcess = MesProRouteProcessDO.builder().id(301L).routeId(30L).processId(41L).sort(2).build();
+        MesProRouteProcessDO firstProcess = MesProRouteProcessDO.builder().id(300L).routeId(30L).processId(40L).sort(1)
+                .keyFlag(Boolean.TRUE).build();
+        MesProRouteProcessDO secondProcess = MesProRouteProcessDO.builder().id(301L).routeId(30L).processId(41L).sort(2)
+                .keyFlag(Boolean.FALSE).build();
         MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
         reqVO.setWorkOrderId(100L);
         reqVO.setPromiseDate(LocalDate.of(2026, 6, 30));
@@ -192,11 +194,13 @@ class MesProScheduleOrderServiceImplTest {
         assertTrue(processSnapshots.get(0).getResourceSnapshotJson().contains("A700"));
         assertEquals(new BigDecimal("120.000000"), processSnapshots.get(0).getPlannedQuantity());
         assertEquals(BigDecimal.ZERO, processSnapshots.get(0).getReportedQuantity());
+        assertEquals(Boolean.TRUE, processSnapshots.get(0).getKeyProcessFlag());
         assertEquals("WORKER", processSnapshots.get(1).getCapacitySource());
         assertEquals("B020", processSnapshots.get(1).getProcessCode());
         assertEquals("球囊全检", processSnapshots.get(1).getProcessName());
         assertEquals(new BigDecimal("15.000000"), processSnapshots.get(1).getHourlyCapacityTotal());
         assertEquals(new BigDecimal("157.5000000"), processSnapshots.get(1).getShiftCapacityTotal());
+        assertEquals(Boolean.FALSE, processSnapshots.get(1).getKeyProcessFlag());
     }
 
     @Test
