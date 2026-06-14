@@ -60,19 +60,19 @@ def main():
     parser.add_argument("--output-json")
     args = parser.parse_args()
 
+    exit_code = 0
     try:
         result = verify_tenant(args.bundle_dir, args.allowed_tenant_id)
     except Exception as exc:
         result = {"ready": False, "reasons": [str(exc)]}
-        print(json.dumps(result, ensure_ascii=False, indent=2), file=sys.stderr)
-        return 1
+        exit_code = 1
 
     output = json.dumps(result, ensure_ascii=False, indent=2)
     if args.output_json:
         Path(args.output_json).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output_json).write_text(output + "\n", encoding="utf-8")
-    print(output)
-    return 0
+    print(output, file=sys.stderr if exit_code else sys.stdout)
+    return exit_code
 
 
 if __name__ == "__main__":

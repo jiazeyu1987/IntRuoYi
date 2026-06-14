@@ -30,8 +30,14 @@ def write_bundle(tmp_path, classification_tenant="122", product_tenant="122"):
 
 
 def run_guard(bundle, tenant):
+    output = Path(bundle).parent / "tenant-guard-result.json"
     return subprocess.run(
-        ["python", "-X", "utf8", str(SCRIPT), "--bundle-dir", str(bundle), "--allowed-tenant-id", str(tenant)],
+        [
+            "python", "-X", "utf8", str(SCRIPT),
+            "--bundle-dir", str(bundle),
+            "--allowed-tenant-id", str(tenant),
+            "--output-json", str(output),
+        ],
         cwd=ROOT,
         text=True,
         stdout=subprocess.PIPE,
@@ -57,6 +63,7 @@ def test_guard_rejects_non_matching_tenant(tmp_path):
     assert cp.returncode != 0
     assert "not allowed" in cp.stderr
     assert "allowed=122" in cp.stderr
+    assert (tmp_path / "tenant-guard-result.json").exists()
 
 
 def test_guard_fails_when_manifest_missing(tmp_path):
