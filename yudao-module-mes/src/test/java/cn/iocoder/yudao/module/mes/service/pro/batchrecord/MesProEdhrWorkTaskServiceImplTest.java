@@ -221,6 +221,24 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void validateWritableFillTaskForExecution_allowsReworkTaskForRevisionDraft() {
+        MesProEdhrWorkTaskDO reworkTask = insertFillTask(2002L, 9102L, "rework-revision")
+                .setTaskCode("EDHRT-REWORK-rework-revision")
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_REWORK)
+                .setSourceExecutionId(2001L)
+                .setActionUrl("/mes/pro/feedback/edhr-execution/detail?id=2002&workTaskId=9102");
+        workTaskMapper.updateById(reworkTask);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            MesProEdhrWorkTaskDO validated =
+                    workTaskService.validateWritableFillTaskForExecution(reworkTask.getId(), 2002L);
+            assertEquals(reworkTask.getId(), validated.getId());
+            assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_REWORK, validated.getTaskType());
+        }
+    }
+
+    @Test
     void createNextFillAfterReview_pendingPeerReviewDoesNotCreateNextFill() {
         insertBatch(batchForInitialFill(3020L, 4120L));
         MesProEdhrBatchExecutionTaskDO currentTask = batchTask(3020L, 9120L, 5120L,
