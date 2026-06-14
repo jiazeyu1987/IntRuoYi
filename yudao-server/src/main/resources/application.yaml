@@ -12,8 +12,8 @@ spring:
   servlet:
     # 文件上传相关配置项
     multipart:
-      max-file-size: 2048MB # 单个文件默认上限；需与前端导入上限和 Nginx client_max_body_size 对齐
-      max-request-size: 2048MB # 单次请求默认上限；需与前端导入上限和 Nginx client_max_body_size 对齐
+      max-file-size: -1 # 用户明确要求本地文件夹导入可达 200GB，不设置应用层单文件大小上限
+      max-request-size: -1 # 用户明确要求本地文件夹导入可达 200GB，不设置应用层请求体大小上限
 
   # Jackson 配置项
   jackson:
@@ -31,7 +31,7 @@ spring:
 
 server:
   tomcat:
-    max-part-count: 10000 # 本地文件夹导入会提交 files[] + relativePaths[] + 元数据；需显式高于 Tomcat 默认 50
+    max-part-count: -1 # 本地文件夹导入会提交 files[] + relativePaths[] + 元数据；不设置应用层 part 数上限
   servlet:
     encoding:
       enabled: true
