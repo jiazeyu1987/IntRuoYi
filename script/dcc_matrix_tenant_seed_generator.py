@@ -11,6 +11,13 @@ def sql_quote(value):
     return "'" + str(value).replace("\\", "\\\\").replace("'", "''") + "'"
 
 
+def sql_string_expr(value):
+    text = str(value)
+    if text.isascii():
+        return sql_quote(text)
+    return f"CONVERT(UNHEX('{text.encode('utf-8').hex().upper()}') USING utf8mb4) COLLATE utf8mb4_unicode_ci"
+
+
 def insert_block(seed_text, table, next_marker):
     start = seed_text.find(f"INSERT INTO {table}")
     end = seed_text.find(next_marker, start)
@@ -61,27 +68,27 @@ def load_roles(seed_text):
 def build_sql(tenant_id, categories, roles):
     category_values = ",\n".join(
         "("
-        f"{sql_quote(item['category_code'])}, "
-        f"{sql_quote(item['matrix_file_name'])}, "
+        f"{sql_string_expr(item['category_code'])}, "
+        f"{sql_string_expr(item['matrix_file_name'])}, "
         "NULL, 1, "
         f"{item['matrix_sort']}, "
-        "'VIEW_MATRIX', "
-        f"{sql_quote(item['matrix_group'] + ' / ' + item['file_number_pattern'])}, "
-        "'DCC view matrix test tenant seed', "
+        f"{sql_string_expr('VIEW_MATRIX')}, "
+        f"{sql_string_expr(item['matrix_group'] + ' / ' + item['file_number_pattern'])}, "
+        f"{sql_string_expr('DCC view matrix test tenant seed')}, "
         "0, 0, "
         f"{tenant_id}, NOW(), NOW(), "
-        "'dcc_matrix_tenant_seed_generator', 'dcc_matrix_tenant_seed_generator', 0"
+        f"{sql_string_expr('dcc_matrix_tenant_seed_generator')}, {sql_string_expr('dcc_matrix_tenant_seed_generator')}, 0"
         ")"
         for item in categories
     )
     role_values = ",\n".join(
         "("
-        f"{sql_quote(item['role_name'])}, "
-        f"{sql_quote(item['role_code'])}, "
+        f"{sql_string_expr(item['role_name'])}, "
+        f"{sql_string_expr(item['role_code'])}, "
         f"{item_index * 10}, "
         "1, '', 0, 2, "
-        f"{sql_quote(item['matrix_department'] + ' - ' + item['role_remark'])}, "
-        "'dcc_matrix_tenant_seed_generator', NOW(), 'dcc_matrix_tenant_seed_generator', NOW(), b'0', "
+        f"{sql_string_expr(item['matrix_department'] + ' - ' + item['role_remark'])}, "
+        f"{sql_string_expr('dcc_matrix_tenant_seed_generator')}, NOW(), {sql_string_expr('dcc_matrix_tenant_seed_generator')}, NOW(), b'0', "
         f"{tenant_id}"
         ")"
         for item_index, item in enumerate(roles, start=1)
@@ -127,6 +134,22 @@ WHERE NOT EXISTS (
   WHERE existing.tenant_id = tmp.tenant_id AND existing.code = tmp.code
 );
 
+UPDATE dcc_file_category existing
+JOIN tmp_dcc_matrix_seed_category tmp
+  ON existing.tenant_id = tmp.tenant_id AND existing.code = tmp.code
+SET existing.name = tmp.name,
+    existing.active = tmp.active,
+    existing.sort = tmp.sort,
+    existing.source = tmp.source,
+    existing.remark = tmp.remark,
+    existing.description = tmp.description,
+    existing.distribution_required = tmp.distribution_required,
+    existing.training_required = tmp.training_required,
+    existing.updater = tmp.updater,
+    existing.update_time = tmp.update_time,
+    existing.deleted = tmp.deleted
+WHERE existing.deleted = 0;
+
 CREATE TEMPORARY TABLE tmp_dcc_matrix_seed_role (
   name varchar(30) NOT NULL,
   code varchar(100) NOT NULL,
@@ -160,6 +183,21 @@ WHERE NOT EXISTS (
   SELECT 1 FROM system_role existing
   WHERE existing.tenant_id = tmp.tenant_id AND existing.code = tmp.code AND existing.deleted = b'0'
 );
+
+UPDATE system_role existing
+JOIN tmp_dcc_matrix_seed_role tmp
+  ON existing.tenant_id = tmp.tenant_id AND existing.code = tmp.code
+SET existing.name = tmp.name,
+    existing.sort = tmp.sort,
+    existing.data_scope = tmp.data_scope,
+    existing.data_scope_dept_ids = tmp.data_scope_dept_ids,
+    existing.status = tmp.status,
+    existing.type = tmp.type,
+    existing.remark = tmp.remark,
+    existing.updater = tmp.updater,
+    existing.update_time = tmp.update_time,
+    existing.deleted = tmp.deleted
+WHERE existing.deleted = b'0';
 
 COMMIT;
 """
