@@ -615,6 +615,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         DccControlledFileMasterDO master = DccControlledFileMasterDO.builder()
                 .id(700L)
                 .categoryId(10L)
+                .directoryId(21L)
                 .fileName("SOP-001")
                 .fileNumber("SOP-001")
                 .currentActiveControlledFileId(800L)
@@ -629,9 +630,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .versionNo("V1.0")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build();
-        when(controlledFileMasterMapper.selectOne(
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq("SOP-001")))
+        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
                 .thenReturn(master);
         when(controlledFileMapper.selectListByMasterId(700L))
                 .thenReturn(List.of(existingFile), List.of());
@@ -650,28 +649,62 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void submitControlledFileWithoutApproval_sameFileNameInDifferentDirectoryCreatesSeparateMaster() {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
+        reqVO.setDirectoryId(22L);
+        mockCommonSubmitDependencies();
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "01.图纸"),
+                directory(21L, 20L, "二级目录"),
+                directory(22L, 20L, "同名文件目录")));
+        doAnswer(invocation -> {
+            DccControlledFileMasterDO master = invocation.getArgument(0);
+            master.setId(701L);
+            return 1;
+        }).when(controlledFileMasterMapper).insert(any(DccControlledFileMasterDO.class));
+        doAnswer(invocation -> {
+            DccControlledFileDO file = invocation.getArgument(0);
+            file.setId(904L);
+            return 1;
+        }).when(controlledFileMapper).insert(any(DccControlledFileDO.class));
+
+        Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO);
+
+        assertEquals(904L, fileId);
+        verify(controlledFileMapper, never()).deleteById(800L);
+        ArgumentCaptor<DccControlledFileMasterDO> masterCaptor =
+                ArgumentCaptor.forClass(DccControlledFileMasterDO.class);
+        verify(controlledFileMasterMapper).insert(masterCaptor.capture());
+        assertEquals(22L, masterCaptor.getValue().getDirectoryId());
+        ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).insert(fileCaptor.capture());
+        assertEquals(701L, fileCaptor.getValue().getMasterId());
+        assertEquals(22L, fileCaptor.getValue().getDirectoryId());
+        verify(finalizationService).activateWithoutApproval(904L, true);
+    }
+
+    @Test
     void submitControlledFileWithoutApproval_deletedNasMaster_restoresMasterBeforeInsert() {
         DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("V1.0");
         mockCommonSubmitDependencies();
         DccControlledFileMasterDO deletedMaster = DccControlledFileMasterDO.builder()
                 .id(700L)
                 .categoryId(10L)
+                .directoryId(21L)
                 .fileName("SOP-001")
                 .fileNumber("SOP-001")
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                 .build();
         AtomicBoolean restored = new AtomicBoolean(false);
-        when(controlledFileMasterMapper.selectDeletedByCategoryIdAndFileName(10L, "SOP-001"))
+        when(controlledFileMasterMapper.selectDeletedByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
                 .thenReturn(deletedMaster);
-        when(controlledFileMasterMapper.restoreDeletedNasMaster(700L, 10L, "SOP-001", "SOP-001",
+        when(controlledFileMasterMapper.restoreDeletedNasMaster(700L, 10L, 21L, "SOP-001", "SOP-001",
                 DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode()))
                 .thenAnswer(invocation -> {
                     restored.set(true);
                     return 1;
                 });
-        when(controlledFileMasterMapper.selectOne(
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq("SOP-001")))
+        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
                 .thenAnswer(invocation -> restored.get() ? deletedMaster : null);
         doAnswer(invocation -> {
             DccControlledFileDO file = invocation.getArgument(0);
@@ -682,7 +715,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         Long fileId = workflowService.submitControlledFileWithoutApproval(99L, reqVO);
 
         assertEquals(905L, fileId);
-        verify(controlledFileMasterMapper).restoreDeletedNasMaster(700L, 10L, "SOP-001", "SOP-001",
+        verify(controlledFileMasterMapper).restoreDeletedNasMaster(700L, 10L, 21L, "SOP-001", "SOP-001",
                 DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode());
         verify(controlledFileMasterMapper, never()).insert(any(DccControlledFileMasterDO.class));
         ArgumentCaptor<DccControlledFileDO> fileCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
@@ -818,11 +851,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         mockCommonSubmitDependencies();
         lenient().when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
-        when(controlledFileMasterMapper.selectOne(
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq("SOP-001")))
+        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
                 .thenReturn(DccControlledFileMasterDO.builder()
-                        .id(700L).categoryId(10L).fileName("SOP-001").fileNumber("SOP-001").build());
+                        .id(700L).categoryId(10L).directoryId(21L)
+                        .fileName("SOP-001").fileNumber("SOP-001").build());
         when(controlledFileMapper.selectList(org.mockito.ArgumentMatchers.<SFunction<DccControlledFileDO, ?>>any(), eq(700L)))
                 .thenReturn(List.of(DccControlledFileDO.builder().id(800L).masterId(700L).versionNo("1.0").build()));
 
@@ -836,11 +868,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         mockCommonSubmitDependencies();
         lenient().when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
                 routeNode(1, DccControlledFileStageCodeEnum.DOC_CONTROL_REVIEW.getCode(), "Doc Control Review", "USER", 200L)));
-        when(controlledFileMasterMapper.selectOne(
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq("SOP-001")))
+        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
                 .thenReturn(DccControlledFileMasterDO.builder()
-                        .id(700L).categoryId(10L).fileName("SOP-001").fileNumber("SOP-002").build());
+                        .id(700L).categoryId(10L).directoryId(21L)
+                        .fileName("SOP-001").fileNumber("SOP-002").build());
 
         assertServiceException(() -> workflowService.submitControlledFile(99L, reqVO),
                 CONTROLLED_FILE_FILE_NUMBER_CONFLICT);
@@ -1083,12 +1114,11 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(900L)).thenReturn(withdrawn);
         mockCommonSubmitDependencies();
-        when(controlledFileMasterMapper.selectOne(
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq(10L),
-                org.mockito.ArgumentMatchers.<SFunction<DccControlledFileMasterDO, ?>>any(), eq("SOP-001")))
+        when(controlledFileMasterMapper.selectByCategoryIdAndDirectoryIdAndFileName(10L, 21L, "SOP-001"))
                 .thenReturn(DccControlledFileMasterDO.builder()
                         .id(700L)
                         .categoryId(10L)
+                        .directoryId(21L)
                         .fileName("SOP-001")
                         .fileNumber("SOP-001")
                         .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())

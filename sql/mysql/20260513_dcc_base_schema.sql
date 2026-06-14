@@ -208,6 +208,7 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
+  `directory_id` bigint DEFAULT NULL COMMENT 'DCC directory for this logical document chain',
   `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `file_number` varchar(64) NOT NULL,
   `current_active_controlled_file_id` bigint DEFAULT NULL,
@@ -219,7 +220,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `updater` varchar(64) DEFAULT NULL,
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_dcc_controlled_file_master_chain` (`category_id`, `file_name`)
+  UNIQUE KEY `uk_dcc_controlled_file_master_chain` (`category_id`, `directory_id`, `file_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC logical document chain';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (

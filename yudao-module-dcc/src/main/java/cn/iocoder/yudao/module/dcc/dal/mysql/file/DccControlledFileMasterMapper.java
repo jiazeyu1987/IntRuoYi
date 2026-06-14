@@ -10,14 +10,17 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlledFileMasterDO> {
 
-    default DccControlledFileMasterDO selectByCategoryIdAndFileName(Long categoryId, String fileName) {
+    default DccControlledFileMasterDO selectByCategoryIdAndDirectoryIdAndFileName(
+            Long categoryId, Long directoryId, String fileName) {
         return selectOne(DccControlledFileMasterDO::getCategoryId, categoryId,
+                DccControlledFileMasterDO::getDirectoryId, directoryId,
                 DccControlledFileMasterDO::getFileName, fileName);
     }
 
     @Select("""
             SELECT id,
                    category_id,
+                   directory_id,
                    file_name,
                    file_number,
                    current_active_controlled_file_id,
@@ -29,27 +32,33 @@ public interface DccControlledFileMasterMapper extends BaseMapperX<DccControlled
                    deleted
             FROM dcc_controlled_file_master
             WHERE category_id = #{categoryId}
+              AND directory_id = #{directoryId}
               AND file_name = #{fileName}
               AND deleted = b'1'
             LIMIT 1
             """)
-    DccControlledFileMasterDO selectDeletedByCategoryIdAndFileName(@Param("categoryId") Long categoryId,
-                                                                   @Param("fileName") String fileName);
+    DccControlledFileMasterDO selectDeletedByCategoryIdAndDirectoryIdAndFileName(
+            @Param("categoryId") Long categoryId,
+            @Param("directoryId") Long directoryId,
+            @Param("fileName") String fileName);
 
     @Update("""
             UPDATE dcc_controlled_file_master
             SET deleted = b'0',
+                directory_id = #{directoryId},
                 file_number = #{fileNumber},
                 current_active_controlled_file_id = NULL,
                 status = #{status},
                 update_time = NOW()
             WHERE id = #{id}
               AND category_id = #{categoryId}
+              AND directory_id = #{directoryId}
               AND file_name = #{fileName}
               AND deleted = b'1'
             """)
     int restoreDeletedNasMaster(@Param("id") Long id,
                                 @Param("categoryId") Long categoryId,
+                                @Param("directoryId") Long directoryId,
                                 @Param("fileName") String fileName,
                                 @Param("fileNumber") String fileNumber,
                                 @Param("status") String status);

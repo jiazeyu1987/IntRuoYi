@@ -175,6 +175,7 @@ WHERE `stage_code` = 'MATRIX_APPROVAL';
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `category_id` bigint NOT NULL,
+  `directory_id` bigint DEFAULT NULL COMMENT 'DCC directory for this logical document chain',
   `file_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   `file_number` varchar(64) NOT NULL,
   `current_active_controlled_file_id` bigint DEFAULT NULL,
@@ -186,8 +187,14 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master` (
   `updater` varchar(64) DEFAULT NULL,
   `deleted` tinyint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_dcc_controlled_file_master_chain` (`category_id`, `file_name`)
+  UNIQUE KEY `uk_dcc_controlled_file_master_chain` (`category_id`, `directory_id`, `file_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC logical document chain';
+
+CALL ensure_dcc_column(
+  'dcc_controlled_file_master',
+  'directory_id',
+  'ALTER TABLE `dcc_controlled_file_master` ADD COLUMN `directory_id` bigint DEFAULT NULL COMMENT ''DCC directory for this logical document chain'' AFTER `category_id`'
+);
 
 CALL ensure_dcc_column(
   'dcc_controlled_file',
@@ -266,10 +273,11 @@ SET `master_id` = COALESCE(NULLIF(`master_id`, 0), `id`),
 WHERE `deleted` = 0;
 
 INSERT IGNORE INTO `dcc_controlled_file_master`
-(`id`, `category_id`, `file_name`, `file_number`, `current_active_controlled_file_id`, `status`,
+(`id`, `category_id`, `directory_id`, `file_name`, `file_number`, `current_active_controlled_file_id`, `status`,
  `tenant_id`, `create_time`, `update_time`, `creator`, `updater`, `deleted`)
 SELECT `master_id`,
        `category_id`,
+       `directory_id`,
        `file_name`,
        `file_number`,
        CASE
@@ -288,6 +296,27 @@ SELECT `master_id`,
        `deleted`
 FROM `dcc_controlled_file`
 WHERE `master_id` IS NOT NULL;
+
+UPDATE `dcc_controlled_file_master` master_record
+LEFT JOIN `dcc_controlled_file` current_file
+  ON current_file.`id` = master_record.`current_active_controlled_file_id`
+LEFT JOIN (
+  SELECT `master_id`,
+         MAX(CASE WHEN `deleted` = 0 THEN `directory_id` ELSE NULL END) AS `active_directory_id`,
+         MAX(`directory_id`) AS `any_directory_id`
+  FROM `dcc_controlled_file`
+  WHERE `master_id` IS NOT NULL
+  GROUP BY `master_id`
+) controlled_file
+  ON controlled_file.`master_id` = master_record.`id`
+SET master_record.`directory_id` = COALESCE(
+  current_file.`directory_id`,
+  controlled_file.`active_directory_id`,
+  controlled_file.`any_directory_id`
+)
+WHERE master_record.`directory_id` IS NULL
+  AND COALESCE(current_file.`directory_id`, controlled_file.`active_directory_id`,
+               controlled_file.`any_directory_id`) IS NOT NULL;
 
 CALL ensure_dcc_column(
   'dcc_controlled_file_route_snapshot',
