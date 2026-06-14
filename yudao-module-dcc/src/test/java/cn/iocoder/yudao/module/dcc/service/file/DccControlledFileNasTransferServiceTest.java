@@ -221,6 +221,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         assertEquals(List.of("3.DMR"), response.getSelectedNasPaths());
         assertEquals(4, response.getRemainingPendingCount());
         assertEquals("LOCAL_FOLDER", readStringProperty(storedTasks.get(1000L), "sourceType"));
+        assertEquals(5000L, readLongProperty(storedTasks.get(1000L), "productMasterId"));
         assertEquals(2, storedItems.stream()
                 .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE.equals(item.getItemType()))
                 .count());
@@ -269,6 +270,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 6, 13))
                 .selectedNasPathsJson("[\"3.DMR\"]")
                 .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
@@ -393,6 +395,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 ArgumentCaptor.forClass(DccControlledFileSubmitReqVO.class);
         verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
         assertEquals(7002L, submitCaptor.getValue().getOriginalFileId());
+        assertEquals(5000L, submitCaptor.getValue().getProductMasterId());
         assertEquals("Spec.pdf", submitCaptor.getValue().getFileName());
         assertEquals(importedSub.getId(), submitCaptor.getValue().getDirectoryId());
         assertEquals("Local folder import source: 3.DMR/Sub/Spec.pdf", submitCaptor.getValue().getRemark());
@@ -420,6 +423,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 6, 14))
                 .selectedNasPathsJson("[\"1. QMS documents\"]")
                 .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
@@ -525,6 +529,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFileSubmitReqVO> submitCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSubmitReqVO.class);
         verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
+        assertEquals(5000L, submitCaptor.getValue().getProductMasterId());
         assertEquals(1L, submitCaptor.getValue().getDirectoryId());
         assertEquals("Local folder import source: 1. QMS documents/QMS文件清单.xlsx",
                 submitCaptor.getValue().getRemark());
@@ -557,6 +562,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(43L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.now())
                 .selectedNasPathsJson("[\"9. 其他\"]")
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_RUNNING)
@@ -579,6 +585,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 5, 23))
                 .selectedNasPathsJson("[\"1. QMS documents\"]")
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
@@ -632,6 +639,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 5, 23))
                 .selectedNasPathsJson("[\"3.DMR/01.图纸\"]")
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
@@ -773,6 +781,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         ArgumentCaptor<DccControlledFileSubmitReqVO> submitCaptor = ArgumentCaptor.forClass(DccControlledFileSubmitReqVO.class);
         verify(workflowService).submitControlledFileWithoutApproval(eq(99L), submitCaptor.capture());
         assertEquals(900250L, submitCaptor.getValue().getCategoryId());
+        assertEquals(5000L, submitCaptor.getValue().getProductMasterId());
         assertEquals("Spec", submitCaptor.getValue().getFileNumber());
         assertEquals("V1.0", submitCaptor.getValue().getVersionNo());
         verify(categoryMapper, never()).insert(any(DccFileCategoryDO.class));
@@ -934,6 +943,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 5, 23))
                 .selectedNasPathsJson("[\"1. QMS documents\"]")
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
@@ -1267,6 +1277,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 5, 23))
                 .selectedNasPathsJson("[\"3.DMR\"]")
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
@@ -1306,6 +1317,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 5, 23))
                 .selectedNasPathsJson("[\"3.DMR\"]")
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
@@ -1357,6 +1369,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         DccControlledFileNasTransferReqVO reqVO = new DccControlledFileNasTransferReqVO();
         reqVO.setSelectedNasPaths(List.of("3.DMR/01.图纸"));
         reqVO.setTemplateCategoryId(900250L);
+        reqVO.setProductMasterId(5000L);
         reqVO.setEffectiveDate(LocalDate.of(2026, 5, 23));
         return reqVO;
     }
@@ -1369,6 +1382,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(10L)
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
+                .productMasterId(5000L)
                 .effectiveDate(LocalDate.of(2026, 5, 23))
                 .selectedNasPathsJson("[\"" + nasPath + "\"]")
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
@@ -1469,6 +1483,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         Class<?> requestType = localFolderImportRequestType();
         Object reqVO = requestType.getDeclaredConstructor().newInstance();
         requestType.getMethod("setTemplateCategoryId", Long.class).invoke(reqVO, 900250L);
+        requestType.getMethod("setProductMasterId", Long.class).invoke(reqVO, 5000L);
         requestType.getMethod("setEffectiveDate", LocalDate.class).invoke(reqVO, LocalDate.of(2026, 6, 13));
         requestType.getMethod("setRootDirectoryName", String.class).invoke(reqVO, rootDirectoryName);
         requestType.getMethod("setRelativePaths", List.class).invoke(reqVO, relativePaths);
@@ -1598,6 +1613,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .id(source.getId())
                 .operatorUserId(source.getOperatorUserId())
                 .templateCategoryId(source.getTemplateCategoryId())
+                .productMasterId(source.getProductMasterId())
                 .effectiveDate(source.getEffectiveDate())
                 .selectedNasPathsJson(source.getSelectedNasPathsJson())
                 .sourceType(source.getSourceType())

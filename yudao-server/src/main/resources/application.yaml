@@ -30,6 +30,8 @@ spring:
       time-to-live: 1h # 设置过期时间为 1 小时
 
 server:
+  tomcat:
+    max-part-count: 10000 # 本地文件夹导入会提交 files[] + relativePaths[] + 元数据；需显式高于 Tomcat 默认 50
   servlet:
     encoding:
       enabled: true
