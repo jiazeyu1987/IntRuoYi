@@ -313,12 +313,31 @@ public class MesProBatchRecordExecutionAttachmentServiceImpl implements MesProBa
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
         if (workTask == null
                 || !Objects.equals(workTask.getExecutionId(), execution.getId())
-                || !Objects.equals(workTask.getAssigneeUserId(), operatorId)
+                || !isAssignedOrCandidate(workTask, operatorId)
                 || !List.of(MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING,
                         MesProEdhrWorkTaskStatus.OVERDUE).contains(workTask.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_ATTACHMENT_WORK_TASK_INVALID);
         }
         return workTask;
+    }
+
+    private boolean isAssignedOrCandidate(MesProEdhrWorkTaskDO workTask, Long userId) {
+        return workTask != null
+                && (Objects.equals(workTask.getAssigneeUserId(), userId)
+                || containsCandidate(workTask.getCandidateUserSnapshot(), userId));
+    }
+
+    private boolean containsCandidate(String candidateUserSnapshot, Long userId) {
+        if (StrUtil.isBlank(candidateUserSnapshot) || userId == null) {
+            return false;
+        }
+        String token = userId.toString();
+        for (String item : candidateUserSnapshot.split(",")) {
+            if (Objects.equals(token, item.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private MesProBatchRecordExecutionAttachmentDO requireLatestAttachment(Long executionId, String fieldPath,

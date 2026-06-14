@@ -192,6 +192,40 @@ class MesProBatchRecordExecutionAttachmentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void prepareUpload_allowsCandidatePoolFillMember() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, true);
+        MesProEdhrWorkTaskDO workTask = insertWorkTask(execution, 99L)
+                .setCandidateSourceType("ROLE_GROUP")
+                .setCandidateSourceId(7001L)
+                .setCandidateUserSnapshot("99,100");
+        workTaskMapper.updateById(workTask);
+        byte[] content = "candidate edhr attachment".getBytes(StandardCharsets.UTF_8);
+        when(fileService.createFileAndReturnId(eq(content), eq("candidate-evidence.txt"),
+                eq("edhr/executions/" + execution.getId() + "/attachments"), eq("text/plain")))
+                .thenReturn(904L);
+        when(fileService.getFile(904L)).thenReturn(FileDO.builder()
+                .id(904L)
+                .configId(28L)
+                .name("candidate-evidence.txt")
+                .path("edhr/executions/" + execution.getId() + "/attachments/candidate-evidence.txt")
+                .url("http://127.0.0.1:9000/yudao/edhr/candidate-evidence.txt")
+                .type("text/plain")
+                .size((long) content.length)
+                .build());
+
+        MesProBatchRecordExecutionAttachmentPrepareUploadResult result =
+                attachmentService.prepareUpload(new MesProBatchRecordExecutionAttachmentPrepareUploadCommand()
+                        .setExecutionId(execution.getId())
+                        .setWorkTaskId(workTask.getId())
+                        .setOperatorId(100L)
+                        .setFileName("candidate-evidence.txt")
+                        .setContentType("text/plain")
+                        .setContent(content));
+
+        assertEquals(904L, result.getFileId());
+    }
+
+    @Test
     void prepareUpload_rejectsEmptyContent() {
         MesProBatchRecordExecutionDO execution = insertExecution(0, true);
         MesProEdhrWorkTaskDO workTask = insertWorkTask(execution, 99L);

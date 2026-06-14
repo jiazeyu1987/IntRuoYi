@@ -8,11 +8,17 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionQualityRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeAttachmentVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeCompleteReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionSpecialNodeSkipReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrSpecialNodeAttachment;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrSpecialNodeAttachmentPrepareUploadCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrSpecialNodeAttachmentPrepareUploadResult;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,7 +28,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
@@ -62,14 +73,30 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
     public CommonResult<EdhrBatchExecutionRespVO> skipSpecialNode(
             @Valid @RequestBody EdhrBatchExecutionSpecialNodeSkipReqVO reqVO) {
-        return success(batchExecutionService.skipSpecialNode(reqVO.getTaskId()));
+        return success(batchExecutionService.skipSpecialNode(reqVO.getTaskId(), toServiceAttachments(reqVO.getAttachments())));
     }
 
     @PostMapping("/task/special-node/complete")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
     public CommonResult<EdhrBatchExecutionRespVO> completeSpecialNode(
             @Valid @RequestBody EdhrBatchExecutionSpecialNodeCompleteReqVO reqVO) {
-        return success(batchExecutionService.completeSpecialNode(reqVO.getTaskId(), reqVO.getSterilizationBatchNo()));
+        return success(batchExecutionService.completeSpecialNode(reqVO.getTaskId(), reqVO.getSterilizationBatchNo(),
+                toServiceAttachments(reqVO.getAttachments())));
+    }
+
+    @PostMapping("/task/special-node/attachment/prepare-upload")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
+    public CommonResult<EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO> prepareSpecialNodeAttachmentUpload(
+            @Valid EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadReqVO reqVO,
+            @RequestPart("file") MultipartFile file) throws IOException {
+        MesProEdhrSpecialNodeAttachmentPrepareUploadResult result =
+                batchExecutionService.prepareSpecialNodeAttachmentUpload(
+                        new MesProEdhrSpecialNodeAttachmentPrepareUploadCommand()
+                                .setTaskId(reqVO.getTaskId())
+                                .setFileName(file.getOriginalFilename())
+                                .setContentType(file.getContentType())
+                                .setContent(file.getBytes()));
+        return success(toResp(result));
     }
 
     @PostMapping("/sync-status")
@@ -94,5 +121,42 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:quality-reject')")
     public CommonResult<EdhrBatchExecutionRespVO> qualityReject(@Valid @RequestBody EdhrBatchExecutionQualityRejectReqVO reqVO) {
         return success(batchExecutionService.qualityReject(reqVO));
+    }
+
+    private List<MesProEdhrSpecialNodeAttachment> toServiceAttachments(
+            List<EdhrBatchExecutionSpecialNodeAttachmentVO> attachments) {
+        if (attachments == null || attachments.isEmpty()) {
+            return List.of();
+        }
+        return attachments.stream()
+                .map(attachment -> new MesProEdhrSpecialNodeAttachment()
+                        .setUploadToken(attachment.getUploadToken())
+                        .setFileId(attachment.getFileId())
+                        .setFileUrl(attachment.getFileUrl())
+                        .setStorageConfigId(attachment.getStorageConfigId())
+                        .setStoragePath(attachment.getStoragePath())
+                        .setFileName(attachment.getFileName())
+                        .setContentType(attachment.getContentType())
+                        .setFileSize(attachment.getFileSize())
+                        .setSha256(attachment.getSha256())
+                        .setStorageRetentionJson(attachment.getStorageRetentionJson())
+                        .setStorageRetentionHash(attachment.getStorageRetentionHash()))
+                .toList();
+    }
+
+    private EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO toResp(
+            MesProEdhrSpecialNodeAttachmentPrepareUploadResult result) {
+        return new EdhrBatchExecutionSpecialNodeAttachmentPrepareUploadRespVO()
+                .setUploadToken(result.getUploadToken())
+                .setFileId(result.getFileId())
+                .setFileUrl(result.getFileUrl())
+                .setStorageConfigId(result.getStorageConfigId())
+                .setStoragePath(result.getStoragePath())
+                .setFileName(result.getFileName())
+                .setContentType(result.getContentType())
+                .setFileSize(result.getFileSize())
+                .setSha256(result.getSha256())
+                .setStorageRetentionJson(result.getStorageRetentionJson())
+                .setStorageRetentionHash(result.getStorageRetentionHash());
     }
 }

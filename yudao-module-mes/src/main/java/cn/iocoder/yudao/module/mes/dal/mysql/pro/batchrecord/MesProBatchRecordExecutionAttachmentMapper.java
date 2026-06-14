@@ -29,6 +29,15 @@ public interface MesProBatchRecordExecutionAttachmentMapper
                 .orderByAsc(MesProBatchRecordExecutionAttachmentDO::getId));
     }
 
+    default List<MesProBatchRecordExecutionAttachmentDO> selectListByBatchTaskId(Long batchTaskId) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordExecutionAttachmentDO>()
+                .eq(MesProBatchRecordExecutionAttachmentDO::getBatchTaskId, batchTaskId)
+                .orderByAsc(MesProBatchRecordExecutionAttachmentDO::getFieldPath)
+                .orderByAsc(MesProBatchRecordExecutionAttachmentDO::getAttachmentGroupKey)
+                .orderByAsc(MesProBatchRecordExecutionAttachmentDO::getVersionNo)
+                .orderByAsc(MesProBatchRecordExecutionAttachmentDO::getId));
+    }
+
     default List<MesProBatchRecordExecutionAttachmentDO> selectListByExecutionField(
             Long executionId, String fieldPath, String fieldKey) {
         return selectList(new LambdaQueryWrapperX<MesProBatchRecordExecutionAttachmentDO>()
