@@ -19,11 +19,11 @@ BEGIN
   IF (
     SELECT COUNT(*)
     FROM `system_menu`
-    WHERE `id` IN (5985, 5590, 5580, 5550, 5262, 5540, 900104)
+    WHERE `id` IN (5985, 5590, 5580, 5550, 5262, 900121, 5540, 900104)
       AND `deleted` = b'0'
-  ) <> 7 THEN
+  ) <> 8 THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing MES smart scheduling menus 5985/5590/5580/5550/5262/5540/900104';
+      SET MESSAGE_TEXT = 'Missing MES smart scheduling menus 5985/5590/5580/5550/5262/900121/5540/900104';
   END IF;
 
   UPDATE `system_menu`
@@ -122,10 +122,29 @@ BEGIN
   WHERE `id` = 5262;
 
   UPDATE `system_menu`
+  SET `name` = '工艺排产路线',
+      `permission` = 'mes:pro-schedule-route:query',
+      `type` = 2,
+      `sort` = 4,
+      `parent_id` = 900120,
+      `path` = '/mes/pro/schedule-route',
+      `icon` = 'ep:connection',
+      `component` = 'mes/pro/schedule-route/index',
+      `component_name` = 'MesProScheduleRoute',
+      `status` = 0,
+      `visible` = b'1',
+      `keep_alive` = b'1',
+      `always_show` = b'1',
+      `deleted` = b'0',
+      `updater` = '1',
+      `update_time` = NOW()
+  WHERE `id` = 900121;
+
+  UPDATE `system_menu`
   SET `name` = '生产排产',
       `permission` = 'mes:pro-task:query',
       `type` = 2,
-      `sort` = 4,
+      `sort` = 5,
       `parent_id` = 900120,
       `path` = '/mes/pro/task',
       `icon` = 'ep:calendar',
@@ -144,7 +163,7 @@ BEGIN
   SET `name` = '璞慧排产',
       `permission` = 'mes:pro-puhui-schedule:query',
       `type` = 2,
-      `sort` = 5,
+      `sort` = 6,
       `parent_id` = 900120,
       `path` = '/mes/pro/puhui-schedule',
       `icon` = 'ep:calendar',
