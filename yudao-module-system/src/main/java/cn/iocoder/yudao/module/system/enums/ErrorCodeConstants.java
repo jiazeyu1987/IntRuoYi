@@ -35,6 +35,17 @@ public interface ErrorCodeConstants {
     ErrorCode ROLE_IS_DISABLE = new ErrorCode(1_002_002_004, "名字为【{}】的角色已被禁用");
     ErrorCode ROLE_ADMIN_CODE_ERROR = new ErrorCode(1_002_002_005, "标识【{}】不能使用");
 
+    // ========== 配置包 1-002-030-000 ==========
+    ErrorCode CONFIG_PACKAGE_FILE_EMPTY = new ErrorCode(1_002_030_000, "配置包文件不能为空");
+    ErrorCode CONFIG_PACKAGE_SHEET_MISSING = new ErrorCode(1_002_030_001, "配置包缺少 Sheet【{}】");
+    ErrorCode CONFIG_PACKAGE_MANIFEST_INVALID = new ErrorCode(1_002_030_002, "配置包 manifest 非法，原因：{}");
+    ErrorCode CONFIG_PACKAGE_COMPONENT_MISSING = new ErrorCode(1_002_030_003, "菜单【{}】的组件路径【{}】在当前前端构建中不存在");
+    ErrorCode CONFIG_PACKAGE_REFERENCE_MISSING = new ErrorCode(1_002_030_004, "配置包引用缺失，原因：{}");
+    ErrorCode CONFIG_PACKAGE_PASSWORD_POLICY_MISMATCH = new ErrorCode(1_002_030_005, "配置包用户密码策略与目标环境不一致，原因：{}");
+    ErrorCode CONFIG_PACKAGE_SNAPSHOT_MISMATCH = new ErrorCode(1_002_030_006, "目标环境已变化，请重新预检后再导入");
+    ErrorCode CONFIG_PACKAGE_CONFIRM_REQUIRED = new ErrorCode(1_002_030_007, "请确认覆盖后再执行导入");
+    ErrorCode CONFIG_PACKAGE_FORMAT_UNSUPPORTED = new ErrorCode(1_002_030_008, "配置包版本不支持，当前版本：{}");
+
     // ========== 用户模块 1-002-003-000 ==========
     ErrorCode USER_USERNAME_EXISTS = new ErrorCode(1_002_003_000, "用户账号已经存在");
     ErrorCode USER_MOBILE_EXISTS = new ErrorCode(1_002_003_001, "手机号已经存在");
