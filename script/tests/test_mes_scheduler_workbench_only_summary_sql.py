@@ -39,8 +39,9 @@ def test_mes_scheduler_workbench_only_summary_sql_preserves_sibling_tabs() -> No
         5580: ("排产工单", 1),
         5550: ("报工", 2),
         5262: ("排程日历", 3),
-        5540: ("生产排产", 4),
-        900104: ("璞慧排产", 5),
+        900121: ("工艺排产路线", 4),
+        5540: ("生产排产", 5),
+        900104: ("璞慧排产", 6),
     }
     for menu_id, (name, sort) in expected_sorts.items():
         assert re.search(
@@ -48,4 +49,4 @@ def test_mes_scheduler_workbench_only_summary_sql_preserves_sibling_tabs() -> No
             text,
         )
 
-    assert "Missing MES smart scheduling menus 5985/5590/5580/5550/5262/5540/900104" in text
+    assert "Missing MES smart scheduling menus 5985/5590/5580/5550/5262/900121/5540/900104" in text
