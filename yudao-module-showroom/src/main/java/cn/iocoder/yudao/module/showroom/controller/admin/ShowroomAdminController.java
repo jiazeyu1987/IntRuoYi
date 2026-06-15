@@ -611,6 +611,11 @@ public class ShowroomAdminController {
         return success(runtime.updateHallItemCanvasLayout(reqVO));
     }
 
+    @PutMapping("/hall/update-canvas-background")
+    public CommonResult<ShowroomHall> updateHallCanvasBackground(@RequestBody HallCanvasBackgroundReqVO reqVO) {
+        return success(runtime.updateHallCanvasBackground(reqVO));
+    }
+
     @GetMapping("/hall/product-options")
     public CommonResult<List<HallProductOptionRespVO>> getHallProductOptions() {
         return success(runtime.listHallProductOptions());
@@ -1129,6 +1134,9 @@ public class ShowroomAdminController {
                                            BigDecimal layoutWidth, BigDecimal layoutHeight) {
     }
 
+    public record HallCanvasBackgroundReqVO(Long hallId, String canvasBackgroundImageUrl) {
+    }
+
     public record ApprovalActionReqVO(Long id, Long reviewerUserId,
                                       @NotBlank(message = "签名密码不能为空")
                                       String password,
@@ -1212,6 +1220,7 @@ public class ShowroomAdminController {
 
     public record HallPageRespVO(Long hallId, String hallCode, String name, String nameEn, String description,
                                   String descriptionEn,
+                                  String canvasBackgroundImageUrl,
                                   List<HallProductMappingReqVO> productMappings, int productCount,
                                   List<HallItemMappingItemReqVO> itemMappings,
                                   LatestNarrationRespVO zhNarration, LatestNarrationRespVO enNarration) {

@@ -1541,6 +1541,12 @@ public class ShowroomApiRuntime {
         return contentService.replaceHallItemCanvasLayout(req.hallId(), mappings);
     }
 
+    public ShowroomHall updateHallCanvasBackground(ShowroomAdminController.HallCanvasBackgroundReqVO req) {
+        Objects.requireNonNull(req, "SHOWROOM_REQUIRED_FIELD_MISSING: hall canvas background request is required");
+        Objects.requireNonNull(req.hallId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall id is required");
+        return contentService.updateHallCanvasBackground(req.hallId(), req.canvasBackgroundImageUrl());
+    }
+
     private ShowroomHallProductMapping toHallProductMapping(
             ShowroomAdminController.HallProductMappingReqVO item) {
         return new ShowroomHallProductMapping(item.productId(), item.displayOrder(),
@@ -2420,6 +2426,7 @@ public class ShowroomApiRuntime {
                 .toList();
         return new ShowroomAdminController.HallPageRespVO(hall.hallId(), hall.hallCode(), hall.name(),
                 hall.nameEn(), nullToEmpty(hall.description()), nullToEmpty(hall.descriptionEn()),
+                nullToEmpty(hall.canvasBackgroundImageUrl()),
                 productMappings, itemMappings.size(), itemMappings,
                 latestNarrationSummary(ShowroomNarrationTargetType.HALL, hall.hallId(), hall.hallId(),
                         ShowroomNarrationLanguage.ZH),

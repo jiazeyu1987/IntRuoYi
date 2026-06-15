@@ -105,6 +105,25 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
     }
 
     @Test
+    void shouldNotExportHallCanvasBackgroundInWebsiteIndex() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        contentService.updateHallCanvasBackground(fixture.hallId(),
+                "/admin-api/infra/file/28/get/showroom/hall/canvas-background/layout-reference.png");
+        bindDefaultSiteStage();
+
+        ShowroomMaterializedRelease release = publisherService.publishRelease(900L,
+                Instant.parse("2026-05-24T10:15:00Z"), DEFAULT_SITE_KEY, DEFAULT_STAGE);
+
+        Map<String, Object> body = JsonUtils.parseObject(
+                manifestQueryService.queryDocumentJson(defaultReleaseScope(), release.releaseId(),
+                        ShowroomReleaseConstants.DOCUMENT_ID_WEBSITE_INDEX),
+                Map.class);
+        String json = JsonUtils.toJsonString(body);
+        assertFalse(json.contains("canvasBackgroundImageUrl"));
+        assertFalse(json.contains("layout-reference.png"));
+    }
+
+    @Test
     void shouldFailFastWhenPublishedHallProductLayoutIsMissing() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         new JdbcTemplate(dataSource).update("UPDATE showroom_hall_item SET layout_width = NULL WHERE hall_id = ?",

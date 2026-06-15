@@ -79,6 +79,8 @@ public interface ShowroomContentOperations {
 
     ShowroomHall updateHall(Long hallId, String name, String nameEn, String description, String descriptionEn);
 
+    ShowroomHall updateHallCanvasBackground(Long hallId, String canvasBackgroundImageUrl);
+
     ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings);
 
     ShowroomHall replaceHallCanvasLayout(Long hallId, List<ShowroomHallProductMapping> mappings);
