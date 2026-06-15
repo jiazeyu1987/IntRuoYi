@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260612_mes_edhr_multi_batch_route.sql; type=schema; riskLevel=high
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260612_mes_edhr_multi_batch_route; type=schema; riskLevel=high
 -- eDHR goals 55-58 schema: internal record metadata, selected signature time, operation audit, object ACL.
 -- This migration is idempotent and does not fabricate historical operation audit events.
 
@@ -326,6 +326,77 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_permission_rule` (
   KEY `idx_mes_pro_edhr_perm_rule_scope` (`tenant_id`, `scope_id`, `ability`, `status`, `deleted`),
   KEY `idx_mes_pro_edhr_perm_rule_subject` (`tenant_id`, `subject_type`, `subject_id`, `ability`, `status`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MES eDHR 对象级权限规则';
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900241, 'eDHR操作审计', 'mes:pro-edhr-operation-audit:query', 2, 60, 900220,
+       '/mes/pro/feedback/edhr-operation-audit', 'ep:document-checked',
+       'mes/pro/edhr/OperationAuditPage', 'MesProEdhrOperationAuditPage', 0, b'1', b'1', b'1',
+       'system', NOW(), 'system', NOW(), b'0'
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900220 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900241);
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900242, 'eDHR操作审计查询', 'mes:pro-edhr-operation-audit:query', 3, 1, 900241,
+       '', '', '', '', 0, b'1', b'1', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900241 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900242);
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900243, 'eDHR对象权限', 'mes:pro-edhr-permission-scope:evaluate', 2, 61, 900220,
+       '/mes/pro/feedback/edhr-permission-matrix', 'ep:key',
+       'mes/pro/edhr/PermissionMatrixPage', 'MesProEdhrPermissionMatrixPage', 0, b'1', b'1', b'1',
+       'system', NOW(), 'system', NOW(), b'0'
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900220 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900243);
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900244, 'eDHR对象权限查询', 'mes:pro-edhr-permission-scope:query', 3, 1, 900243,
+       '', '', '', '', 0, b'1', b'1', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900243 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900244);
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900245, 'eDHR对象权限保存', 'mes:pro-edhr-permission-scope:save', 3, 2, 900243,
+       '', '', '', '', 0, b'1', b'1', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900243 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900245);
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900246, 'eDHR对象权限评估', 'mes:pro-edhr-permission-scope:evaluate', 3, 3, 900243,
+       '', '', '', '', 0, b'1', b'1', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900243 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900246);
+
+INSERT INTO `system_role_menu`
+(`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
+SELECT `role`.`id`, `menu`.`menu_id`, 'system', NOW(), 'system', NOW(), b'0', `role`.`tenant_id`
+FROM `system_role` `role`
+JOIN (
+  SELECT 900241 AS `menu_id` UNION ALL
+  SELECT 900242 UNION ALL
+  SELECT 900243 UNION ALL
+  SELECT 900244 UNION ALL
+  SELECT 900245 UNION ALL
+  SELECT 900246
+) `menu`
+WHERE `role`.`code` = 'tenant_admin'
+  AND `role`.`status` = 0
+  AND `role`.`deleted` = b'0'
+  AND EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = `menu`.`menu_id` AND `deleted` = b'0')
+  AND NOT EXISTS (
+    SELECT 1
+    FROM `system_role_menu` `role_menu`
+    WHERE `role_menu`.`role_id` = `role`.`id`
+      AND `role_menu`.`menu_id` = `menu`.`menu_id`
+      AND `role_menu`.`tenant_id` = `role`.`tenant_id`
+      AND `role_menu`.`deleted` = b'0'
+  );
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_tail_goal_index;
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_tail_goal_column;

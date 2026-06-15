@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
@@ -53,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mockStatic;
@@ -90,6 +92,10 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
 
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
+    @MockitoBean
+    private MesProEdhrOperationAuditService operationAuditService;
+    @MockitoBean
+    private MesProEdhrPermissionGateService permissionGateService;
     @MockitoBean
     private FileService fileService;
     @MockitoBean
@@ -167,6 +173,13 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         assertEquals(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH, item.getPreviousHash());
         assertEquals(result.getFieldAuditHeadHash(), item.getAuditHash());
 
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
+                        && String.valueOf(execution.getId()).equals(command.getObjectId())
+                        && "FILL".equals(command.getAbility())
+                        && execution.getId().equals(command.getExecutionId())
+                        && "mes:pro-batch-record-execution:field-audit-update"
+                        .equals(command.getPermissionCode())));
         verify(signatureService).attachFieldChangeSignature(any());
     }
 
@@ -208,6 +221,11 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         assertEquals("字段变更按纸面更正时间显示", signature.getSelectedTimeReason());
         assertEquals("EDHR_SIGNATURE_TIME_V1", signature.getSelectedTimePolicyVersion());
         assertNotNull(signature.getSelectedTimeAuditHash());
+        verify(operationAuditService).record(argThat(audit ->
+                "FIELD_CHANGE".equals(audit.getOperationType())
+                        && "FIELD_AUDIT_BATCH".equals(audit.getObjectType())
+                        && String.valueOf(result.getAuditBatchId()).equals(audit.getObjectId())
+                        && "SUCCESS".equals(audit.getResultStatus())));
     }
 
     @Test
@@ -906,6 +924,10 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                             ? null : signatureTimeCommand.getSelectedSignedAt();
                     LocalDateTime displayAt = selectedSignedAt == null ? signedAt : selectedSignedAt;
                     String signatureTimeMode = selectedSignedAt == null ? "SERVER_TIME" : "USER_SELECTED";
+                    String selectedTimeZone = signatureTimeCommand == null
+                            ? "Asia/Shanghai" : signatureTimeCommand.getSelectedTimeZone();
+                    String selectedTimeReason = signatureTimeCommand == null
+                            ? "" : signatureTimeCommand.getSelectedTimeReason();
                     String selectedTimeAuditHash =
                             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
                     signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
@@ -920,8 +942,8 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                             .selectedSignedAt(selectedSignedAt)
                             .signatureDisplayAt(displayAt)
                             .signatureTimeMode(signatureTimeMode)
-                            .selectedTimeZone(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeZone())
-                            .selectedTimeReason(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeReason())
+                            .selectedTimeZone(selectedTimeZone)
+                            .selectedTimeReason(selectedTimeReason)
                             .selectedTimePolicyVersion("EDHR_SIGNATURE_TIME_V1")
                             .selectedTimeAuditHash(selectedTimeAuditHash)
                             .reason(command.getReasonText())
@@ -937,8 +959,8 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                             .setSelectedSignedAt(selectedSignedAt)
                             .setSignatureDisplayAt(displayAt)
                             .setSignatureTimeMode(signatureTimeMode)
-                            .setSelectedTimeZone(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeZone())
-                            .setSelectedTimeReason(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeReason())
+                            .setSelectedTimeZone(selectedTimeZone)
+                            .setSelectedTimeReason(selectedTimeReason)
                             .setSelectedTimePolicyVersion("EDHR_SIGNATURE_TIME_V1")
                             .setSelectedTimeAuditHash(selectedTimeAuditHash);
                 });

@@ -200,6 +200,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private AdminUserApi adminUserApi;
     @Resource
     private PermissionApi permissionApi;
+    @Resource
+    private MesProEdhrPermissionGateService permissionGateService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -386,6 +388,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     @Transactional(rollbackFor = Exception.class)
     public void submitBatchRecordExecution(MesProBatchRecordExecutionSubmitReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getDraftExecution(reqVO.getId());
+        requireExecutionAbility(execution, reqVO.getWorkTaskId(), "SIGN",
+                "mes:pro-batch-record-execution:submit", "提交电子批记录审批");
         MesProBatchRecordDomainTraceDetailRespVO domainTrace = domainTraceService.verifyForSubmit(execution.getId());
         ApprovalExecutionContext approvalContext = validateApprovalSubmissionPrerequisites(execution);
         List<ReviewSignatureAssignment> reviewAssignments = resolveReviewSignatureAssignments(execution);
@@ -448,6 +452,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     public MesProBatchRecordExecutionFormReviewSignRespVO cosignBatchRecordExecution(
             MesProBatchRecordExecutionFormReviewSignReqVO reqVO) {
         MesProBatchRecordExecutionDO execution = getActiveExecution(reqVO.getExecutionId());
+        requireExecutionAbility(execution, reqVO.getWorkTaskId(), "SIGN",
+                "mes:pro-batch-record-execution:cosign", "电子批记录表单复核签名");
         workTaskService.validateWritableFillTaskForExecution(reqVO.getWorkTaskId(), execution.getId());
         FieldAuditEvidence fieldAuditEvidence = validateFieldAuditEvidence(execution);
         MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
@@ -472,6 +478,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProBatchRecordExecutionDO execution = getSubmittedExecution(reqVO.getExecutionId());
         MesProEdhrWorkTaskDO reviewTask = workTaskService.validateWritableTask(reqVO.getWorkTaskId(), execution.getId(),
                 MesProEdhrWorkTaskService.TASK_TYPE_REVIEW);
+        requireExecutionAbility(execution, reqVO.getWorkTaskId(), "APPROVE",
+                "mes:pro-batch-record-execution:approve", "电子批记录审批通过");
         MesProBatchRecordApprovalSnapshotDO snapshot = getApprovalSnapshot(execution.getId());
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
                 reqVO.getApprovalSnapshotHash(), execution, snapshot);
@@ -553,6 +561,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProBatchRecordExecutionDO execution = getSubmittedExecution(reqVO.getExecutionId());
         MesProEdhrWorkTaskDO reviewTask = workTaskService.validateWritableTask(reqVO.getWorkTaskId(), execution.getId(),
                 MesProEdhrWorkTaskService.TASK_TYPE_REVIEW);
+        requireExecutionAbility(execution, reqVO.getWorkTaskId(), "APPROVE",
+                "mes:pro-batch-record-execution:approve", "电子批记录审批驳回");
         workTaskService.requireReworkAssigneeUserId(reqVO.getWorkTaskId(), execution.getId());
         MesProBatchRecordApprovalSnapshotDO snapshot = getApprovalSnapshot(execution.getId());
         validateActionRequestContract(reqVO.getProcessInstanceId(), reqVO.getApprovalSnapshotId(),
@@ -897,6 +907,22 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
         return execution;
+    }
+
+    private void requireExecutionAbility(MesProBatchRecordExecutionDO execution, Long workTaskId, String ability,
+                                         String permissionCode, String actionName) {
+        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
+                .setScopeId(execution.getPermissionScopeId())
+                .setObjectType("BATCH_RECORD_EXECUTION")
+                .setObjectId(String.valueOf(execution.getId()))
+                .setAbility(ability)
+                .setExecutionId(execution.getId())
+                .setWorkTaskId(workTaskId)
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setReportId(execution.getBatchRecordReportId())
+                .setRecordCategory(execution.getRecordCategory())
+                .setPermissionCode(permissionCode)
+                .setActionName(actionName));
     }
 
     private MesProBatchRecordExecutionDO getActiveExecution(Long id) {

@@ -20,6 +20,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMappe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -32,6 +34,7 @@ import java.util.List;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
@@ -61,6 +64,10 @@ class MesProRouteUseConfigServiceImplTest {
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Mock
     private MesProBatchRecordReportMapper batchRecordReportMapper;
+    @Mock
+    private MesProEdhrOperationAuditService operationAuditService;
+    @Mock
+    private MesProEdhrPermissionGateService permissionGateService;
 
     @Test
     void getRouteUseProcessConfigList_shouldDeriveBatchDefaultsFromBaseRouteProcessWhenNoUseConfigExists() {
@@ -179,6 +186,54 @@ class MesProRouteUseConfigServiceImplTest {
         verify(routeUseProcessBatchRecordMapper).deleteByRouteProcessIdAndUseType(100L, "BATCH");
         verify(routeUseProcessBatchRecordMapper, never()).insert(any(MesProRouteUseProcessBatchRecordDO.class));
         verify(routeUseProcessConfigMapper, never()).updateById(any(MesProRouteUseProcessConfigDO.class));
+        verify(operationAuditService).record(argThat(command ->
+                "SAVE_RULE".equals(command.getOperationType())
+                        && "ROUTE_USE_CONFIG".equals(command.getObjectType())
+                        && "10:BATCH".equals(command.getObjectId())
+                        && "SUCCESS".equals(command.getResultStatus())));
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "ROUTE".equals(command.getObjectType())
+                        && "10".equals(command.getObjectId())
+                        && "ROUTE_EDIT".equals(command.getAbility())
+                        && "mes:pro-route-use-config:save".equals(command.getPermissionCode())));
+    }
+
+    @Test
+    void saveRouteUseConfig_shouldAllowEnabledBatchProcessWithoutReportBinding() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(101L).routeId(10L).processId(1001L).sort(2).batchRecordReportId(null).build();
+        MesProRouteUseConfigSaveReqVO reqVO = new MesProRouteUseConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteUseTypeEnum.BATCH.getType());
+        reqVO.setConfigVersion("ROUTE-1-BATCH-V1");
+        MesProRouteUseProcessConfigSaveReqVO processConfig = new MesProRouteUseProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(101L);
+        processConfig.setEnabled(Boolean.TRUE);
+        processConfig.setExecutionMode("SEQUENTIAL");
+        processConfig.setBatchRecordReports(List.of());
+        reqVO.setProcessConfigs(List.of(processConfig));
+
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType())).thenReturn(null);
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(101L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(null);
+        doAnswer(invocation -> {
+            MesProRouteUseConfigDO data = invocation.getArgument(0);
+            data.setId(900L);
+            return 1;
+        }).when(routeUseConfigMapper).insert(any(MesProRouteUseConfigDO.class));
+
+        service.saveRouteUseConfig(reqVO);
+
+        ArgumentCaptor<MesProRouteUseProcessConfigDO> captor =
+                ArgumentCaptor.forClass(MesProRouteUseProcessConfigDO.class);
+        verify(routeUseProcessConfigMapper).insert(captor.capture());
+        assertEquals(Boolean.TRUE, captor.getValue().getEnabled());
+        assertEquals("SEQUENTIAL", captor.getValue().getExecutionMode());
+        verify(routeUseProcessBatchRecordMapper).deleteByRouteProcessIdAndUseType(101L, "BATCH");
+        verify(routeUseProcessBatchRecordMapper, never()).insert(any(MesProRouteUseProcessBatchRecordDO.class));
     }
 
     @Test

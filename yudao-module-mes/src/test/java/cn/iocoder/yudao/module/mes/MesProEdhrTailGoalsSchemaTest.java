@@ -135,6 +135,18 @@ class MesProEdhrTailGoalsSchemaTest {
                 "scope_id", "subject_type", "subject_id", "ability", "decision", "priority", "status", "version");
     }
 
+    @Test
+    void runtimeMigrationDeclaresAuditAndPermissionMenuContracts() throws Exception {
+        String runtimeSchema = readRuntimeSchema(findProjectDir());
+
+        assertTrue(schemaContainsToken(runtimeSchema, "mes:pro-edhr-operation-audit:query"));
+        assertTrue(schemaContainsToken(runtimeSchema, "mes:pro-edhr-permission-scope:query"));
+        assertTrue(schemaContainsToken(runtimeSchema, "mes:pro-edhr-permission-scope:save"));
+        assertTrue(schemaContainsToken(runtimeSchema, "mes:pro-edhr-permission-scope:evaluate"));
+        assertTrue(schemaContainsToken(runtimeSchema, "system_role_menu"));
+        assertTrue(schemaContainsToken(runtimeSchema, "tenant_admin"));
+    }
+
     private static void assertHasFields(Class<?> type, String... fieldNames) {
         for (String fieldName : fieldNames) {
             assertDoesNotThrow(() -> declaredField(type, fieldName),

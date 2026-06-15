@@ -13,6 +13,8 @@ public class EdhrBatchExecutionTaskOpenRespVO {
 
     private Long executionId;
 
+    private Long workTaskId;
+
     private Long routeProcessId;
 
     private String batchRecordReportId;

@@ -20,4 +20,16 @@ public interface MesProEdhrPermissionRuleMapper extends BaseMapperX<MesProEdhrPe
                 .orderByAsc(MesProEdhrPermissionRuleDO::getPriority)
                 .orderByDesc(MesProEdhrPermissionRuleDO::getId));
     }
+
+    default List<MesProEdhrPermissionRuleDO> selectListByScopeId(Long scopeId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrPermissionRuleDO>()
+                .eq(MesProEdhrPermissionRuleDO::getScopeId, scopeId)
+                .orderByAsc(MesProEdhrPermissionRuleDO::getPriority)
+                .orderByDesc(MesProEdhrPermissionRuleDO::getId));
+    }
+
+    default void deleteByScopeId(Long scopeId) {
+        delete(new LambdaQueryWrapperX<MesProEdhrPermissionRuleDO>()
+                .eq(MesProEdhrPermissionRuleDO::getScopeId, scopeId));
+    }
 }

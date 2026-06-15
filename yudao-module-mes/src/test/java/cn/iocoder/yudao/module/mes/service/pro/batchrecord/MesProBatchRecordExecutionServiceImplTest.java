@@ -116,6 +116,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
@@ -174,6 +175,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordDomainTraceService domainTraceService;
     @MockitoBean
     private MesProEdhrWorkTaskService workTaskService;
+    @MockitoBean
+    private MesProEdhrPermissionGateService permissionGateService;
     @MockitoBean
     private AdminUserApi adminUserApi;
     @MockitoBean
@@ -1029,6 +1032,13 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(selectedSignedAt, timeCaptor.getValue().getSelectedSignedAt());
         assertEquals("Asia/Shanghai", timeCaptor.getValue().getSelectedTimeZone());
         assertEquals("复核人确认纸面时间", timeCaptor.getValue().getSelectedTimeReason());
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
+                        && String.valueOf(execution.getId()).equals(command.getObjectId())
+                        && "SIGN".equals(command.getAbility())
+                        && execution.getId().equals(command.getExecutionId())
+                        && "mes:pro-batch-record-execution:cosign"
+                        .equals(command.getPermissionCode())));
         verify(processInstanceApi, never()).createProcessInstance(any(), any());
     }
 
@@ -1117,6 +1127,13 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("Asia/Shanghai", signatureCaptor.getValue().getSignatureTimeCommand().getSelectedTimeZone());
         assertEquals("审批人确认签名显示时间",
                 signatureCaptor.getValue().getSignatureTimeCommand().getSelectedTimeReason());
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
+                        && String.valueOf(execution.getId()).equals(command.getObjectId())
+                        && "APPROVE".equals(command.getAbility())
+                        && execution.getId().equals(command.getExecutionId())
+                        && "mes:pro-batch-record-execution:approve"
+                        .equals(command.getPermissionCode())));
 
         MesProBatchRecordExecutionDO approved = executionMapper.selectById(execution.getId());
         assertEquals(3, approved.getStatus());

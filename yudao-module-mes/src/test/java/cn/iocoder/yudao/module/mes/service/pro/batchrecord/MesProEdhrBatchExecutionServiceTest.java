@@ -51,6 +51,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -96,7 +98,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -144,6 +148,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProEdhrRecordChangeEventMapper recordChangeEventMapper;
     @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper workTaskAssignmentRuleMapper;
+    @Resource
+    private MesProEdhrWorkTaskMapper workTaskMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionService singleExecutionService;
@@ -151,6 +157,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @MockitoBean
     private MesProEdhrWorkTaskService workTaskService;
+    @MockitoBean
+    private MesProEdhrOperationAuditService operationAuditService;
+    @MockitoBean
+    private MesProEdhrPermissionGateService permissionGateService;
     @MockitoBean
     private FileService fileService;
 
@@ -184,6 +194,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
         List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(created.getId());
         assertEquals(6, tasks.size());
+        verify(operationAuditService, atLeastOnce()).record(argThat(command ->
+                "OPEN".equals(command.getOperationType())
+                        && "BATCH_EXECUTION".equals(command.getObjectType())
+                        && String.valueOf(created.getId()).equals(command.getObjectId())
+                        && "SUCCESS".equals(command.getResultStatus())));
         List<MesProEdhrBatchExecutionTaskDO> persistedRouteTasks = tasks.stream()
                 .filter(task -> task.getBatchRecordReportId() != null)
                 .toList();
@@ -449,6 +464,25 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_skipsEnabledBatchProcessWithoutReportBinding() {
+        Fixture fixture = insertRouteFixture(true, false);
+        MesProRouteProcessDO secondRouteProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).stream()
+                .filter(routeProcess -> routeProcess.getBatchRecordReportId() == null)
+                .findFirst()
+                .orElseThrow();
+        insertBatchUseConfig(fixture.routeId(), secondRouteProcess.getId(), "SEQUENTIAL");
+
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-ENABLED-WITHOUT-REPORT")
+                .setRouteId(fixture.routeId()));
+
+        assertEquals(5, batch.getTaskTotal());
+        assertEquals(1, routeTasks(batch).size());
+        assertEquals(fixture.reportId1(), routeTasks(batch).get(0).getBatchRecordReportId());
+    }
+
+    @Test
     void openTask_rejectsTaskIdThatWasNotGeneratedForUnconfiguredRouteProcess() {
         Fixture fixture = insertRouteFixture(true, false);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -475,6 +509,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         Long taskId = batchTask.getId();
         MesProTaskDO productionTask = insertProductionTask(
                 fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80001L);
+        MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture);
         when(singleExecutionService.openOrCreateByContext(any()))
                 .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
                         .setId(9001L)
@@ -488,6 +523,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(9001L, response.getExecutionId());
         assertEquals(taskId, response.getTaskId());
         assertNotNull(response.getExecutionPageQuery());
+        assertEquals(workTask.getId(), response.getExecutionPageQuery().get("workTaskId"));
         ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
         verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
@@ -496,6 +532,16 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(batchTask.getProcessId(), reqCaptor.getValue().getProcessId());
         assertEquals(batchTask.getRouteProcessId(), reqCaptor.getValue().getRouteProcessId());
         assertEquals(9001L, batchTaskMapper.selectById(taskId).getExecutionId());
+        verify(operationAuditService, atLeastOnce()).record(argThat(command ->
+                "SKIP".equals(command.getOperationType())
+                        && "BATCH_EXECUTION_TASK".equals(command.getObjectType())
+                        && "SUCCESS".equals(command.getResultStatus())));
+        verify(operationAuditService, atLeastOnce()).record(argThat(command ->
+                "OPEN".equals(command.getOperationType())
+                        && "BATCH_EXECUTION_TASK".equals(command.getObjectType())
+                        && String.valueOf(taskId).equals(command.getObjectId())
+                        && workTask.getId().equals(command.getWorkTaskId())
+                        && "SUCCESS".equals(command.getResultStatus())));
     }
 
     @Test
@@ -656,6 +702,12 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(binding.getId(), req.getRouteBindingId());
         assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
                 req.getRouteBindingSnapshotHash());
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "BATCH_EXECUTION_TASK".equals(command.getObjectType())
+                        && String.valueOf(internalTask.getId()).equals(command.getObjectId())
+                        && "FILL".equals(command.getAbility())
+                        && Long.valueOf(5001L).equals(command.getScopeId())
+                        && "mes:pro-edhr-batch-execution:update".equals(command.getPermissionCode())));
     }
 
     @Test
@@ -959,6 +1011,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 routeTask(result, 0).getStatus());
         assertFalse(result.getCanClose());
         assertTrue(result.getCloseBlockers().stream().anyMatch(item -> item.contains("需返工修订")));
+        verify(operationAuditService, atLeastOnce()).record(argThat(command ->
+                "SYNC".equals(command.getOperationType())
+                        && "BATCH_EXECUTION".equals(command.getObjectType())
+                        && String.valueOf(batch.getId()).equals(command.getObjectId())
+                        && "SUCCESS".equals(command.getResultStatus())));
     }
 
     @Test
@@ -1690,6 +1747,35 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setOperatedAt(LocalDateTime.now())
                 .setReasonCategory("FIELD_ATTACHMENT")
                 .setReasonText("附件 manifest 测试"));
+    }
+
+    private MesProEdhrWorkTaskDO insertFillWorkTask(EdhrBatchExecutionRespVO batch,
+                                                    EdhrBatchExecutionTaskRespVO batchTask,
+                                                    Fixture fixture) {
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProEdhrWorkTaskDO workTask = MesProEdhrWorkTaskDO.builder()
+                .taskCode("WT-" + randomLongId())
+                .taskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                .batchExecutionId(batch.getId())
+                .batchTaskId(batchTask.getId())
+                .businessScopeType("BATCH_TASK")
+                .businessScopeId(batchTask.getId())
+                .workOrderId(fixture.workOrderId())
+                .workOrderCode(workOrder == null ? null : workOrder.getCode())
+                .batchCode("BATCH-WORK-TASK")
+                .routeId(fixture.routeId())
+                .routeProcessId(batchTask.getRouteProcessId())
+                .processId(batchTask.getProcessId())
+                .processName(batchTask.getProcessName())
+                .assigneeUserId(10001L)
+                .candidateSourceType("USER")
+                .candidateSourceId(10001L)
+                .status(MesProEdhrWorkTaskStatus.TODO)
+                .actionUrl("/mes/pro/feedback/edhr-batch-execution/detail?id=" + batch.getId())
+                .remark("eDHR填写任务")
+                .build();
+        workTaskMapper.insert(workTask);
+        return workTask;
     }
 
     private String readSource(String relativePath) throws Exception {
