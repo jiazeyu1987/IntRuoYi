@@ -52,6 +52,7 @@ import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -666,6 +667,18 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public ShowroomHall updateHallCanvasBackground(Long hallId, String canvasBackgroundImageUrl) {
+        ShowroomHallDO hall = requireHallDO(hallId);
+        String normalizedCanvasBackgroundImageUrl = nullableTrimmedText(canvasBackgroundImageUrl);
+        hallMapper.update(null, new LambdaUpdateWrapper<ShowroomHallDO>()
+                .eq(ShowroomHallDO::getId, hall.getId())
+                .set(ShowroomHallDO::getCanvasBackgroundImageUrl, normalizedCanvasBackgroundImageUrl));
+        hall.setCanvasBackgroundImageUrl(normalizedCanvasBackgroundImageUrl);
+        return toHall(hall, loadItemMappings(List.of(hall.getId())).getOrDefault(hall.getId(), List.of()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public ShowroomHall replaceHallProductMappings(Long hallId, List<ShowroomHallProductMapping> mappings) {
         requireNonNull(mappings, "SHOWROOM_REQUIRED_FIELD_MISSING: hall product mappings are required");
         List<ShowroomHallItemMapping> itemMappings = mappings.stream()
@@ -1271,7 +1284,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .map(ShowroomHallItemMapping::asProductMapping)
                 .toList();
         return new ShowroomHall(hall.getId(), hall.getHallCode(), hall.getName(), hall.getNameEn(),
-                hall.getDescription(), hall.getDescriptionEn(), productMappings,
+                hall.getDescription(), hall.getDescriptionEn(), hall.getCanvasBackgroundImageUrl(), productMappings,
                 itemMappings == null ? List.of() : List.copyOf(itemMappings));
     }
 
@@ -1453,6 +1466,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     private static String nullableText(String value) {
         return hasText(value) ? value : null;
+    }
+
+    private static String nullableTrimmedText(String value) {
+        return hasText(value) ? value.trim() : null;
     }
 
     private static boolean hasText(String value) {

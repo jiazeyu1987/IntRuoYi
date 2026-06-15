@@ -970,7 +970,7 @@ public class ShowroomReleaseAssembler {
                 .map(ShowroomHallItemMapping::asProductMapping)
                 .toList();
         return new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(), hall.description(),
-                hall.descriptionEn(), productMappings, mappings);
+                hall.descriptionEn(), hall.canvasBackgroundImageUrl(), productMappings, mappings);
     }
 
     private String resolveProductCode(Long productId) {

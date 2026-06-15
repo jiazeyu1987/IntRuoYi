@@ -88,6 +88,8 @@ class ShowroomFoundationContractTest {
                 "showroom_hall.name_en must exist in schema baseline");
         assertTrue(schema.contains("`description_en` text DEFAULT NULL"),
                 "showroom_hall.description_en must exist in schema baseline");
+        assertTrue(schema.contains("`canvas_background_image_url` varchar(1024) DEFAULT NULL"),
+                "showroom_hall.canvas_background_image_url must exist in schema baseline");
         assertTrue(schema.contains("`target_market_en` text DEFAULT NULL"),
                 "showroom_product_revision.target_market_en must exist in schema baseline");
         assertTrue(schema.contains("`pipeline_layout_en` text DEFAULT NULL"),
@@ -165,6 +167,8 @@ class ShowroomFoundationContractTest {
                 "showroom_hall.name_en must exist in unit-test schema");
         assertTrue(schema.contains("\"description_en\" clob DEFAULT NULL"),
                 "showroom_hall.description_en must exist in unit-test schema");
+        assertTrue(schema.contains("\"canvas_background_image_url\" varchar(1024) DEFAULT NULL"),
+                "showroom_hall.canvas_background_image_url must exist in unit-test schema");
         assertTrue(schema.contains("\"target_market_en\" clob DEFAULT NULL"),
                 "showroom_product_revision.target_market_en must exist in unit-test schema");
         assertTrue(schema.contains("\"pipeline_layout_en\" clob DEFAULT NULL"),

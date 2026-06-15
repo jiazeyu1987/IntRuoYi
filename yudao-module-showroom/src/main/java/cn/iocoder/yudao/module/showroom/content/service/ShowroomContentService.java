@@ -271,9 +271,14 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 hall.nameEn(),
                 hall.description(),
                 hall.descriptionEn(),
+                hall.canvasBackgroundImageUrl(),
                 hall.productMappings().stream()
                 .filter(mapping -> !product.productId.equals(mapping.productId()))
-                .toList()));
+                .toList(),
+                hall.itemMappings().stream()
+                        .filter(mapping -> !(ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType())
+                                && product.productId.equals(mapping.itemId())))
+                        .toList()));
     }
 
     public ShowroomProductRevision publishProductRevision(Long revisionId, Long operatorId) {
@@ -418,7 +423,17 @@ public class ShowroomContentService implements ShowroomContentOperations {
         ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(),
                 requireText(name, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name is required"),
                 requireText(nameEn, "SHOWROOM_REQUIRED_FIELD_MISSING: hall name_en is required"),
-                description, descriptionEn,
+                description, descriptionEn, hall.canvasBackgroundImageUrl(),
+                hall.productMappings(), hall.itemMappings());
+        halls.put(hallId, updated);
+        return updated;
+    }
+
+    @Override
+    public ShowroomHall updateHallCanvasBackground(Long hallId, String canvasBackgroundImageUrl) {
+        ShowroomHall hall = requireHall(hallId);
+        ShowroomHall updated = new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(),
+                hall.description(), hall.descriptionEn(), nullableTrimmedText(canvasBackgroundImageUrl),
                 hall.productMappings(), hall.itemMappings());
         halls.put(hallId, updated);
         return updated;
@@ -696,7 +711,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
                 .map(ShowroomHallItemMapping::asProductMapping)
                 .toList();
         return new ShowroomHall(hall.hallId(), hall.hallCode(), hall.name(), hall.nameEn(), hall.description(),
-                hall.descriptionEn(), products, itemMappings);
+                hall.descriptionEn(), hall.canvasBackgroundImageUrl(), products, itemMappings);
     }
 
     private static List<ShowroomHallItemMapping> requireItemCanvasLayout(List<ShowroomHallItemMapping> orderedMappings) {
@@ -769,6 +784,10 @@ public class ShowroomContentService implements ShowroomContentOperations {
 
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
+    }
+
+    private static String nullableTrimmedText(String value) {
+        return hasText(value) ? value.trim() : "";
     }
 
     private static String nullToEmpty(String value) {

@@ -34,6 +34,8 @@ public class ShowroomHallDO extends TenantBaseDO {
 
     private String descriptionEn;
 
+    private String canvasBackgroundImageUrl;
+
     private Integer displayOrder;
 
     private String status;

@@ -3612,6 +3612,48 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void hallCanvasBackgroundShouldSaveOverwriteClearAndExposeListValue() {
+        var hall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(
+                "HALL_CANVAS_BG", "背景图展柜", "Canvas Background Hall", "中文描述", "English description")).getCheckedData();
+
+        var first = withLoginUser(300L, () -> adminController.updateHallCanvasBackground(
+                new ShowroomAdminController.HallCanvasBackgroundReqVO(hall.hallId(),
+                        " /admin-api/infra/file/28/get/showroom/hall/canvas-background/first.png ")))
+                .getCheckedData();
+        assertEquals("/admin-api/infra/file/28/get/showroom/hall/canvas-background/first.png",
+                first.canvasBackgroundImageUrl());
+
+        var overwritten = withLoginUser(300L, () -> adminController.updateHallCanvasBackground(
+                new ShowroomAdminController.HallCanvasBackgroundReqVO(hall.hallId(),
+                        "/admin-api/infra/file/28/get/showroom/hall/canvas-background/second.png")))
+                .getCheckedData();
+        assertEquals("/admin-api/infra/file/28/get/showroom/hall/canvas-background/second.png",
+                overwritten.canvasBackgroundImageUrl());
+
+        var row = withLoginUser(300L, () -> adminController.getHallPage(
+                        new ShowroomAdminController.PageQueryReqVO(null, 1, 20)))
+                .getCheckedData().stream()
+                .filter(item -> item.hallId().equals(hall.hallId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("/admin-api/infra/file/28/get/showroom/hall/canvas-background/second.png",
+                row.canvasBackgroundImageUrl());
+
+        var cleared = withLoginUser(300L, () -> adminController.updateHallCanvasBackground(
+                new ShowroomAdminController.HallCanvasBackgroundReqVO(hall.hallId(), "")))
+                .getCheckedData();
+        assertEquals("", cleared.canvasBackgroundImageUrl());
+
+        var clearedRow = withLoginUser(300L, () -> adminController.getHallPage(
+                        new ShowroomAdminController.PageQueryReqVO(null, 1, 20)))
+                .getCheckedData().stream()
+                .filter(item -> item.hallId().equals(hall.hallId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("", clearedRow.canvasBackgroundImageUrl());
+    }
+
+    @Test
     void hallBatchGenerateNarrationAudioShouldPublishValidHallsAndReportMissingDescriptions() throws Exception {
         seedPublicityApproverRole(300L);
         var validHall = adminController.createHall(new ShowroomAdminController.HallSaveReqVO(

@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS `showroom_hall` (
     `description` text DEFAULT NULL,
     `name_en` varchar(255) DEFAULT NULL,
     `description_en` text DEFAULT NULL,
+    `canvas_background_image_url` varchar(1024) DEFAULT NULL,
     `display_order` int NOT NULL,
     `status` varchar(32) NOT NULL,
     `creator` varchar(64) DEFAULT '',

@@ -84,6 +84,33 @@ def test_showroom_hall_product_canvas_layout_migration_adds_normalized_rect_colu
     assert "ADD COLUMN IF NOT EXISTS" not in text
 
 
+def test_showroom_hall_canvas_background_migration_adds_nullable_auxiliary_url() -> None:
+    script_path = REPO_ROOT / "sql" / "showroom" / "20260615_showroom_hall_canvas_background.sql"
+    assert script_path.exists()
+    text = script_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "INFORMATION_SCHEMA.COLUMNS",
+        "TABLE_SCHEMA = DATABASE()",
+        "TABLE_NAME = 'showroom_hall'",
+        "COLUMN_NAME = 'canvas_background_image_url'",
+        "ALTER TABLE `showroom_hall` ADD COLUMN `canvas_background_image_url` varchar(1024) DEFAULT NULL",
+        "AFTER `description_en`",
+        "PREPARE stmt FROM @ddl",
+        "DEALLOCATE PREPARE stmt",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    upper_text = text.upper()
+    assert "ADD COLUMN IF NOT EXISTS" not in upper_text
+    assert "DROP TABLE" not in upper_text
+    assert "TRUNCATE TABLE" not in upper_text
+    assert "DELETE FROM" not in upper_text
+    assert "UPDATE `SHOWROOM_HALL`" not in upper_text
+
+
 def test_showroom_cover_batch_task_mysql_script_declares_required_tables_and_indexes() -> None:
     script_path = REPO_ROOT / "sql" / "mysql" / "20260522_showroom_product_cover_batch_task.sql"
     text = script_path.read_text(encoding="utf-8")
