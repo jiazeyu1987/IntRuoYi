@@ -4,9 +4,14 @@ import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderDailyCompareRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdatePriorityReqVO;
@@ -98,6 +103,24 @@ public class MesProScheduleOrderController {
         return success(new PageResult<>(buildScheduleOrderRespVOList(pageResult.getList()), pageResult.getTotal()));
     }
 
+    @GetMapping("/admission-diff")
+    @Operation(summary = "获得排产工单待同步差异清单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:admission-diff')")
+    public CommonResult<MesProScheduleOrderAdmissionDiffPageRespVO> getAdmissionDiff(
+            @Valid MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
+        MesProScheduleOrderAdmissionDiffPageRespVO result = scheduleOrderService.getAdmissionDiff(pageReqVO);
+        enrichAdmissionDiffProducts(result.getList());
+        return success(result);
+    }
+
+    @PostMapping("/preflight")
+    @Operation(summary = "执行排产工单排产前检查")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:preflight')")
+    public CommonResult<MesProScheduleOrderPreflightRespVO> preflight(
+            @Valid @RequestBody MesProScheduleOrderPreflightReqVO reqVO) {
+        return success(scheduleOrderService.preflight(reqVO));
+    }
+
     @GetMapping("/process-list")
     @Operation(summary = "获得排产工单工序快照列表")
     @Parameter(name = "scheduleOrderId", description = "排产工单编号", required = true)
@@ -165,6 +188,26 @@ public class MesProScheduleOrderController {
             applyProcessProgress(vo, processMap.getOrDefault(vo.getId(), Collections.emptyList()),
                     processDefinitionMap);
         });
+    }
+
+    private void enrichAdmissionDiffProducts(List<MesProScheduleOrderAdmissionDiffRespVO> rows) {
+        if (CollUtil.isEmpty(rows)) {
+            return;
+        }
+        java.util.Set<Long> productIds = convertSet(rows, MesProScheduleOrderAdmissionDiffRespVO::getProductId);
+        if (CollUtil.isEmpty(productIds)) {
+            return;
+        }
+        Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(productIds);
+        for (MesProScheduleOrderAdmissionDiffRespVO row : rows) {
+            MesMdItemDO item = itemMap.get(row.getProductId());
+            if (item == null) {
+                continue;
+            }
+            row.setProductCode(item.getCode());
+            row.setProductName(item.getName());
+            row.setProductSpecification(item.getSpecification());
+        }
     }
 
     private void applyProcessProgress(MesProScheduleOrderRespVO vo, List<MesProScheduleOrderProcessDO> processes,

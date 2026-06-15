@@ -2,7 +2,14 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdatePriorityReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -18,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -26,6 +34,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -116,5 +125,44 @@ class MesProScheduleOrderControllerTest {
         assertEquals("ITEM-001", vo.getProductCode());
         assertEquals("工艺路线", vo.getRouteName());
         verify(scheduleOrderService).getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L));
+    }
+
+    @Test
+    void getAdmissionDiff_delegatesToServiceAndUsesDedicatedPermission() throws NoSuchMethodException {
+        MesProScheduleOrderAdmissionDiffPageRespVO serviceResult = new MesProScheduleOrderAdmissionDiffPageRespVO();
+        serviceResult.setTotal(1L);
+        serviceResult.setSummary(new MesProScheduleOrderAdmissionDiffSummaryRespVO());
+        serviceResult.setList(List.of(new MesProScheduleOrderAdmissionDiffRespVO()));
+        when(scheduleOrderService.getAdmissionDiff(any())).thenReturn(serviceResult);
+
+        CommonResult<MesProScheduleOrderAdmissionDiffPageRespVO> response =
+                controller.getAdmissionDiff(new MesProScheduleOrderAdmissionDiffPageReqVO());
+
+        assertEquals(1L, response.getData().getTotal());
+        verify(scheduleOrderService).getAdmissionDiff(any());
+        PreAuthorize preAuthorize = MesProScheduleOrderController.class
+                .getMethod("getAdmissionDiff", MesProScheduleOrderAdmissionDiffPageReqVO.class)
+                .getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize);
+        assertEquals("@ss.hasPermission('mes:pro-schedule-order:admission-diff')", preAuthorize.value());
+    }
+
+    @Test
+    void preflight_delegatesToServiceAndUsesDedicatedPermission() throws NoSuchMethodException {
+        MesProScheduleOrderPreflightRespVO serviceResult = new MesProScheduleOrderPreflightRespVO();
+        serviceResult.setResult("PASS");
+        serviceResult.setSummary(new MesProScheduleOrderPreflightSummaryRespVO());
+        when(scheduleOrderService.preflight(any())).thenReturn(serviceResult);
+
+        CommonResult<MesProScheduleOrderPreflightRespVO> response =
+                controller.preflight(new MesProScheduleOrderPreflightReqVO());
+
+        assertEquals("PASS", response.getData().getResult());
+        verify(scheduleOrderService).preflight(any());
+        PreAuthorize preAuthorize = MesProScheduleOrderController.class
+                .getMethod("preflight", MesProScheduleOrderPreflightReqVO.class)
+                .getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize);
+        assertEquals("@ss.hasPermission('mes:pro-schedule-order:preflight')", preAuthorize.value());
     }
 }
