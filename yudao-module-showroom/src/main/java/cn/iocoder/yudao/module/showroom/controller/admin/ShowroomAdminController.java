@@ -25,6 +25,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRes
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPublishReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelExportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
@@ -330,14 +331,16 @@ public class ShowroomAdminController {
                 ? runtime.listProductExcelRows(reqVO)
                 : runtime.listProductExcelRows(reqVO, resolveVisibleProductScope(operatorUserId),
                 resolveEditableProductScope(operatorUserId));
-        ShowroomProductExcelExporter.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", rows, fileService);
+        List<ShowroomAwardExcelExportRow> awardRows = runtime.listAwardExcelRows();
+        ShowroomProductExcelExporter.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", rows, awardRows,
+                fileService);
     }
 
     @GetMapping("/product/get-import-template")
     public void getProductImportTemplate(HttpServletResponse response) throws IOException {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "下载产品导入模板");
-        ExcelUtils.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", ShowroomProductExcelVO.class,
+        ShowroomProductExcelExporter.writeTemplate(response, "产品资料修改版-补充产品资料.xlsx", "产品列表",
                 runtime.buildProductImportTemplateRows());
     }
 
