@@ -20,7 +20,10 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentSe
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomAwardExcelImportExtras;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
@@ -213,6 +216,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     @Test
     void exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
         var first = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "EXCEL-001", "产品一", "Product One",
                 Map.of(
@@ -275,7 +282,16 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("中国", firstDataRow.get("在售国家"));
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
         assertEquals("", firstDataRow.get("产品图"));
-        assertEquals(1, countEmbeddedPictures(response.getContentAsByteArray()));
+        assertEquals(2, countEmbeddedPictures(response.getContentAsByteArray()));
+        assertEquals(List.of("产品列表", "奖项"), readSheetNames(response.getContentAsByteArray()));
+        List<ShowroomAwardExcelImportRow> awardRows =
+                ShowroomAwardExcelImportExtras.read(response.getContentAsByteArray());
+        assertEquals(1, awardRows.size());
+        assertEquals("AWARD-001", awardRows.get(0).awardCode());
+        assertEquals("创新奖", awardRows.get(0).nameCn());
+        assertEquals("2026", awardRows.get(0).awardDateText());
+        assertEquals("颁发单位", awardRows.get(0).issuer());
+        assertEquals(ONE_PIXEL_PNG_BYTES.length, awardRows.get(0).coverImage().content().length);
         assertTrue(isCellWrapped(response.getContentAsByteArray(), "卖点文案", 1));
         assertFalse(header.contains("产品"));
         assertFalse(header.contains("产品编码"));
@@ -297,6 +313,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     @Test
     void exportProductExcelShouldResolveYingtaiOwnerCompanyWhenCurrentOwnerIdIsStale() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "EXCEL-STALE-OWNER", "历史所属公司产品", "Stale Owner Product",
                 Map.of(
@@ -357,8 +377,12 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void exportProductExcelShouldFailWhenCoverImageContentMissing() {
+    void exportProductExcelShouldFailWhenCoverImageContentMissing() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "EXCEL-MISSING-COVER", "缺失封面产品", "Missing Cover Product",
                 Map.of(
@@ -399,6 +423,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         try {
             String coverUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/cover.png";
             ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+            seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                    "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+            when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                    .thenReturn(ONE_PIXEL_PNG_BYTES);
             var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                     null, "EXCEL-EXTERNAL-COVER", "外部封面产品", "External Cover Product",
                     Map.of(
@@ -421,11 +449,42 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 return null;
             });
 
-            assertEquals(1, countEmbeddedPictures(response.getContentAsByteArray()));
-            verify(fileService, never()).getFileContent(anyLong(), anyString());
+            assertEquals(2, countEmbeddedPictures(response.getContentAsByteArray()));
+            verify(fileService, times(1)).getFileContent(eq(28L), eq("showroom/award/award-1.png"));
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void exportProductExcelShouldFailWhenAwardCoverMissing() {
+        seedAwardDraft("AWARD-001", "缺封面奖项", "2026", "颁发单位", "");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(300L, () -> {
+                    adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                            "EXCEL-", 1, 10, null, null, null, null, null, null), response);
+                    return null;
+                }));
+
+        assertTrue(exception.getMessage().contains("奖项封面"));
+        assertTrue(exception.getMessage().contains("AWARD-001"));
+        assertTrue(exception.getMessage().contains("缺封面奖项"));
+    }
+
+    @Test
+    void exportProductExcelShouldFailWhenNoAwardCanBeExported() {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(300L, () -> {
+                    adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                            "EXCEL-", 1, 10, null, null, null, null, null, null), response);
+                    return null;
+                }));
+
+        assertTrue(exception.getMessage().contains("当前租户没有可导出的奖项"));
     }
 
     @Test
@@ -439,6 +498,13 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         List<String> header = readHeader(response.getContentAsByteArray());
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
+        assertEquals(List.of("产品列表", "奖项"), readSheetNames(response.getContentAsByteArray()));
+        List<ShowroomAwardExcelImportRow> awardRows =
+                ShowroomAwardExcelImportExtras.read(response.getContentAsByteArray());
+        assertEquals(1, awardRows.size());
+        assertEquals("AWARD-001", awardRows.get(0).awardCode());
+        assertEquals("示例奖项", awardRows.get(0).nameCn());
+        assertEquals(ONE_PIXEL_PNG_BYTES.length, awardRows.get(0).coverImage().content().length);
         assertFalse(header.contains("产品编码"));
         assertFalse(header.contains("中文名称"));
         assertFalse(header.contains("英文名称"));
@@ -1728,6 +1794,17 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         }
     }
 
+    private static List<String> readSheetNames(byte[] bytes) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            java.util.List<String> sheetNames = new java.util.ArrayList<>();
+            for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
+                sheetNames.add(workbook.getSheetName(sheetIndex));
+            }
+            return sheetNames;
+        }
+    }
+
     private static int countEmbeddedPictures(byte[] bytes) throws IOException {
         try (org.apache.poi.ss.usermodel.Workbook workbook =
                      org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
@@ -1764,6 +1841,18 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private static String responseOrEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private void seedPublishedAward(String awardCode, String nameCn, String awardDateText, String issuer,
+                                    String coverImage) {
+        var draft = seedAwardDraft(awardCode, nameCn, awardDateText, issuer, coverImage);
+        contentService.publishAwardRevision(draft.revisionId(), 300L);
+    }
+
+    private cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision seedAwardDraft(
+            String awardCode, String nameCn, String awardDateText, String issuer, String coverImage) {
+        return contentService.saveAwardDraft(new ShowroomAwardDraft(null, awardCode, nameCn, "",
+                "", "", issuer, awardDateText, coverImage));
     }
 
     private record ReplacementProductRow(String productCode, String nameCn, String nameEn, String hallName,

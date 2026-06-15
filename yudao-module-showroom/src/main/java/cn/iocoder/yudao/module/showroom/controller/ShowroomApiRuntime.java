@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRes
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPublishReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelExportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
@@ -96,6 +97,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Component
@@ -1118,6 +1120,26 @@ public class ShowroomApiRuntime {
                 .build());
     }
 
+    public List<ShowroomAwardExcelExportRow> listAwardExcelRows() {
+        List<ShowroomAwardExcelExportRow> rows = contentService.listAwards().stream()
+                .map(snapshot -> {
+                    ShowroomAwardRevision revision = contentService.getCurrentOrLatestAwardRevision(snapshot.awardId());
+                    return new ShowroomAwardExcelExportRow(
+                            revision.awardCode(),
+                            awardSequenceText(revision.awardCode(), revision.nameCn()),
+                            revision.nameCn(),
+                            revision.fields().get("award_date_text"),
+                            revision.fields().get("issuer"),
+                            revision.fields().get("cover_image"),
+                            null);
+                })
+                .toList();
+        if (rows.isEmpty()) {
+            throw new IllegalStateException("SHOWROOM_AWARD_EXPORT_EMPTY: 当前租户没有可导出的奖项，无法生成可回导文件");
+        }
+        return rows;
+    }
+
     public void deleteProduct(Long productId) {
         contentService.deleteProduct(productId);
     }
@@ -1146,6 +1168,21 @@ public class ShowroomApiRuntime {
         ShowroomAwardRevision targetRevision = resolveTargetAwardRevision(awardId, revisionId, latestRevision);
         boolean revisionEditable = editable && latestRevision.revisionId().equals(targetRevision.revisionId());
         return buildAwardDetail(snapshot, targetRevision, revisionEditable);
+    }
+
+    private static String awardSequenceText(String awardCode, String nameCn) {
+        String normalizedCode = trimText(awardCode);
+        Matcher matcher = Pattern.compile("^AWARD-(\\d+)$").matcher(normalizedCode);
+        if (!matcher.matches()) {
+            throw new IllegalStateException("SHOWROOM_AWARD_EXPORT_CODE_INVALID: 奖项编码无法导出序号，奖项编码 "
+                    + (normalizedCode.isEmpty() ? "<unknown>" : normalizedCode) + "，奖项名称 "
+                    + (trimText(nameCn).isEmpty() ? "<unknown>" : trimText(nameCn)));
+        }
+        return matcher.group(1);
+    }
+
+    private static String trimText(String value) {
+        return value == null ? "" : value.trim();
     }
 
     public ShowroomAwardRevision saveAwardDraft(AwardDraftReqVO req) {
