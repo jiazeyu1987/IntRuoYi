@@ -56,6 +56,32 @@ def test_runtime_control_ops_are_whitelisted_to_existing_scripts():
     assert "rollback-app" in action_source
     assert "restore-data" in action_source
     assert "-NonInteractive" in action_source
+    assert "apply-test-db-sql" in action_source
+    assert "测试服数据库快应用" in action_source
+    assert "script/deploy/apply-test-db-sql.ps1" in action_source
+    assert "applyTestDbSqlArguments" in action_source
+    assert 'args.add("-SqlPath")' in action_source
+    assert 'appendApplyTestDbSqlTargetArguments(args, properties)' in action_source
+
+
+def test_test_db_quick_apply_script_has_fail_fast_test_server_gates():
+    script_path = REPO_ROOT / "script" / "deploy" / "apply-test-db-sql.ps1"
+    script_text = read_text(script_path)
+
+    assert "[string]$ExpectedServerHost = '172.30.30.58'" in script_text
+    assert "$ServerHost -ne $ExpectedServerHost" in script_text
+    assert "SqlPath must point to a .sql file" in script_text
+    assert "SQL file is empty" in script_text
+    assert "system_tenant" in script_text
+    assert "docker exec -i" in script_text
+    assert "--default-character-set=utf8mb4" in script_text
+    assert "ruoyi-vue-pro" in script_text
+    assert "/actuator/health" in script_text
+    assert "mysqldump" not in script_text.lower()
+    assert "mc mirror" not in script_text.lower()
+    assert "DROP DATABASE" not in script_text
+    assert "172.30.30.57" not in script_text
+    assert "172.30.30.59" not in script_text
 
 
 def test_runtime_control_ops_support_linux_local_backup_ops():

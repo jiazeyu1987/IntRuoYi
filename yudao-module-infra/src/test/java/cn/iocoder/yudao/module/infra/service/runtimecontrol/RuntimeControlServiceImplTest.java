@@ -772,6 +772,57 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void executeApplyTestDbSqlShouldDispatchOnlyTestServerScript() throws Exception {
+        Path sqlPath = tempDir.resolve("quick-apply.sql");
+        Files.writeString(sqlPath, "SELECT 1;\n", StandardCharsets.UTF_8);
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("apply-test-db-sql");
+        reqVO.setReason("测试服数据库快应用验证");
+        reqVO.setSqlPath(sqlPath.toString());
+
+        RuntimeControlOperationRespVO result = runtimeControlService.executeAction(reqVO, "1001");
+
+        assertEquals("apply-test-db-sql", result.getAction());
+        assertEquals("test", result.getEnvironment());
+        assertEquals("ops", result.getComponent());
+        assertEquals(sqlPath.toString(), result.getParameters().get("sqlPath"));
+        verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
+                "test".equals(command.getEnvironment())
+                        && "ops".equals(command.getComponent())
+                        && "script/deploy/apply-test-db-sql.ps1".equals(command.getScriptPath())
+                        && command.getArguments().contains("-SqlPath")
+                        && command.getArguments().contains(sqlPath.toString())
+                        && command.getArguments().contains("-ServerHost")
+                        && command.getArguments().contains("172.30.30.58")
+                        && command.getArguments().contains("-RemoteAppDir")
+                        && command.getArguments().contains("/opt/intruoyi/runtime")
+                        && !command.getArguments().contains("-NasConfigPath")), any());
+        waitOperationStatus(result.getOperationId(), "succeeded");
+    }
+
+    @Test
+    void executeApplyTestDbSqlShouldRequireSqlPath() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("apply-test-db-sql");
+        reqVO.setReason("测试服数据库快应用验证");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "sqlPath");
+    }
+
+    @Test
+    void executeNonDbQuickApplyActionShouldRejectSqlPath() {
+        RuntimeControlActionReqVO reqVO = new RuntimeControlActionReqVO();
+        reqVO.setAction("publish-test");
+        reqVO.setReason("发布测试服验证");
+        reqVO.setReleaseTag("20260528_220000");
+        reqVO.setSqlPath("D:/tmp/quick.sql");
+
+        assertServiceException(() -> runtimeControlService.executeAction(reqVO, "1001"),
+                ErrorCodeConstants.RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "sqlPath");
+    }
+
+    @Test
     void executeMarkReleaseTestedShouldWriteTestedMarkerThroughScript() throws Exception {
         stubNasReleaseConfig();
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);

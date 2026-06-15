@@ -22,6 +22,10 @@ public enum RuntimeControlOperationAction {
             "script/deploy/publish-int-ruoyi.ps1",
             reqVO -> deployReleaseArguments("test", reqVO, false)),
 
+    APPLY_TEST_DB_SQL("apply-test-db-sql", "测试服数据库快应用", "test", false,
+            "script/deploy/apply-test-db-sql.ps1",
+            RuntimeControlOperationAction::applyTestDbSqlArguments),
+
     MARK_RELEASE_TESTED("mark-release-tested", "标记测试通过", "test", false,
             "script/deploy/publish-int-ruoyi.ps1",
             RuntimeControlOperationAction::markReleaseTestedArguments),
@@ -94,6 +98,9 @@ public enum RuntimeControlOperationAction {
         if (deploysReleasePackage()) {
             appendRemoteDeployTargetArguments(args, resolveEnvironment(reqVO), properties);
         }
+        if (this == APPLY_TEST_DB_SQL) {
+            appendApplyTestDbSqlTargetArguments(args, properties);
+        }
         if (this == BUILD_RELEASE || deploysReleasePackage()) {
             appendReleaseTargetHostArguments(args, properties);
         }
@@ -138,6 +145,7 @@ public enum RuntimeControlOperationAction {
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
             case PUBLISH_TEST, PROMOTE_PROD, PROMOTE_BACKUP ->
                     Map.of("releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""));
+            case APPLY_TEST_DB_SQL -> Map.of("sqlPath", StrUtil.blankToDefault(reqVO.getSqlPath(), ""));
             case MARK_RELEASE_TESTED -> Map.of(
                     "releaseTag", StrUtil.blankToDefault(reqVO.getReleaseTag(), ""),
                     "testConclusion", StrUtil.blankToDefault(reqVO.getTestConclusion(), ""),
@@ -190,6 +198,10 @@ public enum RuntimeControlOperationAction {
         return this == PUBLISH_TEST || this == MARK_RELEASE_TESTED || this == PROMOTE_PROD || this == PROMOTE_BACKUP;
     }
 
+    public boolean requiresSqlPath() {
+        return this == APPLY_TEST_DB_SQL;
+    }
+
     public boolean requiresSelectedImageTag() {
         return this == ROLLBACK_APP;
     }
@@ -239,6 +251,15 @@ public enum RuntimeControlOperationAction {
         throw new IllegalArgumentException("Invalid publishScope: " + reqVO.getPublishScope());
     }
 
+    private static List<String> applyTestDbSqlArguments(RuntimeControlActionReqVO reqVO) {
+        List<String> args = new ArrayList<>();
+        args.add("-SqlPath");
+        args.add(StrUtil.trim(reqVO.getSqlPath()));
+        args.add("-Reason");
+        args.add(StrUtil.trim(reqVO.getReason()));
+        return args;
+    }
+
     private static List<String> deployReleaseArguments(String environment, RuntimeControlActionReqVO reqVO,
                                                        boolean requireTested) {
         List<String> args = new ArrayList<>();
@@ -272,6 +293,18 @@ public enum RuntimeControlOperationAction {
         addRequiredArgument(args, "-RemoteDataDiskMount", environment.getRemoteDataDiskMount());
         addRequiredArgument(args, "-RemoteDataDiskDevice", environment.getRemoteDataDiskDevice());
         addOptionalArgument(args, "-RemoteMinioContainer", environment.getRemoteMinioContainer());
+    }
+
+    private static void appendApplyTestDbSqlTargetArguments(List<String> args, RuntimeControlProperties properties) {
+        RuntimeControlProperties.Environment environment = properties.getEnvironments().get("test");
+        if (environment == null || environment.isLocal()) {
+            throw new IllegalArgumentException("Missing remote deploy environment: test");
+        }
+        addRequiredArgument(args, "-ServerHost", environment.getHost());
+        addRequiredArgument(args, "-ServerUser", environment.getServerUser());
+        addRequiredArgument(args, "-RemoteAppDir", environment.getRemoteAppDir());
+        args.add("-ExpectedServerHost");
+        args.add(RuntimeControlProperties.TEST_SERVER_HOST);
     }
 
     private static void appendReleaseTargetHostArguments(List<String> args, RuntimeControlProperties properties) {

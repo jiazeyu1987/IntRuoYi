@@ -229,3 +229,30 @@ GREEN evidence: the targeted Python tests passed, the broader Python release/run
 Manual gates and blockers: this change did not execute a real NAS upload or remote deploy. Real build/deploy still requires valid NAS release configuration, internal backend runtime base image metadata, and operator approval.
 
 Rollback: restore the prior command-argument behavior and remove the generated `RUNTIME_CONTROL_*_SERVER_HOST` env entries only if the publish script is also restored to a known working target-host source. A rollback that leaves build/deploy without target host input will correctly fail fast.
+
+## Test Database Quick SQL Apply Evidence 2026-06-15
+
+Environment: Runtime Control adds `apply-test-db-sql` for test server `172.30.30.58` only. The action uploads one explicit local `.sql` file to `/opt/intruoyi/runtime/tmp/db-quick-apply`, executes it inside `intruoyi-mysql` against `ruoyi-vue-pro`, and checks backend `/actuator/health`.
+
+Change:
+
+- Added `script/deploy/apply-test-db-sql.ps1` with fail-fast gates for test server host proof, `.sql` extension, non-empty SQL file, SSH/SCP prerequisites, remote runtime dir, MySQL container, `system_tenant`, utf8mb4 MySQL execution, and backend health.
+- Added Runtime Control action `apply-test-db-sql` and request field `sqlPath`; the action does not require NAS release repository arguments and does not mark release status.
+- Added frontend operation entry `测试服数据库快应用` with required SQL file path input and explicit expected-result copy: only apply the selected SQL, no full database sync, no MinIO sync, no release package state change.
+
+Commands:
+
+- `python -X utf8 -m pytest script\tests\test_runtime_control_ops_scripts.py -q`
+- `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest#executeApplyTestDbSqlShouldDispatchOnlyTestServerScript+executeApplyTestDbSqlShouldRequireSqlPath+executeNonDbQuickApplyActionShouldRejectSqlPath test`
+- `mvn -pl yudao-module-infra -Dtest=RuntimeControlServiceImplTest test`
+- `node tests\e2e\runtime-control-test-db-quick-apply-static.spec.js`
+- `node tests\e2e\runtime-control-static.spec.js`
+- `node tests\e2e\runtime-control-release-package-static.spec.js`
+
+RED evidence: the new tests initially failed because the backend had no `sqlPath`, no `apply-test-db-sql` action, no quick apply script, and no frontend entry.
+
+GREEN evidence: the script static tests passed with 6 tests, the targeted Runtime Control Java tests passed with 3 tests, the full `RuntimeControlServiceImplTest` passed with 65 tests, and the frontend static wiring tests passed.
+
+Manual gates and blockers: this implementation did not connect to the test server and did not execute real SQL. A real run still requires explicit operator authorization and a reviewed SQL file with its own rollback plan. Broad frontend `pnpm ts:check` currently fails on unrelated `src/views/mes/pro/route-use/RouteUsePage.vue` type drift (`recordCategory` / `validationProfile` missing from batch record report saves), outside this task's modified files.
+
+Rollback: remove the `apply-test-db-sql` action, `sqlPath` request field, frontend entry, and `script/deploy/apply-test-db-sql.ps1`. Existing publish, backup, rollback, and release status flows are not used by this quick apply path.
