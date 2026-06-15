@@ -532,6 +532,41 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void saveChanges_internalTraceIgnoresNumberMinMaxButKeepsAuditAndSignature() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionWithCellRule("[]",
+                "NUMBER", Map.of("min", 0, "max", 100, "scale", 1), "℃", true)
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE");
+        executionMapper.updateById(execution);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]");
+        mockFieldChangeSignature();
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-internal-trace-out-of-range", null, null);
+        command.getChanges().get(0)
+                .setNewValueJson(new BigDecimal("101.0"))
+                .setNewValueDisplay("101.0");
+
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(command);
+
+        assertEquals(1, result.getChangedFieldCount());
+        assertEquals(501L, result.getSignatureId());
+        MesProBatchRecordExecutionDO updated = executionMapper.selectById(execution.getId());
+        assertEquals("INTERNAL_RECORD", updated.getRecordCategory());
+        assertEquals("INTERNAL_TRACE", updated.getValidationProfile());
+        JsonNode savedCell = JsonUtils.getObjectMapper()
+                .readTree(updated.getCellValuesJson())
+                .get(0);
+        assertEquals("101", savedCell.get("value").decimalValue().stripTrailingZeros().toPlainString());
+        verify(signatureService).recordFieldChangeSignature(any());
+        verify(operationAuditService).record(argThat(audit ->
+                "FIELD_CHANGE".equals(audit.getOperationType())
+                        && "FIELD_AUDIT_BATCH".equals(audit.getObjectType())
+                        && String.valueOf(result.getAuditBatchId()).equals(audit.getObjectId())
+                        && "INTERNAL_RECORD".equals(audit.getRecordCategory())
+                        && "SUCCESS".equals(audit.getResultStatus())));
+    }
+
+    @Test
     void saveChanges_usesSnapshotDefaultWhenCellValueIsMissing() {
         MesProBatchRecordExecutionDO execution = insertDraftExecutionWithSnapshotDefault("[]", "");
         String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]");
