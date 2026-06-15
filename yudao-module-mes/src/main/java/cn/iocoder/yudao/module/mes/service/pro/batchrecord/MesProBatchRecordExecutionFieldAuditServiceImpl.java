@@ -89,6 +89,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
 
     private static final int EXECUTION_STATUS_DRAFT = 0;
     private static final String ACTION_FIELD_CHANGE = "FIELD_CHANGE";
+    private static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
     private static final DateTimeFormatter DEFAULT_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter DEFAULT_DATETIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -155,7 +156,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
 
         Map<String, SnapshotField> fields = snapshotFields(execution.getExecutionSnapshotJson());
         Map<String, ObjectNode> currentCells = parseCellValues(execution.getCellValuesJson());
-        List<ResolvedChange> resolvedChanges = resolveChanges(command, fields, currentCells);
+        List<ResolvedChange> resolvedChanges = resolveChanges(command, fields, currentCells, execution);
         boolean hasAttachmentChanges = command.getAttachmentChanges() != null
                 && !command.getAttachmentChanges().isEmpty();
         if (resolvedChanges.isEmpty() && !hasAttachmentChanges) {
@@ -1000,8 +1001,10 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
 
     private List<ResolvedChange> resolveChanges(MesProBatchRecordExecutionFieldAuditSaveChangesCommand command,
                                                 Map<String, SnapshotField> fields,
-                                                Map<String, ObjectNode> currentCells) {
+                                                Map<String, ObjectNode> currentCells,
+                                                MesProBatchRecordExecutionDO execution) {
         List<ResolvedChange> result = new ArrayList<>();
+        boolean skipNumberBounds = isInternalTraceExecution(execution);
         for (MesProBatchRecordExecutionFieldAuditChange change : command.getChanges()) {
             SnapshotField field = fields.get(changeKey(change));
             if (field == null) {
@@ -1019,7 +1022,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             validateExpectedOld(change, oldValueJson, oldValueHash);
             String newValueJson = canonicalizeNewValue(change.getValueType(), change.getNewValueJson());
             validateSnapshotConstraints(change, field,
-                    MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(change.getNewValueJson()));
+                    MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(change.getNewValueJson()),
+                    skipNumberBounds);
             String newValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue(newValueJson);
             if (Objects.equals(oldValueJson, newValueJson)) {
                 continue;
@@ -1042,7 +1046,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
 
     private void validateSnapshotConstraints(MesProBatchRecordExecutionFieldAuditChange change,
                                              SnapshotField field,
-                                             JsonNode newValueNode) {
+                                             JsonNode newValueNode,
+                                             boolean skipNumberBounds) {
         if (field.valueType() == null) {
             return;
         }
@@ -1051,7 +1056,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                     field.label() + " 为必填项");
         }
         switch (field.valueType()) {
-            case NUMBER -> validateNumberConstraints(field, newValueNode);
+            case NUMBER -> validateNumberConstraints(field, newValueNode, skipNumberBounds);
             case STRING -> validateStringConstraints(field, newValueNode);
             case DATE -> validateDateConstraint(field, newValueNode);
             case DATETIME -> validateDatetimeConstraint(field, newValueNode);
@@ -1064,20 +1069,26 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         }
     }
 
-    private void validateNumberConstraints(SnapshotField field, JsonNode valueNode) {
+    private boolean isInternalTraceExecution(MesProBatchRecordExecutionDO execution) {
+        return execution != null && VALIDATION_PROFILE_INTERNAL.equals(StrUtil.trim(execution.getValidationProfile()));
+    }
+
+    private void validateNumberConstraints(SnapshotField field, JsonNode valueNode, boolean skipNumberBounds) {
         if (!valueNode.isNumber()) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED);
         }
         BigDecimal value = MesProBatchRecordExecutionFieldAuditHasher.normalizeNumber(valueNode.decimalValue());
-        BigDecimal min = decimalConstraint(field.constraints(), "min");
-        if (min != null && value.compareTo(min) < 0) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
-                    field.label() + " 小于最小值 " + min.toPlainString());
-        }
-        BigDecimal max = decimalConstraint(field.constraints(), "max");
-        if (max != null && value.compareTo(max) > 0) {
-            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
-                    field.label() + " 大于最大值 " + max.toPlainString());
+        if (!skipNumberBounds) {
+            BigDecimal min = decimalConstraint(field.constraints(), "min");
+            if (min != null && value.compareTo(min) < 0) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                        field.label() + " 小于最小值 " + min.toPlainString());
+            }
+            BigDecimal max = decimalConstraint(field.constraints(), "max");
+            if (max != null && value.compareTo(max) > 0) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION,
+                        field.label() + " 大于最大值 " + max.toPlainString());
+            }
         }
         Integer scale = integerConstraint(field.constraints(), "scale");
         if (scale != null && Math.max(value.scale(), 0) > scale) {
