@@ -169,6 +169,7 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         if (!PASSWORD_POLICY_PRESERVE.equals(passwordPolicy) && !PASSWORD_POLICY_RESTORE.equals(passwordPolicy)) {
             errors.add("passwordPolicy 只能是 " + PASSWORD_POLICY_PRESERVE + " 或 " + PASSWORD_POLICY_RESTORE);
         }
+        validateSourceTenant(pkg, errors);
         if (!errors.isEmpty()) {
             String targetHash = hashSnapshot(loadCurrentSnapshot(true).sheets(), true);
             return new SystemConfigPackagePrecheckRespVO()
@@ -730,6 +731,25 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         }
     }
 
+    private void validateSourceTenant(PackageWorkbook pkg, List<String> errors) {
+        if (StrUtil.isBlank(pkg.sourceTenantId())) {
+            errors.add("manifest 缺少 sourceTenantId");
+            return;
+        }
+        Long sourceTenantId;
+        try {
+            sourceTenantId = parseLong(pkg.sourceTenantId());
+        } catch (RuntimeException exception) {
+            errors.add("manifest sourceTenantId 不是有效数字：" + pkg.sourceTenantId());
+            return;
+        }
+        Long targetTenantId = TenantContextHolder.getRequiredTenantId();
+        if (!Objects.equals(sourceTenantId, targetTenantId)) {
+            errors.add("配置包源租户ID与目标租户ID不一致：源租户ID=" + sourceTenantId
+                    + "，目标租户ID=" + targetTenantId);
+        }
+    }
+
     private void validateFrontendComponents(PackageWorkbook pkg, Collection<String> availableComponents,
                                             List<String> errors) {
         Set<String> available = availableComponents == null ? Set.of() : availableComponents.stream()
@@ -1055,6 +1075,10 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
 
         String passwordPolicy() {
             return manifest.getOrDefault("passwordPolicy", "");
+        }
+
+        String sourceTenantId() {
+            return manifest.getOrDefault("sourceTenantId", "");
         }
 
         String packageSha256() {

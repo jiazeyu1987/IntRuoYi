@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.system.service.configpackage;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.system.controller.admin.configpackage.vo.SystemConfigPackagePrecheckRespVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
@@ -84,6 +85,7 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
         assertEquals(REQUIRED_SHEETS, readSheetNames(workbookBytes));
         Map<String, String> manifest = readManifest(workbookBytes);
         assertEquals("1", manifest.get("formatVersion"));
+        assertEquals("1", manifest.get("sourceTenantId"));
         assertEquals("preserve_existing_passwords", manifest.get("passwordPolicy"));
         assertFalse(readHeader(workbookBytes, "users").contains("密码摘要"));
     }
@@ -115,6 +117,25 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
 
         assertTrue(result.getBlockingErrors().stream()
                 .noneMatch(error -> error.contains("packageSha256 不匹配")));
+    }
+
+    @Test
+    void precheckShouldRejectPackageFromDifferentTenant() throws Exception {
+        seedConfigPackageMenu("配置包中心");
+        seedRole(10L, "配置管理员");
+        seedUser(20L, "operator", "source-password-hash");
+        byte[] exported = service.exportPackage(false);
+
+        try {
+            TenantContextHolder.setTenantId(2L);
+            SystemConfigPackagePrecheckRespVO result = service.precheck(exported, AVAILABLE_COMPONENTS);
+
+            assertFalse(result.getValid());
+            assertTrue(result.getBlockingErrors().stream()
+                    .anyMatch(error -> error.contains("源租户ID") && error.contains("目标租户ID")));
+        } finally {
+            TenantContextHolder.setTenantId(1L);
+        }
     }
 
     @Test
