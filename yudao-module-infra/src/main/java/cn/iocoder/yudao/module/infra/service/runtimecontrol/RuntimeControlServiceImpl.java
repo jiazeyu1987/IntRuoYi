@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -820,6 +822,12 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         } else if (StrUtil.isNotBlank(reqVO.getReleaseTag())) {
             validateReleaseTag(reqVO.getReleaseTag());
         }
+        if (action.requiresSqlPath()) {
+            validateApplyTestDbSqlTargetConfig();
+            validateSqlPath(reqVO);
+        } else if (StrUtil.isNotBlank(reqVO.getSqlPath())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "sqlPath");
+        }
         if (action.requiresSelectedImageCandidateId() && StrUtil.isBlank(reqVO.getSelectedImageCandidateId())) {
             throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "selectedImageCandidateId");
         }
@@ -858,6 +866,56 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
             bindRecoverySetCandidate(reqVO);
         }
         return backendRuntimeBaseConfig;
+    }
+
+    private void validateApplyTestDbSqlTargetConfig() {
+        RuntimeControlProperties.Environment testEnvironment = properties.getEnvironments().get("test");
+        if (testEnvironment == null || testEnvironment.isLocal()) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-ServerHost");
+        }
+        if (!RuntimeControlProperties.TEST_SERVER_HOST.equals(StrUtil.trim(testEnvironment.getHost()))) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "-ServerHost 必须是测试服 " + RuntimeControlProperties.TEST_SERVER_HOST);
+        }
+        validateRemoteDeployTargetHostConfig("test");
+        if (StrUtil.isBlank(testEnvironment.getServerUser())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-ServerUser");
+        }
+        if (StrUtil.isBlank(testEnvironment.getRemoteAppDir())) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "-RemoteAppDir");
+        }
+    }
+
+    private void validateSqlPath(RuntimeControlActionReqVO reqVO) {
+        String trimmedSqlPath = StrUtil.trim(reqVO.getSqlPath());
+        if (StrUtil.isBlank(trimmedSqlPath)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_REQUIRED, "sqlPath");
+        }
+        Path sqlPath;
+        try {
+            sqlPath = Path.of(trimmedSqlPath).toAbsolutePath().normalize();
+        } catch (InvalidPathException ex) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "sqlPath 路径不合法：" + ex.getInput());
+        }
+        String fileName = sqlPath.getFileName() == null ? "" : sqlPath.getFileName().toString();
+        if (!fileName.toLowerCase(Locale.ROOT).endsWith(".sql")) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "sqlPath must point to a .sql file");
+        }
+        if (!Files.isRegularFile(sqlPath)) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "sqlPath 文件不存在或不是普通文件：" + sqlPath);
+        }
+        try {
+            if (Files.size(sqlPath) <= 0) {
+                throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID, "SQL file is empty");
+            }
+        } catch (IOException ex) {
+            throw exception(RUNTIME_CONTROL_ACTION_PARAMETER_INVALID,
+                    "sqlPath 文件不可读：" + sqlPath);
+        }
+        reqVO.setSqlPath(sqlPath.toString());
     }
 
     private void validateReleaseTargetHostConfig() {
