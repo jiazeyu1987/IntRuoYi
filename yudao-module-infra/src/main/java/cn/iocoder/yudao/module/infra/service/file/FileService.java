@@ -10,6 +10,8 @@ import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetention
 import cn.iocoder.yudao.module.infra.framework.file.core.client.StorageRetentionPolicy;
 import jakarta.validation.constraints.NotEmpty;
 
+import java.io.InputStream;
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -80,6 +82,32 @@ public interface FileService {
      */
     Long createFileAndReturnId(@NotEmpty(message = "文件内容不能为空") byte[] content,
                                String name, String directory, String type);
+
+    /**
+     * 流式保存文件，并返回文件记录编号。
+     *
+     * @param content   文件内容流
+     * @param size      文件大小
+     * @param name      文件名称，允许空
+     * @param directory 目录，允许空
+     * @param type      文件的 MIME 类型，允许空
+     * @return 文件记录编号
+     */
+    Long createFileAndReturnId(@NotEmpty(message = "文件内容不能为空") InputStream content,
+                               long size, String name, String directory, String type);
+
+    /**
+     * 从本地文件路径保存文件，并返回文件记录编号。
+     *
+     * @param content   本地文件路径
+     * @param size      文件大小
+     * @param name      文件名称，允许空
+     * @param directory 目录，允许空
+     * @param type      文件的 MIME 类型，允许空
+     * @return 文件记录编号
+     */
+    Long createFileAndReturnId(@NotEmpty(message = "文件路径不能为空") Path content,
+                               long size, String name, String directory, String type);
 
     /**
      * 生成文件预签名地址信息，用于上传

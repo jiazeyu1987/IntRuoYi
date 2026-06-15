@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.infra.framework.file.core.client;
 
+import java.io.InputStream;
+import java.nio.file.Path;
+
 /**
  * 文件客户端
  *
@@ -23,6 +26,38 @@ public interface FileClient {
      * @throws Exception 上传文件时，抛出 Exception 异常
      */
     String upload(byte[] content, String path, String type) throws Exception;
+
+    /**
+     * 流式上传文件。
+     *
+     * 非流式客户端必须显式失败，不能退回到读取完整 byte[]。
+     *
+     * @param content 文件流
+     * @param size    文件大小
+     * @param path    相对路径
+     * @param type    文件 MIME 类型
+     * @return 完整路径，即 HTTP 访问地址
+     * @throws Exception 上传文件时，抛出 Exception 异常
+     */
+    default String upload(InputStream content, long size, String path, String type) throws Exception {
+        throw new UnsupportedOperationException("当前文件客户端不支持流式上传");
+    }
+
+    /**
+     * 从本地文件路径上传文件。
+     *
+     * 非路径上传客户端必须显式失败，不能退回到读取完整 byte[]。
+     *
+     * @param content 本地文件路径
+     * @param size    文件大小
+     * @param path    相对路径
+     * @param type    文件 MIME 类型
+     * @return 完整路径，即 HTTP 访问地址
+     * @throws Exception 上传文件时，抛出 Exception 异常
+     */
+    default String upload(Path content, long size, String path, String type) throws Exception {
+        throw new UnsupportedOperationException("当前文件客户端不支持本地文件路径上传");
+    }
 
     /**
      * 上传文件，并要求存储侧返回 Retention/Object Lock/legal hold 证据。

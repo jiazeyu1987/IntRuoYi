@@ -50,6 +50,16 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
 
     private String executionMode;
 
+    private String recordCategory;
+
+    private String validationProfile;
+
+    private Long permissionScopeId;
+
+    private Long routeBindingId;
+
+    private String routeBindingSnapshotHash;
+
     private Long executionId;
 
     private Integer status;

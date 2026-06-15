@@ -86,7 +86,9 @@ public class ExcelExecutionArchiveRenderer implements MesProBatchRecordExecution
     private void writeSignatures(Sheet sheet, RenderData data) {
         Row header = sheet.createRow(0);
         writeCells(header, "ID", "Execution ID", "Actor ID", "Action Type", "Signature Mode",
-                "Password Verified", "Signed At", "Comment");
+                "Password Verified", "Signed At", "Selected Signed At", "Display Signed At",
+                "Signature Time Mode", "Selected Time Zone", "Selected Time Reason", "Selected Time Audit Hash",
+                "Comment");
         int rowIndex = 1;
         for (MesProBatchRecordExecutionSignatureDO signature : data.signatures()) {
             Row row = sheet.createRow(rowIndex++);
@@ -98,9 +100,15 @@ public class ExcelExecutionArchiveRenderer implements MesProBatchRecordExecution
                     signature.getSignatureMode(),
                     signature.getPasswordVerified(),
                     signature.getSignedAt(),
+                    signature.getSelectedSignedAt(),
+                    signature.getSignatureDisplayAt(),
+                    signature.getSignatureTimeMode(),
+                    signature.getSelectedTimeZone(),
+                    signature.getSelectedTimeReason(),
+                    signature.getSelectedTimeAuditHash(),
                     signature.getComment());
         }
-        autosize(sheet, 8);
+        autosize(sheet, 14);
     }
 
     private void writeManifest(Sheet sheet, RenderData data) {

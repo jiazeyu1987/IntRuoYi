@@ -839,7 +839,7 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
             builder.append("sheet=").append(sheetName).append('\n');
             for (Map<String, String> row : sheets.getOrDefault(sheetName, List.of())) {
                 for (String header : headers) {
-                    builder.append(header).append('=').append(row.getOrDefault(header, "")).append('\u001F');
+                    builder.append(header).append('=').append(StrUtil.trimToEmpty(row.get(header))).append('\u001F');
                 }
                 builder.append('\n');
             }

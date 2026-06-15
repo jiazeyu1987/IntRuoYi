@@ -21,7 +21,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID =
             new ErrorCode(1_040_750_406, "当前 eDHR 批次状态不允许该操作");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED =
-            new ErrorCode(1_040_750_407, "eDHR 批次存在未完成或证据不完整的工序，禁止关闭");
+            new ErrorCode(1_040_750_407, "eDHR 批次存在未完成或证据不完整的工序，禁止关闭：{}");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_SIGNATURE_REQUIRED =
             new ErrorCode(1_040_750_408, "eDHR 批次关闭缺少必要电子签名");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_AUDIT_CHAIN_INVALID =

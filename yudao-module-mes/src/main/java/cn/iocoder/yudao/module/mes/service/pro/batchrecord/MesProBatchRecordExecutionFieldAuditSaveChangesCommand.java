@@ -36,5 +36,7 @@ public class MesProBatchRecordExecutionFieldAuditSaveChangesCommand {
     public static class Signature {
 
         private String password;
+
+        private MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand;
     }
 }

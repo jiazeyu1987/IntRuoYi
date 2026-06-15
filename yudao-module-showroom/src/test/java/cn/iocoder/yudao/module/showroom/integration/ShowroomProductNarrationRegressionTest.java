@@ -240,7 +240,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         when(aliyunNlsTtsSynthesizer.synthesize("Recorded English narration script", tts, "ruoxi",
                 "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
@@ -302,7 +302,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                 "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3))
                 .thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
@@ -474,7 +474,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         when(aliyunNlsTtsSynthesizer.synthesize("Scheduled retry english narration", tts, "ruoxi",
                 "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))

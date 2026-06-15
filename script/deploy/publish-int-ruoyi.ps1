@@ -1731,6 +1731,23 @@ function Wait-RemoteMySqlReady {
     Fail "Remote MySQL did not accept client connections within $TimeoutSeconds seconds. Last status: $lastStatus"
 }
 
+function Assert-RemoteQuartzSchemaReady {
+    Info 'Checking remote Quartz schema'
+    $command = @'
+docker exec -i intruoyi-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -D "$MYSQL_DATABASE" --default-character-set=utf8mb4 --batch --raw --skip-column-names' <<'SQL'
+SELECT COUNT(*)
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE()
+  AND TABLE_NAME IN ('QRTZ_JOB_DETAILS', 'QRTZ_TRIGGERS');
+SQL
+'@
+    $result = Invoke-SshCapture -Command $command
+    $count = ($result.Output.Trim() -split "`r?`n" | Select-Object -Last 1)
+    if ($count -ne '2') {
+        Fail "Remote Quartz schema is missing required tables QRTZ_JOB_DETAILS / QRTZ_TRIGGERS after required SQL. Actual count: $count"
+    }
+}
+
 function Wait-RemoteHttpOk {
     param(
         [Parameter(Mandatory = $true)]
@@ -3503,8 +3520,8 @@ function Get-RequiredDatabaseSqlEntriesForEnvironment {
 
     $entries = @($requiredDatabaseSqlScripts | Where-Object {
         $entry = $_
-        $environments = @($entry.Environments)
-        $environments -contains $TargetEnvironment
+        $allowedEnvironments = @($entry.Environments)
+        $allowedEnvironments -contains $TargetEnvironment
     })
     if ($entries.Count -eq 0) {
         Fail "No required database SQL scripts are allowed for environment: $TargetEnvironment"
@@ -3684,7 +3701,8 @@ function Copy-RequiredDatabaseSqlScripts {
     }
     New-Item -ItemType Directory -Force -Path $requiredSqlLocalDir | Out-Null
 
-    foreach ($entry in $requiredDatabaseSqlScripts) {
+    $requiredSqlEntries = Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment
+    foreach ($entry in $requiredSqlEntries) {
         $relativePath = [string]$entry.Path
         $sourceRelativePath = $relativePath.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
         $sourcePath = Join-Path $backendRepo $sourceRelativePath
@@ -3698,7 +3716,8 @@ function Copy-RequiredDatabaseSqlScripts {
 }
 
 function Assert-RequiredDatabaseSqlScriptsInRelease {
-    foreach ($entry in $requiredDatabaseSqlScripts) {
+    $requiredSqlEntries = Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment
+    foreach ($entry in $requiredSqlEntries) {
         $relativePath = [string]$entry.Path
         $packageSqlPath = Join-Path $requiredSqlLocalDir (Get-RequiredDatabaseSqlFileName -RelativePath $relativePath)
         if (-not (Test-Path -LiteralPath $packageSqlPath)) {
@@ -3709,7 +3728,8 @@ function Assert-RequiredDatabaseSqlScriptsInRelease {
 
 function Copy-RequiredDatabaseSqlScriptsToServer {
     Assert-RequiredDatabaseSqlScriptsInRelease
-    foreach ($entry in $requiredDatabaseSqlScripts) {
+    $requiredSqlEntries = Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment
+    foreach ($entry in $requiredSqlEntries) {
         $relativePath = [string]$entry.Path
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath $relativePath
         $packageSqlPath = Join-Path $requiredSqlLocalDir $fileName
@@ -4225,6 +4245,7 @@ $BackendRuntimeBaseDigest = $effectiveBackendRuntimeBaseDigest
 $BackendRuntimeBaseVersion = $effectiveBackendRuntimeBaseVersion
 $remoteEnvContent = @"
 IMAGE_TAG=$packageDirectoryName
+SPRING_PROFILES_ACTIVE=dev
 SERVER_HOST=$ServerHost
 RUNTIME_CONTROL_TEST_SERVER_HOST=$TestServerHost
 RUNTIME_CONTROL_PROD_SERVER_HOST=$ProdServerHost
@@ -4369,6 +4390,7 @@ if ($publishBackend -and $Mode -ne 'build-release') {
 if ($publishBackend) {
     Invoke-ReleaseOperationLockAcquire
     Invoke-RequiredDatabaseSqlScripts
+    Assert-RemoteQuartzSchemaReady
 }
 
 if ($publishBackend) {

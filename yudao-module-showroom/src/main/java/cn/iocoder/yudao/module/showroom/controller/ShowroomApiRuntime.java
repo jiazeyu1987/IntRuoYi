@@ -1396,8 +1396,8 @@ public class ShowroomApiRuntime {
             try {
                 return contentService.getCurrentOrLatestAwardRevision(award.awardId());
             } catch (RuntimeException exception) {
-                throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_EXISTING_REVISION_MISSING: ?? "
-                        + normalizedAwardCode + " ??????????", exception);
+                throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_EXISTING_REVISION_MISSING: 奖项 "
+                        + normalizedAwardCode + " 缺少可回导的现有版本", exception);
             }
         }
         return null;
@@ -1413,8 +1413,8 @@ public class ShowroomApiRuntime {
                 currentCoverMatchesImportedCover = productCoverImageService.importedCoverImageMatchesCurrentCover(
                         currentCoverImage, coverImage.content());
             } catch (IllegalStateException exception) {
-                throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_CURRENT_COVER_UNREADABLE: ?? "
-                        + awardRow.awardCode() + " ??????????????????????"
+                throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_CURRENT_COVER_UNREADABLE: 奖项 "
+                        + awardRow.awardCode() + " 现有封面不可读取，无法保证导出回导数据一致："
                         + exception.getMessage(), exception);
             }
             if (currentCoverMatchesImportedCover) {

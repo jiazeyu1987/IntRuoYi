@@ -130,7 +130,7 @@ BEGIN
       `parent_id` = 900120,
       `path` = '/mes/pro/schedule-calendar',
       `icon` = 'ep:calendar',
-      `component` = 'mes/pro/schedule-calendar/index',
+      `component` = 'mes/pro/task/calendar/index',
       `component_name` = 'MesProScheduleCalendar',
       `status` = 0,
       `visible` = b'1',

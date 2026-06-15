@@ -370,6 +370,32 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSupportLocalFolderResumableChunkUpload() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260615_dcc_local_folder_chunk_upload.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC local folder chunk upload migration must exist");
+
+        String runtimeSchema = readDccRuntimeSchema(projectDir);
+        assertSchemaIsNonDestructive(runtimeSchema, "local folder chunk upload runtime");
+        assertTrue(runtimeSchema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_local_folder_upload_chunk`"),
+                "DCC chunk upload table must exist");
+        assertSchemaHasColumns(runtimeSchema, "dcc_controlled_file_local_folder_upload_chunk",
+                List.of("task_id", "relative_path", "file_name", "file_size", "chunk_index",
+                        "total_chunks", "chunk_size", "chunk_sha256", "chunk_temp_path", "status"));
+        assertTrue(runtimeSchema.contains("uk_dcc_local_folder_chunk_position"),
+                "DCC chunk upload table must enforce idempotent chunk position uniqueness");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertTrue(testSchema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_local_folder_upload_chunk`"),
+                "DCC test schema must include chunk upload table");
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_local_folder_upload_chunk",
+                List.of("task_id", "relative_path", "file_name", "file_size", "chunk_index",
+                        "total_chunks", "chunk_size", "chunk_sha256", "chunk_temp_path", "status"));
+    }
+
+    @Test
     void mysqlSchemaShouldAllowNasTransferWithoutProductBinding() throws Exception {
         Path projectDir = findProjectDir();
         Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");

@@ -7,7 +7,10 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportBatchReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportChunkReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportChunkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportSessionCreateReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportUploadStateRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
@@ -18,6 +21,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermis
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileLocalFolderUploadChunkDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskItemDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
@@ -29,6 +33,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionR
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileLocalFolderUploadChunkMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskItemMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
@@ -42,6 +47,7 @@ import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -49,7 +55,12 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
@@ -88,10 +99,12 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     public static final String ITEM_TYPE_FILE = "FILE";
     public static final String SOURCE_TYPE_NAS = "NAS";
     public static final String SOURCE_TYPE_LOCAL_FOLDER = "LOCAL_FOLDER";
+    public static final String CHUNK_STATUS_COMPLETED = "COMPLETED";
     static final String OUTCOME_CREATED = "CREATED";
     static final String OUTCOME_REUSED = "REUSED";
     private static final int TASK_RETRY_DELAY_SECONDS = 30;
     private static final String ORIGINAL_DIRECTORY = "dcc/original";
+    private static final String LOCAL_FOLDER_UPLOAD_CHUNK_DIRECTORY = "dcc-local-folder-import-chunks";
     private static final String DIRECTORY_CODE_PREFIX = "NASDIR-";
     private static final int FILE_NUMBER_MAX_LENGTH = 64;
     private static final int FILE_NUMBER_HASH_LENGTH = 12;
@@ -132,9 +145,13 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     @Resource
     private DccControlledFileNasTransferTaskItemMapper taskItemMapper;
     @Resource
+    private DccControlledFileLocalFolderUploadChunkMapper uploadChunkMapper;
+    @Resource
     private DccNasPermissionSnapshotCaptureService snapshotCaptureService;
     @Resource
     private PlatformTransactionManager transactionManager;
+    @Value("${spring.servlet.multipart.location:${java.io.tmpdir}}")
+    private String multipartLocation;
 
     private final ReentrantLock schedulerLock = new ReentrantLock();
 
@@ -236,6 +253,71 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             taskMapper.updateById(current);
         });
         return getTask(userId, taskId);
+    }
+
+    @Override
+    public DccControlledFileLocalFolderImportUploadStateRespVO getLocalFolderImportUploadState(
+            Long userId, Long taskId) {
+        DccControlledFileNasTransferTaskDO task = requireLocalFolderUploadingTask(userId, taskId);
+        return buildLocalFolderUploadState(task);
+    }
+
+    @Override
+    public DccControlledFileLocalFolderImportChunkRespVO uploadLocalFolderImportChunk(
+            Long userId, Long taskId, DccControlledFileLocalFolderImportChunkReqVO reqVO) {
+        DccControlledFileNasTransferTaskDO task = requireLocalFolderUploadingTask(userId, taskId);
+        String rootDirectoryName = requireSingleLocalFolderRoot(task);
+        ValidatedLocalFolderChunk validatedChunk = validateLocalFolderChunkReq(reqVO, rootDirectoryName);
+        if (isLocalFolderPathAlreadyUploaded(taskId, validatedChunk.relativePath())) {
+            return buildLocalFolderChunkResponse(userId, taskId, validatedChunk, true);
+        }
+
+        StoredChunkFile storedChunk = storeLocalFolderUploadChunkFile(taskId, validatedChunk, reqVO.getChunk());
+        boolean fileCompleted;
+        try {
+            fileCompleted = Boolean.TRUE.equals(tx().execute(status -> {
+                DccControlledFileNasTransferTaskDO current = requireLocalFolderUploadingTask(userId, taskId);
+                if (isLocalFolderPathAlreadyUploaded(taskId, validatedChunk.relativePath())) {
+                    deleteIfExists(storedChunk.tempPath());
+                    return true;
+                }
+                DccControlledFileLocalFolderUploadChunkDO existingChunk =
+                        uploadChunkMapper.selectByTaskIdAndRelativePathAndChunkIndex(
+                                taskId, validatedChunk.relativePath(), validatedChunk.chunkIndex());
+                if (existingChunk != null) {
+                    requireSameLocalFolderChunk(existingChunk, validatedChunk);
+                    deleteIfExists(storedChunk.tempPath());
+                    return isLocalFolderFileChunkSetComplete(taskId, validatedChunk);
+                }
+
+                Path finalPath = finalLocalFolderChunkPath(taskId, validatedChunk);
+                moveStoredChunkToFinalPath(storedChunk.tempPath(), finalPath);
+                uploadChunkMapper.insert(DccControlledFileLocalFolderUploadChunkDO.builder()
+                        .taskId(taskId)
+                        .relativePath(validatedChunk.relativePath())
+                        .fileName(validatedChunk.fileName())
+                        .fileSize(validatedChunk.fileSize())
+                        .chunkIndex(validatedChunk.chunkIndex())
+                        .totalChunks(validatedChunk.totalChunks())
+                        .chunkSize(validatedChunk.chunkSize())
+                        .chunkSha256(validatedChunk.chunkSha256())
+                        .chunkTempPath(finalPath.toString())
+                        .status(CHUNK_STATUS_COMPLETED)
+                        .build());
+                if (!isLocalFolderFileChunkSetComplete(taskId, validatedChunk)) {
+                    return false;
+                }
+                completeLocalFolderFileFromChunks(current, validatedChunk, reqVO.getContentType());
+                return true;
+            }));
+        } catch (RuntimeException exception) {
+            deleteIfExists(storedChunk.tempPath());
+            throw exception;
+        }
+        if (fileCompleted) {
+            deleteCompletedLocalFolderChunkFiles(taskId, validatedChunk.relativePath());
+        }
+        return buildLocalFolderChunkResponse(userId, taskId, validatedChunk, fileCompleted);
     }
 
     @Override
@@ -491,6 +573,307 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
             }
         }
         return fileEntries;
+    }
+
+    private DccControlledFileLocalFolderImportUploadStateRespVO buildLocalFolderUploadState(
+            DccControlledFileNasTransferTaskDO task) {
+        String rootDirectoryName = requireSingleLocalFolderRoot(task);
+        List<DccControlledFileNasTransferTaskItemDO> existingItems = requireExistingTaskItems(task.getId());
+        Set<String> uploadedRelativePathSet = existingItems.stream()
+                .filter(item -> ITEM_TYPE_FILE.equals(item.getItemType()))
+                .filter(item -> item.getSourceFileId() != null)
+                .map(DccControlledFileNasTransferTaskItemDO::getNasPath)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toCollection(HashSet::new));
+        List<String> uploadedRelativePaths = existingItems.stream()
+                .filter(item -> ITEM_TYPE_FILE.equals(item.getItemType()))
+                .filter(item -> item.getSourceFileId() != null)
+                .map(DccControlledFileNasTransferTaskItemDO::getNasPath)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+        Map<String, List<DccControlledFileLocalFolderUploadChunkDO>> chunksByRelativePath =
+                uploadChunkMapper.selectListByTaskId(task.getId()).stream()
+                        .collect(Collectors.groupingBy(DccControlledFileLocalFolderUploadChunkDO::getRelativePath,
+                                LinkedHashMap::new, Collectors.toList()));
+        Map<String, DccControlledFileLocalFolderImportUploadStateRespVO.FileState> fileStates =
+                new LinkedHashMap<>();
+        for (Map.Entry<String, List<DccControlledFileLocalFolderUploadChunkDO>> entry : chunksByRelativePath.entrySet()) {
+            List<DccControlledFileLocalFolderUploadChunkDO> chunks = entry.getValue();
+            DccControlledFileLocalFolderUploadChunkDO firstChunk = chunks.get(0);
+            fileStates.put(entry.getKey(), DccControlledFileLocalFolderImportUploadStateRespVO.FileState.builder()
+                    .relativePath(entry.getKey())
+                    .fileSize(firstChunk.getFileSize())
+                    .totalChunks(firstChunk.getTotalChunks())
+                    .uploadedChunkIndexes(chunks.stream()
+                            .map(DccControlledFileLocalFolderUploadChunkDO::getChunkIndex)
+                            .sorted()
+                            .toList())
+                    .completed(uploadedRelativePathSet.contains(entry.getKey()))
+                    .build());
+        }
+        for (String uploadedRelativePath : uploadedRelativePaths) {
+            fileStates.computeIfAbsent(uploadedRelativePath,
+                    relativePath -> DccControlledFileLocalFolderImportUploadStateRespVO.FileState.builder()
+                            .relativePath(relativePath)
+                            .uploadedChunkIndexes(List.of())
+                            .completed(true)
+                            .build());
+        }
+        return DccControlledFileLocalFolderImportUploadStateRespVO.builder()
+                .taskId(task.getId())
+                .rootDirectoryName(rootDirectoryName)
+                .status(task.getStatus())
+                .expectedFileCount(defaultLong(task.getExpectedFileCount()))
+                .expectedTotalBytes(defaultLong(task.getExpectedTotalBytes()))
+                .uploadedFileCount(defaultLong(task.getUploadedFileCount()))
+                .uploadedTotalBytes(defaultLong(task.getUploadedTotalBytes()))
+                .uploadedRelativePaths(uploadedRelativePaths)
+                .files(new ArrayList<>(fileStates.values()))
+                .build();
+    }
+
+    private DccControlledFileLocalFolderImportChunkRespVO buildLocalFolderChunkResponse(
+            Long userId, Long taskId, ValidatedLocalFolderChunk validatedChunk, boolean fileCompleted) {
+        int uploadedChunkCount = (int) uploadChunkMapper
+                .selectListByTaskIdAndRelativePath(taskId, validatedChunk.relativePath()).stream()
+                .map(DccControlledFileLocalFolderUploadChunkDO::getChunkIndex)
+                .distinct()
+                .count();
+        return DccControlledFileLocalFolderImportChunkRespVO.builder()
+                .taskId(taskId)
+                .relativePath(validatedChunk.relativePath())
+                .uploadedChunkCount(fileCompleted ? validatedChunk.totalChunks() : uploadedChunkCount)
+                .totalChunks(validatedChunk.totalChunks())
+                .fileCompleted(fileCompleted)
+                .task(getTask(userId, taskId))
+                .build();
+    }
+
+    private ValidatedLocalFolderChunk validateLocalFolderChunkReq(
+            DccControlledFileLocalFolderImportChunkReqVO reqVO, String rootDirectoryName) {
+        String relativePath = requireLocalFolderRelativePath(reqVO.getRelativePath(), rootDirectoryName);
+        String fileName = StrUtil.trimToEmpty(reqVO.getFileName());
+        if (StrUtil.isBlank(fileName) || !fileName.equals(lastPathSegment(relativePath))) {
+            throw new IllegalStateException("local folder chunk fileName mismatch: " + relativePath);
+        }
+        long fileSize = requireNonNegativeCount(reqVO.getFileSize(), "fileSize");
+        int chunkIndex = reqVO.getChunkIndex() == null ? -1 : reqVO.getChunkIndex();
+        int totalChunks = reqVO.getTotalChunks() == null ? 0 : reqVO.getTotalChunks();
+        if (chunkIndex < 0 || totalChunks <= 0 || chunkIndex >= totalChunks) {
+            throw new IllegalStateException("local folder chunk index invalid: " + relativePath);
+        }
+        MultipartFile chunk = reqVO.getChunk();
+        if (chunk == null) {
+            throw new IllegalStateException("local folder chunk file required: " + relativePath);
+        }
+        long chunkSize = chunk.getSize();
+        if (fileSize == 0) {
+            if (chunkIndex != 0 || totalChunks != 1 || chunkSize != 0) {
+                throw new IllegalStateException("local folder empty file chunk invalid: " + relativePath);
+            }
+        } else {
+            if (chunkSize <= 0 || chunkSize > fileSize) {
+                throw new IllegalStateException("local folder chunk size invalid: " + relativePath);
+            }
+            if (totalChunks == 1 && chunkSize != fileSize) {
+                throw new IllegalStateException("local folder single chunk size mismatch: " + relativePath);
+            }
+        }
+        String chunkSha256 = StrUtil.trimToEmpty(reqVO.getChunkSha256()).toLowerCase();
+        if (!chunkSha256.matches("^[0-9a-f]{64}$")) {
+            throw new IllegalStateException("local folder chunk sha256 invalid: " + relativePath);
+        }
+        return new ValidatedLocalFolderChunk(relativePath, fileName, fileSize,
+                chunkIndex, totalChunks, chunkSize, chunkSha256);
+    }
+
+    private StoredChunkFile storeLocalFolderUploadChunkFile(
+            Long taskId, ValidatedLocalFolderChunk validatedChunk, MultipartFile chunk) {
+        Path tempPath = localFolderChunkDirectory(taskId, validatedChunk.relativePath())
+                .resolve(validatedChunk.chunkIndex() + "." + System.nanoTime() + ".uploading");
+        try {
+            Files.createDirectories(tempPath.getParent());
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long copied = 0L;
+            byte[] buffer = new byte[1024 * 1024];
+            try (InputStream inputStream = chunk.getInputStream();
+                 OutputStream outputStream = Files.newOutputStream(tempPath)) {
+                int read;
+                while ((read = inputStream.read(buffer)) != -1) {
+                    digest.update(buffer, 0, read);
+                    outputStream.write(buffer, 0, read);
+                    copied += read;
+                }
+            }
+            if (copied != validatedChunk.chunkSize()) {
+                deleteIfExists(tempPath);
+                throw new IllegalStateException("local folder chunk copied size mismatch: "
+                        + validatedChunk.relativePath());
+            }
+            String actualSha256 = HexFormat.of().formatHex(digest.digest());
+            if (!actualSha256.equals(validatedChunk.chunkSha256())) {
+                deleteIfExists(tempPath);
+                throw new IllegalStateException("local folder chunk sha256 mismatch: "
+                        + validatedChunk.relativePath());
+            }
+            return new StoredChunkFile(tempPath);
+        } catch (IOException | NoSuchAlgorithmException exception) {
+            deleteIfExists(tempPath);
+            throw new IllegalStateException("local folder chunk persist failed: "
+                    + validatedChunk.relativePath(), exception);
+        }
+    }
+
+    private void requireSameLocalFolderChunk(DccControlledFileLocalFolderUploadChunkDO existingChunk,
+                                             ValidatedLocalFolderChunk validatedChunk) {
+        if (!Objects.equals(existingChunk.getFileName(), validatedChunk.fileName())
+                || !Objects.equals(existingChunk.getFileSize(), validatedChunk.fileSize())
+                || !Objects.equals(existingChunk.getTotalChunks(), validatedChunk.totalChunks())
+                || !Objects.equals(existingChunk.getChunkSize(), validatedChunk.chunkSize())
+                || !Objects.equals(existingChunk.getChunkSha256(), validatedChunk.chunkSha256())) {
+            throw new IllegalStateException("local folder chunk conflicts with persisted state: "
+                    + validatedChunk.relativePath() + "#" + validatedChunk.chunkIndex());
+        }
+    }
+
+    private boolean isLocalFolderFileChunkSetComplete(Long taskId, ValidatedLocalFolderChunk validatedChunk) {
+        List<DccControlledFileLocalFolderUploadChunkDO> chunks =
+                uploadChunkMapper.selectListByTaskIdAndRelativePath(taskId, validatedChunk.relativePath());
+        if (chunks.size() < validatedChunk.totalChunks()) {
+            return false;
+        }
+        Set<Integer> uploadedIndexes = chunks.stream()
+                .map(DccControlledFileLocalFolderUploadChunkDO::getChunkIndex)
+                .collect(Collectors.toSet());
+        for (int index = 0; index < validatedChunk.totalChunks(); index++) {
+            if (!uploadedIndexes.contains(index)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void completeLocalFolderFileFromChunks(DccControlledFileNasTransferTaskDO current,
+                                                   ValidatedLocalFolderChunk validatedChunk,
+                                                   String contentType) {
+        List<DccControlledFileNasTransferTaskItemDO> existingItems = requireExistingTaskItems(current.getId());
+        assertNoDuplicateLocalFolderPaths(existingItems, List.of(
+                new ValidatedLocalFolderPath(validatedChunk.relativePath(), validatedChunk.fileName())));
+        long currentUploadedFileCount =
+                requireNonNegativeCount(defaultLong(current.getUploadedFileCount()), "uploadedFileCount");
+        long currentUploadedTotalBytes =
+                requireNonNegativeCount(defaultLong(current.getUploadedTotalBytes()), "uploadedTotalBytes");
+        long currentExpectedFileCount =
+                requirePositiveCount(defaultLong(current.getExpectedFileCount()), "expectedFileCount");
+        long currentExpectedTotalBytes =
+                requireNonNegativeCount(defaultLong(current.getExpectedTotalBytes()), "expectedTotalBytes");
+        if (currentUploadedFileCount + 1 > currentExpectedFileCount) {
+            throw new IllegalStateException("local folder uploaded file count exceeds expected count");
+        }
+        if (currentUploadedTotalBytes + validatedChunk.fileSize() > currentExpectedTotalBytes) {
+            throw new IllegalStateException("local folder uploaded total bytes exceeds expected total bytes");
+        }
+
+        Long sourceFileId = mergeLocalFolderChunksAndCreateFile(current.getId(), validatedChunk, contentType);
+        insertLocalFolderTaskItems(current.getId(), List.of(new LocalFolderFileEntry(
+                validatedChunk.relativePath(),
+                validatedChunk.fileName(),
+                sourceFileId,
+                validatedChunk.fileSize()
+        )), existingItems);
+        current.setUploadedFileCount(currentUploadedFileCount + 1);
+        current.setUploadedTotalBytes(currentUploadedTotalBytes + validatedChunk.fileSize());
+        current.setLastFailureMessage(null);
+        taskMapper.updateById(current);
+    }
+
+    private Long mergeLocalFolderChunksAndCreateFile(Long taskId,
+                                                     ValidatedLocalFolderChunk validatedChunk,
+                                                     String contentType) {
+        List<DccControlledFileLocalFolderUploadChunkDO> chunks =
+                new ArrayList<>(uploadChunkMapper.selectListByTaskIdAndRelativePath(
+                        taskId, validatedChunk.relativePath()));
+        chunks.sort(Comparator.comparing(DccControlledFileLocalFolderUploadChunkDO::getChunkIndex));
+        if (chunks.size() != validatedChunk.totalChunks()) {
+            throw new IllegalStateException("local folder chunk set incomplete: " + validatedChunk.relativePath());
+        }
+        Path mergedPath = localFolderChunkDirectory(taskId, validatedChunk.relativePath())
+                .resolve("merged-" + System.nanoTime() + ".tmp");
+        try {
+            long mergedSize = 0L;
+            Files.createDirectories(mergedPath.getParent());
+            try (OutputStream outputStream = Files.newOutputStream(mergedPath)) {
+                for (int index = 0; index < validatedChunk.totalChunks(); index++) {
+                    DccControlledFileLocalFolderUploadChunkDO chunk = chunks.get(index);
+                    if (!Objects.equals(index, chunk.getChunkIndex())) {
+                        throw new IllegalStateException("local folder chunk index gap: "
+                                + validatedChunk.relativePath());
+                    }
+                    Path chunkPath = Path.of(chunk.getChunkTempPath());
+                    if (!Files.exists(chunkPath)) {
+                        throw new IllegalStateException("local folder chunk file missing: " + chunkPath);
+                    }
+                    Files.copy(chunkPath, outputStream);
+                    mergedSize += Files.size(chunkPath);
+                }
+            }
+            if (mergedSize != validatedChunk.fileSize()) {
+                throw new IllegalStateException("local folder merged file size mismatch: "
+                        + validatedChunk.relativePath());
+            }
+            return fileService.createFileAndReturnId(mergedPath, validatedChunk.fileSize(),
+                    validatedChunk.fileName(), ORIGINAL_DIRECTORY, contentType);
+        } catch (IOException exception) {
+            throw new IllegalStateException("local folder chunk merge failed: "
+                    + validatedChunk.relativePath(), exception);
+        } finally {
+            deleteIfExists(mergedPath);
+        }
+    }
+
+    private void deleteCompletedLocalFolderChunkFiles(Long taskId, String relativePath) {
+        for (DccControlledFileLocalFolderUploadChunkDO chunk :
+                uploadChunkMapper.selectListByTaskIdAndRelativePath(taskId, relativePath)) {
+            deleteIfExists(Path.of(chunk.getChunkTempPath()));
+        }
+    }
+
+    private boolean isLocalFolderPathAlreadyUploaded(Long taskId, String relativePath) {
+        return requireExistingTaskItems(taskId).stream()
+                .anyMatch(item -> ITEM_TYPE_FILE.equals(item.getItemType())
+                        && Objects.equals(item.getNasPath(), relativePath)
+                        && item.getSourceFileId() != null);
+    }
+
+    private Path localFolderChunkDirectory(Long taskId, String relativePath) {
+        String root = StrUtil.blankToDefault(multipartLocation, System.getProperty("java.io.tmpdir"));
+        return Path.of(root, LOCAL_FOLDER_UPLOAD_CHUNK_DIRECTORY, String.valueOf(taskId), sha1(relativePath));
+    }
+
+    private Path finalLocalFolderChunkPath(Long taskId, ValidatedLocalFolderChunk validatedChunk) {
+        return localFolderChunkDirectory(taskId, validatedChunk.relativePath())
+                .resolve(validatedChunk.chunkIndex() + ".part");
+    }
+
+    private void moveStoredChunkToFinalPath(Path tempPath, Path finalPath) {
+        try {
+            Files.createDirectories(finalPath.getParent());
+            Files.move(tempPath, finalPath, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException exception) {
+            throw new IllegalStateException("local folder chunk finalization failed: " + finalPath, exception);
+        }
+    }
+
+    private void deleteIfExists(Path path) {
+        if (path == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException exception) {
+            log.warn("[deleteIfExists][path({}) temporary file deletion failed]", path, exception);
+        }
     }
 
     private DccControlledFileNasTransferTaskDO requireLocalFolderUploadingTask(Long userId, Long taskId) {
@@ -1379,6 +1762,14 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     }
 
     private record ValidatedLocalFolderPath(String relativePath, String fileName) {
+    }
+
+    private record ValidatedLocalFolderChunk(String relativePath, String fileName, Long fileSize,
+                                             Integer chunkIndex, Integer totalChunks, Long chunkSize,
+                                             String chunkSha256) {
+    }
+
+    private record StoredChunkFile(Path tempPath) {
     }
 
     private record LocalFolderFileEntry(String relativePath, String fileName, Long sourceFileId, Long fileSize) {

@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSub
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileLocalFolderUploadChunkDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileNasTransferTaskItemDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
@@ -17,6 +18,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionR
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryTrainingRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccDirectoryAccessRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileLocalFolderUploadChunkMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskItemMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileNasTransferTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
@@ -31,6 +33,7 @@ import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -42,12 +45,18 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -101,10 +110,15 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileNasTransferTaskItemMapper taskItemMapper;
     @Mock
+    private DccControlledFileLocalFolderUploadChunkMapper uploadChunkMapper;
+    @Mock
     private DccNasPermissionSnapshotCaptureService snapshotCaptureService;
 
     @InjectMocks
     private DccControlledFileNasTransferServiceImpl transferService;
+
+    @TempDir
+    private Path tempDir;
 
     @BeforeEach
     void stubEmptyTaskSummary() {
@@ -184,6 +198,17 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         Method batchMethod = DccControlledFileNasTransferService.class
                 .getMethod("uploadLocalFolderImportBatch", Long.class, Long.class, batchRequestType);
         assertEquals(DccControlledFileNasTransferRespVO.class, batchMethod.getReturnType());
+
+        Method uploadStateMethod = DccControlledFileNasTransferService.class
+                .getMethod("getLocalFolderImportUploadState", Long.class, Long.class);
+        assertEquals("DccControlledFileLocalFolderImportUploadStateRespVO",
+                uploadStateMethod.getReturnType().getSimpleName());
+
+        Class<?> chunkRequestType = localFolderImportChunkRequestType();
+        Method chunkMethod = DccControlledFileNasTransferService.class
+                .getMethod("uploadLocalFolderImportChunk", Long.class, Long.class, chunkRequestType);
+        assertEquals("DccControlledFileLocalFolderImportChunkRespVO",
+                chunkMethod.getReturnType().getSimpleName());
 
         Method completeMethod = DccControlledFileNasTransferService.class
                 .getMethod("completeLocalFolderImportSession", Long.class, Long.class);
@@ -298,6 +323,191 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         verify(nasBrowserService, never()).readFile(anyString());
         verify(nasBrowserService, never()).readDirectoryAcl(anyString());
         verify(workflowService, never()).submitControlledFileWithoutApproval(anyLong(), any(DccControlledFileSubmitReqVO.class));
+    }
+
+    @Test
+    void uploadLocalFolderImportChunk_mergesCompletedFileAndUpdatesUploadState() throws Exception {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        ReflectionTestUtils.setField(transferService, "multipartLocation", tempDir.toString());
+        TenantContextHolder.setTenantId(1L);
+
+        Map<Long, DccControlledFileNasTransferTaskDO> storedTasks = new LinkedHashMap<>();
+        DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                .id(10L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .productMasterId(5000L)
+                .effectiveDate(LocalDate.of(2026, 6, 15))
+                .selectedNasPathsJson("[\"3.DMR\"]")
+                .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_UPLOADING)
+                .build();
+        writeProperty(task, "expectedFileCount", 1L);
+        writeProperty(task, "expectedTotalBytes", 6L);
+        writeProperty(task, "uploadedFileCount", 0L);
+        writeProperty(task, "uploadedTotalBytes", 0L);
+        storedTasks.put(10L, copyTask(task));
+
+        AtomicLong nextChunkId = new AtomicLong(3000L);
+        AtomicLong nextItemId = new AtomicLong(4000L);
+        List<DccControlledFileLocalFolderUploadChunkDO> storedChunks = new ArrayList<>();
+        List<DccControlledFileNasTransferTaskItemDO> storedItems = new ArrayList<>();
+        when(taskMapper.selectById(10L)).thenAnswer(invocation -> copyTask(storedTasks.get(10L)));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskDO updatedTask = invocation.getArgument(0);
+            storedTasks.put(updatedTask.getId(), copyTask(updatedTask));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileNasTransferTaskDO.class));
+        when(taskItemMapper.selectListByTaskId(10L)).thenAnswer(invocation -> storedItems.stream()
+                .map(DccControlledFileNasTransferServiceTest::copyItem)
+                .toList());
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = invocation.getArgument(0);
+            item.setId(nextItemId.getAndIncrement());
+            storedItems.add(copyItem(item));
+            return 1;
+        }).when(taskItemMapper).insert(any(DccControlledFileNasTransferTaskItemDO.class));
+        when(uploadChunkMapper.selectByTaskIdAndRelativePathAndChunkIndex(anyLong(), anyString(), any()))
+                .thenAnswer(invocation -> storedChunks.stream()
+                        .filter(chunk -> chunk.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(chunk -> chunk.getRelativePath().equals(invocation.getArgument(1)))
+                        .filter(chunk -> chunk.getChunkIndex().equals(invocation.getArgument(2)))
+                        .findFirst()
+                        .orElse(null));
+        when(uploadChunkMapper.selectListByTaskIdAndRelativePath(anyLong(), anyString()))
+                .thenAnswer(invocation -> storedChunks.stream()
+                        .filter(chunk -> chunk.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(chunk -> chunk.getRelativePath().equals(invocation.getArgument(1)))
+                        .sorted(Comparator.comparing(DccControlledFileLocalFolderUploadChunkDO::getChunkIndex))
+                        .toList());
+        doAnswer(invocation -> {
+            DccControlledFileLocalFolderUploadChunkDO chunk = invocation.getArgument(0);
+            chunk.setId(nextChunkId.getAndIncrement());
+            storedChunks.add(chunk);
+            return 1;
+        }).when(uploadChunkMapper).insert(any(DccControlledFileLocalFolderUploadChunkDO.class));
+        when(fileService.createFileAndReturnId(any(Path.class), eq(6L), eq("Manual.pdf"),
+                eq("dcc/original"), eq("application/pdf"))).thenReturn(7100L);
+        stubAggregatedTaskItemSummary(() -> storedItems);
+
+        byte[] firstChunk = "abc".getBytes(StandardCharsets.UTF_8);
+        byte[] secondChunk = "def".getBytes(StandardCharsets.UTF_8);
+        Object firstReqVO = newLocalFolderImportChunkReq(
+                "3.DMR/Manual.pdf", "Manual.pdf", 6L, 0, 2,
+                sha256Hex(firstChunk), "application/pdf",
+                new MockMultipartFile("chunk", "Manual.pdf.part0", "application/octet-stream", firstChunk));
+        Object firstResponse = invokeUploadLocalFolderImportChunk(10L, firstReqVO);
+
+        assertEquals(Boolean.FALSE, readProperty(firstResponse, "fileCompleted"));
+        assertEquals(1, ((Number) readProperty(firstResponse, "uploadedChunkCount")).intValue());
+        assertEquals(0L, readLongProperty(readProperty(firstResponse, "task"), "uploadedFileCount"));
+        assertTrue(storedItems.isEmpty());
+
+        Object secondReqVO = newLocalFolderImportChunkReq(
+                "3.DMR/Manual.pdf", "Manual.pdf", 6L, 1, 2,
+                sha256Hex(secondChunk), "application/pdf",
+                new MockMultipartFile("chunk", "Manual.pdf.part1", "application/octet-stream", secondChunk));
+        Object secondResponse = invokeUploadLocalFolderImportChunk(10L, secondReqVO);
+
+        assertEquals(Boolean.TRUE, readProperty(secondResponse, "fileCompleted"));
+        assertEquals(2, ((Number) readProperty(secondResponse, "uploadedChunkCount")).intValue());
+        assertEquals(1L, readLongProperty(readProperty(secondResponse, "task"), "uploadedFileCount"));
+        assertEquals(6L, readLongProperty(readProperty(secondResponse, "task"), "uploadedTotalBytes"));
+        assertEquals(1, storedItems.stream()
+                .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE.equals(item.getItemType()))
+                .filter(item -> "3.DMR/Manual.pdf".equals(item.getNasPath()))
+                .filter(item -> Long.valueOf(7100L).equals(item.getSourceFileId()))
+                .count());
+        verify(fileService).createFileAndReturnId(any(Path.class), eq(6L), eq("Manual.pdf"),
+                eq("dcc/original"), eq("application/pdf"));
+        verify(nasBrowserService, never()).listFiles(anyString());
+        verify(nasBrowserService, never()).readFile(anyString());
+    }
+
+    @Test
+    void uploadLocalFolderImportChunk_acceptsZeroByteFileAndUpdatesUploadState() throws Exception {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        ReflectionTestUtils.setField(transferService, "multipartLocation", tempDir.toString());
+        TenantContextHolder.setTenantId(1L);
+
+        Map<Long, DccControlledFileNasTransferTaskDO> storedTasks = new LinkedHashMap<>();
+        DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                .id(18L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .productMasterId(5000L)
+                .effectiveDate(LocalDate.of(2026, 6, 15))
+                .selectedNasPathsJson("[\"3.DMR\"]")
+                .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_UPLOADING)
+                .build();
+        writeProperty(task, "expectedFileCount", 1L);
+        writeProperty(task, "expectedTotalBytes", 0L);
+        writeProperty(task, "uploadedFileCount", 0L);
+        writeProperty(task, "uploadedTotalBytes", 0L);
+        storedTasks.put(18L, copyTask(task));
+
+        AtomicLong nextChunkId = new AtomicLong(3000L);
+        AtomicLong nextItemId = new AtomicLong(4000L);
+        List<DccControlledFileLocalFolderUploadChunkDO> storedChunks = new ArrayList<>();
+        List<DccControlledFileNasTransferTaskItemDO> storedItems = new ArrayList<>();
+        when(taskMapper.selectById(18L)).thenAnswer(invocation -> copyTask(storedTasks.get(18L)));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskDO updatedTask = invocation.getArgument(0);
+            storedTasks.put(updatedTask.getId(), copyTask(updatedTask));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileNasTransferTaskDO.class));
+        when(taskItemMapper.selectListByTaskId(18L)).thenAnswer(invocation -> storedItems.stream()
+                .map(DccControlledFileNasTransferServiceTest::copyItem)
+                .toList());
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = invocation.getArgument(0);
+            item.setId(nextItemId.getAndIncrement());
+            storedItems.add(copyItem(item));
+            return 1;
+        }).when(taskItemMapper).insert(any(DccControlledFileNasTransferTaskItemDO.class));
+        when(uploadChunkMapper.selectByTaskIdAndRelativePathAndChunkIndex(anyLong(), anyString(), any()))
+                .thenAnswer(invocation -> storedChunks.stream()
+                        .filter(chunk -> chunk.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(chunk -> chunk.getRelativePath().equals(invocation.getArgument(1)))
+                        .filter(chunk -> chunk.getChunkIndex().equals(invocation.getArgument(2)))
+                        .findFirst()
+                        .orElse(null));
+        when(uploadChunkMapper.selectListByTaskIdAndRelativePath(anyLong(), anyString()))
+                .thenAnswer(invocation -> storedChunks.stream()
+                        .filter(chunk -> chunk.getTaskId().equals(invocation.getArgument(0)))
+                        .filter(chunk -> chunk.getRelativePath().equals(invocation.getArgument(1)))
+                        .sorted(Comparator.comparing(DccControlledFileLocalFolderUploadChunkDO::getChunkIndex))
+                        .toList());
+        doAnswer(invocation -> {
+            DccControlledFileLocalFolderUploadChunkDO chunk = invocation.getArgument(0);
+            chunk.setId(nextChunkId.getAndIncrement());
+            storedChunks.add(chunk);
+            return 1;
+        }).when(uploadChunkMapper).insert(any(DccControlledFileLocalFolderUploadChunkDO.class));
+        when(fileService.createFileAndReturnId(any(Path.class), eq(0L), eq("非精准分类.txt"),
+                eq("dcc/original"), eq("text/plain"))).thenReturn(7101L);
+        stubAggregatedTaskItemSummary(() -> storedItems);
+
+        byte[] emptyChunk = new byte[0];
+        Object reqVO = newLocalFolderImportChunkReq(
+                "3.DMR/06.物料清单/非精准分类.txt", "非精准分类.txt", 0L, 0, 1,
+                sha256Hex(emptyChunk), "text/plain",
+                new MockMultipartFile("chunk", "非精准分类.txt.part0", "text/plain", emptyChunk));
+        Object response = invokeUploadLocalFolderImportChunk(18L, reqVO);
+
+        assertEquals(Boolean.TRUE, readProperty(response, "fileCompleted"));
+        assertEquals(1, ((Number) readProperty(response, "uploadedChunkCount")).intValue());
+        assertEquals(1, ((Number) readProperty(response, "totalChunks")).intValue());
+        assertEquals(1L, readLongProperty(readProperty(response, "task"), "uploadedFileCount"));
+        assertEquals(0L, readLongProperty(readProperty(response, "task"), "uploadedTotalBytes"));
+        assertEquals(1, storedItems.stream()
+                .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE.equals(item.getItemType()))
+                .filter(item -> "3.DMR/06.物料清单/非精准分类.txt".equals(item.getNasPath()))
+                .filter(item -> Long.valueOf(7101L).equals(item.getSourceFileId()))
+                .count());
+        verify(fileService).createFileAndReturnId(any(Path.class), eq(0L), eq("非精准分类.txt"),
+                eq("dcc/original"), eq("text/plain"));
     }
 
     @Test
@@ -1678,6 +1888,11 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 "cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportBatchReqVO");
     }
 
+    private static Class<?> localFolderImportChunkRequestType() throws ClassNotFoundException {
+        return Class.forName(
+                "cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportChunkReqVO");
+    }
+
     private static Object newLocalFolderImportReq(String rootDirectoryName,
                                                   List<String> relativePaths,
                                                   MockMultipartFile... files) throws Exception {
@@ -1717,6 +1932,27 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         return reqVO;
     }
 
+    private static Object newLocalFolderImportChunkReq(String relativePath,
+                                                       String fileName,
+                                                       Long fileSize,
+                                                       Integer chunkIndex,
+                                                       Integer totalChunks,
+                                                       String chunkSha256,
+                                                       String contentType,
+                                                       MockMultipartFile chunk) throws Exception {
+        Class<?> requestType = localFolderImportChunkRequestType();
+        Object reqVO = requestType.getDeclaredConstructor().newInstance();
+        requestType.getMethod("setRelativePath", String.class).invoke(reqVO, relativePath);
+        requestType.getMethod("setFileName", String.class).invoke(reqVO, fileName);
+        requestType.getMethod("setFileSize", Long.class).invoke(reqVO, fileSize);
+        requestType.getMethod("setChunkIndex", Integer.class).invoke(reqVO, chunkIndex);
+        requestType.getMethod("setTotalChunks", Integer.class).invoke(reqVO, totalChunks);
+        requestType.getMethod("setChunkSha256", String.class).invoke(reqVO, chunkSha256);
+        requestType.getMethod("setContentType", String.class).invoke(reqVO, contentType);
+        requestType.getMethod("setChunk", MultipartFile.class).invoke(reqVO, chunk);
+        return reqVO;
+    }
+
     private DccControlledFileNasTransferRespVO invokeLocalFolderImport(Object reqVO) throws Exception {
         Method method = DccControlledFileNasTransferService.class
                 .getMethod("importLocalFolder", Long.class, reqVO.getClass());
@@ -1735,6 +1971,13 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         Method method = DccControlledFileNasTransferService.class
                 .getMethod("uploadLocalFolderImportBatch", Long.class, Long.class, reqVO.getClass());
         return (DccControlledFileNasTransferRespVO) method.invoke(transferService, 99L, taskId, reqVO);
+    }
+
+    private Object invokeUploadLocalFolderImportChunk(Long taskId, Object reqVO)
+            throws Exception {
+        Method method = DccControlledFileNasTransferService.class
+                .getMethod("uploadLocalFolderImportChunk", Long.class, Long.class, reqVO.getClass());
+        return method.invoke(transferService, 99L, taskId, reqVO);
     }
 
     private DccControlledFileNasTransferRespVO invokeCompleteLocalFolderImportSession(Long taskId)
@@ -1780,6 +2023,11 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         } catch (ReflectiveOperationException ex) {
             throw new AssertionError("Cannot write property " + property + " on " + target.getClass().getName(), ex);
         }
+    }
+
+    private static String sha256Hex(byte[] content) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        return HexFormat.of().formatHex(digest.digest(content));
     }
 
     private static void copyPropertyIfPresent(Object source, Object target, String property) {

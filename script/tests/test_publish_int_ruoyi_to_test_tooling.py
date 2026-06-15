@@ -944,8 +944,8 @@ def test_publish_script_writes_manifest_v1_release_contract() -> None:
 def test_frontend_nginx_allows_large_showroom_product_import_requests() -> None:
     nginx = (DEPLOY_ROOT / "int-ruoyi-test" / "nginx.conf").read_text(encoding="utf-8")
 
-    assert "client_max_body_size 300m;" in nginx
-    assert nginx.index("client_max_body_size 300m;") < nginx.index("location /admin-api/")
+    assert "client_max_body_size 0;" in nginx
+    assert nginx.index("client_max_body_size 0;") < nginx.index("location /admin-api/")
 
 
 def test_publish_script_uses_release_repo_server_and_share_overrides() -> None:

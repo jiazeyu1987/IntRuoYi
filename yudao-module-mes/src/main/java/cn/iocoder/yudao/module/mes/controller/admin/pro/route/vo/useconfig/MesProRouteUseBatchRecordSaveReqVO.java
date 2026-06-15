@@ -15,6 +15,17 @@ public class MesProRouteUseBatchRecordSaveReqVO {
     @NotBlank(message = "批记录报表不能为空")
     private String batchRecordReportId;
 
+    @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD", requiredMode = Schema.RequiredMode.REQUIRED, example = "INTERNAL_RECORD")
+    @NotBlank(message = "记录类型不能为空")
+    private String recordCategory;
+
+    @Schema(description = "校验策略：CONTROLLED_BATCH/INTERNAL_TRACE", requiredMode = Schema.RequiredMode.REQUIRED, example = "INTERNAL_TRACE")
+    @NotBlank(message = "校验策略不能为空")
+    private String validationProfile;
+
+    @Schema(description = "对象级权限范围ID", example = "5001")
+    private Long permissionScopeId;
+
     @Schema(description = "批记录执行顺序", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @NotNull(message = "批记录执行顺序不能为空")
     private Integer reportSort;

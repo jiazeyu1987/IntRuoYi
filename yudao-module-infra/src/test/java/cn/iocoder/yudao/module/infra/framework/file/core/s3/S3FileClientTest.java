@@ -31,6 +31,10 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -176,6 +180,36 @@ public class S3FileClientTest {
 
         assertThrows(IllegalStateException.class,
                 () -> client.getContentWithStorageRetention("archive/eDHR.pdf", policy));
+    }
+
+    @Test
+    public void testUploadPath_usesFileRequestBody() throws Exception {
+        S3FileClientConfig config = buildBaseConfig();
+        config.setDomain("http://127.0.0.1:9000/edhr-archive");
+        config.setEnablePublicAccess(true);
+        S3FileClient client = new S3FileClient(0L, config);
+        S3Client s3Client = mock(S3Client.class);
+        ReflectionTestUtils.setField(client, "client", s3Client);
+        byte[] content = "manual-content".getBytes(StandardCharsets.UTF_8);
+        Path contentPath = Files.createTempFile("s3-path-upload-", ".pdf");
+        Files.write(contentPath, content);
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenReturn(PutObjectResponse.builder().build());
+        try {
+            String url = client.upload(contentPath, content.length, "dcc/original/Manual.pdf", "application/pdf");
+
+            assertEquals("http://127.0.0.1:9000/edhr-archive/dcc/original/Manual.pdf", url);
+            ArgumentCaptor<PutObjectRequest> putObjectCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+            ArgumentCaptor<RequestBody> bodyCaptor = ArgumentCaptor.forClass(RequestBody.class);
+            verify(s3Client).putObject(putObjectCaptor.capture(), bodyCaptor.capture());
+            assertEquals((long) content.length, putObjectCaptor.getValue().contentLength());
+            assertEquals("dcc/original/Manual.pdf", putObjectCaptor.getValue().key());
+            try (InputStream inputStream = bodyCaptor.getValue().contentStreamProvider().newStream()) {
+                assertArrayEquals(content, inputStream.readAllBytes());
+            }
+        } finally {
+            Files.deleteIfExists(contentPath);
+        }
     }
 
     @Test

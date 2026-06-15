@@ -983,7 +983,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         when(aliyunNlsTtsSynthesizer.synthesize(manualEnglishNarration, tts, "ruoxi", "saved-token",
                 "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("company-" + liveCompany.companyId()),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
@@ -1114,7 +1114,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
         when(aliyunNlsTtsSynthesizer.synthesize("中文公司语音介绍", tts, "ruoxi", "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(2));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("company-" + liveCompany.companyId()),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
@@ -3109,7 +3109,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 "saved-appkey")).thenReturn(buildSilentWavBytes(3));
         when(aliyunNlsTtsSynthesizer.synthesize("批量失败中文讲解", tts, "ruoxi", "saved-token", "saved-appkey"))
                 .thenThrow(new IllegalStateException("SHOWROOM_AUDIO_GENERATION_FAILED: mock batch audio failure"));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav"))).thenReturn(99131L, 99132L);
         mockFile(99131L, 29L, "showroom/narration/20260520/batch-audio-ok-zh.wav", "audio/wav");
@@ -3252,7 +3252,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         when(aliyunNlsCredentialService.resolveAppKey(tts)).thenReturn("saved-appkey");
         when(aliyunNlsTtsSynthesizer.synthesize("产品自动讲解", tts, "ruoxi", "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(2));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav"))).thenReturn(99111L);
         FileDO narrationAudioFile = FileDO.builder()
@@ -3344,7 +3344,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         when(aliyunNlsTtsSynthesizer.synthesize("Recorded English narration script", tts, "ruoxi",
                 "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(),
+        when(fileService.createFileAndReturnId(org.mockito.ArgumentMatchers.any(byte[].class),
                 org.mockito.ArgumentMatchers.contains("product-" + liveRevision.productId()),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
@@ -3564,7 +3564,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .thenReturn(buildSilentWavBytes(2));
         when(aliyunNlsTtsSynthesizer.synthesize("English hall narration", tts, "ruoxi", "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(any(), org.mockito.ArgumentMatchers.contains("hall-" + hall.hallId()),
+        when(fileService.createFileAndReturnId(any(byte[].class), org.mockito.ArgumentMatchers.contains("hall-" + hall.hallId()),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
                 .thenReturn(99301L)
@@ -3673,7 +3673,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .thenReturn(buildSilentWavBytes(2));
         when(aliyunNlsTtsSynthesizer.synthesize("Batch English hall narration", tts, "ruoxi", "saved-token",
                 "saved-appkey")).thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(any(), org.mockito.ArgumentMatchers.contains("hall-"
+        when(fileService.createFileAndReturnId(any(byte[].class), org.mockito.ArgumentMatchers.contains("hall-"
                         + validHall.hallId()), org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
                 .thenReturn(99311L)
@@ -3825,7 +3825,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 .thenReturn(buildSilentWavBytes(2));
         when(aliyunNlsTtsSynthesizer.synthesize(enScriptText, tts, "ruoxi", "saved-token", "saved-appkey"))
                 .thenReturn(buildSilentWavBytes(3));
-        when(fileService.createFileAndReturnId(any(), org.mockito.ArgumentMatchers.contains("product-" + productId),
+        when(fileService.createFileAndReturnId(any(byte[].class), org.mockito.ArgumentMatchers.contains("product-" + productId),
                 org.mockito.ArgumentMatchers.eq("showroom/narration"),
                 org.mockito.ArgumentMatchers.eq("audio/wav")))
                 .thenReturn(zhAudioFileId)

@@ -16,4 +16,6 @@ public class MesProBatchRecordExecutionFieldAuditSignatureCommand {
     private String reasonText;
 
     private String signatureChallengeHash;
+
+    private MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand;
 }

@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionFieldAuditBatchDO;
@@ -145,6 +146,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private static final Set<String> REQUIRED_FORM_SIGNATURES = Set.of("SUBMIT", "FORM_REVIEW", "APPROVE");
     private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
+    private static final String SIGNATURE_TIME_MODE_SERVER = "SERVER_TIME";
+    private static final String SIGNATURE_TIME_MODE_USER_SELECTED = "USER_SELECTED";
+    private static final String SIGNATURE_TIME_POLICY_VERSION = "EDHR_SIGNATURE_TIME_V1";
     private static final String ARCHIVE_STATUS_SEALED = "SEALED";
     private static final String ARTIFACT_TYPE_BATCH_FINAL_PDF = "BATCH_FINAL_PDF";
     private static final Set<String> OPEN_RECORD_CHANGE_STATUSES = Set.of("DRAFT", "SUBMITTED", "APPROVED");
@@ -767,6 +771,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordReportName(report.getReportName())
                 .setBatchRecordSort(batchRecord.getReportSort())
                 .setExecutionMode(taskConfig.executionMode())
+                .setRecordCategory(batchRecord.getRecordCategory())
+                .setValidationProfile(batchRecord.getValidationProfile())
+                .setPermissionScopeId(batchRecord.getPermissionScopeId())
+                .setRouteBindingId(batchRecord.getId())
+                .setRouteBindingSnapshotHash(batchRecord.getRecordCategorySnapshotHash())
                 .setStatus(TASK_STATUS_WAITING)
                 .setRequiredFlag(Boolean.TRUE)
                 .setBlockerCode(null)
@@ -806,6 +815,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                             .setTaskId(productionTask.getId())
                             .setWorkstationId(productionTask.getWorkstationId())
                             .setBatchRecordReportId(task.getBatchRecordReportId())
+                            .setRecordCategory(task.getRecordCategory())
+                            .setValidationProfile(task.getValidationProfile())
+                            .setPermissionScopeId(task.getPermissionScopeId())
+                            .setRouteBindingId(task.getRouteBindingId())
+                            .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
                             .setBatchCode(batch.getBatchCode()));
             MesProBatchRecordExecutionDO openedExecution = executionMapper.selectById(single.getId());
             task.setExecutionId(single.getId())
@@ -815,6 +829,16 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             batchTaskMapper.updateById(task);
             workTaskService.bindExecution(task.getId(), task.getExecutionId());
         }
+        Map<String, Object> executionPageQuery = new LinkedHashMap<>();
+        executionPageQuery.put("id", task.getExecutionId());
+        executionPageQuery.put("batchExecutionId", batch.getId());
+        executionPageQuery.put("batchTaskId", task.getId());
+        executionPageQuery.put("batchCode", batch.getBatchCode());
+        executionPageQuery.put("recordCategory", task.getRecordCategory());
+        executionPageQuery.put("validationProfile", task.getValidationProfile());
+        executionPageQuery.put("permissionScopeId", task.getPermissionScopeId());
+        executionPageQuery.put("routeBindingId", task.getRouteBindingId());
+        executionPageQuery.put("routeBindingSnapshotHash", task.getRouteBindingSnapshotHash());
         return new EdhrBatchExecutionTaskOpenRespVO()
                 .setTaskId(task.getId())
                 .setExecutionId(task.getExecutionId())
@@ -822,12 +846,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordReportId(task.getBatchRecordReportId())
                 .setBatchRecordSort(task.getBatchRecordSort())
                 .setExecutionMode(task.getExecutionMode())
+                .setRecordCategory(task.getRecordCategory())
+                .setValidationProfile(task.getValidationProfile())
+                .setPermissionScopeId(task.getPermissionScopeId())
+                .setRouteBindingId(task.getRouteBindingId())
+                .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
                 .setStatus(task.getStatus())
-                .setExecutionPageQuery(Map.of(
-                        "id", task.getExecutionId(),
-                        "batchExecutionId", batch.getId(),
-                        "batchTaskId", task.getId(),
-                        "batchCode", batch.getBatchCode()));
+                .setExecutionPageQuery(executionPageQuery);
     }
 
     @Override
@@ -890,22 +915,34 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         validateCurrentUserIsBatchOwner(batch);
         String aggregateHash = DigestUtil.sha256Hex(batch.getId() + ":" + reqVO.getComment());
+        Long actorId = currentUserId();
+        LocalDateTime signedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        BatchSignatureTimeEvidence signatureTimeEvidence =
+                buildBatchSignatureTimeEvidence(batch.getId(), "BATCH_CLOSE", actorId, signedAt,
+                        reqVO.getSignatureTime());
         MesProEdhrBatchExecutionSignatureDO signature = new MesProEdhrBatchExecutionSignatureDO()
                 .setBatchExecutionId(batch.getId())
-                .setActorId(currentUserId())
-                .setActorName(String.valueOf(currentUserId()))
+                .setActorId(actorId)
+                .setActorName(String.valueOf(actorId))
                 .setActionType("BATCH_CLOSE")
                 .setSignatureMode("PASSWORD")
                 .setPasswordVerified(true)
                 .setComment(reqVO.getComment())
-                .setSignedAt(LocalDateTime.now())
+                .setSignedAt(signedAt)
+                .setSelectedSignedAt(signatureTimeEvidence.selectedSignedAt())
+                .setSignatureDisplayAt(signatureTimeEvidence.signatureDisplayAt())
+                .setSignatureTimeMode(signatureTimeEvidence.signatureTimeMode())
+                .setSelectedTimeZone(signatureTimeEvidence.selectedTimeZone())
+                .setSelectedTimeReason(signatureTimeEvidence.selectedTimeReason())
+                .setSelectedTimePolicyVersion(signatureTimeEvidence.selectedTimePolicyVersion())
+                .setSelectedTimeAuditHash(signatureTimeEvidence.selectedTimeAuditHash())
                 .setSignatureChallengeHash(DigestUtil.sha256Hex(batch.getId() + ":" + reqVO.getPassword()))
                 .setAggregateHash(aggregateHash);
         batchSignatureMapper.insert(signature);
 
         batch.setStatus(BATCH_STATUS_CLOSED)
-                .setClosedAt(LocalDateTime.now())
-                .setClosedBy(currentUserId())
+                .setClosedAt(signedAt)
+                .setClosedBy(actorId)
                 .setCloseSignatureId(signature.getId())
                 .setAggregateHash(aggregateHash);
         batchExecutionMapper.updateById(batch);
@@ -925,9 +962,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(BAD_REQUEST, "质量终态拒收必须填写原因和签名密码");
         }
         Long actorId = currentUserId();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         String reason = StrUtil.trim(reqVO.getReason());
         String aggregateHash = DigestUtil.sha256Hex(batch.getId() + ":QUALITY_REJECT:" + reason);
+        BatchSignatureTimeEvidence signatureTimeEvidence =
+                buildBatchSignatureTimeEvidence(batch.getId(), "QUALITY_REJECT", actorId, now,
+                        reqVO.getSignatureTime());
         MesProEdhrBatchExecutionSignatureDO signature = new MesProEdhrBatchExecutionSignatureDO()
                 .setBatchExecutionId(batch.getId())
                 .setActorId(actorId)
@@ -937,6 +977,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setPasswordVerified(true)
                 .setComment(reason)
                 .setSignedAt(now)
+                .setSelectedSignedAt(signatureTimeEvidence.selectedSignedAt())
+                .setSignatureDisplayAt(signatureTimeEvidence.signatureDisplayAt())
+                .setSignatureTimeMode(signatureTimeEvidence.signatureTimeMode())
+                .setSelectedTimeZone(signatureTimeEvidence.selectedTimeZone())
+                .setSelectedTimeReason(signatureTimeEvidence.selectedTimeReason())
+                .setSelectedTimePolicyVersion(signatureTimeEvidence.selectedTimePolicyVersion())
+                .setSelectedTimeAuditHash(signatureTimeEvidence.selectedTimeAuditHash())
                 .setSignatureChallengeHash(DigestUtil.sha256Hex(batch.getId() + ":" + reqVO.getPassword()))
                 .setAggregateHash(aggregateHash);
         batchSignatureMapper.insert(signature);
@@ -1459,6 +1506,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordReportName(task.getBatchRecordReportName())
                 .setBatchRecordSort(task.getBatchRecordSort())
                 .setExecutionMode(task.getExecutionMode())
+                .setRecordCategory(task.getRecordCategory())
+                .setValidationProfile(task.getValidationProfile())
+                .setPermissionScopeId(task.getPermissionScopeId())
+                .setRouteBindingId(task.getRouteBindingId())
+                .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
                 .setExecutionId(task.getExecutionId())
                 .setStatus(task.getStatus())
                 .setRequiredFlag(task.getRequiredFlag())
@@ -1538,7 +1590,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setPasswordVerified(signature.getPasswordVerified())
                 .setComment(signature.getComment())
                 .setAggregateHash(signature.getAggregateHash())
-                .setSignedAt(signature.getSignedAt());
+                .setSignedAt(signature.getSignedAt())
+                .setSelectedSignedAt(signature.getSelectedSignedAt())
+                .setSignatureDisplayAt(signature.getSignatureDisplayAt())
+                .setSignatureTimeMode(signature.getSignatureTimeMode())
+                .setSelectedTimeZone(signature.getSelectedTimeZone())
+                .setSelectedTimeReason(signature.getSelectedTimeReason())
+                .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
+                .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash());
     }
 
     private EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord toExecutionSignatureRecord(
@@ -1553,7 +1612,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setSignatureMode(signature.getSignatureMode())
                 .setPasswordVerified(signature.getPasswordVerified())
                 .setComment(StrUtil.blankToDefault(signature.getComment(), signature.getReason()))
-                .setSignedAt(signature.getSignedAt());
+                .setSignedAt(signature.getSignedAt())
+                .setSelectedSignedAt(signature.getSelectedSignedAt())
+                .setSignatureDisplayAt(signature.getSignatureDisplayAt())
+                .setSignatureTimeMode(signature.getSignatureTimeMode())
+                .setSelectedTimeZone(signature.getSelectedTimeZone())
+                .setSelectedTimeReason(signature.getSelectedTimeReason())
+                .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
+                .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash());
     }
 
     private EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview toExecutionReview(
@@ -1999,6 +2065,54 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return escaped.append(')').toString();
     }
 
+    private BatchSignatureTimeEvidence buildBatchSignatureTimeEvidence(
+            Long batchExecutionId,
+            String actionType,
+            Long actorId,
+            LocalDateTime signedAt,
+            MesProBatchRecordExecutionSignatureTimeReqVO signatureTime) {
+        LocalDateTime selectedSignedAt = signatureTime == null ? null : signatureTime.getSelectedSignedAt();
+        String signatureTimeMode = selectedSignedAt == null
+                ? SIGNATURE_TIME_MODE_SERVER : SIGNATURE_TIME_MODE_USER_SELECTED;
+        LocalDateTime displayAt = selectedSignedAt == null
+                ? signedAt : selectedSignedAt.truncatedTo(ChronoUnit.SECONDS);
+        String selectedTimeZone = null;
+        String selectedTimeReason = null;
+        if (selectedSignedAt != null) {
+            selectedTimeZone = StrUtil.trim(signatureTime.getSelectedTimeZone());
+            selectedTimeReason = StrUtil.trim(signatureTime.getSelectedTimeReason());
+            if (StrUtil.isBlank(selectedTimeZone) || StrUtil.isBlank(selectedTimeReason)) {
+                throw exception(BAD_REQUEST, "选择签名时间时必须填写时区和原因");
+            }
+        } else if (signatureTime != null && (StrUtil.isNotBlank(signatureTime.getSelectedTimeZone())
+                || StrUtil.isNotBlank(signatureTime.getSelectedTimeReason()))) {
+            throw exception(BAD_REQUEST, "选择签名时间时必须同时填写时间、时区和原因");
+        }
+        String auditHash = DigestUtil.sha256Hex(String.join("|",
+                SIGNATURE_TIME_POLICY_VERSION,
+                value(batchExecutionId),
+                value(actionType),
+                value(actorId),
+                value(signedAt),
+                signatureTimeMode,
+                value(displayAt),
+                value(selectedSignedAt == null ? null : selectedSignedAt.truncatedTo(ChronoUnit.SECONDS)),
+                value(selectedTimeZone),
+                value(selectedTimeReason)));
+        return new BatchSignatureTimeEvidence(
+                selectedSignedAt == null ? null : selectedSignedAt.truncatedTo(ChronoUnit.SECONDS),
+                displayAt,
+                signatureTimeMode,
+                selectedTimeZone,
+                selectedTimeReason,
+                SIGNATURE_TIME_POLICY_VERSION,
+                auditHash);
+    }
+
+    private String value(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
     private Long currentUserId() {
         Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
         return loginUserId == null ? 0L : loginUserId;
@@ -2019,5 +2133,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private record TaskGate(boolean available, String message) {
+    }
+
+    private record BatchSignatureTimeEvidence(LocalDateTime selectedSignedAt,
+                                              LocalDateTime signatureDisplayAt,
+                                              String signatureTimeMode,
+                                              String selectedTimeZone,
+                                              String selectedTimeReason,
+                                              String selectedTimePolicyVersion,
+                                              String selectedTimeAuditHash) {
     }
 }

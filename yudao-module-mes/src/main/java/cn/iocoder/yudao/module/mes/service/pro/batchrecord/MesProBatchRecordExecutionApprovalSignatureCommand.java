@@ -42,4 +42,6 @@ public class MesProBatchRecordExecutionApprovalSignatureCommand {
     private String fieldAuditHeadHash;
 
     private String cellValuesHash;
+
+    private MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand;
 }

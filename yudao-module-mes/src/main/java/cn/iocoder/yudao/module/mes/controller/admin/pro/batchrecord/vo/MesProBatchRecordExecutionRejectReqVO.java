@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -32,4 +33,7 @@ public class MesProBatchRecordExecutionRejectReqVO {
 
     @NotEmpty(message = "驳回原因不能为空")
     private String reason;
+
+    @Valid
+    private MesProBatchRecordExecutionSignatureTimeReqVO signatureTime;
 }

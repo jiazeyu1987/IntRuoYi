@@ -39,11 +39,15 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 
 /**
  * 基于 S3 协议的文件客户端，实现 MinIO、阿里云、腾讯云、七牛云、华为云等云服务
@@ -106,6 +110,31 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
         // 上传文件
         client.putObject(putRequest, RequestBody.fromBytes(content));
         // 拼接返回路径
+        return presignGetUrl(path, null);
+    }
+
+    @Override
+    public String upload(InputStream content, long size, String path, String type) {
+        PutObjectRequest putRequest = PutObjectRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .contentType(type)
+                .contentLength(size)
+                .build();
+        client.putObject(putRequest, RequestBody.fromInputStream(content, size));
+        return presignGetUrl(path, null);
+    }
+
+    @Override
+    public String upload(Path content, long size, String path, String type) throws Exception {
+        requireUploadPath(content, size);
+        PutObjectRequest putRequest = PutObjectRequest.builder()
+                .bucket(config.getBucket())
+                .key(path)
+                .contentType(type)
+                .contentLength(size)
+                .build();
+        client.putObject(putRequest, RequestBody.fromFile(content));
         return presignGetUrl(path, null);
     }
 
@@ -282,6 +311,21 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
     private String removeQueryFromObjectKey(String path) {
         int queryIndex = path.indexOf('?');
         return queryIndex >= 0 ? path.substring(0, queryIndex) : path;
+    }
+
+    private void requireUploadPath(Path content, long size) throws Exception {
+        Objects.requireNonNull(content, "文件路径不能为空");
+        if (size < 0) {
+            throw new IllegalArgumentException("文件大小不能小于 0");
+        }
+        if (!Files.isRegularFile(content)) {
+            throw new IllegalArgumentException("文件路径必须指向普通文件: " + content);
+        }
+        long actualSize = Files.size(content);
+        if (actualSize != size) {
+            throw new IllegalStateException(StrUtil.format("S3 文件路径大小不一致: expected={}, actual={}, path={}",
+                    size, actualSize, content));
+        }
     }
 
     private StorageRetentionPolicy requireStorageRetentionPolicy(StorageRetentionPolicy policy) {

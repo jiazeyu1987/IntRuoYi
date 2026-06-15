@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveDownloadRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveGenerateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveEventDO;
@@ -27,6 +28,7 @@ import com.alibaba.fastjson.JSONObject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
@@ -218,6 +220,42 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
         verify(signatureService).bindSignatureFieldAuditEvidence(8801L, execution.getId(),
                 execution.getFieldAuditRevision(), execution.getFieldAuditHeadHash(), execution.getCellValuesHash());
+    }
+
+    @Test
+    void generateExecutionArchive_withSelectedSignatureTimePassesSealSignatureTimeCommand() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertApprovedClosedExecution("snapshot-v1", "cell-values-v1");
+        insertApprovalSnapshot(execution);
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        insertSignature(execution.getId(), "APPROVE", "approve-signature-v1");
+        when(attachmentService.verifyAttachmentChain(execution.getId()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(0)
+                        .headHash(null)
+                        .build());
+        when(renderer.render(any())).thenReturn(renderResult());
+        when(signatureService.recordArchiveSealSignature(eq(execution.getId()), eq("seal-secret"), eq("seal note"),
+                any(MesProBatchRecordExecutionSignatureTimeCommand.class))).thenReturn(8803L);
+        mockArchiveStorageRetention(storageEvidence(5003L));
+        LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 13, 40);
+
+        MesProBatchRecordExecutionArchiveGenerateReqVO reqVO = generateReq(execution.getId(), false);
+        reqVO.setSignatureTime(new MesProBatchRecordExecutionSignatureTimeReqVO()
+                .setSelectedSignedAt(selectedSignedAt)
+                .setSelectedTimeZone("Asia/Shanghai")
+                .setSelectedTimeReason("封存按线下复核完成时间显示"));
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            archiveService.generateExecutionArchive(reqVO);
+        }
+
+        ArgumentCaptor<MesProBatchRecordExecutionSignatureTimeCommand> timeCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureTimeCommand.class);
+        verify(signatureService).recordArchiveSealSignature(eq(execution.getId()), eq("seal-secret"),
+                eq("seal note"), timeCaptor.capture());
+        assertEquals(selectedSignedAt, timeCaptor.getValue().getSelectedSignedAt());
+        assertEquals("Asia/Shanghai", timeCaptor.getValue().getSelectedTimeZone());
+        assertEquals("封存按线下复核完成时间显示", timeCaptor.getValue().getSelectedTimeReason());
     }
 
     @Test
@@ -664,7 +702,7 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertFailureEvent(execution.getId(), PRO_BATCH_RECORD_ARCHIVE_STORAGE_RETENTION_GATE_FAILED);
         assertNoEventType(execution.getId(), "GENERATE_SUCCESS");
         verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
-        verify(fileService, never()).createFileAndReturnId(any(), any(), any(), any());
+        verify(fileService, never()).createFileAndReturnId(any(byte[].class), any(), any(), any());
     }
 
     @Test
@@ -1108,6 +1146,13 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
                 + "|fieldAuditHeadHash=" + value(signature.getFieldAuditHeadHash())
                 + "|cellValuesHash=" + value(signature.getCellValuesHash())
                 + "|signedAt=" + value(signature.getSignedAt())
+                + "|selectedSignedAt=" + value(signature.getSelectedSignedAt())
+                + "|signatureDisplayAt=" + value(signature.getSignatureDisplayAt())
+                + "|signatureTimeMode=" + value(signature.getSignatureTimeMode())
+                + "|selectedTimeZone=" + value(signature.getSelectedTimeZone())
+                + "|selectedTimeReason=" + value(signature.getSelectedTimeReason())
+                + "|selectedTimePolicyVersion=" + value(signature.getSelectedTimePolicyVersion())
+                + "|selectedTimeAuditHash=" + value(signature.getSelectedTimeAuditHash())
                 + "|reason=" + value(signature.getReason())
                 + "|comment=" + value(signature.getComment());
     }

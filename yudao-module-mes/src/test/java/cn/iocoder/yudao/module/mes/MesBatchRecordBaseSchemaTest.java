@@ -33,6 +33,10 @@ class MesBatchRecordBaseSchemaTest {
         Path approvalArchiveSchemaFile = projectDir.resolve("sql/mysql/20260526_edhr_approval_archive_schema_contract.sql");
         Path domainTraceSchemaFile = projectDir.resolve("sql/mysql/20260528_edhr_domain_trace_schema.sql");
         Path archiveWormGuardSchemaFile = projectDir.resolve("sql/mysql/20260528_edhr_archive_worm_guard.sql");
+        Path multiSignatureSchemaFile = projectDir.resolve("sql/mysql/20260611_mes_edhr_multi_signature_approval.sql");
+        Path rejectionRevisionSchemaFile = projectDir.resolve("sql/mysql/20260611_mes_edhr_rejection_revision_flow.sql");
+        Path voidReopenSupplementSchemaFile = projectDir.resolve("sql/mysql/20260612_mes_edhr_void_reopen_supplement.sql");
+        Path tailGoalSchemaFile = projectDir.resolve("sql/mysql/20260615_mes_edhr_tail_four_goals.sql");
         Path testSchemaFile = projectDir.resolve("yudao-module-mes/src/test/resources/sql/create_tables.sql");
 
         assertTrue(Files.exists(runtimeSchemaFile), "MES MySQL base schema file must exist");
@@ -41,6 +45,10 @@ class MesBatchRecordBaseSchemaTest {
         assertTrue(Files.exists(approvalArchiveSchemaFile), "MES approval archive schema file must exist");
         assertTrue(Files.exists(domainTraceSchemaFile), "MES domain trace schema file must exist");
         assertTrue(Files.exists(archiveWormGuardSchemaFile), "MES archive WORM guard schema file must exist");
+        assertTrue(Files.exists(multiSignatureSchemaFile), "MES multi signature schema file must exist");
+        assertTrue(Files.exists(rejectionRevisionSchemaFile), "MES rejection revision schema file must exist");
+        assertTrue(Files.exists(voidReopenSupplementSchemaFile), "MES void/reopen/supplement schema file must exist");
+        assertTrue(Files.exists(tailGoalSchemaFile), "MES eDHR tail goals schema file must exist");
         assertTrue(Files.exists(testSchemaFile), "MES test schema file must exist");
 
         String runtimeSchema = Files.readString(runtimeSchemaFile, StandardCharsets.UTF_8)
@@ -48,7 +56,11 @@ class MesBatchRecordBaseSchemaTest {
                 + "\n" + Files.readString(fieldAuditSchemaFile, StandardCharsets.UTF_8)
                 + "\n" + Files.readString(approvalArchiveSchemaFile, StandardCharsets.UTF_8)
                 + "\n" + Files.readString(domainTraceSchemaFile, StandardCharsets.UTF_8)
-                + "\n" + Files.readString(archiveWormGuardSchemaFile, StandardCharsets.UTF_8);
+                + "\n" + Files.readString(archiveWormGuardSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(multiSignatureSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(rejectionRevisionSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(voidReopenSupplementSchemaFile, StandardCharsets.UTF_8)
+                + "\n" + Files.readString(tailGoalSchemaFile, StandardCharsets.UTF_8);
         String testSchema = Files.readString(testSchemaFile, StandardCharsets.UTF_8);
         assertSchemaIsNonDestructive(runtimeSchema, "runtime");
         assertSchemaIsNonDestructive(testSchema, "test");
@@ -112,7 +124,14 @@ class MesBatchRecordBaseSchemaTest {
                 "ALTER\\s+TABLE\\s+[`\"]?" + Pattern.quote(tableName) + "[`\"]?\\s+ADD\\s+COLUMN\\s+[`\"]?"
                         + Pattern.quote(column) + "[`\"]?\\s+",
                 Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-        return pattern.matcher(schema).find();
+        if (pattern.matcher(schema).find()) {
+            return true;
+        }
+        Pattern helperPattern = Pattern.compile(
+                "ensure_[a-z0-9_]+_column\\s*\\(\\s*['\"]" + Pattern.quote(tableName)
+                        + "['\"]\\s*,\\s*['\"]" + Pattern.quote(column) + "['\"]",
+                Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+        return helperPattern.matcher(schema).find();
     }
 
     private static String parseTableName(String source) {

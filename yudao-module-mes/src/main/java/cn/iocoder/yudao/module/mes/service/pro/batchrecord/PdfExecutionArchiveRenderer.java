@@ -112,6 +112,12 @@ public class PdfExecutionArchiveRenderer implements MesProBatchRecordExecutionAr
                     + ", PasswordVerified=" + value(signature.getPasswordVerified())
                     + ", SignedAt=" + value(signature.getSignedAt())
                     + ", Comment=" + value(signature.getComment()));
+            lines.add("  SelectedSignedAt=" + value(signature.getSelectedSignedAt()));
+            lines.add("  DisplaySignedAt=" + value(signature.getSignatureDisplayAt()));
+            lines.add("  SignatureTimeMode=" + value(signature.getSignatureTimeMode()));
+            lines.add("  SelectedTimeZone=" + value(signature.getSelectedTimeZone()));
+            lines.add("  SelectedTimeReason=" + value(signature.getSelectedTimeReason()));
+            lines.add("  SelectedTimeAuditHash=" + value(signature.getSelectedTimeAuditHash()));
         }
         lines.add("");
         lines.add("Attachments:");

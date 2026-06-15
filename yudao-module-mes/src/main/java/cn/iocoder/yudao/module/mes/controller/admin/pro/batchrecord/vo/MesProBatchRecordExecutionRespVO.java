@@ -51,6 +51,16 @@ public class MesProBatchRecordExecutionRespVO {
 
     private String batchRecordReportName;
 
+    private String recordCategory;
+
+    private String validationProfile;
+
+    private Long permissionScopeId;
+
+    private Long routeBindingId;
+
+    private String routeBindingSnapshotHash;
+
     private String batchCode;
 
     private Integer status;

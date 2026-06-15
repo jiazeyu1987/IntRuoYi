@@ -106,6 +106,7 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
         root.set("attachmentChanges", CANONICAL_MAPPER.valueToTree(command.getAttachmentChanges()));
         ObjectNode signature = JsonNodeFactory.instance.objectNode();
         signature.put("passwordPresent", command.getSignature() != null && StrUtil.isNotBlank(command.getSignature().getPassword()));
+        putSignatureTime(signature, command.getSignature() == null ? null : command.getSignature().getSignatureTimeCommand());
         root.set("signature", signature);
         return sha256(HASH_VERSION_PREFIX + ":REQUEST\n" + canonicalize(root));
     }
@@ -125,6 +126,7 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
         if (actorId != null) {
             root.put("actorId", actorId);
         }
+        putSignatureTime(root, command.getSignature() == null ? null : command.getSignature().getSignatureTimeCommand());
         return sha256(HASH_VERSION_PREFIX + ":SIGNATURE_CHALLENGE\n" + canonicalize(root));
     }
 
@@ -138,6 +140,13 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
         putRequired(root, "signatureMode", projection.getSignatureMode());
         root.put("passwordVerified", Boolean.TRUE.equals(projection.getPasswordVerified()));
         putRequired(root, "signedAt", formatChangedAt(projection.getSignedAt()));
+        putRequiredAllowEmpty(root, "selectedSignedAt", formatOptionalChangedAt(projection.getSelectedSignedAt()));
+        putRequiredAllowEmpty(root, "signatureDisplayAt", formatOptionalChangedAt(projection.getSignatureDisplayAt()));
+        putRequiredAllowEmpty(root, "signatureTimeMode", projection.getSignatureTimeMode());
+        putRequiredAllowEmpty(root, "selectedTimeZone", projection.getSelectedTimeZone());
+        putRequiredAllowEmpty(root, "selectedTimeReason", projection.getSelectedTimeReason());
+        putRequiredAllowEmpty(root, "selectedTimePolicyVersion", projection.getSelectedTimePolicyVersion());
+        putRequiredAllowEmpty(root, "selectedTimeAuditHash", projection.getSelectedTimeAuditHash());
         putRequired(root, "reasonCategory", projection.getReasonCategory());
         putRequired(root, "reasonText", projection.getReasonText());
         root.put("auditBatchId", requireNonNull(projection.getAuditBatchId(), "auditBatchId"));
@@ -145,6 +154,16 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
         root.put("fieldAuditRevision", requireNonNull(projection.getFieldAuditRevision(), "fieldAuditRevision"));
         putRequired(root, "cellValuesHash", projection.getCellValuesHash());
         return sha256(HASH_VERSION_PREFIX + ":SIGNATURE_PROJECTION\n" + canonicalize(root));
+    }
+
+    private static void putSignatureTime(ObjectNode root, MesProBatchRecordExecutionSignatureTimeCommand command) {
+        ObjectNode signatureTime = JsonNodeFactory.instance.objectNode();
+        if (command != null) {
+            putRequiredAllowEmpty(signatureTime, "selectedSignedAt", formatOptionalChangedAt(command.getSelectedSignedAt()));
+            putRequiredAllowEmpty(signatureTime, "selectedTimeZone", command.getSelectedTimeZone());
+            putRequiredAllowEmpty(signatureTime, "selectedTimeReason", command.getSelectedTimeReason());
+        }
+        root.set("signatureTime", signatureTime);
     }
 
     public static String canonicalizeTypedValue(MesProBatchRecordExecutionFieldAuditValueType valueType, Object value) {
@@ -300,5 +319,9 @@ public final class MesProBatchRecordExecutionFieldAuditHasher {
 
     private static String formatChangedAt(LocalDateTime changedAt) {
         return requireNonNull(changedAt, "changedAt").format(DATE_TIME_FORMATTER);
+    }
+
+    private static String formatOptionalChangedAt(LocalDateTime changedAt) {
+        return changedAt == null ? "" : changedAt.format(DATE_TIME_FORMATTER);
     }
 }

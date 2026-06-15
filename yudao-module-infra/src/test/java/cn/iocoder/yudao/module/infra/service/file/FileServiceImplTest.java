@@ -21,6 +21,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -185,6 +189,68 @@ public class FileServiceImplTest extends BaseDbUnitTest {
         assertEquals(url, file.getUrl());
         assertEquals(type, file.getType());
         assertEquals(content.length, file.getSize());
+    }
+
+    @Test
+    public void testCreateFileAndReturnId_streamZeroByte_success() throws Exception {
+        String name = "非精准分类.txt";
+        String directory = "dcc/original";
+        String type = "text/plain";
+        InputStream content = new ByteArrayInputStream(new byte[0]);
+        FileClient client = mock(FileClient.class);
+        when(fileConfigService.getMasterFileClient()).thenReturn(client);
+        String url = randomString();
+        AtomicReference<String> pathRef = new AtomicReference<>();
+        when(client.upload(same(content), eq(0L), argThat(path -> {
+            assertTrue(path.matches(directory + "/\\d{8}/\\d+/" + name));
+            pathRef.set(path);
+            return true;
+        }), eq(type))).thenReturn(url);
+        when(client.getId()).thenReturn(12L);
+
+        Long fileId = fileService.createFileAndReturnId(content, 0L, name, directory, type);
+
+        FileDO file = fileMapper.selectById(fileId);
+        assertNotNull(file);
+        assertEquals(12L, file.getConfigId());
+        assertEquals(pathRef.get(), file.getPath());
+        assertEquals(url, file.getUrl());
+        assertEquals(type, file.getType());
+        assertEquals(0L, file.getSize());
+    }
+
+    @Test
+    public void testCreateFileAndReturnId_path_success() throws Exception {
+        String name = "Manual.pdf";
+        String directory = "dcc/original";
+        String type = "application/pdf";
+        byte[] content = "manual-content".getBytes(StandardCharsets.UTF_8);
+        Path contentPath = Files.createTempFile("file-service-path-upload-", ".pdf");
+        Files.write(contentPath, content);
+        try {
+            FileClient client = mock(FileClient.class);
+            when(fileConfigService.getMasterFileClient()).thenReturn(client);
+            String url = randomString();
+            AtomicReference<String> pathRef = new AtomicReference<>();
+            when(client.upload(same(contentPath), eq((long) content.length), argThat(path -> {
+                assertTrue(path.matches(directory + "/\\d{8}/\\d+/" + name));
+                pathRef.set(path);
+                return true;
+            }), eq(type))).thenReturn(url);
+            when(client.getId()).thenReturn(13L);
+
+            Long fileId = fileService.createFileAndReturnId(contentPath, content.length, name, directory, type);
+
+            FileDO file = fileMapper.selectById(fileId);
+            assertNotNull(file);
+            assertEquals(13L, file.getConfigId());
+            assertEquals(pathRef.get(), file.getPath());
+            assertEquals(url, file.getUrl());
+            assertEquals(type, file.getType());
+            assertEquals(content.length, file.getSize());
+        } finally {
+            Files.deleteIfExists(contentPath);
+        }
     }
 
     @Test

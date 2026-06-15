@@ -1,6 +1,9 @@
 DELETE FROM "mes_pro_batch_record_execution_field_audit_item";
 DELETE FROM "mes_pro_batch_record_execution_attachment";
 DELETE FROM "mes_pro_batch_record_execution_field_audit_batch";
+DELETE FROM "mes_pro_edhr_operation_audit_event";
+DELETE FROM "mes_pro_edhr_permission_rule";
+DELETE FROM "mes_pro_edhr_permission_scope";
 DELETE FROM "mes_pro_edhr_record_change_event";
 DELETE FROM "mes_pro_batch_record_execution_archive_event";
 DELETE FROM "mes_pro_batch_record_execution_archive";

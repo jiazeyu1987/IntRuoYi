@@ -165,7 +165,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                         .setPassword(command.getSignature().getPassword())
                         .setReasonCategory(command.getReasonCategory())
                         .setReasonText(command.getReasonText())
-                        .setSignatureChallengeHash(signatureChallengeHash));
+                        .setSignatureChallengeHash(signatureChallengeHash)
+                        .setSignatureTimeCommand(command.getSignature().getSignatureTimeCommand()));
 
         String afterCellValuesJson = buildAfterCellValuesJson(currentCells, resolvedChanges);
         String afterCellValuesHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(afterCellValuesJson);
@@ -182,6 +183,13 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                         .setSignatureMode(MesProBatchRecordExecutionSignatureService.SIGNATURE_MODE_PASSWORD)
                         .setPasswordVerified(Boolean.TRUE)
                         .setSignedAt(signature.getSignedAt())
+                        .setSelectedSignedAt(signature.getSelectedSignedAt())
+                        .setSignatureDisplayAt(signature.getSignatureDisplayAt())
+                        .setSignatureTimeMode(signature.getSignatureTimeMode())
+                        .setSelectedTimeZone(signature.getSelectedTimeZone())
+                        .setSelectedTimeReason(signature.getSelectedTimeReason())
+                        .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
+                        .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash())
                         .setReasonCategory(command.getReasonCategory())
                         .setReasonText(command.getReasonText())
                         .setAuditBatchId(batchId)
