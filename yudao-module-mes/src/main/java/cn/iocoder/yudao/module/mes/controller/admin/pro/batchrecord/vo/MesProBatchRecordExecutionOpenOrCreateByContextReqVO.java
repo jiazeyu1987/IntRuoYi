@@ -24,5 +24,15 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextReqVO {
     @NotNull(message = "batchRecordReportId 不能为空")
     private String batchRecordReportId;
 
+    private String recordCategory;
+
+    private String validationProfile;
+
+    private Long permissionScopeId;
+
+    private Long routeBindingId;
+
+    private String routeBindingSnapshotHash;
+
     private String batchCode;
 }

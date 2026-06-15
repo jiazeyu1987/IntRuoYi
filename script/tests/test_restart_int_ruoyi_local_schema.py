@@ -8,6 +8,17 @@ def test_local_restart_applies_dcc_tenant_scoped_code_index_migration() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")
 
+    assert "20260614_dcc_master_directory_identity.sql" in text
+    assert "DCC master directory identity" in text
+    assert "COLUMN_NAME = 'directory_id'" in text
+    assert "INDEX_COLUMNS = 'category_id,directory_id,file_name'" in text
+    assert "20260530_dcc_exact_nas_identifier_collation.sql" in text
+    assert "DCC exact NAS identifier collation" in text
+    assert "TABLE_NAME = 'dcc_controlled_file_nas_transfer_task_item'" in text
+    assert "TABLE_NAME = 'dcc_controlled_file_master'" in text
+    assert "TABLE_NAME = 'dcc_controlled_file'" in text
+    assert "nas_path" in text
+    assert "COLLATION_NAME = 'utf8mb4_bin'" in text
     assert "20260530_dcc_tenant_scoped_code_indexes.sql" in text
     assert "uk_dcc_file_category_tenant_code" in text
     assert "uk_dcc_approval_position_tenant_code" in text

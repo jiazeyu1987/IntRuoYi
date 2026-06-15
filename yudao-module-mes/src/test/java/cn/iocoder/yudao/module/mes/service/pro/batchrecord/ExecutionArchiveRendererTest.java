@@ -57,6 +57,12 @@ class ExecutionArchiveRendererTest {
                         .signatureMode("PASSWORD")
                         .passwordVerified(true)
                         .signedAt(LocalDateTime.of(2026, 5, 24, 9, 25))
+                        .selectedSignedAt(LocalDateTime.of(2026, 5, 24, 9, 10))
+                        .signatureDisplayAt(LocalDateTime.of(2026, 5, 24, 9, 10))
+                        .signatureTimeMode("USER_SELECTED")
+                        .selectedTimeZone("Asia/Shanghai")
+                        .selectedTimeReason("复核签名按线下完成时间显示")
+                        .selectedTimeAuditHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
                         .comment("复核无异常")
                         .build()));
 
@@ -66,6 +72,12 @@ class ExecutionArchiveRendererTest {
             String text = new PDFTextStripper().getText(document);
             assertTrue(text.contains("Action=FORM_REVIEW"));
             assertTrue(text.contains("Meaning=表单复核"));
+            assertTrue(text.contains("SelectedSignedAt=2026-05-24T09:10"));
+            assertTrue(text.contains("DisplaySignedAt=2026-05-24T09:10"));
+            assertTrue(text.contains("USER_SELECTED"));
+            assertTrue(text.contains("SelectedTimeZone=Asia/Shanghai"));
+            assertTrue(text.contains("SelectedTimeReason=复核签名按线下完成时间显示"));
+            assertTrue(text.contains("SelectedTimeAuditHash=cccccccc"));
         }
     }
 
@@ -125,6 +137,17 @@ class ExecutionArchiveRendererTest {
             assertEquals("77", workbook.getSheet("Manifest").getRow(4).getCell(1).getStringCellValue());
             assertEquals("Approval Snapshot Hash", workbook.getSheet("Manifest").getRow(5).getCell(0).getStringCellValue());
             assertEquals("approval-snapshot-hash", workbook.getSheet("Manifest").getRow(5).getCell(1).getStringCellValue());
+            assertEquals("Selected Signed At", workbook.getSheet("Signatures").getRow(0).getCell(7).getStringCellValue());
+            assertEquals("Display Signed At", workbook.getSheet("Signatures").getRow(0).getCell(8).getStringCellValue());
+            assertEquals("Signature Time Mode", workbook.getSheet("Signatures").getRow(0).getCell(9).getStringCellValue());
+            assertEquals("2026-05-24T09:10", workbook.getSheet("Signatures").getRow(1).getCell(7).getStringCellValue());
+            assertEquals("2026-05-24T09:10", workbook.getSheet("Signatures").getRow(1).getCell(8).getStringCellValue());
+            assertEquals("USER_SELECTED", workbook.getSheet("Signatures").getRow(1).getCell(9).getStringCellValue());
+            assertEquals("Asia/Shanghai", workbook.getSheet("Signatures").getRow(1).getCell(10).getStringCellValue());
+            assertEquals("提交签名按线下完成时间显示",
+                    workbook.getSheet("Signatures").getRow(1).getCell(11).getStringCellValue());
+            assertEquals("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    workbook.getSheet("Signatures").getRow(1).getCell(12).getStringCellValue());
         }
     }
 
@@ -175,6 +198,12 @@ class ExecutionArchiveRendererTest {
                         .signatureMode("PASSWORD")
                         .passwordVerified(true)
                         .signedAt(LocalDateTime.of(2026, 5, 24, 9, 20))
+                        .selectedSignedAt(LocalDateTime.of(2026, 5, 24, 9, 10))
+                        .signatureDisplayAt(LocalDateTime.of(2026, 5, 24, 9, 10))
+                        .signatureTimeMode("USER_SELECTED")
+                        .selectedTimeZone("Asia/Shanghai")
+                        .selectedTimeReason("提交签名按线下完成时间显示")
+                        .selectedTimeAuditHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
                         .comment("submit approved")
                         .build()))
                 .executionSnapshotHash("snapshot-hash")

@@ -117,6 +117,8 @@ class MesProRouteUseConfigServiceImplTest {
                 .thenReturn(List.of(MesProRouteUseProcessBatchRecordDO.builder()
                         .routeProcessId(100L)
                         .batchRecordReportId("BATCH-REPORT-1")
+                        .recordCategory("BATCH_RECORD")
+                        .validationProfile("CONTROLLED_BATCH")
                         .reportSort(1)
                         .build()));
         when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
@@ -193,8 +195,16 @@ class MesProRouteUseConfigServiceImplTest {
         processConfig.setEnabled(Boolean.TRUE);
         processConfig.setExecutionMode("SEQUENTIAL");
         processConfig.setBatchRecordReports(List.of(
-                new MesProRouteUseBatchRecordSaveReqVO().setBatchRecordReportId("BATCH-REPORT-1").setReportSort(1),
-                new MesProRouteUseBatchRecordSaveReqVO().setBatchRecordReportId("BATCH-REPORT-2").setReportSort(2)));
+                new MesProRouteUseBatchRecordSaveReqVO()
+                        .setBatchRecordReportId("BATCH-REPORT-1")
+                        .setRecordCategory("BATCH_RECORD")
+                        .setValidationProfile("CONTROLLED_BATCH")
+                        .setReportSort(1),
+                new MesProRouteUseBatchRecordSaveReqVO()
+                        .setBatchRecordReportId("BATCH-REPORT-2")
+                        .setRecordCategory("BATCH_RECORD")
+                        .setValidationProfile("CONTROLLED_BATCH")
+                        .setReportSort(2)));
         reqVO.setProcessConfigs(List.of(processConfig));
 
         when(routeMapper.selectById(10L)).thenReturn(route);
@@ -232,6 +242,96 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals(1, savedReports.get(0).getReportSort());
         assertEquals("BATCH-REPORT-2", savedReports.get(1).getBatchRecordReportId());
         assertEquals(2, savedReports.get(1).getReportSort());
+    }
+
+    @Test
+    void saveRouteUseConfig_shouldPersistInternalRecordMetadataForBatchUse() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteUseConfigSaveReqVO reqVO = new MesProRouteUseConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteUseTypeEnum.BATCH.getType());
+        reqVO.setConfigVersion("ROUTE-1-BATCH-V3");
+        MesProRouteUseProcessConfigSaveReqVO processConfig = new MesProRouteUseProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(100L);
+        processConfig.setEnabled(Boolean.TRUE);
+        processConfig.setExecutionMode("SEQUENTIAL");
+        processConfig.setBatchRecordReports(List.of(
+                new MesProRouteUseBatchRecordSaveReqVO()
+                        .setBatchRecordReportId("INTERNAL-TRACE-1")
+                        .setRecordCategory("INTERNAL_RECORD")
+                        .setValidationProfile("INTERNAL_TRACE")
+                        .setPermissionScopeId(5001L)
+                        .setReportSort(1)));
+        reqVO.setProcessConfigs(List.of(processConfig));
+
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType())).thenReturn(null);
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(100L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(null);
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
+                .thenReturn(List.of(report("INTERNAL-TRACE-1")));
+        doAnswer(invocation -> {
+            MesProRouteUseConfigDO data = invocation.getArgument(0);
+            data.setId(900L);
+            return 1;
+        }).when(routeUseConfigMapper).insert(any(MesProRouteUseConfigDO.class));
+        doAnswer(invocation -> {
+            MesProRouteUseProcessConfigDO data = invocation.getArgument(0);
+            data.setId(901L);
+            return 1;
+        }).when(routeUseProcessConfigMapper).insert(any(MesProRouteUseProcessConfigDO.class));
+
+        service.saveRouteUseConfig(reqVO);
+
+        ArgumentCaptor<MesProRouteUseProcessBatchRecordDO> reportCaptor =
+                ArgumentCaptor.forClass(MesProRouteUseProcessBatchRecordDO.class);
+        verify(routeUseProcessBatchRecordMapper).insert(reportCaptor.capture());
+        MesProRouteUseProcessBatchRecordDO saved = reportCaptor.getValue();
+        assertEquals("INTERNAL-TRACE-1", saved.getBatchRecordReportId());
+        assertEquals("INTERNAL_RECORD", saved.getRecordCategory());
+        assertEquals("INTERNAL_TRACE", saved.getValidationProfile());
+        assertEquals(5001L, saved.getPermissionScopeId());
+    }
+
+    @Test
+    void getRouteUseProcessConfigList_shouldReturnInternalRecordMetadata() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).batchRecordReportId("BASE-REPORT").build();
+        MesProProcessDO process = MesProProcessDO.builder().id(1000L).code("B010").name("吹球囊成型").build();
+        MesProRouteUseProcessConfigDO existingConfig = MesProRouteUseProcessConfigDO.builder()
+                .routeProcessId(100L)
+                .enabled(Boolean.TRUE)
+                .executionMode("SEQUENTIAL")
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        doReturn(List.of(process)).when(processMapper).selectBatchIds(anyCollection());
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(existingConfig));
+        when(routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessBatchRecordDO.builder()
+                        .routeProcessId(100L)
+                        .batchRecordReportId("INTERNAL-TRACE-1")
+                        .recordCategory("INTERNAL_RECORD")
+                        .validationProfile("INTERNAL_TRACE")
+                        .permissionScopeId(5001L)
+                        .reportSort(1)
+                        .build()));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
+                .thenReturn(List.of(report("INTERNAL-TRACE-1")));
+
+        List<MesProRouteUseProcessConfigRespVO> list =
+                service.getRouteUseProcessConfigList(10L, MesProRouteUseTypeEnum.BATCH.getType());
+
+        assertEquals(1, list.size());
+        assertEquals("INTERNAL-TRACE-1", list.get(0).getBatchRecordReports().get(0).getBatchRecordReportId());
+        assertEquals("INTERNAL_RECORD", list.get(0).getBatchRecordReports().get(0).getRecordCategory());
+        assertEquals("INTERNAL_TRACE", list.get(0).getBatchRecordReports().get(0).getValidationProfile());
+        assertEquals(5001L, list.get(0).getBatchRecordReports().get(0).getPermissionScopeId());
     }
 
     @Test

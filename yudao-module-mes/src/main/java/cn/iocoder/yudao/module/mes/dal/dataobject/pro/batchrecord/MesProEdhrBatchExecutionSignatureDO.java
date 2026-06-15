@@ -44,6 +44,20 @@ public class MesProEdhrBatchExecutionSignatureDO extends BaseDO {
 
     private LocalDateTime signedAt;
 
+    private LocalDateTime selectedSignedAt;
+
+    private LocalDateTime signatureDisplayAt;
+
+    private String signatureTimeMode;
+
+    private String selectedTimeZone;
+
+    private String selectedTimeReason;
+
+    private String selectedTimePolicyVersion;
+
+    private String selectedTimeAuditHash;
+
     private String signatureChallengeHash;
 
     private String aggregateHash;

@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportChunkRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportUploadStateRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
@@ -33,6 +36,10 @@ class DccControlledFileLocalFolderImportControllerTest extends BaseMockitoUnitTe
             "/dcc/controlled-files/local-folder-import/sessions";
     private static final String LOCAL_FOLDER_IMPORT_BATCH_PATH =
             "/dcc/controlled-files/local-folder-import/sessions/{taskId}/batches";
+    private static final String LOCAL_FOLDER_IMPORT_UPLOAD_STATE_PATH =
+            "/dcc/controlled-files/local-folder-import/sessions/{taskId}/upload-state";
+    private static final String LOCAL_FOLDER_IMPORT_CHUNK_PATH =
+            "/dcc/controlled-files/local-folder-import/sessions/{taskId}/chunks";
     private static final String LOCAL_FOLDER_IMPORT_COMPLETE_PATH =
             "/dcc/controlled-files/local-folder-import/sessions/{taskId}/complete";
 
@@ -79,6 +86,21 @@ class DccControlledFileLocalFolderImportControllerTest extends BaseMockitoUnitTe
         Method completeMethod = findMappedMethod(PostMapping.class, LOCAL_FOLDER_IMPORT_COMPLETE_PATH);
         assertCommonResultType(completeMethod, DccControlledFileNasTransferRespVO.class);
         assertDccTransferPermissions(completeMethod);
+    }
+
+    @Test
+    void resumableLocalFolderImport_mapsUploadStateAndChunkEndpointsWithSameDccPermissions() {
+        Method uploadStateMethod = findMappedMethod(GetMapping.class, LOCAL_FOLDER_IMPORT_UPLOAD_STATE_PATH);
+        assertCommonResultType(uploadStateMethod, DccControlledFileLocalFolderImportUploadStateRespVO.class);
+        assertDccTransferPermissions(uploadStateMethod);
+
+        Method chunkMethod = findMappedMethod(PostMapping.class, LOCAL_FOLDER_IMPORT_CHUNK_PATH);
+        assertCommonResultType(chunkMethod, DccControlledFileLocalFolderImportChunkRespVO.class);
+        assertTrue(Arrays.stream(chunkMethod.getParameterTypes())
+                        .anyMatch(type -> "DccControlledFileLocalFolderImportChunkReqVO"
+                                .equals(type.getSimpleName())),
+                "local folder import chunk endpoint must bind a typed multipart request VO");
+        assertDccTransferPermissions(chunkMethod);
     }
 
     @Test

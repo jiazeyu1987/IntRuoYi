@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSaveChangesReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSaveRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditChange;
@@ -20,6 +21,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExec
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSaveResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditValueType;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureTimeCommand;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -89,7 +91,8 @@ public class MesProBatchRecordExecutionFieldAuditController {
                 .setReasonCategory(reqVO.getReasonCategory())
                 .setReasonText(reqVO.getReasonText())
                 .setSignature(new MesProBatchRecordExecutionFieldAuditSaveChangesCommand.Signature()
-                        .setPassword(reqVO.getSignature().getPassword()))
+                        .setPassword(reqVO.getSignature().getPassword())
+                        .setSignatureTimeCommand(toSignatureTimeCommand(reqVO.getSignature().getSignatureTime())))
                 .setChanges((reqVO.getChanges() == null ? java.util.List.<MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.Change>of() : reqVO.getChanges()).stream()
                         .map(change -> new MesProBatchRecordExecutionFieldAuditChange()
                                 .setFieldPath(change.getFieldPath())
@@ -126,6 +129,17 @@ public class MesProBatchRecordExecutionFieldAuditController {
                                 .setStorageRetentionJson(change.getStorageRetentionJson())
                                 .setExpectedPreviousAttachmentHash(change.getExpectedPreviousAttachmentHash()))
                         .toList());
+    }
+
+    private MesProBatchRecordExecutionSignatureTimeCommand toSignatureTimeCommand(
+            MesProBatchRecordExecutionSignatureTimeReqVO signatureTime) {
+        if (signatureTime == null) {
+            return null;
+        }
+        return new MesProBatchRecordExecutionSignatureTimeCommand()
+                .setSelectedSignedAt(signatureTime.getSelectedSignedAt())
+                .setSelectedTimeZone(signatureTime.getSelectedTimeZone())
+                .setSelectedTimeReason(signatureTime.getSelectedTimeReason());
     }
 
     private MesProBatchRecordExecutionFieldAuditSaveRespVO toSaveResp(Long executionId,

@@ -73,7 +73,7 @@ services:
       EDHR_S3_RETAIN_UNTIL_DAYS: ${EDHR_S3_RETAIN_UNTIL_DAYS}
       EDHR_S3_REQUIRE_LEGAL_HOLD: ${EDHR_S3_REQUIRE_LEGAL_HOLD}
       ARGS: >-
-        --spring.profiles.active=local
+        --spring.profiles.active=${SPRING_PROFILES_ACTIVE}
         --spring.datasource.dynamic.datasource.master.url=jdbc:mysql://mysql:3306/${MYSQL_DATABASE}?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true&rewriteBatchedStatements=true
         --spring.datasource.dynamic.datasource.master.username=root
         --spring.datasource.dynamic.datasource.master.password=${MYSQL_ROOT_PASSWORD}

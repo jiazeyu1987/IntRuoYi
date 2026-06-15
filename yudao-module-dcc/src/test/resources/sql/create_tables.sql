@@ -552,6 +552,27 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_nas_transfer_task_item` (
   PRIMARY KEY (`id`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_local_folder_upload_chunk` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `task_id` BIGINT NOT NULL,
+  `relative_path` VARCHAR(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `file_name` VARCHAR(255) NOT NULL,
+  `file_size` BIGINT NOT NULL,
+  `chunk_index` INT NOT NULL,
+  `total_chunks` INT NOT NULL,
+  `chunk_size` BIGINT NOT NULL,
+  `chunk_sha256` VARCHAR(64) NOT NULL,
+  `chunk_temp_path` VARCHAR(1024) NOT NULL,
+  `status` VARCHAR(32) NOT NULL DEFAULT 'COMPLETED',
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_obsolete_audit` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `controlled_file_id` BIGINT NOT NULL,

@@ -21,6 +21,16 @@ public class EdhrBatchExecutionTaskOpenRespVO {
 
     private String executionMode;
 
+    private String recordCategory;
+
+    private String validationProfile;
+
+    private Long permissionScopeId;
+
+    private Long routeBindingId;
+
+    private String routeBindingSnapshotHash;
+
     private Integer status;
 
     private Map<String, Object> executionPageQuery;

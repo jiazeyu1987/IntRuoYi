@@ -5,6 +5,11 @@ import cn.hutool.core.io.IORuntimeException;
 import cn.iocoder.yudao.module.infra.framework.file.core.client.AbstractFileClient;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /**
  * 本地文件客户端
@@ -27,6 +32,24 @@ public class LocalFileClient extends AbstractFileClient<LocalFileClientConfig> {
         String filePath = getFilePath(path);
         FileUtil.writeBytes(content, filePath);
         // 拼接返回路径
+        return super.formatFileUrl(config.getDomain(), path);
+    }
+
+    @Override
+    public String upload(InputStream content, long size, String path, String type) throws Exception {
+        String filePath = getFilePath(path);
+        FileUtil.mkParentDirs(filePath);
+        try (OutputStream outputStream = Files.newOutputStream(Path.of(filePath))) {
+            content.transferTo(outputStream);
+        }
+        return super.formatFileUrl(config.getDomain(), path);
+    }
+
+    @Override
+    public String upload(Path content, long size, String path, String type) throws Exception {
+        String filePath = getFilePath(path);
+        FileUtil.mkParentDirs(filePath);
+        Files.copy(content, Path.of(filePath), StandardCopyOption.REPLACE_EXISTING);
         return super.formatFileUrl(config.getDomain(), path);
     }
 

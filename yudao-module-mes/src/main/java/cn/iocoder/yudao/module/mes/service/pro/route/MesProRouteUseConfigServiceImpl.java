@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseBatchRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseBatchRecordSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseConfigSaveReqVO;
@@ -47,6 +48,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
 
 @Service
@@ -55,6 +59,10 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
 
     public static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     public static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
+    public static final String RECORD_CATEGORY_BATCH = "BATCH_RECORD";
+    public static final String RECORD_CATEGORY_INTERNAL = "INTERNAL_RECORD";
+    public static final String VALIDATION_PROFILE_BATCH = "CONTROLLED_BATCH";
+    public static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -214,6 +222,8 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             if (StrUtil.isBlank(reportId) || report.getReportSort() == null || report.getReportSort() <= 0) {
                 throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED);
             }
+            validateRecordCategory(report.getRecordCategory());
+            validateValidationProfile(report.getRecordCategory(), report.getValidationProfile());
             if (!reportIds.add(reportId)) {
                 throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE);
             }
@@ -250,6 +260,11 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                     .routeProcessId(processConfig.getRouteProcessId())
                     .useType(routeUseType.getType())
                     .batchRecordReportId(StrUtil.trim(report.getBatchRecordReportId()))
+                    .recordCategory(resolveRecordCategory(report.getRecordCategory()))
+                    .validationProfile(resolveValidationProfile(report.getRecordCategory(), report.getValidationProfile()))
+                    .permissionScopeId(report.getPermissionScopeId())
+                    .recordCategorySnapshotHash(buildRecordCategorySnapshotHash(route.getId(),
+                            processConfig.getRouteProcessId(), report))
                     .reportSort(report.getReportSort())
                     .remark(report.getRemark())
                     .build());
@@ -290,6 +305,9 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                     vo.setBatchRecordReportId(record.getBatchRecordReportId());
                     vo.setBatchRecordReportCode(report == null ? null : report.getReportCode());
                     vo.setBatchRecordReportName(report == null ? null : report.getReportName());
+                    vo.setRecordCategory(resolveExistingRecordCategory(record));
+                    vo.setValidationProfile(resolveExistingValidationProfile(record));
+                    vo.setPermissionScopeId(record.getPermissionScopeId());
                     vo.setReportSort(record.getReportSort());
                     vo.setRemark(record.getRemark());
                     return vo;
@@ -303,6 +321,65 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             throw exception(PRO_ROUTE_USE_TYPE_INVALID);
         }
         return routeUseType;
+    }
+
+    private void validateRecordCategory(String recordCategory) {
+        String category = StrUtil.trim(recordCategory);
+        if (StrUtil.isBlank(category)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED);
+        }
+        if (!RECORD_CATEGORY_BATCH.equals(category) && !RECORD_CATEGORY_INTERNAL.equals(category)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID);
+        }
+    }
+
+    private String resolveRecordCategory(String recordCategory) {
+        validateRecordCategory(recordCategory);
+        return StrUtil.trim(recordCategory);
+    }
+
+    private void validateValidationProfile(String recordCategory, String validationProfile) {
+        String category = resolveRecordCategory(recordCategory);
+        String profile = StrUtil.trim(validationProfile);
+        if (StrUtil.isBlank(profile)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED);
+        }
+        String expectedProfile = RECORD_CATEGORY_INTERNAL.equals(category)
+                ? VALIDATION_PROFILE_INTERNAL : VALIDATION_PROFILE_BATCH;
+        if (!expectedProfile.equals(profile)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH);
+        }
+    }
+
+    private String resolveValidationProfile(String recordCategory, String validationProfile) {
+        validateValidationProfile(recordCategory, validationProfile);
+        return StrUtil.trim(validationProfile);
+    }
+
+    private String resolveExistingRecordCategory(MesProRouteUseProcessBatchRecordDO record) {
+        validateRecordCategory(record.getRecordCategory());
+        return StrUtil.trim(record.getRecordCategory());
+    }
+
+    private String resolveExistingValidationProfile(MesProRouteUseProcessBatchRecordDO record) {
+        validateValidationProfile(record.getRecordCategory(), record.getValidationProfile());
+        return StrUtil.trim(record.getValidationProfile());
+    }
+
+    private String buildRecordCategorySnapshotHash(Long routeId, Long routeProcessId,
+                                                   MesProRouteUseBatchRecordSaveReqVO report) {
+        return DigestUtil.sha256Hex(String.join("|",
+                nullToEmpty(routeId),
+                nullToEmpty(routeProcessId),
+                StrUtil.nullToEmpty(report.getBatchRecordReportId()),
+                StrUtil.nullToEmpty(report.getRecordCategory()),
+                StrUtil.nullToEmpty(report.getValidationProfile()),
+                nullToEmpty(report.getPermissionScopeId()),
+                nullToEmpty(report.getReportSort())));
+    }
+
+    private String nullToEmpty(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     private MesProRouteDO validateRouteExists(Long routeId) {

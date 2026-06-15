@@ -61,6 +61,9 @@ public class MesProBatchRecordExecutionFieldAuditSaveChangesReqVO {
 
         @NotBlank(message = "signature.password 不能为空")
         private String password;
+
+        @Valid
+        private MesProBatchRecordExecutionSignatureTimeReqVO signatureTime;
     }
 
     @Data

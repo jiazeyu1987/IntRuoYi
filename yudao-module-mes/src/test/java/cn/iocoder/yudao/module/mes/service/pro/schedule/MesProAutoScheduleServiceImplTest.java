@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.EdhrScheduleCompletionCreateCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
@@ -673,6 +674,38 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(1, preview.getProtectedTasks().size());
         assertEquals(30L, preview.getProtectedTasks().get(0).getTaskId());
         assertEquals("FEEDBACK", preview.getProtectedTasks().get(0).getProtectionReason());
+        assertEquals(1, preview.getSummary().getPreservedTaskCount());
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+    }
+
+    @Test
+    void replanPreview_shouldExposeProtectedInProgressTask() {
+        MesProTaskDO inProgressTask = MesProTaskDO.builder()
+                .id(35L)
+                .code("PT-RUNNING-001")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 16, 0))
+                .status(MesProTaskStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(inProgressTask));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(1, preview.getProtectedTasks().size());
+        assertEquals(35L, preview.getProtectedTasks().get(0).getTaskId());
+        assertEquals("IN_PROGRESS", preview.getProtectedTasks().get(0).getProtectionReason());
         assertEquals(1, preview.getSummary().getPreservedTaskCount());
         assertEquals(0, preview.getSummary().getGeneratedTaskCount());
     }

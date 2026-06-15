@@ -31,6 +31,16 @@ public class EdhrBatchExecutionTaskRespVO {
 
     private String executionMode;
 
+    private String recordCategory;
+
+    private String validationProfile;
+
+    private Long permissionScopeId;
+
+    private Long routeBindingId;
+
+    private String routeBindingSnapshotHash;
+
     private Boolean available;
 
     private String gateMessage;

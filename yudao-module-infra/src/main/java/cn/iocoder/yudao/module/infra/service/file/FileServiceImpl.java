@@ -31,6 +31,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -103,6 +106,24 @@ public class FileServiceImpl implements FileService {
         return createFileRecord(content, name, directory, type).getId();
     }
 
+    @Override
+    @SneakyThrows
+    public Long createFileAndReturnId(InputStream content, long size, String name, String directory, String type) {
+        Assert.notNull(content, "文件内容流不能为空");
+        Assert.isTrue(size >= 0, "文件大小不能小于 0");
+        return createFileRecord(content, size, name, directory, type).getId();
+    }
+
+    @Override
+    @SneakyThrows
+    public Long createFileAndReturnId(Path content, long size, String name, String directory, String type) {
+        Assert.notNull(content, "文件路径不能为空");
+        Assert.isTrue(size >= 0, "文件大小不能小于 0");
+        Assert.isTrue(Files.isRegularFile(content), "文件路径必须指向普通文件");
+        Assert.isTrue(size == Files.size(content), "文件路径实际大小与入参大小不一致");
+        return createFileRecord(content, size, name, directory, type).getId();
+    }
+
     @SneakyThrows
     private FileDO createFileRecord(byte[] content, String name, String directory, String type) {
         FileCreateContext context = buildFileCreateContext(content, name, directory, type);
@@ -113,6 +134,30 @@ public class FileServiceImpl implements FileService {
 
         // 3. 保存到数据库
         FileDO file = buildFileDO(client.getId(), context, url, content.length);
+        fileMapper.insert(file);
+        return file;
+    }
+
+    private FileDO createFileRecord(InputStream content, long size, String name, String directory, String type)
+            throws Exception {
+        FileCreateContext context = buildFileCreateContext(name, directory, type);
+        FileClient client = fileConfigService.getMasterFileClient();
+        Assert.notNull(client, "客户端(master) 不能为空");
+        String url = client.upload(content, size, context.getPath(), context.getType());
+
+        FileDO file = buildFileDO(client.getId(), context, url, size);
+        fileMapper.insert(file);
+        return file;
+    }
+
+    private FileDO createFileRecord(Path content, long size, String name, String directory, String type)
+            throws Exception {
+        FileCreateContext context = buildFileCreateContext(name, directory, type);
+        FileClient client = fileConfigService.getMasterFileClient();
+        Assert.notNull(client, "客户端(master) 不能为空");
+        String url = client.upload(content, size, context.getPath(), context.getType());
+
+        FileDO file = buildFileDO(client.getId(), context, url, size);
         fileMapper.insert(file);
         return file;
     }
@@ -173,10 +218,25 @@ public class FileServiceImpl implements FileService {
         return new FileCreateContext(name, path, type);
     }
 
-    private FileDO buildFileDO(Long configId, FileCreateContext context, String url, int contentLength) {
+    private FileCreateContext buildFileCreateContext(String name, String directory, String type) {
+        Assert.notEmpty(name, "流式上传文件名不能为空");
+        if (StrUtil.isEmpty(type)) {
+            type = FileTypeUtils.getMineType(name);
+        }
+        if (StrUtil.isEmpty(FileUtil.extName(name))) {
+            String extension = FileTypeUtils.getExtension(type);
+            if (StrUtil.isNotEmpty(extension)) {
+                name = name + extension;
+            }
+        }
+        String path = generateUploadPath(name, directory);
+        return new FileCreateContext(name, path, type);
+    }
+
+    private FileDO buildFileDO(Long configId, FileCreateContext context, String url, long contentLength) {
         return new FileDO().setConfigId(configId)
                 .setName(context.getName()).setPath(context.getPath()).setUrl(url)
-                .setType(context.getType()).setSize((long) contentLength);
+                .setType(context.getType()).setSize(contentLength);
     }
 
     @VisibleForTesting

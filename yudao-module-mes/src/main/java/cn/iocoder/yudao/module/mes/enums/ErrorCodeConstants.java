@@ -206,6 +206,9 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS = new ErrorCode(1_040_271_004, "工艺批记录路线引用的批记录报表不存在");
     ErrorCode PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE = new ErrorCode(1_040_271_005, "同一工序不能重复绑定同一张批记录表格");
     ErrorCode PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID = new ErrorCode(1_040_271_006, "工艺批记录路线执行模式必须为 SEQUENTIAL 或 PARALLEL");
+    ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED = new ErrorCode(1_040_271_007, "工艺批记录路线记录类型和校验策略不能为空");
+    ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID = new ErrorCode(1_040_271_008, "工艺批记录路线记录类型必须为 BATCH_RECORD 或 INTERNAL_RECORD");
+    ErrorCode PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH = new ErrorCode(1_040_271_009, "工艺批记录路线记录类型与校验策略不匹配");
 
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");

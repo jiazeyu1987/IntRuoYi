@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -23,6 +24,9 @@ public class MesProBatchRecordExecutionArchiveGenerateReqVO {
 
     @Schema(description = "封存说明", example = "最终批记录归档")
     private String comment;
+
+    @Valid
+    private MesProBatchRecordExecutionSignatureTimeReqVO signatureTime;
 
     @Schema(description = "是否强制重新生成", example = "false")
     private Boolean regenerate;

@@ -29,6 +29,7 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -167,6 +168,46 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         assertEquals(result.getFieldAuditHeadHash(), item.getAuditHash());
 
         verify(signatureService).attachFieldChangeSignature(any());
+    }
+
+    @Test
+    void saveChanges_withSelectedSignatureTimePassesTimeCommandAndStoresDualTimeSignature() {
+        String beforeJson = JsonUtils.toJsonString(List.of(Map.of(
+                "rowIndex", 1,
+                "columnIndex", 2,
+                "value", "36.6"
+        )));
+        MesProBatchRecordExecutionDO execution = insertDraftExecution(beforeJson);
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(beforeJson);
+        mockFieldChangeSignature();
+        LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 14, 5);
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-signature-time-001",
+                        new BigDecimal("36.6"), MesProBatchRecordExecutionFieldAuditHasher.hashTypedValue(
+                                MesProBatchRecordExecutionFieldAuditValueType.NUMBER, new BigDecimal("36.6")));
+        command.getSignature().setSignatureTimeCommand(new MesProBatchRecordExecutionSignatureTimeCommand()
+                .setSelectedSignedAt(selectedSignedAt)
+                .setSelectedTimeZone("Asia/Shanghai")
+                .setSelectedTimeReason("字段变更按纸面更正时间显示"));
+
+        MesProBatchRecordExecutionFieldAuditSaveResult result = fieldAuditService.saveChanges(command);
+
+        ArgumentCaptor<MesProBatchRecordExecutionFieldAuditSignatureCommand> signatureCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionFieldAuditSignatureCommand.class);
+        verify(signatureService).recordFieldChangeSignature(signatureCaptor.capture());
+        assertEquals(selectedSignedAt, signatureCaptor.getValue().getSignatureTimeCommand().getSelectedSignedAt());
+        assertEquals("Asia/Shanghai", signatureCaptor.getValue().getSignatureTimeCommand().getSelectedTimeZone());
+        assertEquals("字段变更按纸面更正时间显示",
+                signatureCaptor.getValue().getSignatureTimeCommand().getSelectedTimeReason());
+
+        MesProBatchRecordExecutionSignatureDO signature = signatureMapper.selectById(result.getSignatureId());
+        assertEquals(selectedSignedAt, signature.getSelectedSignedAt());
+        assertEquals(selectedSignedAt, signature.getSignatureDisplayAt());
+        assertEquals("USER_SELECTED", signature.getSignatureTimeMode());
+        assertEquals("Asia/Shanghai", signature.getSelectedTimeZone());
+        assertEquals("字段变更按纸面更正时间显示", signature.getSelectedTimeReason());
+        assertEquals("EDHR_SIGNATURE_TIME_V1", signature.getSelectedTimePolicyVersion());
+        assertNotNull(signature.getSelectedTimeAuditHash());
     }
 
     @Test
@@ -859,6 +900,14 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         when(signatureService.recordFieldChangeSignature(any()))
                 .thenAnswer(invocation -> {
                     MesProBatchRecordExecutionFieldAuditSignatureCommand command = invocation.getArgument(0);
+                    MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
+                            command.getSignatureTimeCommand();
+                    LocalDateTime selectedSignedAt = signatureTimeCommand == null
+                            ? null : signatureTimeCommand.getSelectedSignedAt();
+                    LocalDateTime displayAt = selectedSignedAt == null ? signedAt : selectedSignedAt;
+                    String signatureTimeMode = selectedSignedAt == null ? "SERVER_TIME" : "USER_SELECTED";
+                    String selectedTimeAuditHash =
+                            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
                     signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
                             .id(signatureId)
                             .executionId(command.getExecutionId())
@@ -868,6 +917,13 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                             .passwordVerified(Boolean.TRUE)
                             .comment(command.getReasonText())
                             .signedAt(signedAt)
+                            .selectedSignedAt(selectedSignedAt)
+                            .signatureDisplayAt(displayAt)
+                            .signatureTimeMode(signatureTimeMode)
+                            .selectedTimeZone(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeZone())
+                            .selectedTimeReason(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeReason())
+                            .selectedTimePolicyVersion("EDHR_SIGNATURE_TIME_V1")
+                            .selectedTimeAuditHash(selectedTimeAuditHash)
                             .reason(command.getReasonText())
                             .actorName(actorName)
                             .reasonCategory(command.getReasonCategory())
@@ -877,7 +933,14 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                             .setSignatureId(signatureId)
                             .setActorId(actorId)
                             .setActorName(actorName)
-                            .setSignedAt(signedAt);
+                            .setSignedAt(signedAt)
+                            .setSelectedSignedAt(selectedSignedAt)
+                            .setSignatureDisplayAt(displayAt)
+                            .setSignatureTimeMode(signatureTimeMode)
+                            .setSelectedTimeZone(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeZone())
+                            .setSelectedTimeReason(signatureTimeCommand == null ? null : signatureTimeCommand.getSelectedTimeReason())
+                            .setSelectedTimePolicyVersion("EDHR_SIGNATURE_TIME_V1")
+                            .setSelectedTimeAuditHash(selectedTimeAuditHash);
                 });
         doAnswer(invocation -> {
             MesProBatchRecordExecutionFieldAuditSignatureAttachCommand command = invocation.getArgument(0);

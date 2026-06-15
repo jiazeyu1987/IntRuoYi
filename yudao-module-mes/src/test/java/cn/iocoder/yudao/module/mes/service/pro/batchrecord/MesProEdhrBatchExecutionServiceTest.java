@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionAttachmentDO;
@@ -595,6 +596,69 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_propagatesInternalRecordMetadataToTaskAndOpenContext() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String reportId = insertReport("RPT-INTERNAL-TRACE", "内部追溯表");
+        MesProRouteUseProcessBatchRecordDO binding = insertBatchUseConfig(
+                fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
+                "INTERNAL_RECORD", "INTERNAL_TRACE", 5001L,
+                "1111111111111111111111111111111111111111111111111111111111111111");
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-INTERNAL-TRACE")
+                .setRouteId(fixture.routeId()));
+
+        EdhrBatchExecutionTaskRespVO internalTask = routeTasks(created).get(0);
+        assertEquals("INTERNAL_RECORD", internalTask.getRecordCategory());
+        assertEquals("INTERNAL_TRACE", internalTask.getValidationProfile());
+        assertEquals(5001L, internalTask.getPermissionScopeId());
+        assertEquals(binding.getId(), internalTask.getRouteBindingId());
+        assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
+                internalTask.getRouteBindingSnapshotHash());
+        MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(internalTask.getId());
+        assertEquals("INTERNAL_RECORD", persistedTask.getRecordCategory());
+        assertEquals("INTERNAL_TRACE", persistedTask.getValidationProfile());
+        assertEquals(5001L, persistedTask.getPermissionScopeId());
+        assertEquals(binding.getId(), persistedTask.getRouteBindingId());
+
+        skipAllSpecialNodes(created);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), routeProcess.getProcessId(), 82001L);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9201L)
+                        .setStatus(0)
+                        .setRecordCategory("INTERNAL_RECORD")
+                        .setValidationProfile("INTERNAL_TRACE")
+                        .setPermissionScopeId(5001L)
+                        .setRouteBindingId(binding.getId())
+                        .setRouteBindingSnapshotHash("1111111111111111111111111111111111111111111111111111111111111111"));
+
+        EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(created.getId())
+                .setTaskId(internalTask.getId()));
+
+        assertEquals("INTERNAL_RECORD", opened.getRecordCategory());
+        assertEquals("INTERNAL_TRACE", opened.getValidationProfile());
+        assertEquals(5001L, opened.getPermissionScopeId());
+        assertEquals(binding.getId(), opened.getRouteBindingId());
+        assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
+                opened.getRouteBindingSnapshotHash());
+
+        ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
+        verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
+        MesProBatchRecordExecutionOpenOrCreateByContextReqVO req = reqCaptor.getValue();
+        assertEquals("INTERNAL_RECORD", req.getRecordCategory());
+        assertEquals("INTERNAL_TRACE", req.getValidationProfile());
+        assertEquals(5001L, req.getPermissionScopeId());
+        assertEquals(binding.getId(), req.getRouteBindingId());
+        assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
+                req.getRouteBindingSnapshotHash());
+    }
+
+    @Test
     void openTask_enforcesSequentialReportsAndNextProcessGate() {
         Fixture fixture = insertRouteFixture(false, false);
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
@@ -708,12 +772,27 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         completeFinalInspectionDossier(batch.getId());
         markBatchOwner(batch.getId(), 0L);
 
+        LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 15, 30);
         EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                 .setId(batch.getId())
                 .setPassword("secret")
-                .setComment("close batch and create archive task"));
+                .setComment("close batch and create archive task")
+                .setSignatureTime(new MesProBatchRecordExecutionSignatureTimeReqVO()
+                        .setSelectedSignedAt(selectedSignedAt)
+                        .setSelectedTimeZone("Asia/Shanghai")
+                        .setSelectedTimeReason("批执行关闭按现场复核完成时间显示")));
 
         assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED, closed.getStatus());
+        MesProEdhrBatchExecutionDO updated = batchExecutionMapper.selectById(batch.getId());
+        MesProEdhrBatchExecutionSignatureDO signature = batchSignatureMapper.selectById(updated.getCloseSignatureId());
+        assertEquals("BATCH_CLOSE", signature.getActionType());
+        assertEquals(selectedSignedAt, signature.getSelectedSignedAt());
+        assertEquals(selectedSignedAt, signature.getSignatureDisplayAt());
+        assertEquals("USER_SELECTED", signature.getSignatureTimeMode());
+        assertEquals("Asia/Shanghai", signature.getSelectedTimeZone());
+        assertEquals("批执行关闭按现场复核完成时间显示", signature.getSelectedTimeReason());
+        assertEquals("EDHR_SIGNATURE_TIME_V1", signature.getSelectedTimePolicyVersion());
+        assertNotNull(signature.getSelectedTimeAuditHash());
         ArgumentCaptor<MesProEdhrBatchExecutionDO> batchCaptor =
                 ArgumentCaptor.forClass(MesProEdhrBatchExecutionDO.class);
         verify(workTaskService).createArchiveTaskAfterBatchClose(batchCaptor.capture());
@@ -764,12 +843,17 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setRouteId(fixture.routeId()));
 
         EdhrBatchExecutionRespVO result;
+        LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 15, 10);
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
             result = batchExecutionService.qualityReject(new EdhrBatchExecutionQualityRejectReqVO()
                     .setId(batch.getId())
                     .setReason("质量负责人终态拒收。")
-                    .setPassword("sign-pass"));
+                    .setPassword("sign-pass")
+                    .setSignatureTime(new MesProBatchRecordExecutionSignatureTimeReqVO()
+                            .setSelectedSignedAt(selectedSignedAt)
+                            .setSelectedTimeZone("Asia/Shanghai")
+                            .setSelectedTimeReason("质量拒收按纸面终判时间显示")));
         }
 
         assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_REJECTED, result.getStatus());
@@ -786,6 +870,13 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals("QUALITY_REJECT", signature.getActionType());
         assertEquals("质量负责人终态拒收。", signature.getComment());
         assertEquals(188L, signature.getActorId());
+        assertEquals(selectedSignedAt, signature.getSelectedSignedAt());
+        assertEquals(selectedSignedAt, signature.getSignatureDisplayAt());
+        assertEquals("USER_SELECTED", signature.getSignatureTimeMode());
+        assertEquals("Asia/Shanghai", signature.getSelectedTimeZone());
+        assertEquals("质量拒收按纸面终判时间显示", signature.getSelectedTimeReason());
+        assertEquals("EDHR_SIGNATURE_TIME_V1", signature.getSelectedTimePolicyVersion());
+        assertNotNull(signature.getSelectedTimeAuditHash());
         verify(workTaskService).cancelActiveTasksByBatch(batch.getId(), "质量终态拒收：质量负责人终态拒收。");
     }
 
@@ -1077,7 +1168,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setPasswordVerified(true)
                 .setComment("close")
                 .setAggregateHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
-                .setSignedAt(LocalDateTime.now()));
+                .setSignedAt(LocalDateTime.of(2026, 6, 15, 16, 0))
+                .setSelectedSignedAt(LocalDateTime.of(2026, 6, 15, 15, 45))
+                .setSignatureDisplayAt(LocalDateTime.of(2026, 6, 15, 15, 45))
+                .setSignatureTimeMode("USER_SELECTED")
+                .setSelectedTimeZone("Asia/Shanghai")
+                .setSelectedTimeReason("关闭批次按纸面完成时间显示")
+                .setSelectedTimePolicyVersion("EDHR_SIGNATURE_TIME_V1")
+                .setSelectedTimeAuditHash("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"));
         when(workTaskService.validateArchiveTask(9910L, batch.getId()))
                 .thenReturn(new MesProEdhrWorkTaskDO()
                         .setId(9910L)
@@ -1094,6 +1192,19 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(1, timeline.getBatchEvents().size());
         assertEquals(6, timeline.getTaskEvents().size());
         assertFalse(timeline.getSignatureRecords().isEmpty());
+        EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord closeSignature =
+                timeline.getSignatureRecords().stream()
+                        .filter(item -> "BATCH_CLOSE".equals(item.getActionType()))
+                        .findFirst()
+                        .orElseThrow();
+        assertEquals(LocalDateTime.of(2026, 6, 15, 15, 45), closeSignature.getSelectedSignedAt());
+        assertEquals(LocalDateTime.of(2026, 6, 15, 15, 45), closeSignature.getSignatureDisplayAt());
+        assertEquals("USER_SELECTED", closeSignature.getSignatureTimeMode());
+        assertEquals("Asia/Shanghai", closeSignature.getSelectedTimeZone());
+        assertEquals("关闭批次按纸面完成时间显示", closeSignature.getSelectedTimeReason());
+        assertEquals("EDHR_SIGNATURE_TIME_V1", closeSignature.getSelectedTimePolicyVersion());
+        assertEquals("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                closeSignature.getSelectedTimeAuditHash());
         assertEquals(1, timeline.getApprovalRecords().size());
         assertEquals(1, timeline.getExecutionReviews().size());
         assertEquals("BRE-8001", timeline.getExecutionReviews().get(0).getExecutionCode());
@@ -1382,9 +1493,50 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     .routeProcessId(routeProcessId)
                     .useType("BATCH")
                     .batchRecordReportId(reportIds[index])
+                    .recordCategory("BATCH_RECORD")
+                    .validationProfile("CONTROLLED_BATCH")
                     .reportSort(index + 1)
                     .build());
         }
+    }
+
+    private MesProRouteUseProcessBatchRecordDO insertBatchUseConfig(Long routeId, Long routeProcessId,
+                                                                     String executionMode, String reportId,
+                                                                     String recordCategory, String validationProfile,
+                                                                     Long permissionScopeId,
+                                                                     String recordCategorySnapshotHash) {
+        MesProRouteUseConfigDO useConfig = routeUseConfigMapper.selectByRouteIdAndUseType(routeId, "BATCH");
+        if (useConfig == null) {
+            useConfig = MesProRouteUseConfigDO.builder()
+                    .routeId(routeId)
+                    .useType("BATCH")
+                    .configVersion("TEST-BATCH")
+                    .build();
+            routeUseConfigMapper.insert(useConfig);
+        }
+        MesProRouteUseProcessConfigDO processConfig = MesProRouteUseProcessConfigDO.builder()
+                .routeUseConfigId(useConfig.getId())
+                .routeId(routeId)
+                .routeProcessId(routeProcessId)
+                .useType("BATCH")
+                .enabled(Boolean.TRUE)
+                .executionMode(executionMode)
+                .build();
+        routeUseProcessConfigMapper.insert(processConfig);
+        MesProRouteUseProcessBatchRecordDO record = MesProRouteUseProcessBatchRecordDO.builder()
+                .routeUseProcessConfigId(processConfig.getId())
+                .routeId(routeId)
+                .routeProcessId(routeProcessId)
+                .useType("BATCH")
+                .batchRecordReportId(reportId)
+                .recordCategory(recordCategory)
+                .validationProfile(validationProfile)
+                .permissionScopeId(permissionScopeId)
+                .recordCategorySnapshotHash(recordCategorySnapshotHash)
+                .reportSort(1)
+                .build();
+        routeUseProcessBatchRecordMapper.insert(record);
+        return record;
     }
 
     private void insertInitialFillAssignmentRule(Long routeId) {

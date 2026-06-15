@@ -99,7 +99,7 @@ class ShowroomAliyunNlsAudioGenerationAdapterTest extends BaseMockitoUnitTest {
         byte[] wavBytes = buildSilentWavBytes(1);
         when(aliyunNlsTtsSynthesizer.synthesize(any(), eq(tts), eq("xiaoyun"), eq("saved-token"),
                 eq("saved-appkey"))).thenReturn(wavBytes);
-        when(fileService.createFileAndReturnId(any(), any(), any(), any()))
+        when(fileService.createFileAndReturnId(any(byte[].class), any(), any(), any()))
                 .thenThrow(new IllegalStateException("file_store_down"));
 
         ShowroomNarrationException exception = assertThrows(ShowroomNarrationException.class,

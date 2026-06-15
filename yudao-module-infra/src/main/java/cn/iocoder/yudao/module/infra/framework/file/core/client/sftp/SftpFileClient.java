@@ -11,6 +11,10 @@ import cn.iocoder.yudao.module.infra.framework.file.core.client.AbstractFileClie
 import com.jcraft.jsch.JSch;
 
 import java.io.File;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 /**
  * Sftp 文件客户端
@@ -63,6 +67,38 @@ public class SftpFileClient extends AbstractFileClient<SftpFileClientConfig> {
             throw new JschRuntimeException(StrUtil.format("上传文件到目标目录 ({}) 失败", filePath));
         }
         // 拼接返回路径
+        return super.formatFileUrl(config.getDomain(), path);
+    }
+
+    @Override
+    public String upload(InputStream content, long size, String path, String type) throws Exception {
+        String filePath = getFilePath(path);
+        String dir = StrUtil.removeSuffix(filePath, FileUtil.getName(filePath));
+        File file = Files.createTempFile("yudao-sftp-upload-", ".tmp").toFile();
+        try {
+            Files.copy(content, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            reconnectIfTimeout();
+            sftp.mkDirs(dir);
+            boolean success = sftp.upload(filePath, file);
+            if (!success) {
+                throw new JschRuntimeException(StrUtil.format("上传文件到目标目录 ({}) 失败", filePath));
+            }
+            return super.formatFileUrl(config.getDomain(), path);
+        } finally {
+            FileUtil.del(file);
+        }
+    }
+
+    @Override
+    public String upload(Path content, long size, String path, String type) {
+        String filePath = getFilePath(path);
+        String dir = StrUtil.removeSuffix(filePath, FileUtil.getName(filePath));
+        reconnectIfTimeout();
+        sftp.mkDirs(dir);
+        boolean success = sftp.upload(filePath, content.toFile());
+        if (!success) {
+            throw new JschRuntimeException(StrUtil.format("上传文件到目标目录 ({}) 失败", filePath));
+        }
         return super.formatFileUrl(config.getDomain(), path);
     }
 

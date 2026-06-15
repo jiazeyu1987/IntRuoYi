@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveGenerateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchivePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionArchiveRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordApprovalSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveEventDO;
@@ -143,7 +144,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         Long fileId = retentionEvidence.getFileId();
         Long sealSignatureId;
         try {
-            sealSignatureId = recordSealSignature(archive, actorId, reqVO.getSealPassword(), reqVO.getComment());
+            sealSignatureId = recordSealSignature(archive, actorId, reqVO.getSealPassword(), reqVO.getComment(),
+                    reqVO.getSignatureTime());
         } catch (RuntimeException ex) {
             deleteCreatedArchiveFile(fileId, ex);
             throw ex;
@@ -479,9 +481,15 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     }
 
     private Long recordSealSignature(MesProBatchRecordExecutionArchiveDO archive, Long actorId,
-                                     String sealPassword, String comment) {
+                                     String sealPassword, String comment,
+                                     MesProBatchRecordExecutionSignatureTimeReqVO signatureTime) {
         try {
-            Long signatureId = signatureService.recordArchiveSealSignature(archive.getExecutionId(), sealPassword, comment);
+            MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
+                    buildSignatureTimeCommand(signatureTime);
+            Long signatureId = signatureTimeCommand == null
+                    ? signatureService.recordArchiveSealSignature(archive.getExecutionId(), sealPassword, comment)
+                    : signatureService.recordArchiveSealSignature(archive.getExecutionId(), sealPassword, comment,
+                            signatureTimeCommand);
             if (signatureId == null) {
                 markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
                 throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
@@ -496,6 +504,26 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             markArchiveFailedAndRecordEvent(archive, actorId, PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
             throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
         }
+    }
+
+    private MesProBatchRecordExecutionSignatureTimeCommand buildSignatureTimeCommand(
+            MesProBatchRecordExecutionSignatureTimeReqVO signatureTime) {
+        if (signatureTime == null) {
+            return null;
+        }
+        LocalDateTime selectedSignedAt = signatureTime.getSelectedSignedAt();
+        String selectedTimeZone = signatureTime.getSelectedTimeZone();
+        String selectedTimeReason = signatureTime.getSelectedTimeReason();
+        if (selectedSignedAt == null && StrUtil.isBlank(selectedTimeZone) && StrUtil.isBlank(selectedTimeReason)) {
+            return null;
+        }
+        if (selectedSignedAt == null || StrUtil.isBlank(selectedTimeZone) || StrUtil.isBlank(selectedTimeReason)) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_SEAL_SIGNATURE_FAILED);
+        }
+        return new MesProBatchRecordExecutionSignatureTimeCommand()
+                .setSelectedSignedAt(selectedSignedAt)
+                .setSelectedTimeZone(StrUtil.trim(selectedTimeZone))
+                .setSelectedTimeReason(StrUtil.trim(selectedTimeReason));
     }
 
     private void deleteCreatedArchiveFile(Long fileId, RuntimeException sealFailure) {
@@ -807,6 +835,13 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 + "|fieldAuditHeadHash=" + value(signature.getFieldAuditHeadHash())
                 + "|cellValuesHash=" + value(signature.getCellValuesHash())
                 + "|signedAt=" + value(signature.getSignedAt())
+                + "|selectedSignedAt=" + value(signature.getSelectedSignedAt())
+                + "|signatureDisplayAt=" + value(signature.getSignatureDisplayAt())
+                + "|signatureTimeMode=" + value(signature.getSignatureTimeMode())
+                + "|selectedTimeZone=" + value(signature.getSelectedTimeZone())
+                + "|selectedTimeReason=" + value(signature.getSelectedTimeReason())
+                + "|selectedTimePolicyVersion=" + value(signature.getSelectedTimePolicyVersion())
+                + "|selectedTimeAuditHash=" + value(signature.getSelectedTimeAuditHash())
                 + "|reason=" + value(signature.getReason())
                 + "|comment=" + value(signature.getComment());
     }

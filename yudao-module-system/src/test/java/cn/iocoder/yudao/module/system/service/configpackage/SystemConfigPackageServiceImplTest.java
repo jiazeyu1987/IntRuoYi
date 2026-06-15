@@ -105,6 +105,19 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void precheckShouldAcceptPackageHashFromFreshExportWhenValuesContainTrimmedWhitespace() throws Exception {
+        seedConfigPackageMenu("配置包中心 ");
+        seedRole(10L, "配置管理员");
+        seedUser(20L, "operator", "source-password-hash");
+
+        byte[] exported = service.exportPackage(false);
+        SystemConfigPackagePrecheckRespVO result = service.precheck(exported, AVAILABLE_COMPONENTS);
+
+        assertTrue(result.getBlockingErrors().stream()
+                .noneMatch(error -> error.contains("packageSha256 不匹配")));
+    }
+
+    @Test
     void importPackageShouldReplaceConfigAndPreserveExistingPasswordWhenHashIsNotExported() throws Exception {
         seedConfigPackageMenu("配置包中心");
         seedRole(10L, "配置管理员");

@@ -13,11 +13,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 
+import java.time.LocalDateTime;
+
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -61,6 +64,43 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             assertEquals("PASSWORD", captor.getValue().getSignatureMode());
             assertEquals("提交执行", captor.getValue().getComment());
             assertTrue(Boolean.TRUE.equals(captor.getValue().getPasswordVerified()));
+        }
+    }
+
+    @Test
+    void recordSubmitSignature_withSelectedTimePersistsDualTimeAudit() {
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
+            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
+                    .id(99L)
+                    .password("encoded-password")
+                    .nickname("签名人")
+                    .build());
+            when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+            when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenReturn(1);
+            LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 9, 5, 30);
+
+            signatureService.recordSubmitSignature(900L, "secret", "提交执行",
+                    new MesProBatchRecordExecutionSignatureTimeCommand()
+                            .setSelectedSignedAt(selectedSignedAt)
+                            .setSelectedTimeZone("Asia/Shanghai")
+                            .setSelectedTimeReason("补录纸质记录签名时间"));
+
+            ArgumentCaptor<MesProBatchRecordExecutionSignatureDO> captor =
+                    ArgumentCaptor.forClass(MesProBatchRecordExecutionSignatureDO.class);
+            verify(signatureMapper).insert(captor.capture());
+            MesProBatchRecordExecutionSignatureDO signature = captor.getValue();
+            assertEquals("SUBMIT", signature.getActionType());
+            assertNotNull(signature.getSignedAt());
+            assertEquals(selectedSignedAt, signature.getSelectedSignedAt());
+            assertEquals(selectedSignedAt, signature.getSignatureDisplayAt());
+            assertEquals("USER_SELECTED", signature.getSignatureTimeMode());
+            assertEquals("Asia/Shanghai", signature.getSelectedTimeZone());
+            assertEquals("补录纸质记录签名时间", signature.getSelectedTimeReason());
+            assertEquals("EDHR_SIGNATURE_TIME_V1", signature.getSelectedTimePolicyVersion());
+            assertNotNull(signature.getSelectedTimeAuditHash());
+            assertTrue(signature.getSelectedTimeAuditHash().matches("[0-9a-f]{64}"));
         }
     }
 

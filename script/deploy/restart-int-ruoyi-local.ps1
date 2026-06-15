@@ -66,6 +66,64 @@ SELECT CASE WHEN (
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260523_dcc_nas_transfer_task.sql'
     },
     [PSCustomObject]@{
+        Name = 'DCC master directory identity'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_controlled_file_master'
+      AND COLUMN_NAME = 'directory_id'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM (
+      SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS INDEX_COLUMNS
+      FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+        AND TABLE_NAME = 'dcc_controlled_file_master'
+        AND INDEX_NAME = 'uk_dcc_controlled_file_master_chain'
+    ) master_chain_index
+    WHERE INDEX_COLUMNS = 'category_id,directory_id,file_name'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260614_dcc_master_directory_identity.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'DCC exact NAS identifier collation'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_controlled_file_nas_transfer_task_item'
+      AND COLUMN_NAME = 'nas_path'
+      AND COLLATION_NAME = 'utf8mb4_bin'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_controlled_file_master'
+      AND COLUMN_NAME = 'file_name'
+      AND COLLATION_NAME = 'utf8mb4_bin'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_controlled_file'
+      AND COLUMN_NAME = 'file_name'
+      AND COLLATION_NAME = 'utf8mb4_bin'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260530_dcc_exact_nas_identifier_collation.sql'
+    },
+    [PSCustomObject]@{
         Name = 'DCC NAS local folder import source fields'
         ProbeSql = @"
 SELECT CASE WHEN
@@ -86,6 +144,11 @@ SELECT CASE WHEN
 THEN 1 ELSE 0 END;
 "@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260613_dcc_nas_local_folder_import.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'DCC NAS local folder resumable chunk upload table'
+        ProbeTable = 'dcc_controlled_file_local_folder_upload_chunk'
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260615_dcc_local_folder_chunk_upload.sql'
     },
     [PSCustomObject]@{
         Name = 'DCC tenant-scoped code indexes'
