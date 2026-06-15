@@ -1373,12 +1373,56 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_COVER_MISSING: 第 " + awardRow.rowNo()
                     + " 行奖项必须提供封面");
         }
-        String coverImage = productCoverImageService.uploadImportedCoverImage(awardRow.awardCode(),
-                awardRow.coverImage().content(), awardRow.coverImage().fileExtension(), awardRow.coverImage().mimeType());
+        ShowroomAwardRevision existingRevision = findExistingAwardRevisionByCode(awardRow.awardCode());
+        String coverImage = resolveImportedAwardCoverImage(awardRow, existingRevision);
         ShowroomAwardRevision draft = contentService.saveAwardDraft(new ShowroomAwardDraft(
-                null, awardRow.awardCode(), awardRow.nameCn(), "", "", "", awardRow.issuer(),
-                awardRow.awardDateText(), coverImage));
+                existingRevision == null ? null : existingRevision.awardId(), awardRow.awardCode(), awardRow.nameCn(),
+                existingRevision == null ? "" : nullToEmpty(existingRevision.nameEn()),
+                existingRevision == null ? "" : nullToEmpty(existingRevision.fields().get("description_zh")),
+                existingRevision == null ? "" : nullToEmpty(existingRevision.fields().get("description_en")),
+                awardRow.issuer(), awardRow.awardDateText(), coverImage));
         return contentService.publishAwardRevision(draft.revisionId(), operatorUserId);
+    }
+
+    private ShowroomAwardRevision findExistingAwardRevisionByCode(String awardCode) {
+        String normalizedAwardCode = normalizeExcelCell(awardCode);
+        if (!hasText(normalizedAwardCode)) {
+            return null;
+        }
+        for (ShowroomAwardSnapshot award : contentService.listAwards()) {
+            if (!normalizedAwardCode.equals(normalizeExcelCell(award.awardCode()))) {
+                continue;
+            }
+            try {
+                return contentService.getCurrentOrLatestAwardRevision(award.awardId());
+            } catch (RuntimeException exception) {
+                throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_EXISTING_REVISION_MISSING: ?? "
+                        + normalizedAwardCode + " ??????????", exception);
+            }
+        }
+        return null;
+    }
+
+    private String resolveImportedAwardCoverImage(ShowroomAwardExcelImportRow awardRow,
+                                                  ShowroomAwardRevision existingRevision) {
+        ShowroomProductImportExtra.ImportedCoverImage coverImage = awardRow.coverImage();
+        if (existingRevision != null) {
+            String currentCoverImage = normalizeExcelCell(existingRevision.fields().get("cover_image"));
+            boolean currentCoverMatchesImportedCover;
+            try {
+                currentCoverMatchesImportedCover = productCoverImageService.importedCoverImageMatchesCurrentCover(
+                        currentCoverImage, coverImage.content());
+            } catch (IllegalStateException exception) {
+                throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_CURRENT_COVER_UNREADABLE: ?? "
+                        + awardRow.awardCode() + " ??????????????????????"
+                        + exception.getMessage(), exception);
+            }
+            if (currentCoverMatchesImportedCover) {
+                return currentCoverImage;
+            }
+        }
+        return productCoverImageService.uploadImportedCoverImage(awardRow.awardCode(),
+                coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
     }
 
     private Map<String, ShowroomHall> loadImportHallsByName() {

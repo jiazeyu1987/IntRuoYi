@@ -522,6 +522,49 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importExportedAwardExcelShouldPreserveExistingAwardFieldsAndCoverUrl() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "EXCEL-AWARD-ROUNDTRIP", "回导占位产品", "Roundtrip Placeholder",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/product/cover/product.png")))
+                .revisionId(), 903L);
+        contentService.replaceHallProductMappings(contentService.listHalls().get(0).hallId(),
+                List.of(new ShowroomHallProductMapping(product.productId(), 1)));
+        String awardCover = "/admin-api/infra/file/28/get/showroom/product/cover/20260614/product-AWARD-001-imported-cover-17cea3c1b5b9f597.png";
+        var awardDraft = contentService.saveAwardDraft(new ShowroomAwardDraft(null, "AWARD-001",
+                "创新奖", "Innovation Award", "中文讲解", "English narration",
+                "颁发单位", "2026", awardCover));
+        contentService.publishAwardRevision(awardDraft.revisionId(), 300L);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/cover/product.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/cover/20260614/product-AWARD-001-imported-cover-17cea3c1b5b9f597.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        when(productCoverImageService.importedCoverImageMatchesCurrentCover(eq(awardCover), any()))
+                .thenReturn(true);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        withLoginUser(300L, () -> {
+            adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                    "EXCEL-AWARD-ROUNDTRIP", 1, 10, null, null, null, null, null, null), response);
+            return null;
+        });
+        var importResult = importExcel(response.getContentAsByteArray(), "OVERWRITE");
+        var currentAward = contentService.requireCurrentAwardRevision(awardDraft.awardId());
+
+        assertEquals(1, importResult.awardSuccessCount());
+        assertEquals("Innovation Award", currentAward.nameEn());
+        assertEquals("中文讲解", currentAward.fields().get("description_zh"));
+        assertEquals("English narration", currentAward.fields().get("description_en"));
+        assertEquals(awardCover, currentAward.fields().get("cover_image"));
+        verify(productCoverImageService, never()).uploadImportedCoverImage(eq("AWARD-001"),
+                any(), anyString(), anyString());
+    }
+
+    @Test
     void importProductExcelShouldReadReplacementProductListHeaders() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
