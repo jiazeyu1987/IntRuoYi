@@ -2,11 +2,24 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderIssueActionRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightScopeRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
@@ -30,8 +43,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProSchedu
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
@@ -41,6 +56,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtM
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
@@ -94,6 +110,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
+    private static final String ADMISSION_READY = "READY_TO_ADMIT";
+    private static final String ADMISSION_ALREADY = "ALREADY_ADMITTED";
+    private static final String ADMISSION_BLOCKED = "BLOCKED";
+    private static final String PREFLIGHT_PASS = "PASS";
+    private static final String PREFLIGHT_WARN = "WARN";
+    private static final String PREFLIGHT_BLOCKED = "BLOCKED";
+    private static final String PERMISSION_ROUTE_UPDATE = "mes:pro-schedule-route:update";
+    private static final String PERMISSION_ROUTE_CONFIG_UPDATE = "mes:pro-route-schedule-config:update";
+    private static final String PERMISSION_CALENDAR_UPDATE = "mes:pro-schedule-calendar:update";
 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -107,6 +132,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProTaskMapper taskMapper;
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
+    @Resource
+    private MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
+    @Resource
+    private MesMdItemMapper itemMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
@@ -206,6 +235,391 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Override
     public PageResult<MesProScheduleOrderDO> getScheduleOrderPage(MesProScheduleOrderPageReqVO pageReqVO) {
         return scheduleOrderMapper.selectPage(pageReqVO);
+    }
+
+    @Override
+    public MesProScheduleOrderAdmissionDiffPageRespVO getAdmissionDiff(
+            MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
+        MesProWorkOrderPageReqVO workOrderPageReqVO = buildWorkOrderPageReqVO(pageReqVO);
+        if (StrUtil.isNotBlank(pageReqVO.getProductCode())) {
+            MesMdItemDO item = itemMapper.selectByCode(pageReqVO.getProductCode());
+            if (item == null) {
+                return emptyAdmissionDiffResult();
+            }
+            workOrderPageReqVO.setProductId(item.getId());
+        }
+
+        PageResult<MesProWorkOrderDO> workOrderPage = workOrderMapper.selectPage(workOrderPageReqVO);
+        List<MesProWorkOrderDO> workOrders = workOrderPage.getList();
+        if (CollUtil.isEmpty(workOrders)) {
+            return emptyAdmissionDiffResult();
+        }
+        List<Long> workOrderIds = workOrders.stream().map(MesProWorkOrderDO::getId).toList();
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrderMapper
+                .selectEffectiveListByWorkOrderIds(workOrderIds)
+                .stream()
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
+
+        List<MesProScheduleOrderAdmissionDiffRespVO> rows = workOrders.stream()
+                .map(workOrder -> buildAdmissionDiffRow(workOrder, scheduleOrderMap.get(workOrder.getId())))
+                .filter(row -> matchesAdmissionDiffFilter(row, pageReqVO))
+                .toList();
+        MesProScheduleOrderAdmissionDiffPageRespVO result = new MesProScheduleOrderAdmissionDiffPageRespVO();
+        result.setList(rows);
+        result.setTotal(hasComputedAdmissionFilter(pageReqVO) ? (long) rows.size() : workOrderPage.getTotal());
+        result.setSummary(buildAdmissionDiffSummary(rows));
+        return result;
+    }
+
+    @Override
+    public MesProScheduleOrderPreflightRespVO preflight(MesProScheduleOrderPreflightReqVO reqVO) {
+        if (CollUtil.isEmpty(reqVO.getScheduleOrderIds())) {
+            throw new IllegalArgumentException("排产工单编号不能为空");
+        }
+        List<Long> scheduleOrderIds = reqVO.getScheduleOrderIds();
+        List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListByIds(scheduleOrderIds);
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrders.stream()
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item,
+                        (left, right) -> left, LinkedHashMap::new));
+        List<MesProScheduleOrderProcessDO> processes =
+                scheduleOrderProcessMapper.selectListByScheduleOrderIds(scheduleOrderIds);
+        Map<Long, List<MesProScheduleOrderProcessDO>> processesByOrderId = processes.stream()
+                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId,
+                        LinkedHashMap::new, Collectors.toList()));
+
+        List<MesProScheduleOrderPreflightIssueRespVO> issues = new ArrayList<>();
+        MesProScheduleOrderPreflightSummaryRespVO summary = new MesProScheduleOrderPreflightSummaryRespVO();
+        for (Long scheduleOrderId : scheduleOrderIds) {
+            MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(scheduleOrderId);
+            if (scheduleOrder == null) {
+                issues.add(buildScheduleOrderNotFoundIssue(scheduleOrderId));
+                summary.setBlockedCount(summary.getBlockedCount() + 1);
+                continue;
+            }
+            int beforeIssueCount = issues.size();
+            appendPreflightIssues(scheduleOrder, processesByOrderId.getOrDefault(scheduleOrderId, Collections.emptyList()),
+                    issues);
+            List<MesProScheduleOrderPreflightIssueRespVO> orderIssues = issues.subList(beforeIssueCount, issues.size());
+            if (orderIssues.stream().anyMatch(issue -> PREFLIGHT_BLOCKED.equals(issue.getSeverity()))) {
+                summary.setBlockedCount(summary.getBlockedCount() + 1);
+            } else if (orderIssues.stream().anyMatch(issue -> PREFLIGHT_WARN.equals(issue.getSeverity()))) {
+                summary.setWarnCount(summary.getWarnCount() + 1);
+            } else {
+                summary.setPassCount(summary.getPassCount() + 1);
+            }
+        }
+
+        MesProScheduleOrderPreflightRespVO result = new MesProScheduleOrderPreflightRespVO();
+        result.setCheckedAt(LocalDateTime.now());
+        result.setIssues(issues);
+        result.setSummary(summary);
+        result.setResult(summary.getBlockedCount() > 0 ? PREFLIGHT_BLOCKED
+                : summary.getWarnCount() > 0 ? PREFLIGHT_WARN : PREFLIGHT_PASS);
+        MesProScheduleOrderPreflightScopeRespVO scope = new MesProScheduleOrderPreflightScopeRespVO();
+        scope.setScopeType(StrUtil.blankToDefault(reqVO.getScopeType(), "SELECTED"));
+        scope.setScheduleOrderCount(scheduleOrderIds.size());
+        result.setScope(scope);
+        return result;
+    }
+
+    private MesProWorkOrderPageReqVO buildWorkOrderPageReqVO(MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
+        MesProWorkOrderPageReqVO workOrderPageReqVO = new MesProWorkOrderPageReqVO();
+        workOrderPageReqVO.setPageNo(pageReqVO.getPageNo());
+        workOrderPageReqVO.setPageSize(pageReqVO.getPageSize());
+        workOrderPageReqVO.setCode(pageReqVO.getWorkOrderCode());
+        workOrderPageReqVO.setStatus(pageReqVO.getStatus() == null
+                ? MesProWorkOrderStatusEnum.CONFIRMED.getStatus() : pageReqVO.getStatus());
+        workOrderPageReqVO.setRequestDate(pageReqVO.getRequestDate());
+        return workOrderPageReqVO;
+    }
+
+    private MesProScheduleOrderAdmissionDiffPageRespVO emptyAdmissionDiffResult() {
+        MesProScheduleOrderAdmissionDiffPageRespVO result = new MesProScheduleOrderAdmissionDiffPageRespVO();
+        result.setList(Collections.emptyList());
+        result.setTotal(0L);
+        result.setSummary(new MesProScheduleOrderAdmissionDiffSummaryRespVO());
+        return result;
+    }
+
+    private MesProScheduleOrderAdmissionDiffRespVO buildAdmissionDiffRow(MesProWorkOrderDO workOrder,
+                                                                         MesProScheduleOrderDO scheduleOrder) {
+        MesProScheduleOrderAdmissionDiffRespVO row = new MesProScheduleOrderAdmissionDiffRespVO();
+        row.setWorkOrderId(workOrder.getId());
+        row.setWorkOrderCode(workOrder.getCode());
+        row.setProductId(workOrder.getProductId());
+        row.setQuantity(workOrder.getQuantity());
+        row.setRequestDate(workOrder.getRequestDate());
+        row.setWorkOrderStatus(workOrder.getStatus());
+        row.setTemporaryFrozen(workOrder.getTemporaryFrozen());
+        row.setActions(Collections.emptyList());
+        if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
+            applyAdmissionIssue(row, ADMISSION_BLOCKED, PREFLIGHT_BLOCKED, "BLOCKED_WORK_ORDER_FROZEN",
+                    "生产工单已临时冻结，不能加入排产工单池", "生产计划", null);
+            return row;
+        }
+        if (!ObjUtil.equal(workOrder.getStatus(), MesProWorkOrderStatusEnum.CONFIRMED.getStatus())) {
+            applyAdmissionIssue(row, ADMISSION_BLOCKED, PREFLIGHT_BLOCKED, "BLOCKED_WORK_ORDER_STATUS",
+                    "生产工单不是已确认状态，不能加入排产工单池", "生产计划", null);
+            return row;
+        }
+        if (scheduleOrder != null) {
+            row.setScheduleOrderId(scheduleOrder.getId());
+            applyAdmissionIssue(row, ADMISSION_ALREADY, PREFLIGHT_PASS, "ALREADY_ADMITTED",
+                    "生产工单已在排产工单池中", "排产员", null);
+            return row;
+        }
+        AdmissionRouteCheck routeCheck = checkWorkOrderRoute(workOrder);
+        if (!routeCheck.routeReady()) {
+            applyAdmissionIssue(row, ADMISSION_BLOCKED, PREFLIGHT_BLOCKED, routeCheck.reasonCode(),
+                    routeCheck.message(), routeCheck.ownerRole(), routeCheck.action());
+            return row;
+        }
+        row.setAdmissionStatus(ADMISSION_READY);
+        row.setSchedulableStatus(PREFLIGHT_PASS);
+        row.setReasonCode("READY_TO_ADMIT");
+        row.setSeverity(PREFLIGHT_PASS);
+        row.setMessage("生产工单可加入排产工单池");
+        row.setOwnerRole("排产员");
+        row.setSelectable(Boolean.TRUE);
+        return row;
+    }
+
+    private AdmissionRouteCheck checkWorkOrderRoute(MesProWorkOrderDO workOrder) {
+        MesProRouteProductDO routeProduct = routeProductMapper.selectByItemId(workOrder.getProductId());
+        if (routeProduct == null) {
+            return AdmissionRouteCheck.blocked("BLOCKED_MISSING_ROUTE", "产品未绑定启用工艺排产路线",
+                    "工艺维护", routeAction(workOrder.getProductId(), null, "维护路线"));
+        }
+        MesProRouteDO route = routeMapper.selectById(routeProduct.getRouteId());
+        if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
+            return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_DISABLED", "产品绑定的工艺路线不存在或未启用",
+                    "工艺维护", routeAction(workOrder.getProductId(), routeProduct.getRouteId(), "维护路线"));
+        }
+        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        if (activeRouteVersion == null) {
+            return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_VERSION_MISSING", "工艺路线缺少激活版本",
+                    "工艺维护", routeAction(workOrder.getProductId(), route.getId(), "维护路线版本"));
+        }
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PROCESS_MISSING", "工艺路线缺少工序",
+                    "工艺维护", routeAction(workOrder.getProductId(), route.getId(), "维护路线工序"));
+        }
+        return AdmissionRouteCheck.ready();
+    }
+
+    private void applyAdmissionIssue(MesProScheduleOrderAdmissionDiffRespVO row, String admissionStatus,
+                                     String severity, String reasonCode, String message, String ownerRole,
+                                     MesProScheduleOrderIssueActionRespVO action) {
+        row.setAdmissionStatus(admissionStatus);
+        row.setSchedulableStatus(severity);
+        row.setReasonCode(reasonCode);
+        row.setSeverity(severity);
+        row.setMessage(message);
+        row.setOwnerRole(ownerRole);
+        row.setSelectable(Boolean.FALSE);
+        row.setActions(action == null ? Collections.emptyList() : List.of(action));
+    }
+
+    private boolean matchesAdmissionDiffFilter(MesProScheduleOrderAdmissionDiffRespVO row,
+                                               MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
+        if (StrUtil.isNotBlank(pageReqVO.getAdmissionStatus())
+                && !pageReqVO.getAdmissionStatus().equals(row.getAdmissionStatus())) {
+            return false;
+        }
+        return StrUtil.isBlank(pageReqVO.getReasonCode()) || pageReqVO.getReasonCode().equals(row.getReasonCode());
+    }
+
+    private boolean hasComputedAdmissionFilter(MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
+        return StrUtil.isNotBlank(pageReqVO.getAdmissionStatus()) || StrUtil.isNotBlank(pageReqVO.getReasonCode());
+    }
+
+    private MesProScheduleOrderAdmissionDiffSummaryRespVO buildAdmissionDiffSummary(
+            List<MesProScheduleOrderAdmissionDiffRespVO> rows) {
+        MesProScheduleOrderAdmissionDiffSummaryRespVO summary = new MesProScheduleOrderAdmissionDiffSummaryRespVO();
+        for (MesProScheduleOrderAdmissionDiffRespVO row : rows) {
+            if (ADMISSION_READY.equals(row.getAdmissionStatus())) {
+                summary.setReadyCount(summary.getReadyCount() + 1);
+            } else if (ADMISSION_ALREADY.equals(row.getAdmissionStatus())) {
+                summary.setAlreadyAdmittedCount(summary.getAlreadyAdmittedCount() + 1);
+            } else if (PREFLIGHT_WARN.equals(row.getSeverity())) {
+                summary.setWarnCount(summary.getWarnCount() + 1);
+            } else if (PREFLIGHT_BLOCKED.equals(row.getSeverity())) {
+                summary.setBlockedCount(summary.getBlockedCount() + 1);
+            }
+        }
+        return summary;
+    }
+
+    private void appendPreflightIssues(MesProScheduleOrderDO scheduleOrder,
+                                       List<MesProScheduleOrderProcessDO> processes,
+                                       List<MesProScheduleOrderPreflightIssueRespVO> issues) {
+        if (!Boolean.TRUE.equals(scheduleOrder.getAutoSchedulable())
+                || ObjUtil.notEqual(scheduleOrder.getRouteStatus(), MesProScheduleOrderRouteStatusEnum.READY.getStatus())
+                || scheduleOrder.getRouteId() == null) {
+            issues.add(buildPreflightIssue(scheduleOrder, null, "BLOCKED_MISSING_ROUTE", PREFLIGHT_BLOCKED,
+                    "SCHEDULE_ORDER", scheduleOrder.getId(), "排产工单缺少可用工艺路线，不能进入排产应用",
+                    "工艺维护", routeAction(scheduleOrder.getProductId(), scheduleOrder.getRouteId(), "维护路线")));
+            appendErpSyncWarning(scheduleOrder, issues);
+            return;
+        }
+        List<MesProScheduleOrderProcessDO> enabledProcesses = processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .toList();
+        if (CollUtil.isEmpty(enabledProcesses)) {
+            issues.add(buildPreflightIssue(scheduleOrder, null, "BLOCKED_ROUTE_PROCESS_MISSING", PREFLIGHT_BLOCKED,
+                    "SCHEDULE_ORDER", scheduleOrder.getId(), "排产工单没有启用的工序快照，不能进入排产应用",
+                    "工艺维护", routeAction(scheduleOrder.getProductId(), scheduleOrder.getRouteId(), "维护路线工序")));
+        }
+        for (MesProScheduleOrderProcessDO process : enabledProcesses) {
+            appendProcessPreflightIssues(scheduleOrder, process, issues);
+        }
+        appendErpSyncWarning(scheduleOrder, issues);
+    }
+
+    private void appendProcessPreflightIssues(MesProScheduleOrderDO scheduleOrder,
+                                              MesProScheduleOrderProcessDO process,
+                                              List<MesProScheduleOrderPreflightIssueRespVO> issues) {
+        if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(process.getCapacityMode())) {
+            if (process.getInfiniteDurationQuantityFactor() == null
+                    || process.getInfiniteDurationQuantityFactor().compareTo(BigDecimal.ZERO) <= 0
+                    || process.getInfiniteDurationBaseMinutes() == null
+                    || process.getInfiniteDurationBaseMinutes().compareTo(BigDecimal.ZERO) < 0) {
+                issues.add(buildPreflightIssue(scheduleOrder, process, "BLOCKED_INVALID_INFINITE_FORMULA",
+                        PREFLIGHT_BLOCKED, "ROUTE_SCHEDULE_CONFIG", process.getRouteScheduleConfigId(),
+                        "无限产能公式缺少合法的数量系数或基础分钟",
+                        "工艺维护", routeConfigAction(scheduleOrder, process, "维护产能公式")));
+            }
+        } else if (process.getHourlyCapacityTotal() == null
+                || process.getHourlyCapacityTotal().compareTo(BigDecimal.ZERO) <= 0) {
+            issues.add(buildPreflightIssue(scheduleOrder, process, "BLOCKED_INVALID_FINITE_CAPACITY",
+                    PREFLIGHT_BLOCKED, "ROUTE_SCHEDULE_CONFIG", process.getRouteScheduleConfigId(),
+                    "有限产能工序缺少大于 0 的小时产能",
+                    "工艺维护", routeConfigAction(scheduleOrder, process, "维护产能")));
+        }
+        if (Boolean.TRUE.equals(process.getNightShiftEnabled()) && process.getCalendarRuleId() == null) {
+            issues.add(buildPreflightIssue(scheduleOrder, process, "BLOCKED_CALENDAR_RULE_MISSING",
+                    PREFLIGHT_BLOCKED, "CALENDAR_RULE", null,
+                    "工序启用夜班但缺少排程日历规则",
+                    "排程维护", calendarAction(scheduleOrder, process)));
+        }
+    }
+
+    private void appendErpSyncWarning(MesProScheduleOrderDO scheduleOrder,
+                                      List<MesProScheduleOrderPreflightIssueRespVO> issues) {
+        MesKingdeeProductionOrderSyncRecordDO syncRecord = scheduleOrder.getWorkOrderId() == null
+                ? null : syncRecordMapper.selectByWorkOrderId(scheduleOrder.getWorkOrderId());
+        if (syncRecord != null) {
+            return;
+        }
+        issues.add(buildPreflightIssue(scheduleOrder, null, "WARN_ERP_SYNC_RECORD_MISSING", PREFLIGHT_WARN,
+                "ERP_SYNC", scheduleOrder.getWorkOrderId(), "未找到生产工单的 ERP 同步记录，排产可预览但需确认来源单据",
+                "生产计划", workOrderAction(scheduleOrder, "查看生产工单")));
+    }
+
+    private MesProScheduleOrderPreflightIssueRespVO buildScheduleOrderNotFoundIssue(Long scheduleOrderId) {
+        MesProScheduleOrderPreflightIssueRespVO issue = new MesProScheduleOrderPreflightIssueRespVO();
+        issue.setReasonCode("BLOCKED_SCHEDULE_ORDER_NOT_FOUND");
+        issue.setSeverity(PREFLIGHT_BLOCKED);
+        issue.setObjectType("SCHEDULE_ORDER");
+        issue.setObjectId(scheduleOrderId);
+        issue.setScheduleOrderId(scheduleOrderId);
+        issue.setMessage("排产工单不存在，不能进入排产应用");
+        issue.setOwnerRole("排产员");
+        return issue;
+    }
+
+    private MesProScheduleOrderPreflightIssueRespVO buildPreflightIssue(
+            MesProScheduleOrderDO scheduleOrder, MesProScheduleOrderProcessDO process, String reasonCode,
+            String severity, String objectType, Long objectId, String message, String ownerRole,
+            MesProScheduleOrderIssueActionRespVO action) {
+        MesProScheduleOrderPreflightIssueRespVO issue = new MesProScheduleOrderPreflightIssueRespVO();
+        issue.setReasonCode(reasonCode);
+        issue.setSeverity(severity);
+        issue.setObjectType(objectType);
+        issue.setObjectId(objectId);
+        issue.setWorkOrderId(scheduleOrder.getWorkOrderId());
+        issue.setWorkOrderCode(scheduleOrder.getErpWorkOrderCode());
+        issue.setScheduleOrderId(scheduleOrder.getId());
+        issue.setScheduleOrderCode(scheduleOrder.getCode());
+        issue.setProductId(scheduleOrder.getProductId());
+        if (process != null) {
+            issue.setProcessId(process.getProcessId());
+            issue.setProcessName(process.getProcessName());
+        }
+        issue.setMessage(message);
+        issue.setOwnerRole(ownerRole);
+        issue.setAction(action);
+        return issue;
+    }
+
+    private MesProScheduleOrderIssueActionRespVO routeAction(Long productId, Long routeId, String label) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (productId != null) {
+            query.put("productId", productId);
+        }
+        if (routeId != null) {
+            query.put("routeId", routeId);
+        }
+        return buildIssueAction(label, "MesProScheduleRoute", query, PERMISSION_ROUTE_UPDATE);
+    }
+
+    private MesProScheduleOrderIssueActionRespVO routeConfigAction(MesProScheduleOrderDO scheduleOrder,
+                                                                   MesProScheduleOrderProcessDO process,
+                                                                   String label) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (scheduleOrder.getRouteId() != null) {
+            query.put("routeId", scheduleOrder.getRouteId());
+        }
+        if (process.getRouteProcessId() != null) {
+            query.put("routeProcessId", process.getRouteProcessId());
+        }
+        return buildIssueAction(label, "MesProScheduleRoute", query, PERMISSION_ROUTE_CONFIG_UPDATE);
+    }
+
+    private MesProScheduleOrderIssueActionRespVO calendarAction(MesProScheduleOrderDO scheduleOrder,
+                                                               MesProScheduleOrderProcessDO process) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        query.put("scheduleOrderId", scheduleOrder.getId());
+        if (process.getProcessId() != null) {
+            query.put("processId", process.getProcessId());
+        }
+        return buildIssueAction("维护日历", "MesProScheduleCalendar", query, PERMISSION_CALENDAR_UPDATE);
+    }
+
+    private MesProScheduleOrderIssueActionRespVO workOrderAction(MesProScheduleOrderDO scheduleOrder, String label) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (scheduleOrder.getWorkOrderId() != null) {
+            query.put("id", scheduleOrder.getWorkOrderId());
+        }
+        if (StrUtil.isNotBlank(scheduleOrder.getErpWorkOrderCode())) {
+            query.put("code", scheduleOrder.getErpWorkOrderCode());
+        }
+        return buildIssueAction(label, "MesProWorkOrder", query, "mes:pro-work-order:query");
+    }
+
+    private MesProScheduleOrderIssueActionRespVO buildIssueAction(String label, String routeName,
+                                                                  Map<String, Object> query,
+                                                                  String requiredPermission) {
+        MesProScheduleOrderIssueActionRespVO action = new MesProScheduleOrderIssueActionRespVO();
+        action.setActionLabel(label);
+        action.setTargetRouteName(routeName);
+        action.setTargetQuery(query);
+        action.setRequiredPermission(requiredPermission);
+        return action;
+    }
+
+    private record AdmissionRouteCheck(boolean routeReady, String reasonCode, String message, String ownerRole,
+                                       MesProScheduleOrderIssueActionRespVO action) {
+        private static AdmissionRouteCheck ready() {
+            return new AdmissionRouteCheck(true, null, null, null, null);
+        }
+
+        private static AdmissionRouteCheck blocked(String reasonCode, String message, String ownerRole,
+                                                   MesProScheduleOrderIssueActionRespVO action) {
+            return new AdmissionRouteCheck(false, reasonCode, message, ownerRole, action);
+        }
     }
 
     @Override
