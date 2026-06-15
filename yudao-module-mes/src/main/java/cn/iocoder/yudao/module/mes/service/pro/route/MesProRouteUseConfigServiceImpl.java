@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseBatchRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseBatchRecordSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseConfigSaveReqVO;
@@ -23,6 +24,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMappe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,6 +83,10 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Resource
     private MesProBatchRecordReportMapper batchRecordReportMapper;
+    @Resource
+    private MesProEdhrOperationAuditService operationAuditService;
+    @Resource
+    private MesProEdhrPermissionGateService permissionGateService;
 
     @Override
     public List<MesProRouteUseProcessConfigRespVO> getRouteUseProcessConfigList(Long routeId, String useType) {
@@ -136,6 +145,13 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     public void saveRouteUseConfig(MesProRouteUseConfigSaveReqVO saveReqVO) {
         MesProRouteUseTypeEnum routeUseType = validateUseType(saveReqVO.getUseType());
         MesProRouteDO route = validateRouteExists(saveReqVO.getRouteId());
+        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
+                .setObjectType("ROUTE")
+                .setObjectId(String.valueOf(route.getId()))
+                .setAbility("ROUTE_EDIT")
+                .setRouteId(route.getId())
+                .setPermissionCode("mes:pro-route-use-config:save")
+                .setActionName("保存路线工序使用配置"));
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(saveReqVO.getRouteId());
         Map<Long, MesProRouteProcessDO> routeProcessMap =
                 convertMap(routeProcesses, MesProRouteProcessDO::getId);
@@ -201,6 +217,23 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 replaceBatchRecordReports(route, routeUseType, existingConfig, saveConfig);
             }
         }
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + java.util.UUID.randomUUID())
+                .setObjectType("ROUTE_USE_CONFIG")
+                .setObjectId(route.getId() + ":" + routeUseType.getType())
+                .setRouteId(route.getId())
+                .setOperationType("SAVE_RULE")
+                .setActionName("保存路线工序使用配置")
+                .setActorUserId(currentUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode("mes:pro-route-use-config:save")
+                .setPermissionDecision("ALLOW")
+                .setResultStatus("SUCCESS")
+                .setMetadataJson("{\"processConfigCount\":" + saveReqVO.getProcessConfigs().size() + "}"));
+    }
+
+    private Long currentUserId() {
+        return SecurityFrameworkUtils.getLoginUserId();
     }
 
     private void validateBatchProcessConfig(MesProRouteUseTypeEnum routeUseType,
@@ -213,9 +246,6 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             return;
         }
         List<MesProRouteUseBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
-        if (reports.isEmpty()) {
-            throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED);
-        }
         Set<String> reportIds = new LinkedHashSet<>();
         for (MesProRouteUseBatchRecordSaveReqVO report : reports) {
             String reportId = StrUtil.trim(report.getBatchRecordReportId());

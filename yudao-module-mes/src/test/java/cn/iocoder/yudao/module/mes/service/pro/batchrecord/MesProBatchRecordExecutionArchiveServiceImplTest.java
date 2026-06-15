@@ -125,6 +125,10 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
     private MesProBatchRecordDomainTraceService domainTraceService;
     @MockitoBean
     private MesProBatchRecordExecutionAttachmentService attachmentService;
+    @MockitoBean
+    private MesProEdhrOperationAuditService operationAuditService;
+    @MockitoBean
+    private MesProEdhrPermissionGateService permissionGateService;
 
     @BeforeEach
     void setUp() {
@@ -188,6 +192,19 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(5001L, archive.getFileId());
         assertEquals(8801L, archive.getSealSignatureId());
         assertEquals(execution.getFieldAuditRevision(), archive.getFieldAuditRevision());
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
+                        && String.valueOf(execution.getId()).equals(command.getObjectId())
+                        && "ARCHIVE".equals(command.getAbility())
+                        && execution.getId().equals(command.getExecutionId())
+                        && "mes:pro-batch-record-execution-archive:create"
+                        .equals(command.getPermissionCode())));
+        verify(operationAuditService).record(argThat(audit ->
+                "ARCHIVE".equals(audit.getOperationType())
+                        && "EXECUTION_ARCHIVE".equals(audit.getObjectType())
+                        && String.valueOf(response.getId()).equals(audit.getObjectId())
+                        && "SUCCESS".equals(audit.getResultStatus())
+                        && "mes:pro-batch-record-execution-archive:create".equals(audit.getPermissionCode())));
         assertEquals(execution.getFieldAuditHeadHash(), archive.getFieldAuditHeadHash());
         assertEquals(approvalSnapshot.getId(), archive.getApprovalSnapshotId());
         assertEquals(approvalSnapshot.getSnapshotHash(), archive.getApprovalSnapshotHash());
@@ -560,6 +577,13 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         assertEquals(archive.getApprovalSnapshotHash(), response.getApprovalSnapshotHash());
         assertArrayEquals(ARCHIVE_BYTES, response.getContent());
         assertEventTypes(archive.getId(), "DOWNLOAD_SUCCESS");
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "EXECUTION_ARCHIVE".equals(command.getObjectType())
+                        && String.valueOf(archive.getId()).equals(command.getObjectId())
+                        && "VIEW".equals(command.getAbility())
+                        && archive.getExecutionId().equals(command.getExecutionId())
+                        && "mes:pro-batch-record-execution-archive:download"
+                        .equals(command.getPermissionCode())));
         InOrder inOrder = inOrder(fileService);
         inOrder.verify(fileService).requireStorageRetentionEvidence(eq(archive.getFileId()),
                 any(StorageRetentionPolicy.class));

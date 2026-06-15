@@ -107,12 +107,18 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private MesProBatchRecordDomainTraceService domainTraceService;
     @Resource
     private MesProBatchRecordExecutionAttachmentService attachmentService;
+    @Resource
+    private MesProEdhrOperationAuditService operationAuditService;
+    @Resource
+    private MesProEdhrPermissionGateService permissionGateService;
 
     @Override
     public MesProBatchRecordExecutionArchiveRespVO generateExecutionArchive(
             MesProBatchRecordExecutionArchiveGenerateReqVO reqVO) {
         String artifactType = normalizeArtifactType(reqVO.getArtifactType());
         MesProBatchRecordExecutionDO execution = validateClosedExecution(reqVO.getExecutionId());
+        requireExecutionArchiveAbility(execution, "ARCHIVE",
+                "mes:pro-batch-record-execution-archive:create", "生成电子批记录归档");
         SourceData sourceData = buildSourceData(execution);
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
 
@@ -121,7 +127,10 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 sourceData.cellValuesHash, sourceData.signatureHash, sourceData.approvalSnapshotHash);
         if (sameSourceArchive != null && !Boolean.TRUE.equals(reqVO.getRegenerate())) {
             requireExistingArchiveStorageRetentionEvidence(sameSourceArchive, actorId);
-            return toRespVO(sameSourceArchive, Boolean.FALSE);
+            MesProBatchRecordExecutionArchiveRespVO result = toRespVO(sameSourceArchive, Boolean.FALSE);
+            recordOperationAudit("ARCHIVE", "复用电子批记录归档", sameSourceArchive, "SUCCESS",
+                    sameSourceArchive.getSha256(), sameSourceArchive.getSha256(), null);
+            return result;
         }
 
         MesProBatchRecordExecutionArchiveDO latestArchive = archiveMapper.selectLatestByExecutionAndType(
@@ -175,7 +184,10 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                 storageRetentionMetadata);
         recordEvent(archive.getId(), execution.getId(), EVENT_ARCHIVE_SEAL, actorId,
                 "archive sealed: sealSignatureId=" + sealSignatureId, null);
-        return toRespVO(archive, Boolean.TRUE);
+        MesProBatchRecordExecutionArchiveRespVO result = toRespVO(archive, Boolean.TRUE);
+        recordOperationAudit("ARCHIVE", "生成电子批记录归档", archive, "SUCCESS",
+                sourceData.executionSnapshotHash, renderResult.getSha256(), storageRetentionMetadata);
+        return result;
     }
 
     @Override
@@ -192,15 +204,30 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
                         .orderByDesc(MesProBatchRecordExecutionArchiveDO::getArchiveVersion)
                         .orderByDesc(MesProBatchRecordExecutionArchiveDO::getId);
         List<Long> executionIds = selectExecutionIdsForPageFilter(pageReqVO);
+        PageResult<MesProBatchRecordExecutionArchiveRespVO> result;
         if (executionIds != null && executionIds.isEmpty()) {
-            return new PageResult<>(Collections.emptyList(), 0L);
+            result = new PageResult<>(Collections.emptyList(), 0L);
+        } else {
+            if (executionIds != null) {
+                wrapper.in(MesProBatchRecordExecutionArchiveDO::getExecutionId, executionIds);
+            }
+            PageResult<MesProBatchRecordExecutionArchiveDO> pageResult = archiveMapper.selectPage(pageReqVO, wrapper);
+            result = new PageResult<>(pageResult.getList().stream().map(archive -> toRespVO(archive, null)).toList(),
+                    pageResult.getTotal());
         }
-        if (executionIds != null) {
-            wrapper.in(MesProBatchRecordExecutionArchiveDO::getExecutionId, executionIds);
-        }
-        PageResult<MesProBatchRecordExecutionArchiveDO> pageResult = archiveMapper.selectPage(pageReqVO, wrapper);
-        return new PageResult<>(pageResult.getList().stream().map(archive -> toRespVO(archive, null)).toList(),
-                pageResult.getTotal());
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + java.util.UUID.randomUUID())
+                .setObjectType("EXECUTION_ARCHIVE_PAGE")
+                .setObjectId("LIST")
+                .setExecutionId(pageReqVO.getExecutionId())
+                .setOperationType("QUERY")
+                .setActionName("查询电子批记录归档列表")
+                .setActorUserId(currentAuditUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode("mes:pro-batch-record-execution-archive:query")
+                .setPermissionDecision("ALLOW")
+                .setResultStatus("SUCCESS"));
+        return result;
     }
 
     @Override
@@ -210,7 +237,10 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         if (archive == null) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_NOT_EXISTS);
         }
-        return toRespVO(archive, Boolean.FALSE);
+        MesProBatchRecordExecutionArchiveRespVO result = toRespVO(archive, Boolean.FALSE);
+        recordOperationAudit("VIEW", "查看最新电子批记录归档", archive, "SUCCESS",
+                archive.getExecutionSnapshotHash(), archive.getSha256(), null);
+        return result;
     }
 
     @Override
@@ -220,6 +250,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             throw exception(PRO_BATCH_RECORD_ARCHIVE_NOT_EXISTS);
         }
         Long actorId = SecurityFrameworkUtils.getLoginUserId();
+        requireArchiveObjectAbility(archive, "VIEW",
+                "mes:pro-batch-record-execution-archive:download", "下载电子批记录归档");
         StorageRetentionMetadata metadata = requireDownloadStorageRetentionEvidence(archive, actorId);
         byte[] content;
         try {
@@ -245,6 +277,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         respVO.setApprovalSnapshotId(archive.getApprovalSnapshotId());
         respVO.setApprovalSnapshotHash(archive.getApprovalSnapshotHash());
         respVO.setContent(content);
+        recordOperationAudit("DOWNLOAD", "下载电子批记录归档", archive, "SUCCESS",
+                archive.getSha256(), archive.getSha256(), null);
         return respVO;
     }
 
@@ -265,6 +299,32 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
         return execution;
+    }
+
+    private void requireExecutionArchiveAbility(MesProBatchRecordExecutionDO execution, String ability,
+                                                String permissionCode, String actionName) {
+        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
+                .setScopeId(execution.getPermissionScopeId())
+                .setObjectType("BATCH_RECORD_EXECUTION")
+                .setObjectId(String.valueOf(execution.getId()))
+                .setAbility(ability)
+                .setExecutionId(execution.getId())
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setReportId(execution.getBatchRecordReportId())
+                .setRecordCategory(execution.getRecordCategory())
+                .setPermissionCode(permissionCode)
+                .setActionName(actionName));
+    }
+
+    private void requireArchiveObjectAbility(MesProBatchRecordExecutionArchiveDO archive, String ability,
+                                             String permissionCode, String actionName) {
+        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
+                .setObjectType("EXECUTION_ARCHIVE")
+                .setObjectId(String.valueOf(archive.getId()))
+                .setAbility(ability)
+                .setExecutionId(archive.getExecutionId())
+                .setPermissionCode(permissionCode)
+                .setActionName(actionName));
     }
 
     private SourceData buildSourceData(MesProBatchRecordExecutionDO execution) {
@@ -848,6 +908,39 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
 
     private String value(Object value) {
         return Objects.toString(value, "");
+    }
+
+    private Long currentAuditUserId() {
+        return SecurityFrameworkUtils.getLoginUserId();
+    }
+
+    private void recordOperationAudit(String operationType, String actionName,
+                                      MesProBatchRecordExecutionArchiveDO archive,
+                                      String resultStatus, String beforeSummaryHash,
+                                      String afterSummaryHash, String metadataJson) {
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + java.util.UUID.randomUUID())
+                .setObjectType("EXECUTION_ARCHIVE")
+                .setObjectId(String.valueOf(archive.getId()))
+                .setExecutionId(archive.getExecutionId())
+                .setOperationType(operationType)
+                .setActionName(actionName)
+                .setActorUserId(currentAuditUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode(archivePermissionCode(operationType))
+                .setPermissionDecision("ALLOW")
+                .setResultStatus(resultStatus)
+                .setBeforeSummaryHash(beforeSummaryHash)
+                .setAfterSummaryHash(afterSummaryHash)
+                .setMetadataJson(metadataJson));
+    }
+
+    private String archivePermissionCode(String operationType) {
+        return switch (operationType) {
+            case "ARCHIVE" -> "mes:pro-batch-record-execution-archive:create";
+            case "DOWNLOAD" -> "mes:pro-batch-record-execution-archive:download";
+            default -> "mes:pro-batch-record-execution-archive:query";
+        };
     }
 
     private String sha256(byte[] bytes) {

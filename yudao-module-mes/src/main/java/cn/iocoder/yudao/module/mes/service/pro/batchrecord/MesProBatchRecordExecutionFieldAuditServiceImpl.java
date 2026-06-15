@@ -115,6 +115,10 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private MesProBatchRecordExecutionAttachmentService attachmentService;
     @Resource
     private MesProEdhrWorkTaskService workTaskService;
+    @Resource
+    private MesProEdhrOperationAuditService operationAuditService;
+    @Resource
+    private MesProEdhrPermissionGateService permissionGateService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -132,6 +136,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         if (!Objects.equals(execution.getStatus(), EXECUTION_STATUS_DRAFT)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_STATUS_INVALID);
         }
+        requireExecutionAbility(execution, command.getWorkTaskId(), "FILL",
+                "mes:pro-batch-record-execution:field-audit-update", "保存字段审计变更");
         workTaskService.validateWritableFillTaskForExecution(command.getWorkTaskId(), execution.getId());
         validateBaselineAvailable(execution);
         validateBaselineMatches(command, execution);
@@ -223,7 +229,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         if (verification.getStatus() != MesProBatchRecordExecutionFieldAuditHashVerificationStatus.VALID) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
         }
-        return new MesProBatchRecordExecutionFieldAuditSaveResult()
+        MesProBatchRecordExecutionFieldAuditSaveResult result = new MesProBatchRecordExecutionFieldAuditSaveResult()
                 .setFieldAuditRevision(afterRevision)
                 .setFieldAuditHeadHash(newHeadHash)
                 .setCellValuesHash(afterCellValuesHash)
@@ -232,6 +238,29 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .setChangedAt(signature.getSignedAt())
                 .setChangedFieldCount(items.size())
                 .setHashVerification(verification);
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + IdWorker.getId())
+                .setObjectType("FIELD_AUDIT_BATCH")
+                .setObjectId(String.valueOf(batchId))
+                .setBatchExecutionId(execution.getId())
+                .setExecutionId(execution.getId())
+                .setWorkTaskId(command.getWorkTaskId())
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setReportId(execution.getBatchRecordReportId())
+                .setRecordCategory(execution.getRecordCategory())
+                .setOperationType(ACTION_FIELD_CHANGE)
+                .setActionName("保存字段审计变更")
+                .setActorUserId(currentAuditUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode("mes:pro-batch-record-execution:field-audit-update")
+                .setPermissionDecision("ALLOW")
+                .setResultStatus("SUCCESS")
+                .setBeforeSummaryHash(execution.getFieldAuditHeadHash())
+                .setAfterSummaryHash(newHeadHash)
+                .setMetadataJson(JsonUtils.toJsonString(java.util.Map.of(
+                        "changedFieldCount", items.size(),
+                        "signatureId", signature.getSignatureId()))));
+        return result;
     }
 
     @Override
@@ -349,7 +378,20 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .map(item -> toItemResp(item, verificationCache.computeIfAbsent(item.getExecutionId(),
                         id -> toVerificationResp(verifyChain(id)))))
                 .toList();
-        return new PageResult<>(rows, page.getTotal());
+        PageResult<MesProBatchRecordExecutionFieldAuditItemRespVO> result = new PageResult<>(rows, page.getTotal());
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + IdWorker.getId())
+                .setObjectType("FIELD_AUDIT_PAGE")
+                .setObjectId("LIST")
+                .setExecutionId(reqVO.getExecutionId())
+                .setOperationType("QUERY")
+                .setActionName("查询字段审计列表")
+                .setActorUserId(currentAuditUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode("mes:pro-batch-record-execution:field-audit-query")
+                .setPermissionDecision("ALLOW")
+                .setResultStatus("SUCCESS"));
+        return result;
     }
 
     @Override
@@ -388,7 +430,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .toList();
         MesProBatchRecordExecutionSignatureDO signature = batch.getSignatureId() == null
                 ? null : signatureMapper.selectById(batch.getSignatureId());
-        return new MesProBatchRecordExecutionFieldAuditDetailRespVO()
+        MesProBatchRecordExecutionFieldAuditDetailRespVO result = new MesProBatchRecordExecutionFieldAuditDetailRespVO()
                 .setExecutionId(execution.getId())
                 .setExecutionCode(execution.getExecutionCode())
                 .setAuditBatch(toBatchResp(batch))
@@ -398,6 +440,21 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                         .toList())
                 .setSignature(toSignatureResp(signature))
                 .setHashVerification(verificationResp);
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + IdWorker.getId())
+                .setObjectType("FIELD_AUDIT_BATCH")
+                .setObjectId(String.valueOf(batch.getId()))
+                .setBatchExecutionId(execution.getId())
+                .setExecutionId(execution.getId())
+                .setOperationType("VIEW")
+                .setActionName("查看字段审计详情")
+                .setActorUserId(currentAuditUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode("mes:pro-batch-record-execution:field-audit-query")
+                .setPermissionDecision("ALLOW")
+                .setResultStatus("SUCCESS")
+                .setMetadataJson(JsonUtils.toJsonString(java.util.Map.of("auditBatchId", batch.getId()))));
+        return result;
     }
 
     @Override
@@ -420,7 +477,26 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                     verification.getBrokenBatchId(), verification.getBrokenItemId(),
                     "expected field audit projection mismatch");
         }
-        return toVerifyResp(reqVO.getExecutionId(), execution, verification);
+        MesProBatchRecordExecutionFieldAuditVerifyRespVO result =
+                toVerifyResp(reqVO.getExecutionId(), execution, verification);
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + IdWorker.getId())
+                .setObjectType("FIELD_AUDIT_CHAIN")
+                .setObjectId(String.valueOf(reqVO.getExecutionId()))
+                .setExecutionId(reqVO.getExecutionId())
+                .setOperationType("VERIFY")
+                .setActionName("校验字段审计链")
+                .setActorUserId(currentAuditUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode("mes:pro-batch-record-execution:field-audit-verify")
+                .setPermissionDecision("ALLOW")
+                .setResultStatus("SUCCESS")
+                .setAfterSummaryHash(verification.getCalculatedHeadHash())
+                .setMetadataJson(JsonUtils.toJsonString(java.util.Map.of(
+                        "status", verification.getStatus().name(),
+                        "checkedBatchCount", verification.getCheckedBatchCount(),
+                        "checkedItemCount", verification.getCheckedItemCount()))));
+        return result;
     }
 
     @Override
@@ -449,7 +525,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .map(item -> toItemResp(item, verificationResp))
                 .toList();
         byte[] content = renderExportContent(format, execution, verificationResp, items);
-        return new MesProBatchRecordExecutionFieldAuditExportRespVO()
+        MesProBatchRecordExecutionFieldAuditExportRespVO result = new MesProBatchRecordExecutionFieldAuditExportRespVO()
                 .setFileName("field-audit-" + execution.getId() + "." + format.toLowerCase(Locale.ROOT))
                 .setContentType(contentType(format))
                 .setFileSize((long) content.length)
@@ -462,6 +538,23 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .setHashVerification(verificationResp)
                 .setGeneratedAt(LocalDateTime.now())
                 .setContent(content);
+        operationAuditService.record(new MesProEdhrOperationAuditCommand()
+                .setRequestId("EDHR-AUD-" + IdWorker.getId())
+                .setObjectType("FIELD_AUDIT_EXPORT")
+                .setObjectId(String.valueOf(execution.getId()))
+                .setExecutionId(execution.getId())
+                .setOperationType("EXPORT")
+                .setActionName("导出字段审计")
+                .setActorUserId(currentAuditUserId())
+                .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
+                .setPermissionCode("mes:pro-batch-record-execution:field-audit-export")
+                .setPermissionDecision("ALLOW")
+                .setResultStatus("SUCCESS")
+                .setAfterSummaryHash(result.getSha256())
+                .setMetadataJson(JsonUtils.toJsonString(java.util.Map.of(
+                        "format", format,
+                        "recordCount", items.size()))));
+        return result;
     }
 
     private LambdaQueryWrapperX<MesProBatchRecordExecutionFieldAuditItemDO> buildItemQuery(
@@ -477,6 +570,22 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .likeIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getReasonText, reqVO.getReasonKeyword())
                 .betweenIfPresent(MesProBatchRecordExecutionFieldAuditItemDO::getChangedAt,
                         reqVO.getChangedAtStart(), reqVO.getChangedAtEnd());
+    }
+
+    private void requireExecutionAbility(MesProBatchRecordExecutionDO execution, Long workTaskId, String ability,
+                                         String permissionCode, String actionName) {
+        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
+                .setScopeId(execution.getPermissionScopeId())
+                .setObjectType("BATCH_RECORD_EXECUTION")
+                .setObjectId(String.valueOf(execution.getId()))
+                .setAbility(ability)
+                .setExecutionId(execution.getId())
+                .setWorkTaskId(workTaskId)
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setReportId(execution.getBatchRecordReportId())
+                .setRecordCategory(execution.getRecordCategory())
+                .setPermissionCode(permissionCode)
+                .setActionName(actionName));
     }
 
     private MesProBatchRecordExecutionFieldAuditItemRespVO toItemResp(
@@ -629,6 +738,10 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .setAttachmentChainHeadHash(verification.getAttachmentChainHeadHash())
                 .setAttachmentChainIssueCount(verification.getAttachmentChainIssueCount())
                 .setAttachmentChainFailedReason(verification.getAttachmentChainFailedReason());
+    }
+
+    private Long currentAuditUserId() {
+        return SecurityFrameworkUtils.getLoginUserId();
     }
 
     private byte[] renderExportContent(String format,

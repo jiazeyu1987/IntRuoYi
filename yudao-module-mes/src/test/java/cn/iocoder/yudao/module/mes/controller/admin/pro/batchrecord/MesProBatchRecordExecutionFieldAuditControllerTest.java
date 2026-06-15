@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.databind.TimestampLocalDateTimeDeserializer;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditExportReqVO;
@@ -13,9 +14,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditSaveRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionFieldAuditVerifyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHashVerification;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSaveResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditService;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
@@ -164,6 +169,56 @@ class MesProBatchRecordExecutionFieldAuditControllerTest {
 
         assertEquals(0, validator.validate(saveRequest("STRING", "", "")).size());
         assertEquals(1, validator.validate(saveRequest("STRING", "", null)).size());
+    }
+
+    @Test
+    void signatureTimeRequest_usesExplicitIsoLocalDateTimeJsonFormat() throws Exception {
+        JsonFormat format = MesProBatchRecordExecutionSignatureTimeReqVO.class
+                .getDeclaredField("selectedSignedAt")
+                .getAnnotation(JsonFormat.class);
+
+        assertNotNull(format);
+        assertEquals("yyyy-MM-dd'T'HH:mm:ss", format.pattern());
+    }
+
+    @Test
+    void signatureTimeRequest_deserializesIsoStringBeforeGlobalEpochDeserializer() throws Exception {
+        ObjectMapper objectMapper = new ObjectMapper();
+        SimpleModule module = new SimpleModule();
+        module.addDeserializer(LocalDateTime.class, TimestampLocalDateTimeDeserializer.INSTANCE);
+        objectMapper.registerModule(module);
+
+        MesProBatchRecordExecutionFieldAuditSaveChangesReqVO reqVO = objectMapper.readValue("""
+                {
+                  "executionId": 10,
+                  "idempotencyKey": "idem-selected-time",
+                  "baseCellValuesHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "baseFieldAuditRevision": 0,
+                  "baseFieldAuditHeadHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                  "reasonCategory": "CORRECTION",
+                  "reasonText": "operator correction",
+                  "signature": {
+                    "password": "secret",
+                    "signatureTime": {
+                      "selectedSignedAt": "2026-06-15T09:30:00",
+                      "selectedTimeZone": "Asia/Shanghai",
+                      "selectedTimeReason": "manual signature time evidence"
+                    }
+                  },
+                  "changes": [{
+                    "fieldPath": "sheet[0].rows[1].cells[2].quantity",
+                    "fieldKey": "quantity",
+                    "rowIndex": 1,
+                    "columnIndex": 2,
+                    "valueType": "NUMBER",
+                    "newValueJson": 999993,
+                    "newValueDisplay": "999993"
+                  }]
+                }
+                """, MesProBatchRecordExecutionFieldAuditSaveChangesReqVO.class);
+
+        assertEquals(LocalDateTime.of(2026, 6, 15, 9, 30),
+                reqVO.getSignature().getSignatureTime().getSelectedSignedAt());
     }
 
     @Test
