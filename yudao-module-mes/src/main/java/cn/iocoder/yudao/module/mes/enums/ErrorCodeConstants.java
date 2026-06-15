@@ -328,6 +328,14 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_IMPORT_SHEET1_MISSING = new ErrorCode(1_040_501_412, "工艺路线 Excel 缺少 Sheet1");
     ErrorCode PRO_ROUTE_IMPORT_SHEET1_HEADERS_INVALID = new ErrorCode(1_040_501_413, "Sheet1 表头不符合导入要求");
     ErrorCode PRO_ROUTE_IMPORT_SHEET1_PRODUCT_DUPLICATE = new ErrorCode(1_040_501_414, "Sheet1 产品块名称重复：{}");
+    ErrorCode PRO_ROUTE_IMPORT_WORKBOOK_SHEET_MISSING = new ErrorCode(1_040_501_415, "工艺路线导入导出 Excel 缺少 Sheet：{}");
+    ErrorCode PRO_ROUTE_IMPORT_WORKBOOK_HEADERS_INVALID = new ErrorCode(1_040_501_416, "工艺路线导入导出 Excel 的 {} 表头不符合导入要求");
+    ErrorCode PRO_ROUTE_IMPORT_WORKBOOK_CELL_REQUIRED = new ErrorCode(1_040_501_417, "工艺路线导入导出 Excel 的 {} 第 {} 行 {} 不能为空");
+    ErrorCode PRO_ROUTE_IMPORT_WORKBOOK_DUPLICATE = new ErrorCode(1_040_501_418, "工艺路线导入导出 Excel 数据重复：{}");
+    ErrorCode PRO_ROUTE_IMPORT_WORKBOOK_MASTER_MISSING = new ErrorCode(1_040_501_419, "工艺路线导入导出 Excel 引用的主数据不存在：{}");
+    ErrorCode PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID = new ErrorCode(1_040_501_420, "工艺路线导入导出 Excel 工序资源无效：{}");
+    ErrorCode PRO_ROUTE_IMPORT_WORKBOOK_STATUS_INVALID = new ErrorCode(1_040_501_421, "工艺路线导入导出 Excel 路线状态不正确：{}");
+    ErrorCode PRO_ROUTE_EXPORT_WORKBOOK_FAILED = new ErrorCode(1_040_501_422, "工艺路线导入导出 Excel 生成失败：{}");
 
     // ========== MES 生产管理-生产工单（1-040-502-000） ==========
     ErrorCode PRO_WORK_ORDER_NOT_EXISTS = new ErrorCode(1_040_502_000, "生产工单不存在");

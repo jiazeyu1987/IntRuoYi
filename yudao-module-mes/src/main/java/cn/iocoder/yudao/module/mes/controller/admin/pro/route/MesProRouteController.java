@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
@@ -15,6 +16,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.route.importer.IntGyRouteMarkdownImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.route.importer.IntGyRouteMarkdownImportService;
+import cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookExportService;
+import cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookImportResult;
+import cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookImportService;
 import cn.iocoder.yudao.module.mes.service.pro.route.importer.Sheet1RouteExcelImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.route.importer.Sheet1RouteExcelImportService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -49,6 +53,10 @@ public class MesProRouteController {
     private IntGyRouteMarkdownImportService routeMarkdownImportService;
     @Resource
     private Sheet1RouteExcelImportService sheet1RouteExcelImportService;
+    @Resource
+    private MesProRouteWorkbookExportService routeWorkbookExportService;
+    @Resource
+    private MesProRouteWorkbookImportService routeWorkbookImportService;
 
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线")
@@ -93,6 +101,15 @@ public class MesProRouteController {
             @RequestParam("file") MultipartFile file,
             @RequestParam("processStatus") Integer processStatus) {
         return success(sheet1RouteExcelImportService.importExcel(file, processStatus));
+    }
+
+    @PostMapping("/import-workbook-xlsx")
+    @Operation(summary = "导入工艺路线导入导出 Excel")
+    @Parameter(name = "file", description = "工艺路线导入导出 Excel 文件", required = true)
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
+    public CommonResult<MesProRouteWorkbookImportResult> importRouteWorkbookXlsx(
+            @RequestParam("file") MultipartFile file) {
+        return success(routeWorkbookImportService.importWorkbook(file));
     }
 
     @PutMapping("/update")
@@ -157,6 +174,20 @@ public class MesProRouteController {
         pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
         List<MesProRouteRespVO> data = routeService.getRoutePageRespVO(pageReqVO).getList();
         ExcelUtils.write(response, "工艺路线.xls", "数据", MesProRouteRespVO.class, data);
+    }
+
+    @GetMapping("/export-import-xlsx")
+    @Operation(summary = "导出可导入的工艺路线 Excel")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:export')")
+    @ApiAccessLog(operateType = EXPORT)
+    public void exportRouteImportWorkbook(@Valid MesProRoutePageReqVO pageReqVO,
+                                          HttpServletResponse response) throws IOException {
+        pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
+        byte[] data = routeWorkbookExportService.exportWorkbook(pageReqVO);
+        response.addHeader("Content-Disposition",
+                "attachment;filename=" + HttpUtils.encodeUtf8("工艺路线导入导出.xlsx"));
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8");
+        response.getOutputStream().write(data);
     }
 
 }
