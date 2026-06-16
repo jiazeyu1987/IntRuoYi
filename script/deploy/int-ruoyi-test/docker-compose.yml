@@ -82,6 +82,7 @@ services:
         --spring.datasource.dynamic.datasource.slave.password=${MYSQL_ROOT_PASSWORD}
         --spring.data.redis.host=redis
         --spring.data.redis.port=6379
+        --yudao.captcha.enable=false
         --yudao.web.admin-ui.url=http://${SERVER_HOST}:${FRONTEND_HOST_PORT}
         --showroom.release.public-website-origin=http://${SERVER_HOST}:${WEBSITE_HOST_PORT}
         --dcc.signature.evidence.hmac-secret=${DCC_SIGNATURE_EVIDENCE_HMAC_SECRET}

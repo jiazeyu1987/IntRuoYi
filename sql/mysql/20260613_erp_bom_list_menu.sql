@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- ERP 系统 / 生产管理 / 物料清单
 
 INSERT INTO `system_menu` (

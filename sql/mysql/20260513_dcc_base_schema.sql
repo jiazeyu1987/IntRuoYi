@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- DCC v1 backend foundation schema for MySQL.
 -- Safe to run repeatedly: creates missing tables only and inserts only missing menu permissions.
 

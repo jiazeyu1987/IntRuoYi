@@ -920,7 +920,6 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
 
     private void validateReleaseTargetHostConfig() {
         requireEnvironmentHost("test", "-TestServerHost");
-        requireEnvironmentHost("prod", "-ProdServerHost");
         requireEnvironmentHost("backup", "-BackupServerHost");
     }
 

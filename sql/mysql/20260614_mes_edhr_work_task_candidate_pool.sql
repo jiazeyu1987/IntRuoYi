@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_candidate_pool_column;
 
 DELIMITER //

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Normalize DCC directory access-rule subject types to the string contract used by NAS ACL restore.
 
 UPDATE `dcc_directory_access_rule`

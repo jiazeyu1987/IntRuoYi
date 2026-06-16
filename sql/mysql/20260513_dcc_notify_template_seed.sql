@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=seed; riskLevel=low
 INSERT INTO `system_notify_template`
 (`id`, `name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6800, 'DCC审批通过通知', 'dcc_controlled_file_approved', 2, 'DCC系统',

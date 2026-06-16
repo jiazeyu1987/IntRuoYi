@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=seed; riskLevel=low
 -- Fix DCC runtime / E2E seed names that were already persisted as question marks.
 -- The original Chinese labels are irreversibly lost in the current database rows,
 -- so these replacements restore readable names based on the stable code semantics.

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- Ensure showroom company-version menu exists in the live MySQL runtime
 -- and inherits the same role bindings as the existing company menu.
 

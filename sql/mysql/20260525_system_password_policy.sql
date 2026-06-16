@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=config; riskLevel=medium
 DROP PROCEDURE IF EXISTS intruoyi_add_system_users_column;
 DELIMITER $$
 CREATE PROCEDURE intruoyi_add_system_users_column(

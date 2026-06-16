@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=config; riskLevel=medium
 -- MES 工艺路线用途配置 P3：排产配置 / 批处理配置分离
 
 CREATE TABLE IF NOT EXISTS `mes_pro_route_use_config` (

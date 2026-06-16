@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=seed; riskLevel=low
 START TRANSACTION;
 
 -- approveNode must remain the eDHR start-user-select parallel approval node:

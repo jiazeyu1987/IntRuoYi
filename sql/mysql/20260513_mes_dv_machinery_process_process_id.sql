@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 DROP PROCEDURE IF EXISTS intruoyi_add_mes_dv_machinery_process_column;
 DELIMITER $$
 CREATE PROCEDURE intruoyi_add_mes_dv_machinery_process_column(

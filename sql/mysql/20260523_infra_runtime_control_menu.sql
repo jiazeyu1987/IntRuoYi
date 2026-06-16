@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- 运行控制台菜单与权限
 SET @runtime_control_menu_id := (
     SELECT `id`

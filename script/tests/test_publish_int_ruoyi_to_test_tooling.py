@@ -768,6 +768,22 @@ def test_deploy_release_executes_only_preflight_apply_migrations() -> None:
     assert "Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'FAILED' -ErrorMessage $_.Exception.Message" in invoke_block
 
 
+def test_deploy_release_generates_target_bound_preflight_plan_before_required_sql() -> None:
+    text = read_publish_script()
+
+    assert "function Write-ReleasePreflightPlan" in text
+    assert "preflight-target-state-$Environment.json" in text
+    assert "--target-environment', $Environment" in text
+    assert "JSON_OBJECTAGG(" in text
+    assert "script\\release\\release_preflight_plan.py" in text
+
+    acquire_idx = text.rindex("Invoke-ReleaseOperationLockAcquire")
+    write_plan_idx = text.rindex("Write-ReleasePreflightPlan")
+    migration_idx = text.rindex("Invoke-RequiredDatabaseSqlScripts")
+
+    assert acquire_idx < write_plan_idx < migration_idx
+
+
 def test_deploy_release_acquires_release_operation_lock_before_migrations() -> None:
     text = read_publish_script()
 
@@ -1223,6 +1239,12 @@ def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> N
     assert "condition: service_healthy" in compose
     assert "--yudao.dcc.viewer-token.hmac-secret=${DCC_VIEWER_TOKEN_HMAC_SECRET}" in compose
     assert "--yudao.dcc.download.encryption.artifact-directory=${DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY}" in compose
+
+
+def test_publish_compose_keeps_test_login_captcha_consistent_with_frontend_build() -> None:
+    compose = (DEPLOY_ROOT / "int-ruoyi-test" / "docker-compose.yml").read_text(encoding="utf-8")
+
+    assert "--yudao.captcha.enable=false" in compose
 
 
 def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:

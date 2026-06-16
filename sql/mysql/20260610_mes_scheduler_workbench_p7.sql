@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 排产 P7：排产员工作台菜单
 
 INSERT INTO `system_menu` (

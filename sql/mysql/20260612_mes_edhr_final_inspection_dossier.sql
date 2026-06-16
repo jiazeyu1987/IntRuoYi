@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR 批次成品检卷宗项契约
 -- Fail fast: 成品检/OQC 必须作为批次级受控卷宗项存在，不使用普通附件或空清单代替。
 

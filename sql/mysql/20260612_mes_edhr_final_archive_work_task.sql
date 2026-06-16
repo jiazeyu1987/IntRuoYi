@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR 最终归档工作任务契约
 -- Fail fast: 归档责任规则必须显式维护，本迁移不创建默认管理员或兜底责任人。
 

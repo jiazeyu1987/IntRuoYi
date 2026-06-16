@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES production work order: create Kingdee PRD_MO production order permission and duplicate protection.
 -- This script is idempotent. It intentionally fails if existing data violates the new unique work-order link rule.
 

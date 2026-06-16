@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 DROP PROCEDURE IF EXISTS intruoyi_drop_dcc_index_if_exists;
 DELIMITER $$
 CREATE PROCEDURE intruoyi_drop_dcc_index_if_exists(

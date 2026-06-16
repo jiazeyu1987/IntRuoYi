@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR field-level append-only audit schema.
 -- Missing prerequisites fail fast; historical audit rows are never rewritten.
 

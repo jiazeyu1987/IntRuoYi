@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- MES 璞慧排产菜单迁移。
 -- 仅新增前端菜单入口；排产数据仍由浏览器 localStorage 持有。
 
@@ -5,6 +6,10 @@ DROP PROCEDURE IF EXISTS ensure_mes_puhui_schedule_menu;
 DELIMITER $$
 CREATE PROCEDURE ensure_mes_puhui_schedule_menu()
 BEGIN
+  DECLARE v_puhui_parent_menu_id BIGINT DEFAULT NULL;
+  DECLARE v_puhui_permission VARCHAR(255) DEFAULT '';
+  DECLARE v_puhui_path VARCHAR(255) DEFAULT 'puhui-schedule';
+
   IF NOT EXISTS (
       SELECT 1
       FROM `system_menu`
@@ -16,16 +21,34 @@ BEGIN
       SET MESSAGE_TEXT = 'Missing MES production management menu 5700; cannot add Puhui schedule menu';
   END IF;
 
+  SELECT `parent_id`
+    INTO v_puhui_parent_menu_id
+  FROM `system_menu`
+  WHERE `id` = 5540
+    AND `deleted` = b'0'
+    AND `name` = '生产排产'
+  LIMIT 1;
+
+  IF v_puhui_parent_menu_id IS NULL THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Missing MES production schedule menu 5540; cannot add Puhui schedule menu';
+  END IF;
+
   IF NOT EXISTS (
       SELECT 1
       FROM `system_menu`
-      WHERE `id` = 5540
-        AND `parent_id` = 5700
+      WHERE `id` = v_puhui_parent_menu_id
+        AND `id` IN (5700, 900120)
         AND `deleted` = b'0'
-        AND `name` = '生产排产'
+        AND `name` IN ('生产管理', '智能排产')
   ) THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing MES production schedule menu 5540 under 5700; cannot add Puhui schedule menu';
+      SET MESSAGE_TEXT = 'MES production schedule menu 5540 has unsupported parent; cannot add Puhui schedule menu';
+  END IF;
+
+  IF v_puhui_parent_menu_id = 900120 THEN
+    SET v_puhui_permission = 'mes:pro-puhui-schedule:query';
+    SET v_puhui_path = '/mes/pro/puhui-schedule';
   END IF;
 
   IF EXISTS (
@@ -34,8 +57,8 @@ BEGIN
       WHERE `id` = 900104
         AND `deleted` = b'0'
         AND NOT (
-          `parent_id` = 5700
-          AND `path` = 'puhui-schedule'
+          `parent_id` = v_puhui_parent_menu_id
+          AND `path` IN ('puhui-schedule', '/mes/pro/puhui-schedule')
           AND `component` = 'mes/pro/puhui-schedule/index'
         )
   ) THEN
@@ -46,8 +69,8 @@ BEGIN
   IF EXISTS (
       SELECT 1
       FROM `system_menu`
-      WHERE `parent_id` = 5700
-        AND `path` = 'puhui-schedule'
+      WHERE `parent_id` = v_puhui_parent_menu_id
+        AND `path` IN ('puhui-schedule', '/mes/pro/puhui-schedule')
         AND `deleted` = b'0'
         AND `id` <> 900104
   ) THEN
@@ -61,22 +84,22 @@ BEGIN
     SET `sort` = `sort` + 1,
         `updater` = 'mes-puhui-schedule-menu',
         `update_time` = NOW()
-    WHERE `parent_id` = 5700
+    WHERE `parent_id` = v_puhui_parent_menu_id
       AND `deleted` = b'0'
       AND `sort` >= 5;
 
     INSERT INTO `system_menu`
       (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
     VALUES
-      (900104, '璞慧排产', '', 2, 5, 5700, 'puhui-schedule', 'ep:calendar', 'mes/pro/puhui-schedule/index', 'MesProPuhuiSchedule', 0, b'1', b'1', b'1', 'system', NOW(), 'system', NOW(), b'0');
+      (900104, '璞慧排产', v_puhui_permission, 2, 5, v_puhui_parent_menu_id, v_puhui_path, 'ep:calendar', 'mes/pro/puhui-schedule/index', 'MesProPuhuiSchedule', 0, b'1', b'1', b'1', 'system', NOW(), 'system', NOW(), b'0');
   ELSE
     UPDATE `system_menu`
     SET `name` = '璞慧排产',
-        `permission` = '',
+        `permission` = v_puhui_permission,
         `type` = 2,
         `sort` = 5,
-        `parent_id` = 5700,
-        `path` = 'puhui-schedule',
+        `parent_id` = v_puhui_parent_menu_id,
+        `path` = v_puhui_path,
         `icon` = 'ep:calendar',
         `component` = 'mes/pro/puhui-schedule/index',
         `component_name` = 'MesProPuhuiSchedule',
@@ -110,7 +133,7 @@ BEGIN
   ) AS `existing_menu`
   WHERE `package`.`deleted` = b'0'
     AND JSON_VALID(`package`.`menu_ids`)
-    AND `existing_menu`.`menu_id` IN (5700, 5540);
+    AND `existing_menu`.`menu_id` IN (5700, 900120, 5540);
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_puhui_schedule_package_menu_ids`;
   CREATE TEMPORARY TABLE `tmp_mes_puhui_schedule_package_menu_ids` (

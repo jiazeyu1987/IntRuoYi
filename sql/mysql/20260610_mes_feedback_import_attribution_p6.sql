@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 排产 P6：第三方报工导入待归属
 
 SET @feedback_import_attribution_status_exists = (

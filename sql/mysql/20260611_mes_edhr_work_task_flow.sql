@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_pro_edhr_work_task_assignment_rule` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `route_process_id` bigint NOT NULL COMMENT '路线工序ID',

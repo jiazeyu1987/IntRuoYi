@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- Restore the DCC controlled-file audit menu permission.
 -- The backend audit API requires dcc:controlled-file:audit:query; this patch
 -- makes the permission assignable and mirrors existing DCC browse-role coverage.

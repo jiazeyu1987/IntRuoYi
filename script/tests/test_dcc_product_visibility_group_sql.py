@@ -22,8 +22,11 @@ def test_product_visibility_schema_defines_group_member_and_product_tables():
 def test_permission_rule_schema_adds_product_group_scope():
     sql = SCHEMA_SQL.read_text(encoding="utf-8")
 
-    assert "ALTER TABLE `dcc_file_category_permission_rule`" in sql
+    assert "INFORMATION_SCHEMA.COLUMNS" in sql
+    assert "v_scope_type_column_count" in sql
+    assert "IF v_scope_type_column_count = 0 THEN" in sql
     assert "`scope_type` varchar(32) NOT NULL DEFAULT 'GLOBAL'" in sql
+    assert "ALTER TABLE `dcc_file_category_permission_rule`" in sql
     assert "idx_dcc_pvgp_product" in sql
 
 

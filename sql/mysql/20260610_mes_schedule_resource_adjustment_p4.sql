@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 排产 P4：日期维度资源调整
 
 CREATE TABLE IF NOT EXISTS `mes_pro_schedule_resource_adjustment` (

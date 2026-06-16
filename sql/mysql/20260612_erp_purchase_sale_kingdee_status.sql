@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- ERP purchase/sale orders: persist Kingdee source close and cancel states.
 -- MySQL 8.0 compatibility: use information_schema guards instead of ADD COLUMN IF NOT EXISTS.
 

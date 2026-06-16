@@ -190,13 +190,20 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
     public DccControlledFileNasTransferRespVO createLocalFolderImportSession(
             Long userId, DccControlledFileLocalFolderImportSessionCreateReqVO reqVO) {
         requireSelectedCategoryContext(reqVO.getTemplateCategoryId());
-        DccControlledFileNasTransferTaskDO activeTask = taskMapper.selectActiveTask();
-        if (activeTask != null) {
-            throw new IllegalStateException("nas transfer task already active: " + activeTask.getId());
-        }
         String rootDirectoryName = requireLocalFolderRootDirectoryName(reqVO.getRootDirectoryName());
         long expectedFileCount = requirePositiveCount(reqVO.getExpectedFileCount(), "expectedFileCount");
         long expectedTotalBytes = requireNonNegativeCount(reqVO.getExpectedTotalBytes(), "expectedTotalBytes");
+        DccControlledFileNasTransferTaskDO activeTask = taskMapper.selectActiveTask();
+        if (activeTask != null) {
+            if (Objects.equals(activeTask.getOperatorUserId(), userId)
+                    && SOURCE_TYPE_LOCAL_FOLDER.equals(activeTask.getSourceType())
+                    && TASK_STATUS_UPLOADING.equals(activeTask.getStatus())
+                    && Objects.equals(JsonUtils.parseArray(activeTask.getSelectedNasPathsJson(), String.class)
+                    .stream().findFirst().orElse(null), rootDirectoryName)) {
+                return getTask(userId, activeTask.getId());
+            }
+            throw new IllegalStateException("nas transfer task already active: " + activeTask.getId());
+        }
         Long taskId = tx().execute(status -> {
             DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
                     .operatorUserId(userId)

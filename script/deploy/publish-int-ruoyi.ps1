@@ -194,8 +194,12 @@ function Require-ConfiguredTargetServerHost {
 
 function Assert-ReleaseTargetServerHostsConfigured {
     $script:TestServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment 'test' -Value $TestServerHost -ArgumentName '-TestServerHost'
-    $script:ProdServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment 'prod' -Value $ProdServerHost -ArgumentName '-ProdServerHost'
     $script:BackupServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment 'backup' -Value $BackupServerHost -ArgumentName '-BackupServerHost'
+    if ($Environment -eq 'prod') {
+        $script:ProdServerHost = Require-ConfiguredTargetServerHost -TargetEnvironment 'prod' -Value $ProdServerHost -ArgumentName '-ProdServerHost'
+    } elseif (-not [string]::IsNullOrWhiteSpace($ProdServerHost)) {
+        $script:ProdServerHost = $ProdServerHost.Trim()
+    }
 }
 
 function Resolve-PublishTarget {
@@ -1319,9 +1323,11 @@ function Write-ReleaseRuntimeEnvPackage {
     New-Item -ItemType Directory -Force -Path $runtimeEnvDir | Out-Null
     $runtimeEnvTargets = @(
         @{ FileName = 'test.env'; Host = $TestServerHost; ArgumentName = '-TestServerHost' },
-        @{ FileName = 'prod.env'; Host = $ProdServerHost; ArgumentName = '-ProdServerHost' },
         @{ FileName = 'backup.env'; Host = $BackupServerHost; ArgumentName = '-BackupServerHost' }
     )
+    if (-not [string]::IsNullOrWhiteSpace($ProdServerHost)) {
+        $runtimeEnvTargets += @{ FileName = 'prod.env'; Host = $ProdServerHost; ArgumentName = '-ProdServerHost' }
+    }
     foreach ($target in $runtimeEnvTargets) {
         $targetRuntimeEnvFileName = $target.FileName
         $targetEnvironment = [System.IO.Path]::GetFileNameWithoutExtension($targetRuntimeEnvFileName)
@@ -3579,6 +3585,53 @@ function Read-ReleasePreflightPlan {
     return $plan
 }
 
+function Write-ReleasePreflightPlan {
+    $manifestPath = Join-Path $releaseDir 'manifest.json'
+    $targetStatePath = Join-Path $releaseDir "preflight-target-state-$Environment.json"
+    $preflightPlanPath = Join-Path $releaseDir 'preflight-plan.json'
+    $preflightScriptPath = Join-Path $backendRepo 'script\release\release_preflight_plan.py'
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        Fail "manifest.json missing in release package for preflight: $manifestPath"
+    }
+    if (-not (Test-Path -LiteralPath $preflightScriptPath -PathType Leaf)) {
+        Fail "release preflight planner missing: $preflightScriptPath"
+    }
+
+    Info "Generating target-bound release preflight plan for $Environment"
+    $stateSql = @"
+SELECT COALESCE(
+    JSON_OBJECTAGG(
+        migration_id,
+        JSON_OBJECT(
+            'sha256', REPLACE(sha256, 'sha256:', ''),
+            'status', CASE WHEN status IN ('APPLIED', 'SKIPPED_ALREADY_APPLIED') THEN 'APPLIED' ELSE status END
+        )
+    ),
+    JSON_OBJECT()
+)
+FROM infra_release_migration
+WHERE target_environment = '$Environment'
+  AND deleted = b'0'
+  AND status IN ('APPLIED', 'SKIPPED_ALREADY_APPLIED');
+"@
+    $capture = Invoke-SshCapture "cat <<'SQL' | docker exec -i -e MYSQL_PWD=$mySqlRootPassword intruoyi-mysql mysql -uroot --default-character-set=utf8mb4 --batch --skip-column-names ruoyi-vue-pro
+$stateSql
+SQL"
+    $targetStateJson = ([string]$capture.Output).Trim()
+    if ([string]::IsNullOrWhiteSpace($targetStateJson)) {
+        Fail 'Target release migration state query returned blank output'
+    }
+    [System.IO.File]::WriteAllText($targetStatePath, $targetStateJson, [System.Text.UTF8Encoding]::new($false))
+    Invoke-CheckedCommand -FilePath 'python' -ArgumentList @(
+        '-X', 'utf8',
+        $preflightScriptPath,
+        '--manifest', $manifestPath,
+        '--target-state', $targetStatePath,
+        '--target-environment', $Environment,
+        '--output', $preflightPlanPath
+    )
+}
+
 function Assert-ProdDryRunEvidence {
     if ($Environment -ne 'prod' -or $Mode -ne 'deploy-release') {
         return
@@ -4389,6 +4442,7 @@ if ($publishBackend -and $Mode -ne 'build-release') {
 
 if ($publishBackend) {
     Invoke-ReleaseOperationLockAcquire
+    Write-ReleasePreflightPlan
     Invoke-RequiredDatabaseSqlScripts
     Assert-RemoteQuartzSchemaReady
 }

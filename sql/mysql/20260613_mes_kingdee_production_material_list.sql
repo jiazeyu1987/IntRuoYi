@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_kingdee_production_material_list` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
   `source_form_id` varchar(64) NOT NULL DEFAULT 'PRD_PPBOM' COMMENT 'ERP来源表单标识',

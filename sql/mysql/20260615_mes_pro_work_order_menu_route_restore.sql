@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- Restore MES production work order menu under MES > 生产管理.
 -- The 20260612 ERP menu migration moved menu 5530 under 基础数据, which changes
 -- the dynamic route from /mes/pro/work-order to /mes/md/work-order.

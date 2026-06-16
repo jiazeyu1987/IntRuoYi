@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `erp_kingdee_supplier_sync_record` (
     `id` bigint NOT NULL AUTO_INCREMENT,
     `source_supplier_number` varchar(64) NOT NULL COMMENT 'Kingdee supplier number',

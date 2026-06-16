@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- ERP Kingdee 自动同步运行基础设施。
 -- 设计边界：只记录同步水位和运行状态；业务对象 upsert 由各同步服务独立处理。
 

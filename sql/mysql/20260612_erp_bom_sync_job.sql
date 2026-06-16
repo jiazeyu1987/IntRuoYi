@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- ERP BOM automatic incremental sync job.
 -- Default paused; administrators enable it after Kingdee test account validation.
 

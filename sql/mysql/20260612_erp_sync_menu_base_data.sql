@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- Move ERP/Kingdee sync-related page menus under MES > 基础数据.
 -- This migration only updates page menus. Button permissions and role bindings keep their existing menu IDs.
 

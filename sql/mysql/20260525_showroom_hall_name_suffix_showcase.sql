@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 UPDATE `showroom_hall`
 SET `name` = CONCAT(LEFT(`name`, CHAR_LENGTH(`name`) - CHAR_LENGTH('展厅')), '展柜')
 WHERE `deleted` = b'0'

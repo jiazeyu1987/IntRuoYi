@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=permission; riskLevel=low
 -- OQC finish permission required by MesQcOqcController#finishOqc.
 SET @oqc_parent_menu_id := (
     SELECT parent_id

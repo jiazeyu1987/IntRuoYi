@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 排产工单 P2：排产工序资源与产能快照。
 -- 设计边界：快照只在排产工单生成时固化，后续工艺路线或资源调整不回写历史排产工单。
 

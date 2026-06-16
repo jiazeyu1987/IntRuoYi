@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=config; riskLevel=medium
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- ROLLBACK GUIDE:

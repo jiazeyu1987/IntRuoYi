@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `dcc_external_file_review` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
   `controlled_file_id` bigint NOT NULL COMMENT 'DCC 主记录编号',

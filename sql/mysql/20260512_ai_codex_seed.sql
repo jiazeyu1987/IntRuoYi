@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=seed; riskLevel=low
 -- AI Codex CLI seed data for MySQL.
 -- Safe to run repeatedly: inserts only when the target row does not already exist.
 

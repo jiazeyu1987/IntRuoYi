@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=seed; riskLevel=low
 INSERT INTO `system_notify_template`
 (`name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT '运行控制台告警通知', 'RUNTIME_OPS_ALERT', 2, '运行控制台',

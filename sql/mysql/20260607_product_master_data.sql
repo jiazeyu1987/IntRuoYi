@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=data; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mdm_product` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `product_code` varchar(64) NOT NULL,

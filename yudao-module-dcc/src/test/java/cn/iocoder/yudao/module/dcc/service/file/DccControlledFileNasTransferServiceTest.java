@@ -337,7 +337,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .operatorUserId(99L)
                 .templateCategoryId(900250L)
                 .productMasterId(5000L)
-                .effectiveDate(LocalDate.of(2026, 6, 15))
+                .effectiveDate(LocalDate.of(2026, 6, 14))
                 .selectedNasPathsJson("[\"3.DMR\"]")
                 .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
                 .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_UPLOADING)
@@ -572,6 +572,37 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         assertEquals(3L, readLongProperty(response, "uploadedTotalBytes"));
         assertTrue(readStringProperty(response, "uploadCompletedAt") != null);
         assertEquals(2, response.getRemainingPendingCount());
+    }
+
+    @Test
+    void createLocalFolderImportSession_reusesActiveUploadingTaskForSameSelection() throws Exception {
+        TenantContextHolder.setTenantId(1L);
+        when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
+        when(categoryDirectoryBindingMapper.selectActiveByCategoryId(900250L))
+                .thenReturn(binding(900250L, 1L));
+
+        DccControlledFileNasTransferTaskDO task = DccControlledFileNasTransferTaskDO.builder()
+                .id(18L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .productMasterId(5000L)
+                .effectiveDate(LocalDate.of(2026, 6, 15))
+                .selectedNasPathsJson("[\"3.DMR\"]")
+                .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_UPLOADING)
+                .build();
+        writeProperty(task, "expectedFileCount", 2L);
+        writeProperty(task, "expectedTotalBytes", 1234L);
+
+        when(taskMapper.selectActiveTask()).thenReturn(copyTask(task));
+        when(taskMapper.selectById(18L)).thenReturn(copyTask(task));
+
+        Object reqVO = newLocalFolderImportSessionCreateReq("3.DMR", 2L, 1234L);
+        DccControlledFileNasTransferRespVO response = invokeCreateLocalFolderImportSession(reqVO);
+
+        assertEquals(18L, response.getTaskId());
+        assertEquals(DccControlledFileNasTransferServiceImpl.TASK_STATUS_UPLOADING, response.getStatus());
+        verify(taskMapper, never()).insert(any(DccControlledFileNasTransferTaskDO.class));
     }
 
     @Test

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Keep DCC logical document chains distinct per directory.
 -- Local folder imports can contain the same file name in different folders; those files must not replace each other.
 

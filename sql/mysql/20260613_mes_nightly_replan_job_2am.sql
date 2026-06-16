@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 智能排产每天凌晨 2 点自动重排任务配置。
 -- 默认启用：重排服务自身按排产工单池、优先级、承诺交期、最晚开工、产能、班次、休息日、夜班和冻结规则执行。
 

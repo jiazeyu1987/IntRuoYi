@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- 电子签名治理台菜单权限种子。
 -- 前置条件：已执行 20260520_dcc_signature_menu_restore.sql，存在 DCC 电子签名管理菜单 6815。
 

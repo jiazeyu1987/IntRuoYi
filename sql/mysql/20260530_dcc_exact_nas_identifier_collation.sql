@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Keep NAS paths and DCC imported file names as exact identifiers.
 -- MySQL utf8mb4_unicode_ci can treat distinct NAS names as equal, for example ASCII I and Roman numeral I.
 

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Align DCC runtime tables with the repository's MySQL id-generation convention.
 -- Existing seed rows keep their explicit ids; new inserts rely on AUTO_INCREMENT.
 

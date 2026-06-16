@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 排产工单自动排产资格历史数据回填。
 -- 规则：已绑定工艺排产路线的排产工单可参与自动排产；未绑定路线的排产工单不可参与自动排产。
 

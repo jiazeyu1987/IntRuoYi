@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 START TRANSACTION;
 
 DROP TEMPORARY TABLE IF EXISTS `tmp_mes_workstation_default_single_capacity_30`;

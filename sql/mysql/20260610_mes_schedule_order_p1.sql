@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 排产工单池 P1：排产工单、工序快照、ERP 差异基础表与菜单权限。
 -- 设计边界：生产工单继续作为 ERP 镜像；排产工单承接承诺交期、优先级、数量和路线快照。
 

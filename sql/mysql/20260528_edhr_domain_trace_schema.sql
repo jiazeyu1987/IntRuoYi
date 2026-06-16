@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR domain trace schema.
 -- Missing prerequisites fail fast; generated trace snapshots and items are append-only evidence.
 

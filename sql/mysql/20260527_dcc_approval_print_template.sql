@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `dcc_approval_print_template` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `template_file_id` bigint NOT NULL,

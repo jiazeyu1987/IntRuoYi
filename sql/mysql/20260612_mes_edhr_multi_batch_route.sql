@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 DROP PROCEDURE IF EXISTS ensure_mes_route_use_process_config_execution_mode;
 DELIMITER $$
 CREATE PROCEDURE ensure_mes_route_use_process_config_execution_mode()

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=config; riskLevel=medium
 -- ERP Kingdee config page menu seed
 -- Idempotent inserts for the ERP configuration management page and its permissions.
 

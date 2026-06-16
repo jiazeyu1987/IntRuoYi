@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES base schema repair for MySQL.
 -- Generated from yudao-module-mes DO annotations and fields.
 -- Safe to run repeatedly: creates missing tables only and does not delete data.

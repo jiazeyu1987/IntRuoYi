@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- Restore the DCC my-training menu when runtime databases missed the closed-loop
 -- training seed but frontend/backend training-task code already exists.
 

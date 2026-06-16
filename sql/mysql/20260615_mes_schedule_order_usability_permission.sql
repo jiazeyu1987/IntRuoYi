@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=permission; riskLevel=low
 -- MES 排产工单：排产员易用性优化权限。
 -- 设计边界：仅为排产工单页新增待同步差异与排产前检查两个只读诊断权限。
 

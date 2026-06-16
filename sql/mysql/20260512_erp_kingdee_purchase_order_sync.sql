@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `erp_kingdee_purchase_order_sync_record` (
     `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
     `source_form_id` varchar(64) NOT NULL COMMENT 'Kingdee FormId',

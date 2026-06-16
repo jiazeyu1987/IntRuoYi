@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `dcc_nas_acl_snapshot` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `transfer_task_id` bigint DEFAULT NULL,
