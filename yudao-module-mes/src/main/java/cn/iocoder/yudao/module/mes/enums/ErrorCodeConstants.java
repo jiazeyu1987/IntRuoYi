@@ -181,6 +181,16 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE = new ErrorCode(1_040_260_003, "排程日历日期班次模式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED = new ErrorCode(1_040_260_004, "当前正式排程为空，无法加载排程日历");
 
+    // ========== MES 排产员工作台（1-040-265-000） ==========
+    ErrorCode PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_CONFIG_REQUIRED = new ErrorCode(1_040_265_000,
+            "冒烟测试配置缺失或无效：{}");
+    ErrorCode PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_RUNNING = new ErrorCode(1_040_265_001,
+            "冒烟测试正在运行，请先结束当前测试");
+    ErrorCode PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_START_FAILED = new ErrorCode(1_040_265_002,
+            "冒烟测试启动失败：{}");
+    ErrorCode PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_STOP_FAILED = new ErrorCode(1_040_265_003,
+            "冒烟测试结束失败，进程仍在运行：PID {}");
+
     // ========== MES 排产工单（1-040-270-000） ==========
     ErrorCode PRO_SCHEDULE_ORDER_NOT_EXISTS = new ErrorCode(1_040_270_000, "排产工单不存在");
     ErrorCode PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED = new ErrorCode(1_040_270_001, "承诺交期不能为空");
