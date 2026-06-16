@@ -30,4 +30,6 @@ public class ErpKingdeeProductionOrderCreateRequest {
 
     private String sourceBillNo;
 
+    private String batchNumber;
+
 }

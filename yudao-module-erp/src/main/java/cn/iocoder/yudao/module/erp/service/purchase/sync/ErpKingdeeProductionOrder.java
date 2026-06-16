@@ -22,6 +22,7 @@ public class ErpKingdeeProductionOrder {
     private LocalDateTime plannedStartDate;
     private LocalDateTime plannedEndDate;
     private String sourceBillNo;
+    private String batchNumber;
     private String documentStatus;
     private String status;
     private LocalDateTime sourceModifyTime;

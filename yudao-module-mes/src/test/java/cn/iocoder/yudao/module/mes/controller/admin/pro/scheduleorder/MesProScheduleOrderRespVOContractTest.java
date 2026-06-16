@@ -16,4 +16,9 @@ class MesProScheduleOrderRespVOContractTest {
         assertEquals(LocalDateTime.class, MesProScheduleOrderRespVO.class.getDeclaredField("plannedEndTime").getType());
     }
 
+    @Test
+    void scheduleOrderResponse_shouldExposeSourceSnapshotForTraceability() throws NoSuchFieldException {
+        assertEquals(String.class, MesProScheduleOrderRespVO.class.getDeclaredField("sourceSnapshotJson").getType());
+    }
+
 }
