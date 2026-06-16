@@ -1197,7 +1197,7 @@ function Set-PublishRuntimeDefaultsForTarget {
     $script:DccOnlyOfficePublicFileBaseUrl = Resolve-PublishRuntimeValue `
         -Name 'DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL' `
         -CurrentValue $script:DccOnlyOfficePublicFileBaseUrl `
-        -HardcodedValue "http://host.docker.internal:$BackendPort"
+        -HardcodedValue "http://backend:48080"
     $script:DccDownloadEncryptionPolicyVersion = Resolve-PublishRuntimeValue `
         -Name 'DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION' `
         -CurrentValue $script:DccDownloadEncryptionPolicyVersion `
