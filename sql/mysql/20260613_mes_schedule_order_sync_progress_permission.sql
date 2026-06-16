@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=permission; riskLevel=low
 -- MES 排产工单：同步真实报工进度按钮权限。
 -- 设计边界：仅补齐当前排产工单页已有 update 接口对应的菜单权限，不扩大到非排产工单套餐。
 

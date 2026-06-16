@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 SET NAMES utf8mb4;
 
 INSERT INTO `system_menu` (

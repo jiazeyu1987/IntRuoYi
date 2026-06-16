@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Upgrade infra_file_content.content to LONGBLOB so DB file storage can hold
 -- large DCC original PDFs used by preview and final publication flows.
 -- Safe to run repeatedly: only alters the column when it is not already LONGBLOB.

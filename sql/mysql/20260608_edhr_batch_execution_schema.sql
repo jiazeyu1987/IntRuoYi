@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_pro_edhr_batch_execution` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `batch_execution_code` varchar(64) NOT NULL COMMENT '批次执行编码',

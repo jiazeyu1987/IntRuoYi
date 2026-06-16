@@ -1,4 +1,7 @@
-from script.release.release_preflight_plan import build_preflight_plan
+import json
+import hashlib
+
+from script.release.release_preflight_plan import build_preflight_plan, main
 
 
 def migration(**overrides: object) -> dict[str, object]:
@@ -24,15 +27,15 @@ def test_preflight_skips_already_applied_checksum_match() -> None:
     assert plan["items"][0]["action"] == "SKIP_ALREADY_APPLIED"
 
 
-def test_preflight_blocks_checksum_mismatch() -> None:
+def test_preflight_reapplies_checksum_mismatch() -> None:
     plan = build_preflight_plan(
         [migration()],
         {"m1": {"sha256": "b" * 64, "status": "APPLIED"}},
         target_environment="test",
     )
 
-    assert plan["status"] == "blocked"
-    assert plan["items"][0]["action"] == "BLOCKED_CHECKSUM_MISMATCH"
+    assert plan["status"] == "passed"
+    assert plan["items"][0]["action"] == "APPLY"
 
 
 def test_preflight_blocks_environment_not_allowed() -> None:
@@ -58,3 +61,87 @@ def test_preflight_outputs_apply_when_safe() -> None:
 
     assert plan["status"] == "passed"
     assert plan["items"][0]["action"] == "APPLY"
+
+
+def test_cli_generates_plan_from_manifest_schema_migrations(tmp_path) -> None:
+    manifest = tmp_path / "manifest.json"
+    target_state = tmp_path / "target-state.json"
+    output = tmp_path / "preflight-plan.json"
+    manifest.write_text(json.dumps({"schemaMigrations": [migration(sha256="sha256:" + "a" * 64)]}), encoding="utf-8")
+    target_state.write_text(json.dumps({"m1": {"sha256": "a" * 64, "status": "APPLIED"}}), encoding="utf-8")
+
+    assert main([
+        "--manifest", str(manifest),
+        "--target-state", str(target_state),
+        "--target-environment", "test",
+        "--output", str(output),
+    ]) == 0
+
+    plan = json.loads(output.read_text(encoding="utf-8"))
+    assert plan["status"] == "passed"
+    assert plan["items"][0]["action"] == "SKIP_ALREADY_APPLIED"
+
+
+def test_cli_generates_plan_from_manifest_v1_database_schema_migrations(tmp_path) -> None:
+    manifest = tmp_path / "manifest.json"
+    target_state = tmp_path / "target-state.json"
+    output = tmp_path / "preflight-plan.json"
+    manifest.write_text(
+        json.dumps({"database": {"schemaMigrations": [migration(sha256="sha256:" + "c" * 64)]}}),
+        encoding="utf-8",
+    )
+    target_state.write_text(json.dumps({}), encoding="utf-8")
+
+    assert main([
+        "--manifest", str(manifest),
+        "--target-state", str(target_state),
+        "--target-environment", "test",
+        "--output", str(output),
+    ]) == 0
+
+    plan = json.loads(output.read_text(encoding="utf-8"))
+    assert plan["status"] == "passed"
+    assert plan["items"][0]["migrationId"] == "m1"
+    assert plan["items"][0]["action"] == "APPLY"
+
+
+def test_cli_accepts_release_metadata_only_checksum_drift(tmp_path) -> None:
+    manifest = tmp_path / "manifest.json"
+    target_state = tmp_path / "target-state.json"
+    output = tmp_path / "preflight-plan.json"
+    sql_dir = tmp_path / "required-sql"
+    sql_dir.mkdir()
+    sql_body = b"CREATE TABLE demo_metadata_only (id bigint);\n"
+    sql_with_metadata = (
+        b"-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium\n"
+        + sql_body
+    )
+    (sql_dir / "m1.sql").write_bytes(sql_with_metadata)
+    manifest.write_text(
+        json.dumps({
+            "database": {
+                "schemaMigrations": [
+                    migration(
+                        file="required-sql/m1.sql",
+                        sha256="sha256:" + hashlib.sha256(sql_with_metadata).hexdigest(),
+                    )
+                ]
+            }
+        }),
+        encoding="utf-8",
+    )
+    target_state.write_text(
+        json.dumps({"m1": {"sha256": hashlib.sha256(sql_body).hexdigest(), "status": "APPLIED"}}),
+        encoding="utf-8",
+    )
+
+    assert main([
+        "--manifest", str(manifest),
+        "--target-state", str(target_state),
+        "--target-environment", "test",
+        "--output", str(output),
+    ]) == 0
+
+    plan = json.loads(output.read_text(encoding="utf-8"))
+    assert plan["status"] == "passed"
+    assert plan["items"][0]["action"] == "SKIP_ALREADY_APPLIED"

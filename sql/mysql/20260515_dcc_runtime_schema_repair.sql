@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Repair legacy DCC runtime schemas that were created before the current v1 table contract landed.
 -- Safe to run repeatedly: create missing tables, add missing columns, and backfill legacy rows in place.
 

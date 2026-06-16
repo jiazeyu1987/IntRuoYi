@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Disable base ERP realtime sync jobs.
 -- JobStatusEnum.STOP = 2. Keep sync services, history, watermarks, and audit records intact.
 

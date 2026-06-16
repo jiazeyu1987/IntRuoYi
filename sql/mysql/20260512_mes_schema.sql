@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES schema repair for MySQL.
 -- Covers the tables touched by MES material item pages and MES home statistics.
 -- Safe to run repeatedly: creates missing tables only and does not delete data.

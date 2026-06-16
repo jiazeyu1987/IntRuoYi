@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 智能排产 T1：路线版本、排产配置、排产风险/进度、按天计划实际差异 schema。
 -- 数据安全：本迁移只新增字段和表，不写历史默认迁移值；历史路线版本无法唯一归属时由后续数据审计阻塞处理。
 

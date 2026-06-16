@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- DCC electronic signature hardening migration.
 -- Adds immutable signature evidence fields, fail-closed authorization state, audits, failure lock policy, and indexes.
 

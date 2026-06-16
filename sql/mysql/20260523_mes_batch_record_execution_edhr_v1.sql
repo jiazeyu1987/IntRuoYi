@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR V1 execution runtime schema upgrade.
 -- Safe to run repeatedly: adds missing execution context columns, relaxes
 -- legacy template snapshot columns, and creates MES-owned signature storage.

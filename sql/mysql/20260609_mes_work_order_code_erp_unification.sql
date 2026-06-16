@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- 生产工单编码统一为 ERP BillNo。
 -- code 是唯一工单编码；order_source_code 不再保存 ERP 工单号或与 code 完全相同的重复值。
 -- 本机授权执行范围：tenant_id=1。其它租户需要执行前显式修改该变量并重新预览。

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 SET NAMES utf8mb4;
 
 DROP PROCEDURE IF EXISTS ensure_mes_smart_scheduling_tabs;

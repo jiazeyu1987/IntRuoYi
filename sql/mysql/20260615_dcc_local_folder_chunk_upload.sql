@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Support resumable browser-selected local folder uploads by persisting per-chunk state.
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_local_folder_upload_chunk` (
   `id` bigint NOT NULL AUTO_INCREMENT,

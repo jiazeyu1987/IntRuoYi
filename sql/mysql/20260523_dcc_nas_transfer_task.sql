@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Add DCC NAS transfer async task persistence tables.
 -- Safe to run repeatedly on MySQL runtime schemas.
 

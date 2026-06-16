@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Backfill active scheduling route versions for legacy MES routes.
 -- The statement is idempotent: routes that already have any non-deleted version are left unchanged.
 

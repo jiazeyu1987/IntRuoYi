@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR V1 approval close-loop and archive gate schema contract.
 -- This script is intentionally explicit: historical SUBMITTED sealed archives are exposed as risk rows,
 -- not silently upgraded, backfilled, or treated as compatible closed records.

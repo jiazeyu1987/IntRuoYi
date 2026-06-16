@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- Restore the DCC electronic-signature management menu when runtime databases
 -- missed the earlier seed patch but frontend/backend signature code already exists.
 

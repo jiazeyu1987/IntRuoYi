@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Persist the DCC product selected for NAS and local-folder transfer tasks.
 -- Existing task rows are left nullable; request validation requires new tasks to provide the value.
 

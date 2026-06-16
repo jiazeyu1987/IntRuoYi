@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- ERP 采购订单与销售订单自动增量同步任务配置。
 -- 默认暂停：上线或联调前由管理员确认金蝶账套、同步窗口和运行频率后再启用。
 

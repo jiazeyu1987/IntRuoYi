@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- ERP production material list automatic incremental sync job.
 INSERT INTO `infra_job` (`id`, `name`, `status`, `handler_name`, `handler_param`, `cron_expression`,
                          `retry_count`, `retry_interval`, `monitor_timeout`, `creator`, `create_time`,

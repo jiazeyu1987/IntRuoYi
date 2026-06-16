@@ -102,7 +102,7 @@ public enum RuntimeControlOperationAction {
             appendApplyTestDbSqlTargetArguments(args, properties);
         }
         if (this == BUILD_RELEASE || deploysReleasePackage()) {
-            appendReleaseTargetHostArguments(args, properties);
+            appendReleaseTargetHostArguments(args, properties, "prod".equals(resolveEnvironment(reqVO)));
         }
         if (Boolean.TRUE.equals(reqVO.getEnableSmartReleaseReport())) {
             if (!supportsSmartReleaseReport()) {
@@ -307,10 +307,13 @@ public enum RuntimeControlOperationAction {
         args.add(RuntimeControlProperties.TEST_SERVER_HOST);
     }
 
-    private static void appendReleaseTargetHostArguments(List<String> args, RuntimeControlProperties properties) {
+    private static void appendReleaseTargetHostArguments(List<String> args, RuntimeControlProperties properties,
+                                                         boolean includeProd) {
         addRequiredArgument(args, "-TestServerHost", releaseTargetHost(properties, "test"));
-        addRequiredArgument(args, "-ProdServerHost", releaseTargetHost(properties, "prod"));
         addRequiredArgument(args, "-BackupServerHost", releaseTargetHost(properties, "backup"));
+        if (includeProd) {
+            addRequiredArgument(args, "-ProdServerHost", releaseTargetHost(properties, "prod"));
+        }
     }
 
     private static String releaseTargetHost(RuntimeControlProperties properties, String environmentKey) {

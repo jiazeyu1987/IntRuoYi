@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=permission; riskLevel=low
 -- Restore eDHR archive menu and API permissions for tenant-admin roles and
 -- tenant packages that already carry eDHR menu access.
 

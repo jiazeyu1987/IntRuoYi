@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_kingdee_production_order_sync_record` (
     `id` bigint NOT NULL AUTO_INCREMENT,
     `source_fid` varchar(64) NOT NULL COMMENT 'Kingdee source fid',

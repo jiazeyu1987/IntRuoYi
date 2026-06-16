@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 SET NAMES utf8mb4;
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_execution_list_hide_menu;
@@ -32,7 +33,7 @@ BEGIN
     WHERE `id` = 900023
       AND `deleted` = b'0'
       AND (
-        `name` <> 'eDHR执行列表'
+        `name` NOT IN ('eDHR执行列表', '电子批记录执行查询')
         OR `path` <> '/mes/pro/feedback/edhr-execution'
         OR `permission` <> 'mes:pro-batch-record-execution:query'
         OR `component` <> 'mes/pro/edhr/ExecutionListPage'

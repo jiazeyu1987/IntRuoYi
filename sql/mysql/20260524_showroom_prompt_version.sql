@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Add showroom image prompt version persistence and batch-task prompt locking.
 -- Safe to run repeatedly on MySQL runtime schemas.
 

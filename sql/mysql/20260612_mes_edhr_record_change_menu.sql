@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- eDHR record change menu and permission baseline.
 -- Fail-fast migration: no fallback, no silent default role, no mock permission.
 

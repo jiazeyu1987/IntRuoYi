@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 SET NAMES utf8mb4;
 
 DROP PROCEDURE IF EXISTS ensure_system_config_package_menu;

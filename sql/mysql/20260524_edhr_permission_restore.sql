@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=permission; riskLevel=low
 -- Restore eDHR menu and API permissions for tenant-admin roles whose eDHR
 -- role-menu rows were soft-deleted by tenant package synchronization.
 

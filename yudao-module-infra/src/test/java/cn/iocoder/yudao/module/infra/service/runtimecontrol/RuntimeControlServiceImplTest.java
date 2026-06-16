@@ -526,8 +526,8 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 && command.getArguments().contains("-NasReleaseRoot")
                 && command.getArguments().contains("Backup/ReleasePackage")
                 && containsArgumentPair(command.getArguments(), "-TestServerHost", "172.30.30.58")
-                && containsArgumentPair(command.getArguments(), "-ProdServerHost", "172.30.30.57")
                 && containsArgumentPair(command.getArguments(), "-BackupServerHost", "172.30.30.59")
+                && !command.getArguments().contains("-ProdServerHost")
                 && !String.join(" ", command.getArguments()).contains("nas-secret")), any());
         waitOperationStatus(result.getOperationId(), "succeeded");
         assertTrue(java.nio.file.Files.notExists(
@@ -589,10 +589,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
         verify(commandExecutor, timeout(1000)).executeOperation(argThat(command ->
                 containsArgumentPair(command.getArguments(), "-TestServerHost",
                         properties.getEnvironments().get("test").getHost())
-                        && containsArgumentPair(command.getArguments(), "-ProdServerHost",
-                        properties.getEnvironments().get("prod").getHost())
                         && containsArgumentPair(command.getArguments(), "-BackupServerHost",
                         properties.getEnvironments().get("backup").getHost())
+                        && !command.getArguments().contains("-ProdServerHost")
                         && command.getArguments().contains("-EnableSmartReleaseReport")
                         && command.getArguments().contains("-BackendRuntimeBaseMode")
                         && command.getArguments().contains("offline-tar")
@@ -621,10 +620,9 @@ class RuntimeControlServiceImplTest extends BaseMockitoUnitTest {
                 properties.getEnvironments().get("test").getHost()));
         assertTrue(containsArgumentPair(result.getArguments(), "-TestServerHost",
                 properties.getEnvironments().get("test").getHost()));
-        assertTrue(containsArgumentPair(result.getArguments(), "-ProdServerHost",
-                properties.getEnvironments().get("prod").getHost()));
         assertTrue(containsArgumentPair(result.getArguments(), "-BackupServerHost",
                 properties.getEnvironments().get("backup").getHost()));
+        assertFalse(result.getArguments().contains("-ProdServerHost"));
         verify(commandExecutor, never()).executeOperation(any(), any());
         verify(commandExecutor, never()).executeDetachedOperation(any(), any(), any(), any());
     }

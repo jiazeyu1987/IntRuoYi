@@ -1,9 +1,35 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- DCC product visibility groups for file view matrix product-scoped grants.
 -- Safety: additive schema only; no product, user, or controlled-file data is migrated.
 
-ALTER TABLE `dcc_file_category_permission_rule`
-  ADD COLUMN `scope_type` varchar(32) NOT NULL DEFAULT 'GLOBAL'
-    COMMENT 'Permission scope: GLOBAL or PRODUCT_GROUP';
+DROP PROCEDURE IF EXISTS ensure_dcc_permission_rule_scope_type;
+
+DELIMITER $$
+
+CREATE PROCEDURE ensure_dcc_permission_rule_scope_type()
+BEGIN
+  DECLARE v_scope_type_column_count INT DEFAULT 0;
+
+  SELECT COUNT(1)
+    INTO v_scope_type_column_count
+    FROM INFORMATION_SCHEMA.COLUMNS
+   WHERE TABLE_SCHEMA = DATABASE()
+     AND TABLE_NAME = 'dcc_file_category_permission_rule'
+     AND COLUMN_NAME = 'scope_type';
+
+  IF v_scope_type_column_count = 0 THEN
+    ALTER TABLE `dcc_file_category_permission_rule`
+      ADD COLUMN `scope_type` varchar(32) NOT NULL DEFAULT 'GLOBAL'
+        COMMENT 'Permission scope: GLOBAL or PRODUCT_GROUP';
+  ELSE
+    SELECT 'dcc_file_category_permission_rule.scope_type already exists' AS migration_status;
+  END IF;
+END$$
+
+DELIMITER ;
+
+CALL ensure_dcc_permission_rule_scope_type();
+DROP PROCEDURE IF EXISTS ensure_dcc_permission_rule_scope_type;
 
 CREATE TABLE IF NOT EXISTS `dcc_product_visibility_group` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'Group id',

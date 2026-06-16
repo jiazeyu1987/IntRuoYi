@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- MES 排产 P5：自动排程接入排产工单
 -- MySQL 8.0 对 ADD COLUMN IF NOT EXISTS 兼容性不稳定，改为 information_schema 防重执行
 

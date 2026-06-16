@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 DROP PROCEDURE IF EXISTS intruoyi_add_dcc_controlled_file_column;
 DELIMITER $$
 CREATE PROCEDURE intruoyi_add_dcc_controlled_file_column(

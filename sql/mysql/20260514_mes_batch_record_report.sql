@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `sample_key` varchar(64) NOT NULL COMMENT '样本标识',

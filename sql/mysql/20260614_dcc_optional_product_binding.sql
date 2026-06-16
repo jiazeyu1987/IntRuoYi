@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Allow DCC NAS/local-folder transfer tasks without product binding.
 -- Product-specific files can still store product_master_id; non-product files keep it NULL.
 

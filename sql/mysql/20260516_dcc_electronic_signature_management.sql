@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- DCC electronic signature management patch.
 -- Adds DCC signature authorization persistence and the DCC电子签名管理 menu entry.
 

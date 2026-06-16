@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Add showroom product cover batch task persistence tables.
 -- Safe to run repeatedly on MySQL runtime schemas.
 

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Support large browser-selected local folder imports by tracking upload-session progress.
 -- UPLOADING tasks are active but are not processed by the NAS transfer scheduler until completed.
 

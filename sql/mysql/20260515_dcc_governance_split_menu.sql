@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- DCC governance split menu patch.
 -- Adds dedicated DCC distribution/training tabs and shifts later sibling sort values.
 

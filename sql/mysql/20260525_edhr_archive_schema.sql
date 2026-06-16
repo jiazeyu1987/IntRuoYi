@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR controlled final archive schema.
 -- Safe to run repeatedly: creates MES-owned archive metadata and event tables.
 

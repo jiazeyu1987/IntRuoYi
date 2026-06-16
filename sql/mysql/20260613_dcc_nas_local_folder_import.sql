@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Support browser-selected local folder imports through the existing DCC NAS transfer task pipeline.
 -- Existing rows default to NAS; new local folder tasks use LOCAL_FOLDER and task items reference infra_file.id.
 

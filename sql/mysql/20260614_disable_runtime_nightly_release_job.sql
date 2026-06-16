@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Disable the removed runtime-control nightly release job in existing environments.
 UPDATE `infra_job`
 SET `status` = 2,

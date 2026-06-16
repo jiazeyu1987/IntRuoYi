@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR controlled final archive WORM guard.
 -- Safe to run repeatedly after the base archive tables exist.
 

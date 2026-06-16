@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR 作废/重开/补录机制数据结构
 -- Fail fast: 迁移前必须存在当前执行表与归档表，避免在错误库或旧 schema 上静默降级。
 
