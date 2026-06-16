@@ -883,10 +883,17 @@ def test_release_package_embeds_runtime_env_for_all_targets() -> None:
     assert "New-ReleaseRuntimeEnvContent -TargetEnvironment $targetEnvironment -TargetServerHost $targetServerHost" in text
     assert "Apply-ReleaseRuntimeEnvPackage -TargetEnvironment $Environment" in text
     assert '-HardcodedValue "http://${TargetServerHost}:$OnlyOfficeHostPort"' in text
-    assert '-HardcodedValue "http://host.docker.internal:$BackendPort"' in text
+    assert '-HardcodedValue "http://backend:48080"' in text
     assert "DCC_ONLYOFFICE_BASE_URL=$resolvedDccOnlyOfficeBaseUrl" in text
     assert "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$resolvedDccOnlyOfficePublicFileBaseUrl" in text
     assert "DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$resolvedDccDownloadEncryptionBase64Key" in text
+
+
+def test_onlyoffice_public_file_base_url_uses_compose_backend_service() -> None:
+    text = read_publish_script()
+
+    assert '-HardcodedValue "http://backend:48080"' in text
+    assert '-HardcodedValue "http://host.docker.internal:$BackendPort"' not in text
 
 
 def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
