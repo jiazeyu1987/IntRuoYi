@@ -54,12 +54,22 @@
     </select>
 
     <select id="selectTodayAvailableCapacity" resultType="java.math.BigDecimal">
-        SELECT IFNULL(SUM(IFNULL(shift_capacity_total, 0)), 0)
-        FROM mes_pro_schedule_order_process
-        WHERE deleted = 0
-          AND enabled = b'1'
-          AND capacity_source IS NOT NULL
-          AND capacity_source != 'UNCONFIGURED'
+        SELECT IFNULL(SUM(IFNULL(process_snapshot.shift_capacity_total, 0)), 0)
+        FROM mes_pro_schedule_order_process process_snapshot
+        WHERE process_snapshot.deleted = 0
+          AND process_snapshot.enabled = b'1'
+          AND process_snapshot.capacity_source IS NOT NULL
+          AND process_snapshot.capacity_source != 'UNCONFIGURED'
+          AND EXISTS (
+              SELECT 1
+              FROM mes_pro_task_schedule_ext task_ext
+              JOIN mes_pro_task task ON task.id = task_ext.task_id
+                   AND task.deleted = 0
+                   AND task.start_time &gt;= #{beginTime}
+                   AND task.start_time &lt; #{endTime}
+              WHERE task_ext.deleted = 0
+                AND task_ext.schedule_order_process_id = process_snapshot.id
+          )
     </select>
 
     <select id="selectRepairingMachineryCount" resultType="java.lang.Long">
