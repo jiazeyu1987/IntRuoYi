@@ -61,7 +61,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FSrcBillNo",
             "FStatus",
             "FUnitId.FNumber",
-            "FUnitId.FName");
+            "FUnitId.FName",
+            "FLot.FNumber");
     private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final String KINGDEE_FINISHED_STATUS = "5";
     private static final int INDEX_FID = 0;
@@ -78,8 +79,9 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     private static final int INDEX_STATUS = 11;
     private static final int INDEX_UNIT_CODE = 12;
     private static final int INDEX_UNIT_NAME = 13;
-    private static final int INDEX_SOURCE_MODIFY_TIME = 14;
-    private static final int FIELD_COUNT = 14;
+    private static final int INDEX_BATCH_NUMBER = 14;
+    private static final int INDEX_SOURCE_MODIFY_TIME = 15;
+    private static final int FIELD_COUNT = 15;
     private static final int PAGE_LIMIT = 1000;
     private static final int BILL_NO_QUERY_BATCH_SIZE = 50;
     private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
@@ -354,6 +356,9 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         if (StrUtil.isNotBlank(request.getSourceBillNo())) {
             entry.put("FSrcBillNo", request.getSourceBillNo());
         }
+        if (StrUtil.isNotBlank(request.getBatchNumber())) {
+            entry.put("FLot", numberRef(request.getBatchNumber()));
+        }
         return entry;
     }
 
@@ -497,6 +502,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         order.setStatus(requiredText(row, INDEX_STATUS, "FStatus"));
         order.setUnitCode(optionalText(row, INDEX_UNIT_CODE));
         order.setUnitName(optionalText(row, INDEX_UNIT_NAME));
+        order.setBatchNumber(optionalText(row, INDEX_BATCH_NUMBER));
         if (row.size() > INDEX_SOURCE_MODIFY_TIME) {
             order.setSourceModifyTime(parseDateTime(optionalText(row, INDEX_SOURCE_MODIFY_TIME), "FModifyDate"));
         }
@@ -513,6 +519,9 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         requireNoSingleQuote(requireNotBlank(request.getUnitNumber(), "unitNumber"), "unitNumber");
         if (StrUtil.isNotBlank(request.getSourceBillNo())) {
             requireNoSingleQuote(request.getSourceBillNo(), "sourceBillNo");
+        }
+        if (StrUtil.isNotBlank(request.getBatchNumber())) {
+            requireNoSingleQuote(request.getBatchNumber(), "batchNumber");
         }
         if (request.getQuantity() == null || request.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "quantity must be positive");

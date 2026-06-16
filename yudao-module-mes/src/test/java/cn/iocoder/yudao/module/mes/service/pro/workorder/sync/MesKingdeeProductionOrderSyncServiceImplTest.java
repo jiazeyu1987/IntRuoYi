@@ -124,6 +124,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         assertEquals(20L, reqVO.getProductId());
         assertEquals("881MO091049", reqVO.getCode());
         assertNull(reqVO.getOrderSourceCode());
+        assertEquals("BATCH-881MO091049", reqVO.getBatchCode());
         ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
         verify(workOrderMapper).updateById(updateCaptor.capture());
         MesProWorkOrderDO update = updateCaptor.getValue();
@@ -442,6 +443,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         order.setPlannedEndDate(LocalDateTime.of(2026, 3, 25, 0, 0));
         order.setDocumentStatus("C");
         order.setStatus("2");
+        order.setBatchNumber("BATCH-881MO091049");
         return order;
     }
 

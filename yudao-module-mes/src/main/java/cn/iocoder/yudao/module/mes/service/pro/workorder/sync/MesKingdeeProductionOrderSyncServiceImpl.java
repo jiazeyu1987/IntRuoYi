@@ -128,6 +128,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         reqVO.setQuantityProduced(BigDecimal.ZERO);
         reqVO.setQuantityChanged(BigDecimal.ZERO);
         reqVO.setQuantityScheduled(BigDecimal.ZERO);
+        reqVO.setBatchCode(StrUtil.trimToNull(productionOrder.getBatchNumber()));
         reqVO.setRequestDate(resolveRequestDate(productionOrder));
         reqVO.setRemark("Kingdee K3Cloud production order: " + productionOrder.getBillNo());
         return reqVO;
@@ -256,6 +257,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 .setOrderSourceCode(resolveOrderSourceCode(productionOrder, workOrderCode))
                 .setProductId(productId)
                 .setQuantity(productionOrder.getQuantity())
+                .setBatchCode(StrUtil.trimToNull(productionOrder.getBatchNumber()))
                 .setRequestDate(resolveRequestDate(productionOrder))
                 .setRemark("Kingdee K3Cloud production order: " + productionOrder.getBillNo());
     }
@@ -266,6 +268,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 || !Objects.equals(existingWorkOrder.getOrderSourceCode(), updatedWorkOrder.getOrderSourceCode())
                 || !Objects.equals(existingWorkOrder.getProductId(), updatedWorkOrder.getProductId())
                 || compareDecimal(existingWorkOrder.getQuantity(), updatedWorkOrder.getQuantity()) != 0
+                || !Objects.equals(existingWorkOrder.getBatchCode(), updatedWorkOrder.getBatchCode())
                 || !Objects.equals(existingWorkOrder.getRequestDate(), updatedWorkOrder.getRequestDate())
                 || !Objects.equals(existingWorkOrder.getRemark(), updatedWorkOrder.getRemark());
     }
@@ -301,6 +304,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         payload.put("orderSourceCode", workOrder.getOrderSourceCode());
         payload.put("productId", workOrder.getProductId());
         payload.put("quantity", workOrder.getQuantity());
+        payload.put("batchCode", workOrder.getBatchCode());
         payload.put("requestDate", workOrder.getRequestDate());
         payload.put("remark", workOrder.getRemark());
         return payload;

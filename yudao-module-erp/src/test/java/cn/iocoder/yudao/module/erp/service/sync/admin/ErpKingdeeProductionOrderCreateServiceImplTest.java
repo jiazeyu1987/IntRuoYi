@@ -73,6 +73,7 @@ class ErpKingdeeProductionOrderCreateServiceImplTest {
         assertEquals(LocalDateTime.of(2026, 6, 15, 8, 0), request.getPlannedStartDate());
         assertEquals(LocalDateTime.of(2026, 6, 16, 18, 0), request.getPlannedFinishDate());
         assertEquals("SMOKE-SO-001", request.getSourceBillNo());
+        assertEquals("BATCH-SMOKE-001", request.getBatchNumber());
     }
 
     @Test
@@ -96,6 +97,7 @@ class ErpKingdeeProductionOrderCreateServiceImplTest {
         reqVO.setPlannedStartDate(LocalDateTime.of(2026, 6, 15, 8, 0));
         reqVO.setPlannedFinishDate(LocalDateTime.of(2026, 6, 16, 18, 0));
         reqVO.setSourceBillNo("SMOKE-SO-001");
+        reqVO.setBatchNumber("BATCH-SMOKE-001");
         return reqVO;
     }
 

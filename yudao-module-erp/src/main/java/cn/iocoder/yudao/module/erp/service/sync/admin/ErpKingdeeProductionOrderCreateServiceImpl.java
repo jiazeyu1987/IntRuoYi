@@ -50,6 +50,7 @@ public class ErpKingdeeProductionOrderCreateServiceImpl implements ErpKingdeePro
                 .plannedStartDate(reqVO.getPlannedStartDate())
                 .plannedFinishDate(reqVO.getPlannedFinishDate())
                 .sourceBillNo(reqVO.getSourceBillNo())
+                .batchNumber(reqVO.getBatchNumber())
                 .build();
     }
 

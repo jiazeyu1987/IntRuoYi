@@ -105,6 +105,9 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "当前进行工序进度百分比", example = "50.000000")
     private BigDecimal currentProcessProgressPercent;
 
+    @Schema(description = "来源生产工单快照 JSON")
+    private String sourceSnapshotJson;
+
     @Schema(description = "产能快照 JSON")
     private String capacitySnapshotJson;
 

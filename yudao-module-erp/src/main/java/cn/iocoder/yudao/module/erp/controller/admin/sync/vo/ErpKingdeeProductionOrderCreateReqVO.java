@@ -41,4 +41,8 @@ public class ErpKingdeeProductionOrderCreateReqVO {
     @Schema(description = "来源单号", example = "SMOKE-SO-001")
     private String sourceBillNo;
 
+    @Schema(description = "批次号", requiredMode = Schema.RequiredMode.REQUIRED, example = "BATCH-SMOKE-001")
+    @NotBlank(message = "批次号不能为空")
+    private String batchNumber;
+
 }
