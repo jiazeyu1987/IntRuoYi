@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStatusRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchSmokeTestService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -11,6 +13,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,6 +31,8 @@ public class MesProSchedulerWorkbenchController {
 
     @Resource
     private MesProSchedulerWorkbenchService schedulerWorkbenchService;
+    @Resource
+    private MesProSchedulerWorkbenchSmokeTestService smokeTestService;
 
     @GetMapping("/summary")
     @Operation(summary = "获得排产员工作台汇总")
@@ -36,6 +41,27 @@ public class MesProSchedulerWorkbenchController {
     public CommonResult<MesProSchedulerWorkbenchSummaryRespVO> getSummary(
             @RequestParam("date") @DateTimeFormat(iso = DATE) LocalDate date) {
         return success(schedulerWorkbenchService.getSummary(date));
+    }
+
+    @GetMapping("/smoke-test/status")
+    @Operation(summary = "获得排产员工作台冒烟测试状态")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchSmokeTestStatusRespVO> getSmokeTestStatus() {
+        return success(smokeTestService.getStatus());
+    }
+
+    @PostMapping("/smoke-test/start")
+    @Operation(summary = "启动排产员工作台冒烟测试")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchSmokeTestStatusRespVO> startSmokeTest() {
+        return success(smokeTestService.start());
+    }
+
+    @PostMapping("/smoke-test/stop")
+    @Operation(summary = "结束排产员工作台冒烟测试")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchSmokeTestStatusRespVO> stopSmokeTest() {
+        return success(smokeTestService.stop());
     }
 
 }
