@@ -100,3 +100,13 @@ def test_build_release_invokes_migration_policy_gate_before_manifest_generation(
     assert "run-release-migration-policy-gate.py" in script
     assert "Migration policy gate failed; build-release is blocked before package manifest generation." in script
     assert script.index("Invoke-ReleaseMigrationPolicyGate") < script.index("$requiredSqlEntries = New-ReleaseRequiredSqlManifestEntries")
+
+
+def test_dcc_browser_performance_migration_depends_on_base_migration_id() -> None:
+    report = run_migration_policy_gate(REPO_ROOT / "sql" / "mysql")
+    migrations = {str(entry["migrationId"]): entry for entry in report["migrations"]}
+
+    assert "20260513_dcc_base_schema" in migrations
+    assert migrations["20260617_dcc_browser_performance_indexes"]["dependsOn"] == [
+        "20260513_dcc_base_schema"
+    ]
