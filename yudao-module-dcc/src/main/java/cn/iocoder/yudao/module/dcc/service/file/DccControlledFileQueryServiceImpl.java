@@ -237,7 +237,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         long total = visibleFiles.size();
         List<DccControlledFileDO> pageFiles = sliceRows(reqVO, visibleFiles);
         List<DccControlledFileRespVO> visibleRows = pageFiles.stream()
-                .map(file -> toRespVO(userId, file, false))
+                .map(file -> toRespVO(userId, file, false, hasDirectoryManagementPermission))
                 .toList();
         return new PageResult<>(visibleRows, total);
     }
@@ -281,7 +281,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
         List<DccControlledFileRespVO> visibleRows = pageResult.getList().stream()
                 .filter(file -> canAccessQuery(userId, file, reqVO, hasDirectoryManagementPermission))
-                .map(file -> toBrowserRespVO(userId, file))
+                .map(file -> toBrowserRespVO(userId, file, hasDirectoryManagementPermission))
                 .toList();
         long total = visibleRows.size() == pageResult.getList().size() ? pageResult.getTotal() : visibleRows.size();
         return new PageResult<>(visibleRows, total);
@@ -329,7 +329,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         visibleFiles = filterByKeyword(visibleFiles, reqVO.getKeyword());
         long total = visibleFiles.size();
         List<DccControlledFileRespVO> visibleRows = sliceRows(reqVO, visibleFiles).stream()
-                .map(file -> toBrowserRespVO(userId, file))
+                .map(file -> toBrowserRespVO(userId, file, hasDirectoryManagementPermission))
                 .toList();
         return new PageResult<>(visibleRows, total);
     }
@@ -865,42 +865,62 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private boolean canReadBinary(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
+        return canReadBinary(userId, file, accessType,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId));
+    }
+
+    private boolean canReadBinary(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType,
+                                  boolean hasDirectoryManagementPermission) {
         boolean allowed;
         if (accessType == DccAccessTypeEnum.PREVIEW) {
             if ((DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
                     || DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(file.getStatus()))
                     && file.getPublishedFileId() != null) {
-                allowed = productVisibilityService.canViewFile(userId, file);
-                return allowed && hasDirectoryAccess(userId, file, accessType);
+                allowed = hasDirectoryManagementPermission || productVisibilityService.canViewFile(userId, file);
+                return allowed && hasDirectoryAccess(userId, file, accessType, hasDirectoryManagementPermission);
             }
             if (isPendingPreviewStatus(file.getStatus()) && file.getOriginalFileId() != null) {
                 if (userId != null && userId.equals(file.getRequesterId())) {
-                    return hasDirectoryAccess(userId, file, accessType);
+                    return hasDirectoryAccess(userId, file, accessType, hasDirectoryManagementPermission);
                 }
-                allowed = productVisibilityService.canViewFile(userId, file)
+                allowed = hasDirectoryManagementPermission
+                        || productVisibilityService.canViewFile(userId, file)
                         || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                         DccFileCategoryPermissionActionEnum.REVIEW)
                         || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                         DccFileCategoryPermissionActionEnum.APPROVE);
-                return allowed && hasDirectoryAccess(userId, file, accessType);
+                return allowed && hasDirectoryAccess(userId, file, accessType, hasDirectoryManagementPermission);
             }
             return false;
         }
-        return canDownloadBinary(userId, file);
+        return canDownloadBinary(userId, file, hasDirectoryManagementPermission);
     }
 
     private boolean canDownloadBinary(Long userId, DccControlledFileDO file) {
-        return decideDownloadBinary(userId, file).allowed();
+        return decideDownloadBinary(userId, file,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId)).allowed();
+    }
+
+    private boolean canDownloadBinary(Long userId, DccControlledFileDO file,
+                                      boolean hasDirectoryManagementPermission) {
+        return decideDownloadBinary(userId, file, hasDirectoryManagementPermission).allowed();
     }
 
     private DccDownloadPolicyDecision decideDownloadBinary(Long userId, DccControlledFileDO file) {
+        return decideDownloadBinary(userId, file,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId));
+    }
+
+    private DccDownloadPolicyDecision decideDownloadBinary(Long userId, DccControlledFileDO file,
+                                                           boolean hasDirectoryManagementPermission) {
         boolean candidate = file.getPublishedFileId() != null
                 && DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus());
         boolean categoryDownloadAllowed = candidate
-                && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                DccFileCategoryPermissionActionEnum.DOWNLOAD);
+                && (hasDirectoryManagementPermission
+                || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
+                DccFileCategoryPermissionActionEnum.DOWNLOAD));
         boolean directoryDownloadAllowed = categoryDownloadAllowed
-                && hasDirectoryAccess(userId, file, DccAccessTypeEnum.DOWNLOAD);
+                && hasDirectoryAccess(userId, file, DccAccessTypeEnum.DOWNLOAD, hasDirectoryManagementPermission);
         return downloadPolicyService.decide(new DccDownloadPolicyContext(
                 file.getId(),
                 file.getStatus(),
@@ -910,7 +930,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private boolean hasDirectoryAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType) {
-        if (directoryAccessPermissionService.hasDirectoryManagementPermission(userId)) {
+        return hasDirectoryAccess(userId, file, accessType,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId));
+    }
+
+    private boolean hasDirectoryAccess(Long userId, DccControlledFileDO file, DccAccessTypeEnum accessType,
+                                       boolean hasDirectoryManagementPermission) {
+        if (hasDirectoryManagementPermission) {
             return true;
         }
         return hasAuthorizedDirectoryAccess(userId, file, accessType);
@@ -1110,6 +1136,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private DccControlledFileRespVO toRespVO(Long userId, DccControlledFileDO file, boolean includeRouteSnapshots) {
+        return toRespVO(userId, file, includeRouteSnapshots,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId));
+    }
+
+    private DccControlledFileRespVO toRespVO(Long userId, DccControlledFileDO file, boolean includeRouteSnapshots,
+                                             boolean hasDirectoryManagementPermission) {
         DccControlledFileRespVO respVO = new DccControlledFileRespVO();
         respVO.setId(file.getId());
         respVO.setMasterId(file.getMasterId());
@@ -1144,8 +1176,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setSupersededByFileId(file.getSupersededByFileId());
         respVO.setRejectReason(file.getRejectReason());
         respVO.setFinalizationError(file.getFinalizationError());
-        respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW));
-        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD));
+        respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW,
+                hasDirectoryManagementPermission));
+        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD,
+                hasDirectoryManagementPermission));
         respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
@@ -1155,7 +1189,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setCanObsolete(DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
                 && permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
                 DccFileCategoryPermissionActionEnum.OBSOLETE));
-        respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles));
+        respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles, hasDirectoryManagementPermission));
         respVO.setDistributionStatuses(buildDistributionStatuses(file.getId()));
         List<DccControlledFileTrainingStatusRespVO> trainingStatuses = buildTrainingStatuses(file.getId());
         respVO.setTrainingStatuses(trainingStatuses);
@@ -1179,6 +1213,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private DccControlledFileRespVO toBrowserRespVO(Long userId, DccControlledFileDO file) {
+        return toBrowserRespVO(userId, file,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId));
+    }
+
+    private DccControlledFileRespVO toBrowserRespVO(Long userId, DccControlledFileDO file,
+                                                    boolean hasDirectoryManagementPermission) {
         DccControlledFileRespVO respVO = new DccControlledFileRespVO();
         respVO.setId(file.getId());
         respVO.setMasterId(file.getMasterId());
@@ -1199,15 +1239,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setPublishedTime(file.getPublishedTime());
         respVO.setObsoletedTime(file.getObsoletedTime());
         respVO.setSupersededByFileId(file.getSupersededByFileId());
-        respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW));
-        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD));
+        respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW,
+                hasDirectoryManagementPermission));
+        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD,
+                hasDirectoryManagementPermission));
         respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
                 : controlledFileMapper.selectListByMasterId(file.getMasterId());
         respVO.setCurrentActiveVersionNo(resolveCurrentActiveVersionNo(file, chainFiles));
         respVO.setModifying(isActiveFileBeingModified(file, chainFiles));
-        respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles));
+        respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles, hasDirectoryManagementPermission));
         return respVO;
     }
 
@@ -1254,6 +1296,13 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private List<DccControlledFileVersionHistoryRespVO> buildVersionHistory(Long userId, DccControlledFileDO file,
                                                                             List<DccControlledFileDO> chainFiles) {
+        return buildVersionHistory(userId, file, chainFiles,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId));
+    }
+
+    private List<DccControlledFileVersionHistoryRespVO> buildVersionHistory(Long userId, DccControlledFileDO file,
+                                                                            List<DccControlledFileDO> chainFiles,
+                                                                            boolean hasDirectoryManagementPermission) {
         if (file.getMasterId() == null) {
             return List.of();
         }
@@ -1275,8 +1324,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setObsoletedTime(history.getObsoletedTime());
                     respVO.setSupersededByFileId(history.getSupersededByFileId());
                     respVO.setRemark(history.getRemark());
-                    respVO.setCanPreview(canReadBinary(userId, history, DccAccessTypeEnum.PREVIEW));
-                    respVO.setCanDownload(canReadBinary(userId, history, DccAccessTypeEnum.DOWNLOAD));
+                    respVO.setCanPreview(canReadBinary(userId, history, DccAccessTypeEnum.PREVIEW,
+                            hasDirectoryManagementPermission));
+                    respVO.setCanDownload(canReadBinary(userId, history, DccAccessTypeEnum.DOWNLOAD,
+                            hasDirectoryManagementPermission));
                     return respVO;
                 })
                 .toList();

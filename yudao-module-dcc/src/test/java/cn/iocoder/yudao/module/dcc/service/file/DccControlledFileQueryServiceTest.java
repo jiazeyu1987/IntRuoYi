@@ -1727,6 +1727,43 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFileBrowserPage_directoryManagerCanPreviewAndDownloadPublishedRowsWithoutProductOrCategoryRule() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(961L)
+                .masterId(731L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(561L)
+                .title("文控受控浏览")
+                .fileName("文控受控浏览.pdf")
+                .fileNumber("FI-961")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectBrowserSummaryPage(reqVO)).thenReturn(new PageResult<>(List.of(file), 1L));
+        when(productVisibilityService.canViewFile(eq(99L), any(DccControlledFileDO.class))).thenReturn(false);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(false);
+        when(controlledFileMapper.selectListByMasterId(731L)).thenReturn(List.of(file));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFileBrowserPage(99L, reqVO);
+
+        DccControlledFileRespVO row = result.getList().get(0);
+        assertTrue(Boolean.TRUE.equals(row.getCanPreview()));
+        assertTrue(Boolean.TRUE.equals(row.getCanDownload()));
+        assertEquals(1, row.getVersionHistory().size());
+        assertTrue(Boolean.TRUE.equals(row.getVersionHistory().get(0).getCanPreview()));
+        assertTrue(Boolean.TRUE.equals(row.getVersionHistory().get(0).getCanDownload()));
+    }
+
+    @Test
     void getControlledFile_includesVersionHistoryRouteSnapshotsAndDownstreamSummaries() {
         LocalDateTime signedAt = LocalDateTime.of(2026, 5, 14, 9, 0);
         when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()
