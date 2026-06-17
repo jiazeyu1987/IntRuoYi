@@ -283,6 +283,23 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldIncludeDccBrowserPerformanceIndexes() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260617_dcc_browser_performance_indexes.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC browser performance index migration must exist");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "DCC browser performance indexes");
+        assertTrue(migrationSchema.contains("idx_dcc_directory_lazy_parent"),
+                "DCC directory lazy loading migration must add parent lookup index");
+        assertTrue(migrationSchema.contains("idx_dcc_controlled_file_browser_directory"),
+                "DCC browser migration must add directory/status/create_time index");
+        assertTrue(migrationSchema.contains("idx_dcc_controlled_file_browser_master"),
+                "DCC browser migration must add master/version summary index");
+    }
+
+    @Test
     void mysqlSchemaShouldUseBinaryCollationForExactNasIdentifiers() throws Exception {
         Path projectDir = findProjectDir();
         Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");

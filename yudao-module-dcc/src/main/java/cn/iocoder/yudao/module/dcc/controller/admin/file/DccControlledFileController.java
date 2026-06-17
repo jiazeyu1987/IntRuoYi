@@ -309,14 +309,22 @@ public class DccControlledFileController {
         return success(queryService.getControlledFilePage(getLoginUserId(), reqVO));
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/browser-page")
+    @Operation(summary = "Get controlled file browser summary page")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<PageResult<DccControlledFileRespVO>> getControlledFileBrowserPage(
+            @Valid DccControlledFilePageReqVO reqVO) {
+        return success(queryService.getControlledFileBrowserPage(getLoginUserId(), reqVO));
+    }
+
+    @GetMapping("/{id:\\d+}")
     @Operation(summary = "Get controlled file detail")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccControlledFileRespVO> getControlledFile(@PathVariable("id") Long id) {
         return success(queryService.getControlledFile(getLoginUserId(), id));
     }
 
-    @PutMapping("/{id}/metadata")
+    @PutMapping("/{id:\\d+}/metadata")
     @Operation(summary = "Update controlled file metadata")
     @PreAuthorize("@ss.hasRole('doc_control')")
     public CommonResult<Boolean> updateMetadata(@PathVariable("id") Long id,
@@ -325,7 +333,7 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @PostMapping("/{id}/recognize-product-name")
+    @PostMapping("/{id:\\d+}/recognize-product-name")
     @Operation(summary = "Recognize controlled file product name with Codex CLI")
     @PreAuthorize("@ss.hasRole('doc_control')")
     public CommonResult<DccControlledFileProductNameRecognitionRespVO> recognizeProductName(
@@ -333,7 +341,7 @@ public class DccControlledFileController {
         return success(productNameRecognitionService.recognizeProductName(getLoginUserId(), id));
     }
 
-    @PostMapping("/{id}/withdraw")
+    @PostMapping("/{id:\\d+}/withdraw")
     @Operation(summary = "Withdraw a pending controlled file revision")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<Boolean> withdrawControlledFile(@PathVariable("id") Long id,
@@ -342,7 +350,7 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @DeleteMapping("/{id}/withdrawn-flow")
+    @DeleteMapping("/{id:\\d+}/withdrawn-flow")
     @Operation(summary = "Delete one withdrawn controlled file workflow from business lists")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<Boolean> deleteWithdrawnControlledFile(@PathVariable("id") Long id) {
@@ -350,14 +358,14 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @PostMapping("/{id}/resubmit")
+    @PostMapping("/{id:\\d+}/resubmit")
     @Operation(summary = "Resubmit one withdrawn controlled file as a new BPM workflow")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<Long> resubmitWithdrawnControlledFile(@PathVariable("id") Long id) {
         return success(workflowService.resubmitWithdrawnControlledFile(getLoginUserId(), id));
     }
 
-    @PostMapping("/{id}/approve-task")
+    @PostMapping("/{id:\\d+}/approve-task")
     @Operation(summary = "Approve one DCC workflow task with password signature")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
     public CommonResult<DccSignatureActionRespVO> approveTask(@PathVariable("id") Long id,
@@ -365,7 +373,7 @@ public class DccControlledFileController {
         return success(workflowService.approveTask(getLoginUserId(), id, reqVO));
     }
 
-    @PostMapping("/{id}/reject-task")
+    @PostMapping("/{id:\\d+}/reject-task")
     @Operation(summary = "Reject one DCC workflow task with password signature")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
     public CommonResult<DccSignatureActionRespVO> rejectTask(@PathVariable("id") Long id,
@@ -373,7 +381,7 @@ public class DccControlledFileController {
         return success(workflowService.rejectTask(getLoginUserId(), id, reqVO));
     }
 
-    @GetMapping("/{id}/signature-export-summary")
+    @GetMapping("/{id:\\d+}/signature-export-summary")
     @Operation(summary = "Get controlled file signature evidence export summary")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:download')")
     public CommonResult<DccControlledFileSignatureExportSummaryRespVO> getSignatureExportSummary(
@@ -381,7 +389,7 @@ public class DccControlledFileController {
         return success(signatureManagementService.getSignatureExportSummary(id));
     }
 
-    @GetMapping("/{id}/signature-evidence-export")
+    @GetMapping("/{id:\\d+}/signature-evidence-export")
     @Operation(summary = "Download controlled file signature evidence artifact")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:download')")
     public ResponseEntity<byte[]> downloadSignatureEvidenceExport(@PathVariable("id") Long id) {
@@ -398,7 +406,7 @@ public class DccControlledFileController {
                 .body(artifact.bytes());
     }
 
-    @PostMapping("/{id}/return-task")
+    @PostMapping("/{id:\\d+}/return-task")
     @Operation(summary = "Return one DCC workflow task with password signature")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
     public CommonResult<Boolean> returnTask(@PathVariable("id") Long id,
@@ -407,7 +415,7 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @PostMapping("/{id}/transfer-task")
+    @PostMapping("/{id:\\d+}/transfer-task")
     @Operation(summary = "Transfer one DCC workflow task with password signature")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
     public CommonResult<Boolean> transferTask(@PathVariable("id") Long id,
@@ -416,7 +424,7 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @PostMapping("/{id}/sign-task")
+    @PostMapping("/{id:\\d+}/sign-task")
     @Operation(summary = "Create DCC workflow sign task with password signature")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
     public CommonResult<Boolean> createSignTask(@PathVariable("id") Long id,
@@ -425,7 +433,7 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @PostMapping("/{id}/stamp-retry")
+    @PostMapping("/{id:\\d+}/stamp-retry")
     @Operation(summary = "Retry controlled file finalization")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:stamp:retry')")
     public CommonResult<Boolean> retryControlledFileStamp(@PathVariable("id") Long id) {
@@ -440,7 +448,7 @@ public class DccControlledFileController {
         return success(messageReplayService.replayMessageJobs(reqVO));
     }
 
-    @PostMapping("/{id}/manual-release")
+    @PostMapping("/{id:\\d+}/manual-release")
     @Operation(summary = "Manually release one training-gated controlled file distribution")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<Boolean> releaseManualDistribution(@PathVariable("id") Long id) {
@@ -448,7 +456,7 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @GetMapping("/{id}/preview")
+    @GetMapping("/{id:\\d+}/preview")
     @Operation(summary = "Preview controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
     public ResponseEntity<byte[]> previewControlledFile(@PathVariable("id") Long id,
@@ -471,7 +479,7 @@ public class DccControlledFileController {
                 .body(binary.bytes());
     }
 
-    @GetMapping("/{id}/preview-metadata")
+    @GetMapping("/{id:\\d+}/preview-metadata")
     @Operation(summary = "Get controlled file preview metadata")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
     public CommonResult<DccControlledFilePreviewMetadataRespVO> getPreviewMetadata(@PathVariable("id") Long id,
@@ -479,7 +487,7 @@ public class DccControlledFileController {
         return success(queryService.getPreviewMetadata(getLoginUserId(), id, auditContext(request, null)));
     }
 
-    @GetMapping("/{id}/onlyoffice-file")
+    @GetMapping("/{id:\\d+}/onlyoffice-file")
     @TenantIgnore
     @PermitAll
     @Operation(summary = "Read one controlled file for OnlyOffice")
@@ -494,7 +502,7 @@ public class DccControlledFileController {
                 .body(binary.bytes());
     }
 
-    @GetMapping("/{id}/download")
+    @GetMapping("/{id:\\d+}/download")
     @Operation(summary = "Download controlled file")
     public ResponseEntity<byte[]> downloadControlledFile(@PathVariable("id") Long id,
                                                           @RequestParam("nonControlledWarningConfirmed")
@@ -524,14 +532,14 @@ public class DccControlledFileController {
                 .body(binary.bytes());
     }
 
-    @GetMapping("/{id}/approval-print/print-html")
+    @GetMapping("/{id:\\d+}/approval-print/print-html")
     @Operation(summary = "Build DCC approval process print HTML from the active template")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccApprovalPrintHtmlRespVO> getApprovalPrintHtml(@PathVariable("id") Long id) {
         return success(approvalPrintTemplateService.getApprovalPrintHtml(getLoginUserId(), id));
     }
 
-    @GetMapping("/{id}/approval-print/export-word")
+    @GetMapping("/{id:\\d+}/approval-print/export-word")
     @Operation(summary = "Export DCC approval process Word from the active template")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public ResponseEntity<byte[]> exportApprovalWord(@PathVariable("id") Long id) {
@@ -579,7 +587,7 @@ public class DccControlledFileController {
         return respVO;
     }
 
-    @PostMapping("/{id}/obsolete")
+    @PostMapping("/{id:\\d+}/obsolete")
     @Operation(summary = "Obsolete an active controlled file")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<Boolean> obsoleteControlledFile(@PathVariable("id") Long id,
@@ -588,7 +596,7 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @PostMapping("/{id}/training-acknowledge")
+    @PostMapping("/{id:\\d+}/training-acknowledge")
     @Operation(summary = "Acknowledge controlled file training")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<Boolean> acknowledgeTraining(@PathVariable("id") Long id) {

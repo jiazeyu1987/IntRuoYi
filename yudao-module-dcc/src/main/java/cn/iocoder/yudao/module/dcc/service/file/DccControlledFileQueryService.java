@@ -14,6 +14,8 @@ public interface DccControlledFileQueryService {
 
     PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO);
 
+    PageResult<DccControlledFileRespVO> getControlledFileBrowserPage(Long userId, DccControlledFilePageReqVO reqVO);
+
     DccControlledFileRespVO getControlledFile(Long userId, Long id);
 
     DccControlledFileUploadDirectoryTreeRespVO getUploadDirectoryTree(Long categoryId);

@@ -193,6 +193,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, DccControlledFilePageReqVO reqVO) {
         Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
+        DccControlledFilePageReqVO candidateReqVO = buildCandidateReqForWorkflowSearch(reqVO);
         boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
         List<DccControlledFileDO> candidates;
         if (hasDirectoryManagementPermission || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
@@ -200,9 +201,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 if (requestedDirectoryIds.isEmpty()) {
                     return PageResult.empty(0L);
                 }
-                candidates = controlledFileMapper.selectWorkflowList(buildPageReqWithoutDirectory(reqVO), requestedDirectoryIds);
+                candidates = controlledFileMapper.selectWorkflowList(buildPageReqWithoutDirectory(candidateReqVO), requestedDirectoryIds);
             } else {
-                candidates = controlledFileMapper.selectWorkflowList(reqVO);
+                candidates = controlledFileMapper.selectWorkflowList(candidateReqVO);
             }
         } else {
             Set<Long> visibleDirectoryIds = directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
@@ -216,12 +217,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 if (effectiveDirectoryIds.isEmpty()) {
                     return PageResult.empty(0L);
                 }
-                candidates = controlledFileMapper.selectWorkflowList(buildPageReqWithoutDirectory(reqVO), effectiveDirectoryIds);
+                candidates = controlledFileMapper.selectWorkflowList(buildPageReqWithoutDirectory(candidateReqVO), effectiveDirectoryIds);
             } else {
                 if (reqVO.getDirectoryId() != null && !visibleDirectoryIds.contains(reqVO.getDirectoryId())) {
                     return PageResult.empty(0L);
                 }
-                candidates = controlledFileMapper.selectWorkflowList(reqVO, visibleDirectoryIds);
+                candidates = controlledFileMapper.selectWorkflowList(candidateReqVO, visibleDirectoryIds);
             }
         }
         List<DccControlledFileDO> visibleFiles = candidates.stream()
@@ -230,10 +231,105 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (Boolean.TRUE.equals(reqVO.getLatestVersionOnly())) {
             visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
         }
+        if (shouldFilterKeywordAfterLatestAggregation(reqVO)) {
+            visibleFiles = filterByKeyword(visibleFiles, reqVO.getKeyword());
+        }
         long total = visibleFiles.size();
         List<DccControlledFileDO> pageFiles = sliceRows(reqVO, visibleFiles);
         List<DccControlledFileRespVO> visibleRows = pageFiles.stream()
                 .map(file -> toRespVO(userId, file, false))
+                .toList();
+        return new PageResult<>(visibleRows, total);
+    }
+
+    @Override
+    public PageResult<DccControlledFileRespVO> getControlledFileBrowserPage(Long userId, DccControlledFilePageReqVO reqVO) {
+        if (shouldFilterKeywordAfterLatestAggregation(reqVO)) {
+            return getControlledFileBrowserSearchPage(userId, reqVO);
+        }
+        Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
+        boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
+        PageResult<DccControlledFileDO> pageResult;
+        if (hasDirectoryManagementPermission || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
+            if (requestedDirectoryIds != null) {
+                if (requestedDirectoryIds.isEmpty()) {
+                    return PageResult.empty(0L);
+                }
+                pageResult = controlledFileMapper.selectBrowserSummaryPage(buildPageReqWithoutDirectory(reqVO), requestedDirectoryIds);
+            } else {
+                pageResult = controlledFileMapper.selectBrowserSummaryPage(reqVO);
+            }
+        } else {
+            Set<Long> visibleDirectoryIds = directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
+            if (visibleDirectoryIds.isEmpty()) {
+                return PageResult.empty(0L);
+            }
+            if (requestedDirectoryIds != null) {
+                Set<Long> effectiveDirectoryIds = requestedDirectoryIds.stream()
+                        .filter(visibleDirectoryIds::contains)
+                        .collect(Collectors.toSet());
+                if (effectiveDirectoryIds.isEmpty()) {
+                    return PageResult.empty(0L);
+                }
+                pageResult = controlledFileMapper.selectBrowserSummaryPage(buildPageReqWithoutDirectory(reqVO), effectiveDirectoryIds);
+            } else {
+                if (reqVO.getDirectoryId() != null && !visibleDirectoryIds.contains(reqVO.getDirectoryId())) {
+                    return PageResult.empty(0L);
+                }
+                pageResult = controlledFileMapper.selectBrowserSummaryPage(reqVO, visibleDirectoryIds);
+            }
+        }
+        List<DccControlledFileRespVO> visibleRows = pageResult.getList().stream()
+                .filter(file -> canAccessQuery(userId, file, reqVO, hasDirectoryManagementPermission))
+                .map(file -> toBrowserRespVO(userId, file))
+                .toList();
+        long total = visibleRows.size() == pageResult.getList().size() ? pageResult.getTotal() : visibleRows.size();
+        return new PageResult<>(visibleRows, total);
+    }
+
+    private PageResult<DccControlledFileRespVO> getControlledFileBrowserSearchPage(Long userId,
+                                                                                   DccControlledFilePageReqVO reqVO) {
+        Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
+        DccControlledFilePageReqVO candidateReqVO = buildCandidateReqForWorkflowSearch(reqVO);
+        boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
+        List<DccControlledFileDO> candidates;
+        if (hasDirectoryManagementPermission || (reqVO.getRequesterId() != null && reqVO.getRequesterId().equals(userId))) {
+            if (requestedDirectoryIds != null) {
+                if (requestedDirectoryIds.isEmpty()) {
+                    return PageResult.empty(0L);
+                }
+                candidates = controlledFileMapper.selectWorkflowList(buildPageReqWithoutDirectory(candidateReqVO), requestedDirectoryIds);
+            } else {
+                candidates = controlledFileMapper.selectWorkflowList(candidateReqVO);
+            }
+        } else {
+            Set<Long> visibleDirectoryIds = directoryAccessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
+            if (visibleDirectoryIds.isEmpty()) {
+                return PageResult.empty(0L);
+            }
+            if (requestedDirectoryIds != null) {
+                Set<Long> effectiveDirectoryIds = requestedDirectoryIds.stream()
+                        .filter(visibleDirectoryIds::contains)
+                        .collect(Collectors.toSet());
+                if (effectiveDirectoryIds.isEmpty()) {
+                    return PageResult.empty(0L);
+                }
+                candidates = controlledFileMapper.selectWorkflowList(buildPageReqWithoutDirectory(candidateReqVO), effectiveDirectoryIds);
+            } else {
+                if (reqVO.getDirectoryId() != null && !visibleDirectoryIds.contains(reqVO.getDirectoryId())) {
+                    return PageResult.empty(0L);
+                }
+                candidates = controlledFileMapper.selectWorkflowList(candidateReqVO, visibleDirectoryIds);
+            }
+        }
+        List<DccControlledFileDO> visibleFiles = candidates.stream()
+                .filter(file -> canAccessQuery(userId, file, reqVO, hasDirectoryManagementPermission))
+                .toList();
+        visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
+        visibleFiles = filterByKeyword(visibleFiles, reqVO.getKeyword());
+        long total = visibleFiles.size();
+        List<DccControlledFileRespVO> visibleRows = sliceRows(reqVO, visibleFiles).stream()
+                .map(file -> toBrowserRespVO(userId, file))
                 .toList();
         return new PageResult<>(visibleRows, total);
     }
@@ -884,17 +980,63 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
     }
 
+    private DccControlledFilePageReqVO buildCandidateReqForWorkflowSearch(DccControlledFilePageReqVO reqVO) {
+        if (!shouldFilterKeywordAfterLatestAggregation(reqVO)) {
+            return reqVO;
+        }
+        DccControlledFilePageReqVO candidateReqVO = copyPageReq(reqVO);
+        candidateReqVO.setKeyword(null);
+        return candidateReqVO;
+    }
+
+    private boolean shouldFilterKeywordAfterLatestAggregation(DccControlledFilePageReqVO reqVO) {
+        return Boolean.TRUE.equals(reqVO.getLatestVersionOnly()) && normalizeKeyword(reqVO.getKeyword()) != null;
+    }
+
     private DccControlledFilePageReqVO buildPageReqWithoutDirectory(DccControlledFilePageReqVO reqVO) {
-        DccControlledFilePageReqVO sanitizedReqVO = new DccControlledFilePageReqVO();
-        sanitizedReqVO.setPageNo(reqVO.getPageNo());
-        sanitizedReqVO.setPageSize(reqVO.getPageSize());
-        sanitizedReqVO.setCategoryId(reqVO.getCategoryId());
-        sanitizedReqVO.setRequesterId(reqVO.getRequesterId());
-        sanitizedReqVO.setStatus(reqVO.getStatus());
-        sanitizedReqVO.setProcessType(reqVO.getProcessType());
-        sanitizedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
-        sanitizedReqVO.setLatestVersionOnly(reqVO.getLatestVersionOnly());
+        DccControlledFilePageReqVO sanitizedReqVO = copyPageReq(reqVO);
+        sanitizedReqVO.setDirectoryId(null);
         return sanitizedReqVO;
+    }
+
+    private DccControlledFilePageReqVO copyPageReq(DccControlledFilePageReqVO reqVO) {
+        DccControlledFilePageReqVO copiedReqVO = new DccControlledFilePageReqVO();
+        copiedReqVO.setPageNo(reqVO.getPageNo());
+        copiedReqVO.setPageSize(reqVO.getPageSize());
+        copiedReqVO.setCategoryId(reqVO.getCategoryId());
+        copiedReqVO.setDirectoryId(reqVO.getDirectoryId());
+        copiedReqVO.setRequesterId(reqVO.getRequesterId());
+        copiedReqVO.setStatus(reqVO.getStatus());
+        copiedReqVO.setProcessType(reqVO.getProcessType());
+        copiedReqVO.setKeyword(reqVO.getKeyword());
+        copiedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
+        copiedReqVO.setLatestVersionOnly(reqVO.getLatestVersionOnly());
+        return copiedReqVO;
+    }
+
+    private List<DccControlledFileDO> filterByKeyword(List<DccControlledFileDO> files, String keyword) {
+        String normalizedKeyword = normalizeKeyword(keyword);
+        if (normalizedKeyword == null) {
+            return files;
+        }
+        String lowerKeyword = normalizedKeyword.toLowerCase(Locale.ROOT);
+        return files.stream()
+                .filter(file -> containsLowerKeyword(file.getTitle(), lowerKeyword)
+                        || containsLowerKeyword(file.getFileName(), lowerKeyword)
+                        || containsLowerKeyword(file.getFileNumber(), lowerKeyword))
+                .toList();
+    }
+
+    private boolean containsLowerKeyword(String value, String lowerKeyword) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(lowerKeyword);
+    }
+
+    private String normalizeKeyword(String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String normalized = keyword.trim();
+        return normalized.isEmpty() ? null : normalized;
     }
 
     private List<DccControlledFileDO> aggregateLatestVisibleFiles(List<DccControlledFileDO> visibleFiles) {
@@ -1033,6 +1175,39 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setRouteSnapshots(includeRouteSnapshots
                 ? convertList(routeSnapshotMapper.selectListByControlledFileId(file.getId()), this::toSnapshotRespVO)
                 : List.of());
+        return respVO;
+    }
+
+    private DccControlledFileRespVO toBrowserRespVO(Long userId, DccControlledFileDO file) {
+        DccControlledFileRespVO respVO = new DccControlledFileRespVO();
+        respVO.setId(file.getId());
+        respVO.setMasterId(file.getMasterId());
+        respVO.setCategoryId(file.getCategoryId());
+        respVO.setDirectoryId(file.getDirectoryId());
+        respVO.setTitle(file.getTitle());
+        respVO.setFileName(file.getFileName());
+        respVO.setFileNumber(file.getFileNumber());
+        respVO.setProductCode(file.getProductCode());
+        respVO.setProductName(file.getProductName());
+        respVO.setNeedTraining(file.getNeedTraining());
+        respVO.setProcessType(file.getProcessType());
+        respVO.setVersionNo(file.getVersionNo());
+        respVO.setEffectiveDate(file.getEffectiveDate());
+        respVO.setRemark(file.getRemark());
+        respVO.setStatus(file.getStatus());
+        respVO.setRequesterId(file.getRequesterId());
+        respVO.setPublishedTime(file.getPublishedTime());
+        respVO.setObsoletedTime(file.getObsoletedTime());
+        respVO.setSupersededByFileId(file.getSupersededByFileId());
+        respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW));
+        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD));
+        respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
+        List<DccControlledFileDO> chainFiles = file.getMasterId() == null
+                ? List.of()
+                : controlledFileMapper.selectListByMasterId(file.getMasterId());
+        respVO.setCurrentActiveVersionNo(resolveCurrentActiveVersionNo(file, chainFiles));
+        respVO.setModifying(isActiveFileBeingModified(file, chainFiles));
+        respVO.setVersionHistory(buildVersionHistory(userId, file, chainFiles));
         return respVO;
     }
 

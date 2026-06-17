@@ -16,6 +16,10 @@ public interface DccDirectoryAdminService {
 
     List<DccFileDirectoryDO> getDirectoryTree(Long userId);
 
+    List<DccVisibleDirectoryNode> listVisibleChildDirectories(Long userId, Long parentId);
+
+    List<DccVisibleDirectoryNode> searchVisibleDirectories(Long userId, String keyword, Integer limit);
+
     DccFileDirectoryDO getDirectory(Long id);
 
     DccDirectoryDeleteSubtreeResult deleteDirectorySubtree(Long id, String confirmText);
