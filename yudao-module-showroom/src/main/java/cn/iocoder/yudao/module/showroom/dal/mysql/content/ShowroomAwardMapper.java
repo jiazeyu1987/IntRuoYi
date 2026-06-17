@@ -25,6 +25,13 @@ public interface ShowroomAwardMapper extends BaseMapperX<ShowroomAwardDO> {
                 .orderByAsc(ShowroomAwardDO::getId));
     }
 
+    default List<ShowroomAwardDO> selectCurrentListOrdered() {
+        return selectList(new LambdaQueryWrapperX<ShowroomAwardDO>()
+                .eq(ShowroomAwardDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .isNotNull(ShowroomAwardDO::getCurrentRevisionId)
+                .orderByAsc(ShowroomAwardDO::getId));
+    }
+
     default List<ShowroomAwardDO> selectListByIds(Collection<Long> awardIds) {
         if (awardIds == null || awardIds.isEmpty()) {
             return List.of();

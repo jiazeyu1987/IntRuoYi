@@ -29,7 +29,7 @@ import static org.mockito.Mockito.verify;
 
 class DccControlledFileMetadataUpdateControllerTest extends BaseMockitoUnitTest {
 
-    private static final String METADATA_PATH = "/dcc/controlled-files/{id}/metadata";
+    private static final String METADATA_PATH = "/dcc/controlled-files/{id:\\d+}/metadata";
 
     @Mock
     private DccControlledFileMetadataUpdateService metadataUpdateService;
@@ -110,7 +110,7 @@ class DccControlledFileMetadataUpdateControllerTest extends BaseMockitoUnitTest 
     }
 
     private String normalizePath(String path) {
-        String normalized = path.replace('\\', '/').replaceAll("/{2,}", "/");
+        String normalized = path.replaceAll("/{2,}", "/");
         if (!normalized.startsWith("/")) {
             normalized = "/" + normalized;
         }

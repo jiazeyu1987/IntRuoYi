@@ -35,6 +35,11 @@ public class ShowroomContentService implements ShowroomContentOperations {
     private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String ACTION_PUBLISH = "PUBLISH";
+    private static final String COMPANY_HONOR_HALL_CODE = "company_honor";
+    private static final String COMPANY_HONOR_HALL_NAME = "公司荣誉展柜";
+    private static final String COMPANY_HONOR_HALL_NAME_EN = "Company Honor Showcase";
+    private static final String COMPANY_HONOR_HALL_DESCRIPTION = "集中展示公司荣誉奖项。";
+    private static final String COMPANY_HONOR_HALL_DESCRIPTION_EN = "Presents company honors and awards.";
 
     private long companyIdSequence = 1L;
     private long companyRevisionIdSequence = 100L;
@@ -404,6 +409,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
         award.revisions.put(revisionId, published);
         award.currentRevisionId = revisionId;
         award.incomplete = incomplete;
+        ensureCompanyHonorHallAwardMappings();
         appendAudits("AWARD", award.awardId, revisionId, revision.fields(), operatorId, ACTION_PUBLISH);
         return published;
     }
@@ -462,6 +468,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
     public ShowroomHall replaceHallItemMappings(Long hallId, List<ShowroomHallItemMapping> mappings) {
         ShowroomHall hall = requireHall(hallId);
         List<ShowroomHallItemMapping> ordered = normalizeHallItemMappings(mappings);
+        requireHallItemPlacementAllowed(hall, ordered);
         ShowroomHall updated = toHallWithItems(hall, ordered);
         halls.put(hallId, updated);
         return updated;
@@ -471,6 +478,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
     public ShowroomHall replaceHallItemCanvasLayout(Long hallId, List<ShowroomHallItemMapping> mappings) {
         ShowroomHall hall = requireHall(hallId);
         List<ShowroomHallItemMapping> ordered = normalizeHallItemMappings(mappings);
+        requireHallItemPlacementAllowed(hall, ordered);
         List<ShowroomHallItemMapping> resolved = requireItemCanvasLayout(ordered);
         ShowroomHall updated = toHallWithItems(hall, resolved);
         halls.put(hallId, updated);
@@ -500,6 +508,70 @@ public class ShowroomContentService implements ShowroomContentOperations {
         }
         ordered.sort(Comparator.comparing(ShowroomHallItemMapping::displayOrder));
         return ordered;
+    }
+
+    private void requireHallItemPlacementAllowed(ShowroomHall hall, List<ShowroomHallItemMapping> orderedMappings) {
+        boolean companyHonorHall = isCompanyHonorHall(hall);
+        for (ShowroomHallItemMapping mapping : orderedMappings) {
+            if (ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()) && !companyHonorHall) {
+                throw new IllegalStateException(
+                        "SHOWROOM_AWARD_HALL_FORBIDDEN: awards must be placed in company honor hall");
+            }
+            if (ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType()) && companyHonorHall) {
+                throw new IllegalStateException(
+                        "SHOWROOM_COMPANY_HONOR_HALL_PRODUCT_FORBIDDEN: company honor hall only accepts awards");
+            }
+        }
+    }
+
+    private void ensureCompanyHonorHallAwardMappings() {
+        ShowroomHall honorHall = ensureCompanyHonorHall();
+        List<ShowroomHallItemMapping> mappings = new ArrayList<>();
+        int displayOrder = 1;
+        for (AwardAggregate award : awards.values()) {
+            if (award.currentRevisionId == null) {
+                continue;
+            }
+            mappings.add(new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_AWARD,
+                    award.awardId, displayOrder++));
+        }
+        if (mappings.isEmpty()) {
+            return;
+        }
+        List<ShowroomHallItemMapping> layoutMappings = withDefaultItemLayout(mappings);
+        halls.replaceAll((hallId, hall) -> {
+            if (honorHall.hallId().equals(hallId)) {
+                return toHallWithItems(hall, layoutMappings);
+            }
+            return toHallWithItems(hall, hall.itemMappings().stream()
+                    .filter(mapping -> !ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()))
+                    .toList());
+        });
+    }
+
+    private ShowroomHall ensureCompanyHonorHall() {
+        return halls.values().stream()
+                .filter(ShowroomContentService::isCompanyHonorHall)
+                .findFirst()
+                .orElseGet(() -> {
+                    ShowroomHall hall = new ShowroomHall(hallIdSequence++, COMPANY_HONOR_HALL_CODE,
+                            COMPANY_HONOR_HALL_NAME, COMPANY_HONOR_HALL_NAME_EN,
+                            COMPANY_HONOR_HALL_DESCRIPTION, COMPANY_HONOR_HALL_DESCRIPTION_EN, List.of());
+                    halls.put(hall.hallId(), hall);
+                    return hall;
+                });
+    }
+
+    private static List<ShowroomHallItemMapping> withDefaultItemLayout(
+            List<ShowroomHallItemMapping> orderedMappings) {
+        List<ShowroomHallProductMapping> layoutCarriers =
+                ShowroomHallCanvasLayoutPolicy.withDefaultLayoutIfMissing(
+                        toLayoutOnlyProductMappings(orderedMappings));
+        return applyProductLayoutToItems(orderedMappings, layoutCarriers);
+    }
+
+    private static boolean isCompanyHonorHall(ShowroomHall hall) {
+        return hall != null && COMPANY_HONOR_HALL_CODE.equals(hall.hallCode());
     }
 
     public ShowroomHall getHall(Long hallId) {

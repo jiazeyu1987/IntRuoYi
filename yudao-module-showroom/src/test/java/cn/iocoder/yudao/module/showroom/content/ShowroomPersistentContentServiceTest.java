@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.showroom.content;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
@@ -242,6 +244,45 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
 
         assertEquals(List.of(productA.productId(), productB.productId()),
                 persisted.productMappings().stream().map(ShowroomHallProductMapping::productId).toList());
+    }
+
+    @Test
+    void awardPublishShouldEnsureCompanyHonorHallAndBindAwardOnlyThere() {
+        var draft = contentService.saveAwardDraft(new ShowroomAwardDraft(
+                null, "AWARD-HONOR-001", "公司荣誉奖", "Company Honor Award",
+                "中文讲解", "English narration", "颁发单位", "2026",
+                "/admin-api/infra/file/28/get/showroom/award/honor.png"));
+
+        contentService.publishAwardRevision(draft.revisionId(), 902L);
+
+        var honorHall = contentService.listHalls().stream()
+                .filter(hall -> "company_honor".equals(hall.hallCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("公司荣誉展柜", honorHall.name());
+        assertEquals("Company Honor Showcase", honorHall.nameEn());
+        assertEquals(List.of(draft.awardId()), honorHall.itemMappings().stream()
+                .filter(mapping -> ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()))
+                .map(ShowroomHallItemMapping::itemId)
+                .toList());
+        assertTrue(honorHall.itemMappings().get(0).hasCompleteLayout());
+        verify(releaseAutoPublishService).markDirty("AWARD_REVISION_PUBLISHED", 902L);
+    }
+
+    @Test
+    void nonHonorHallShouldRejectAwardMappings() {
+        var award = contentService.saveAwardDraft(new ShowroomAwardDraft(
+                null, "AWARD-HONOR-002", "质量荣誉奖", "Quality Honor Award",
+                "中文讲解", "English narration", "颁发单位", "2026",
+                "/admin-api/infra/file/28/get/showroom/award/honor-2.png"));
+        contentService.publishAwardRevision(award.revisionId(), 902L);
+        var normalHall = contentService.createHall("normal-hall", "普通展柜", "Normal Hall", "", "");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> contentService.replaceHallItemMappings(normalHall.hallId(), List.of(
+                        new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_AWARD, award.awardId(), 1))));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_AWARD_HALL_FORBIDDEN"));
     }
 
     private static BigDecimal bd(String value) {

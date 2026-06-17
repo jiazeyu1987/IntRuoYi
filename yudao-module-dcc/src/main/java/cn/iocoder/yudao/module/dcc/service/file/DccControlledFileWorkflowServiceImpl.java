@@ -1202,6 +1202,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         sanitizedReqVO.setRequesterId(reqVO.getRequesterId());
         sanitizedReqVO.setStatus(reqVO.getStatus());
         sanitizedReqVO.setProcessType(reqVO.getProcessType());
+        sanitizedReqVO.setKeyword(reqVO.getKeyword());
         sanitizedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
         return sanitizedReqVO;
     }
