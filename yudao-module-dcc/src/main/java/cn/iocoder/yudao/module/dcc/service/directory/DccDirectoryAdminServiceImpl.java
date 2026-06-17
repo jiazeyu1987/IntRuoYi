@@ -56,6 +56,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -195,6 +196,42 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
         }
         Set<Long> keepIds = collectVisibleAndAncestorIds(directories, visibleIds);
         return directories.stream().filter(item -> keepIds.contains(item.getId())).toList();
+    }
+
+    @Override
+    public List<DccVisibleDirectoryNode> listVisibleChildDirectories(Long userId, Long parentId) {
+        List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
+        if (!isRootParentId(parentId) && directories.stream().noneMatch(item -> Objects.equals(item.getId(), parentId))) {
+            throw exception(FILE_DIRECTORY_NOT_EXISTS);
+        }
+        VisibleDirectoryContext context = buildVisibleDirectoryContext(userId, directories);
+        if (!isRootParentId(parentId) && !context.keepIds().contains(parentId)) {
+            return List.of();
+        }
+        return directories.stream()
+                .filter(item -> isDirectChildOf(item, parentId))
+                .filter(item -> context.keepIds().contains(item.getId()))
+                .map(item -> toVisibleDirectoryNode(item, context))
+                .toList();
+    }
+
+    @Override
+    public List<DccVisibleDirectoryNode> searchVisibleDirectories(Long userId, String keyword, Integer limit) {
+        String normalizedKeyword = keyword == null ? "" : keyword.trim();
+        if (normalizedKeyword.isEmpty()) {
+            return List.of();
+        }
+        int normalizedLimit = normalizeSearchLimit(limit);
+        List<DccFileDirectoryDO> directories = directoryMapper.selectEnabledList();
+        VisibleDirectoryContext context = buildVisibleDirectoryContext(userId, directories);
+        return directories.stream()
+                .filter(item -> context.keepIds().contains(item.getId()))
+                .filter(item -> item.getName().contains(normalizedKeyword) || item.getCode().contains(normalizedKeyword))
+                .sorted(Comparator.comparing(DccFileDirectoryDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccFileDirectoryDO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .limit(normalizedLimit)
+                .map(item -> toVisibleDirectoryNode(item, context))
+                .toList();
     }
 
     @Override
@@ -518,12 +555,72 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
         Set<Long> keepIds = new HashSet<>(visibleIds);
         for (Long visibleId : visibleIds) {
             DccFileDirectoryDO current = directoryMap.get(visibleId);
-            while (current != null && current.getParentId() != null) {
+            while (current != null && !isRootParentId(current.getParentId())) {
                 keepIds.add(current.getParentId());
                 current = directoryMap.get(current.getParentId());
             }
         }
         return keepIds;
+    }
+
+    private VisibleDirectoryContext buildVisibleDirectoryContext(Long userId, List<DccFileDirectoryDO> directories) {
+        Set<Long> keepIds;
+        if (accessPermissionService.hasDirectoryManagementPermission(userId)) {
+            keepIds = directories.stream().map(DccFileDirectoryDO::getId).collect(Collectors.toCollection(LinkedHashSet::new));
+        } else {
+            Set<Long> visibleIds = accessPermissionService.getAuthorizedDirectoryIds(userId, DccAccessTypeEnum.QUERY);
+            if (visibleIds.isEmpty()) {
+                keepIds = Set.of();
+            } else {
+                keepIds = collectVisibleAndAncestorIds(directories, visibleIds);
+            }
+        }
+        Map<Long, DccFileDirectoryDO> directoryMap = directories.stream()
+                .collect(Collectors.toMap(DccFileDirectoryDO::getId, Function.identity()));
+        Map<Long, List<DccFileDirectoryDO>> childrenByParentId = directories.stream()
+                .filter(item -> item.getParentId() != null)
+                .collect(Collectors.groupingBy(DccFileDirectoryDO::getParentId, LinkedHashMap::new, Collectors.toList()));
+        return new VisibleDirectoryContext(keepIds, directoryMap, childrenByParentId);
+    }
+
+    private DccVisibleDirectoryNode toVisibleDirectoryNode(DccFileDirectoryDO directory,
+                                                          VisibleDirectoryContext context) {
+        boolean hasVisibleChildren = context.childrenByParentId().getOrDefault(directory.getId(), List.of()).stream()
+                .anyMatch(child -> context.keepIds().contains(child.getId()));
+        return new DccVisibleDirectoryNode(directory, hasVisibleChildren, buildDirectoryPath(directory.getId(), context.directoryMap()));
+    }
+
+    private String buildDirectoryPath(Long directoryId, Map<Long, DccFileDirectoryDO> directoryMap) {
+        List<String> segments = new ArrayList<>();
+        DccFileDirectoryDO current = directoryMap.get(directoryId);
+        while (current != null) {
+            segments.add(current.getName());
+            current = isRootParentId(current.getParentId()) ? null : directoryMap.get(current.getParentId());
+        }
+        java.util.Collections.reverse(segments);
+        return String.join("/", segments);
+    }
+
+    private boolean isDirectChildOf(DccFileDirectoryDO directory, Long parentId) {
+        if (isRootParentId(parentId)) {
+            return isRootParentId(directory.getParentId());
+        }
+        return Objects.equals(directory.getParentId(), parentId);
+    }
+
+    private boolean isRootParentId(Long parentId) {
+        return parentId == null || Objects.equals(parentId, 0L);
+    }
+
+    private int normalizeSearchLimit(Integer limit) {
+        if (limit == null) {
+            return 50;
+        }
+        return Math.max(1, Math.min(limit, 100));
+    }
+
+    private record VisibleDirectoryContext(Set<Long> keepIds, Map<Long, DccFileDirectoryDO> directoryMap,
+                                           Map<Long, List<DccFileDirectoryDO>> childrenByParentId) {
     }
 
     private String buildIntAuthCode(String sourceNodeId) {

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
@@ -30,8 +31,18 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
     }
 
     default List<DccControlledFileDO> selectWorkflowList(DccControlledFilePageReqVO reqVO,
-                                                         Collection<Long> visibleDirectoryIds) {
+                                                          Collection<Long> visibleDirectoryIds) {
         return selectList(buildWorkflowQuery(reqVO).inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds));
+    }
+
+    default PageResult<DccControlledFileDO> selectBrowserSummaryPage(DccControlledFilePageReqVO reqVO) {
+        return selectPage(reqVO, buildBrowserSummaryQuery(reqVO));
+    }
+
+    default PageResult<DccControlledFileDO> selectBrowserSummaryPage(DccControlledFilePageReqVO reqVO,
+                                                                     Collection<Long> visibleDirectoryIds) {
+        return selectPage(reqVO, buildBrowserSummaryQuery(reqVO)
+                .inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds));
     }
 
     default List<DccControlledFileDO> selectListByMasterId(Long masterId) {
@@ -57,13 +68,39 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
     }
 
     private LambdaQueryWrapperX<DccControlledFileDO> buildWorkflowQuery(DccControlledFilePageReqVO reqVO) {
-        return new LambdaQueryWrapperX<DccControlledFileDO>()
+        LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
                 .eqIfPresent(DccControlledFileDO::getCategoryId, reqVO.getCategoryId())
                 .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
-                .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType())
+                .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType());
+        String keyword = normalizeKeyword(reqVO.getKeyword());
+        if (keyword != null) {
+            query.and(wrapper -> wrapper.like(DccControlledFileDO::getTitle, keyword)
+                    .or()
+                    .like(DccControlledFileDO::getFileName, keyword)
+                    .or()
+                    .like(DccControlledFileDO::getFileNumber, keyword));
+        }
+        return query
                 .orderByDesc(DccControlledFileDO::getCreateTime)
                 .orderByDesc(DccControlledFileDO::getId);
+    }
+
+    private String normalizeKeyword(String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String normalized = keyword.trim();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private LambdaQueryWrapperX<DccControlledFileDO> buildBrowserSummaryQuery(DccControlledFilePageReqVO reqVO) {
+        LambdaQueryWrapperX<DccControlledFileDO> query = buildWorkflowQuery(reqVO);
+        if (Boolean.TRUE.equals(reqVO.getLatestVersionOnly())
+                && (reqVO.getStatus() == null || reqVO.getStatus().isBlank())) {
+            query.eq(DccControlledFileDO::getStatus, DccControlledFileStatusEnum.ACTIVE.getStatus());
+        }
+        return query;
     }
 }

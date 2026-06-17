@@ -168,6 +168,77 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void listVisibleChildDirectories_rootForManager_returnsFirstLevelOnlyWithHasChildren() {
+        DccFileDirectoryDO root = insertDirectory("LAZY_ROOT", "根目录", null);
+        DccFileDirectoryDO siblingRoot = insertDirectory("LAZY_SIBLING", "同级目录", null);
+        DccFileDirectoryDO zeroParentRoot = insertDirectory("LAZY_ZERO_ROOT", "零父级根目录", 0L);
+        DccFileDirectoryDO child = insertDirectory("LAZY_CHILD", "子目录", root.getId());
+        insertDirectory("LAZY_GRAND", "孙目录", child.getId());
+        when(accessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+
+        List<DccVisibleDirectoryNode> result = directoryAdminService.listVisibleChildDirectories(99L, null);
+
+        assertEquals(Set.of(root.getId(), siblingRoot.getId(), zeroParentRoot.getId()), result.stream()
+                .map(item -> item.directory().getId())
+                .collect(java.util.stream.Collectors.toSet()));
+        DccVisibleDirectoryNode rootNode = result.stream()
+                .filter(item -> root.getId().equals(item.directory().getId()))
+                .findFirst()
+                .orElseThrow();
+        DccVisibleDirectoryNode siblingNode = result.stream()
+                .filter(item -> siblingRoot.getId().equals(item.directory().getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(Boolean.TRUE, rootNode.hasChildren());
+        assertEquals(Boolean.FALSE, siblingNode.hasChildren());
+        assertEquals("根目录", rootNode.directoryPath());
+    }
+
+    @Test
+    void listVisibleChildDirectories_parentForManager_returnsDirectChildrenOnly() {
+        DccFileDirectoryDO root = insertDirectory("LAZY_PARENT", "父目录", null);
+        DccFileDirectoryDO child = insertDirectory("LAZY_DIRECT", "直属子目录", root.getId());
+        insertDirectory("LAZY_GRAND_DIRECT", "孙目录", child.getId());
+        when(accessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+
+        List<DccVisibleDirectoryNode> result = directoryAdminService.listVisibleChildDirectories(99L, root.getId());
+
+        assertEquals(List.of(child.getId()), result.stream().map(item -> item.directory().getId()).toList());
+        assertEquals(Boolean.TRUE, result.get(0).hasChildren());
+        assertEquals("父目录/直属子目录", result.get(0).directoryPath());
+    }
+
+    @Test
+    void listVisibleChildDirectories_andSearchForOrdinaryUser_doNotLeakUnauthorizedDirectories() {
+        DccFileDirectoryDO root = insertDirectory("VISIBLE_ROOT", "可见父目录", null);
+        DccFileDirectoryDO visibleChild = insertDirectory("VISIBLE_CHILD", "可见图纸", root.getId());
+        DccFileDirectoryDO hiddenChild = insertDirectory("HIDDEN_CHILD", "隐藏图纸", root.getId());
+        DccFileDirectoryDO hiddenRoot = insertDirectory("HIDDEN_ROOT", "隐藏根目录", null);
+        when(accessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(accessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
+                .thenReturn(Set.of(visibleChild.getId()));
+
+        List<DccVisibleDirectoryNode> rootChildren = directoryAdminService.listVisibleChildDirectories(99L, null);
+        List<DccVisibleDirectoryNode> visibleChildren = directoryAdminService.listVisibleChildDirectories(99L, root.getId());
+        List<DccVisibleDirectoryNode> hiddenSearchResult = directoryAdminService.searchVisibleDirectories(99L, "隐藏", 50);
+        List<DccVisibleDirectoryNode> visibleSearchResult = directoryAdminService.searchVisibleDirectories(99L, "图纸", 50);
+
+        assertEquals(Set.of(root.getId()), rootChildren.stream()
+                .map(item -> item.directory().getId())
+                .collect(java.util.stream.Collectors.toSet()));
+        assertEquals(List.of(visibleChild.getId()),
+                visibleChildren.stream().map(item -> item.directory().getId()).toList());
+        assertEquals(List.of(), hiddenSearchResult);
+        assertEquals(List.of(visibleChild.getId()),
+                visibleSearchResult.stream().map(item -> item.directory().getId()).toList());
+        assertEquals("可见父目录/可见图纸", visibleSearchResult.get(0).directoryPath());
+        assertEquals(0L, visibleChildren.stream()
+                .filter(item -> hiddenChild.getId().equals(item.directory().getId())
+                        || hiddenRoot.getId().equals(item.directory().getId()))
+                .count());
+    }
+
+    @Test
     void testReplaceAccessRules_success() {
         DccFileDirectoryDO directory = DccFileDirectoryDO.builder()
                 .id(randomLongId())

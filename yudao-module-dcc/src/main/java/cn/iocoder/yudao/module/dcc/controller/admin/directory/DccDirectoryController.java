@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRu
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAdminService;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryNasTransferGuardService;
+import cn.iocoder.yudao.module.dcc.service.directory.DccVisibleDirectoryNode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
@@ -56,6 +58,25 @@ public class DccDirectoryController {
         List<DccDirectoryRespVO> directoryRespList = convertList(directories,
                 item -> BeanUtils.toBean(item, DccDirectoryRespVO.class));
         return success(buildTree(directoryRespList));
+    }
+
+    @GetMapping("/children")
+    @Operation(summary = "获取 DCC 目录直接子级")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<List<DccDirectoryRespVO>> getDirectoryChildren(
+            @RequestParam(value = "parentId", required = false) Long parentId) {
+        return success(convertList(directoryAdminService.listVisibleChildDirectories(getLoginUserId(), parentId),
+                this::toDirectoryRespVO));
+    }
+
+    @GetMapping("/search")
+    @Operation(summary = "搜索 DCC 可见目录")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<List<DccDirectoryRespVO>> searchDirectories(
+            @RequestParam("keyword") String keyword,
+            @RequestParam(value = "limit", required = false, defaultValue = "50") Integer limit) {
+        return success(convertList(directoryAdminService.searchVisibleDirectories(getLoginUserId(), keyword.trim(), limit),
+                this::toDirectoryRespVO));
     }
 
     @PostMapping("/import-intauth")
@@ -153,5 +174,12 @@ public class DccDirectoryController {
             parent.getChildren().add(directory);
         }
         return roots;
+    }
+
+    private DccDirectoryRespVO toDirectoryRespVO(DccVisibleDirectoryNode node) {
+        DccDirectoryRespVO respVO = BeanUtils.toBean(node.directory(), DccDirectoryRespVO.class);
+        respVO.setHasChildren(node.hasChildren());
+        respVO.setDirectoryPath(node.directoryPath());
+        return respVO;
     }
 }

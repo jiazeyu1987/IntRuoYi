@@ -24,6 +24,10 @@ public class DccDirectoryRespVO {
     private Integer sort;
     @Schema(description = "备注", example = "质量体系目录")
     private String remark;
+    @Schema(description = "是否存在可见子目录", example = "true")
+    private Boolean hasChildren;
+    @Schema(description = "目录路径", example = "DMR/图纸")
+    private String directoryPath;
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
     @Schema(description = "子目录")

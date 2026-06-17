@@ -1617,6 +1617,116 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFilePage_withLatestVersionOnlyFiltersKeywordAfterLatestAggregation() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        reqVO.setKeyword("NEW-SOP");
+        DccControlledFileDO latestMatching = DccControlledFileDO.builder()
+                .id(970L)
+                .masterId(730L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .title("NEW-SOP 最新版")
+                .fileName("latest.pdf")
+                .fileNumber("DCC-970")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 17))
+                .build();
+        DccControlledFileDO latestWithoutKeyword = DccControlledFileDO.builder()
+                .id(971L)
+                .masterId(731L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .title("当前有效工艺规程")
+                .fileName("current.pdf")
+                .fileNumber("DCC-971")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 17))
+                .build();
+        DccControlledFileDO historicalKeywordOnly = DccControlledFileDO.builder()
+                .id(972L)
+                .masterId(731L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .title("NEW-SOP 历史版")
+                .fileName("old.pdf")
+                .fileNumber("DCC-OLD")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.SUPERSEDED.getStatus())
+                .effectiveDate(LocalDate.of(2025, 6, 17))
+                .build();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(latestMatching, latestWithoutKeyword, historicalKeywordOnly));
+        when(controlledFileMapper.selectListByMasterId(730L)).thenReturn(List.of(latestMatching));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(List.of(970L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        ArgumentCaptor<DccControlledFilePageReqVO> queryCaptor = ArgumentCaptor.forClass(DccControlledFilePageReqVO.class);
+        verify(controlledFileMapper).selectWorkflowList(queryCaptor.capture());
+        assertNull(queryCaptor.getValue().getKeyword());
+    }
+
+    @Test
+    void getControlledFileBrowserPage_returnsLightweightRowsWithoutDetailSummaries() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(960L)
+                .masterId(730L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(560L)
+                .title("受控浏览摘要")
+                .fileName("受控浏览摘要.pdf")
+                .fileNumber("FI-960")
+                .productName("输注泵")
+                .versionNo("3.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 17))
+                .build();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectBrowserSummaryPage(reqVO)).thenReturn(new PageResult<>(List.of(file), 1L));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+        when(controlledFileMapper.selectListByMasterId(730L)).thenReturn(List.of(file));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFileBrowserPage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        DccControlledFileRespVO row = result.getList().get(0);
+        assertEquals(960L, row.getId());
+        assertEquals("输注泵", row.getProductName());
+        assertEquals(1, row.getVersionHistory().size());
+        assertTrue(Boolean.TRUE.equals(row.getCanPreview()));
+        assertTrue(Boolean.TRUE.equals(row.getCanDownload()));
+        assertNull(row.getDistributionStatuses());
+        assertNull(row.getTrainingStatuses());
+        assertNull(row.getSignatureSummaries());
+        assertNull(row.getExternalReview());
+        assertNull(row.getRouteSnapshots());
+        verify(distributionMapper, never()).selectListByControlledFileId(anyLong());
+        verify(trainingMapper, never()).selectListByControlledFileId(anyLong());
+        verify(signatureMapper, never()).selectListByControlledFileId(anyLong());
+        verify(externalReviewMapper, never()).selectByControlledFileId(anyLong());
+    }
+
+    @Test
     void getControlledFile_includesVersionHistoryRouteSnapshotsAndDownstreamSummaries() {
         LocalDateTime signedAt = LocalDateTime.of(2026, 5, 14, 9, 0);
         when(controlledFileMapper.selectById(902L)).thenReturn(DccControlledFileDO.builder()
