@@ -37,7 +37,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setBlockingIssueCount(summary.getResourceUnconfiguredCount()
                 + summary.getRepairingMachineryCount()
                 + summary.getMaterialShortageCount());
-        summary.setNightlyReplanText("每晚 02:00 自动重排；已报工、已完成、eDHR 已执行、手工锁定任务保持不动。");
+        summary.setNightlyReplanText("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。");
         summary.setTodayActionSuggestion(buildActionSuggestion(summary));
         summary.setSteps(buildSteps(summary));
         summary.setBottlenecks(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime));
@@ -73,8 +73,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
                 step(5, "生成排程日历", "预览并发布当天排程", "/mes/pro/schedule-calendar", "今日任务", summary.getTodayScheduledTaskCount()),
                 step(6, "生产任务", "查看任务甘特和锁定原因", "/mes/pro/task", "今日任务", summary.getTodayScheduledTaskCount()),
                 step(7, "生产报工", "导入报工并完成待归属", "/mes/pro/feedback", "报工数量", summary.getTodayFeedbackQuantity()),
-                step(8, "偏差复盘", "查看报工与计划偏差和瓶颈原因", "/mes/pro/scheduler-workbench", "阻塞项", summary.getBlockingIssueCount()),
-                step(9, "eDHR 追踪", "确认已执行任务和重排保护边界", "/mes/pro/feedback/edhr-domain-trace", "阻塞项", summary.getBlockingIssueCount())
+                step(8, "偏差复盘", "查看报工与计划偏差和瓶颈原因", "/mes/pro/scheduler-workbench", "阻塞项", summary.getBlockingIssueCount())
         );
     }
 
