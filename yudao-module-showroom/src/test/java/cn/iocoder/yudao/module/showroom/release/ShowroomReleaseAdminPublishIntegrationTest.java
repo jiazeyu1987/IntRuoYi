@@ -12,7 +12,6 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -252,6 +251,9 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
         mockFile(110L, 11L, "showroom/award/social-award.png", "image/png", "award-cover");
         mockFile(111L, 12L, "showroom/audio/award-zh.mp3", "audio/mpeg", "award-audio-zh");
         mockFile(112L, 12L, "showroom/audio/award-en.mp3", "audio/mpeg", "award-audio-en");
+        mockFile(113L, 11L, "showroom/hall/company-honor.png", "image/png", "company-honor-preview");
+        mockFile(114L, 12L, "showroom/audio/company-honor-zh.mp3", "audio/mpeg", "company-honor-audio-zh");
+        mockFile(115L, 12L, "showroom/audio/company-honor-en.mp3", "audio/mpeg", "company-honor-audio-en");
         ShowroomAwardRevision award = contentService.publishAwardRevision(contentService.saveAwardDraft(
                 new ShowroomAwardDraft(null, "AWARD-API-003", "社会贡献奖", "Social Contribution Award",
                         "社会贡献奖中文讲解", "Social contribution award English narration",
@@ -261,13 +263,15 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                 ShowroomNarrationLanguage.ZH, award.fields().get("description_zh"), 111L);
         publishNarration(ShowroomNarrationTargetType.AWARD, award.awardId(), award.revisionId(),
                 ShowroomNarrationLanguage.EN, award.fields().get("description_en"), 112L);
-        contentService.replaceHallItemCanvasLayout(fixture.hallId(), java.util.List.of(
-                new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_PRODUCT, fixture.productId(), 1,
-                        java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
-                        java.math.BigDecimal.ONE),
-                new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_AWARD, award.awardId(), 2,
-                        new java.math.BigDecimal("0.5"), java.math.BigDecimal.ZERO, new java.math.BigDecimal("0.5"),
-                        java.math.BigDecimal.ONE)));
+        ShowroomHall honorHall = contentService.listHalls().stream()
+                .filter(hall -> "company_honor".equals(hall.hallCode()))
+                .findFirst()
+                .orElseThrow();
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, honorHall.hallId(), honorHall.hallId(), 113L);
+        publishNarration(ShowroomNarrationTargetType.HALL, honorHall.hallId(), honorHall.hallId(),
+                ShowroomNarrationLanguage.ZH, honorHall.description(), 114L);
+        publishNarration(ShowroomNarrationTargetType.HALL, honorHall.hallId(), honorHall.hallId(),
+                ShowroomNarrationLanguage.EN, honorHall.descriptionEn(), 115L);
         bindDefaultSiteStage();
 
         ShowroomMaterializedRelease release = publisherService.publishRelease(900L, fixture.publishedAt(),

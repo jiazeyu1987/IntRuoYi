@@ -11,6 +11,13 @@ import java.util.List;
 @Mapper
 public interface ShowroomHallMapper extends BaseMapperX<ShowroomHallDO> {
 
+    default ShowroomHallDO selectByHallCode(String hallCode) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomHallDO>()
+                .eq(ShowroomHallDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .eq(ShowroomHallDO::getHallCode, hallCode)
+                .last("LIMIT 1"));
+    }
+
     default List<ShowroomHallDO> selectListOrdered() {
         return selectList(new LambdaQueryWrapperX<ShowroomHallDO>()
                 .eq(ShowroomHallDO::getTenantId, TenantContextHolder.getRequiredTenantId())

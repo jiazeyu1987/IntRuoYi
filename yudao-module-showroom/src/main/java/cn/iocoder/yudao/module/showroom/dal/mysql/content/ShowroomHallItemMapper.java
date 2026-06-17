@@ -17,6 +17,16 @@ public interface ShowroomHallItemMapper extends BaseMapperX<ShowroomHallItemDO> 
     @Delete("DELETE FROM showroom_hall_item WHERE tenant_id = #{tenantId} AND hall_id = #{hallId}")
     int deleteByHallIdForce(@Param("tenantId") Long tenantId, @Param("hallId") Long hallId);
 
+    @Delete("""
+            DELETE FROM showroom_hall_item
+            WHERE tenant_id = #{tenantId}
+              AND item_type = #{itemType}
+              AND hall_id <> #{hallId}
+            """)
+    int deleteByItemTypeOutsideHallForce(@Param("tenantId") Long tenantId,
+                                         @Param("itemType") String itemType,
+                                         @Param("hallId") Long hallId);
+
     default List<ShowroomHallItemDO> selectListByHallIds(Collection<Long> hallIds) {
         if (hallIds == null || hallIds.isEmpty()) {
             return List.of();

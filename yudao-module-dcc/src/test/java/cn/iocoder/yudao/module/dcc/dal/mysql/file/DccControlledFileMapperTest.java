@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.dal.mysql.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
 import jakarta.annotation.Resource;
@@ -11,11 +12,13 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.LocalDate;
+import java.util.List;
 
 import javax.sql.DataSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DccControlledFileMapperTest extends BaseDbUnitTest {
 
@@ -161,6 +164,57 @@ class DccControlledFileMapperTest extends BaseDbUnitTest {
         assertEquals(1, countById("dcc_controlled_file_training", 840L));
         assertEquals(1, countById("dcc_controlled_file_training_assignment", 841L));
         assertEquals(1, countById("dcc_controlled_file_obsolete_audit", 850L));
+    }
+
+    @Test
+    void selectWorkflowList_keywordMatchesTitleFileNameAndFileNumber() {
+        DccControlledFileDO titleMatch = insertControlledFile(702L, "BROWSER-SEARCH-20260617-标题", "WI-001.pdf", "DCC-001");
+        DccControlledFileDO fileNameMatch = insertControlledFile(703L, "作业指导书", "BROWSER-SEARCH-20260617-source.pdf", "DCC-002");
+        DccControlledFileDO numberMatch = insertControlledFile(704L, "检验规范", "inspection.pdf", "BROWSER-SEARCH-20260617-NO");
+        insertControlledFile(705L, "检验规范", "inspection.pdf", "DCC-003");
+
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setKeyword("BROWSER-SEARCH-20260617");
+
+        List<Long> ids = controlledFileMapper.selectWorkflowList(reqVO).stream()
+                .map(DccControlledFileDO::getId)
+                .toList();
+
+        assertEquals(3, ids.size());
+        assertTrue(ids.contains(titleMatch.getId()));
+        assertTrue(ids.contains(fileNameMatch.getId()));
+        assertTrue(ids.contains(numberMatch.getId()));
+    }
+
+    private DccControlledFileDO insertControlledFile(Long masterId, String title, String fileName, String fileNumber) {
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_master
+                (id, category_id, file_name, file_number, current_active_controlled_file_id, status,
+                 tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, masterId, 10L, fileName, fileNumber, null, "ACTIVE_CHAIN", 0L, "1", "1", 0);
+
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .categoryId(10L)
+                .directoryId(20L)
+                .originalFileId(30L)
+                .title(title)
+                .versionNo("V1.0")
+                .effectiveDate(LocalDate.of(2026, 6, 17))
+                .remark("browser-search-keyword")
+                .status("ACTIVE")
+                .requesterId(99L)
+                .processDefinitionKey("dcc-controlled-file-approval")
+                .build();
+        setField(file, "masterId", masterId);
+        setField(file, "fileName", fileName);
+        setField(file, "fileNumber", fileNumber);
+        setField(file, "sourceFileId", 30L);
+        setField(file, "submitterId", 99L);
+        controlledFileMapper.insert(file);
+        return file;
     }
 
     private int countById(String tableName, Long id) {

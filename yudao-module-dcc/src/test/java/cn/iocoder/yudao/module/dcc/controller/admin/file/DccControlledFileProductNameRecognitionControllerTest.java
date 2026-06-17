@@ -31,7 +31,7 @@ import static org.mockito.Mockito.when;
 class DccControlledFileProductNameRecognitionControllerTest extends BaseMockitoUnitTest {
 
     private static final String PRODUCT_NAME_RECOGNITION_PATH =
-            "/dcc/controlled-files/{id}/recognize-product-name";
+            "/dcc/controlled-files/{id:\\d+}/recognize-product-name";
 
     @Mock
     private DccControlledFileProductNameRecognitionService productNameRecognitionService;
@@ -109,7 +109,7 @@ class DccControlledFileProductNameRecognitionControllerTest extends BaseMockitoU
     }
 
     private String normalizePath(String path) {
-        String normalized = path.replace('\\', '/').replaceAll("/{2,}", "/");
+        String normalized = path.replaceAll("/{2,}", "/");
         if (!normalized.startsWith("/")) {
             normalized = "/" + normalized;
         }
