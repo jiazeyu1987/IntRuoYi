@@ -202,6 +202,29 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void onlyOfficePreviewFile_encodesLocalizedFileNameForInlineDisposition() throws Exception {
+        when(queryService.readOnlyOfficePreviewFile(eq(2054545668044051918L), eq("office-token"),
+                any(DccRequestAuditContext.class)))
+                .thenReturn(new DccControlledFileBinary(
+                        "INT∕RE∕6.4-65（E∕0）虫害（黏鼠板鼠笼）控制巡检表.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "docx".getBytes(),
+                        null));
+
+        ResponseEntity<byte[]> response = controller.getOnlyOfficePreviewFile(
+                2054545668044051918L, "office-token", auditRequest());
+
+        String contentDisposition = response.getHeaders().getFirst(HttpHeaders.CONTENT_DISPOSITION);
+        assertNotNull(contentDisposition);
+        assertTrue(contentDisposition.contains("inline"));
+        assertTrue(contentDisposition.contains("filename*="));
+        assertTrue(contentDisposition.contains("UTF-8''INT%E2%88%95RE%E2%88%956.4-65"));
+        assertTrue(contentDisposition.contains("%E8%99%AB%E5%AE%B3"));
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                response.getHeaders().getContentType().toString());
+    }
+
+    @Test
     void downloadControlledFile_returnsOpenablePdfAndDoesNotExposeEncryptionPackageHeaders() {
         when(queryService.readDownloadFile(eq(99L), eq(901L), eq(true), eq("DR-20260603-0002"),
                 any(DccRequestAuditContext.class)))

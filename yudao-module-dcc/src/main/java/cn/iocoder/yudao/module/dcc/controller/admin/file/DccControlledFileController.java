@@ -192,7 +192,7 @@ public class DccControlledFileController {
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
-                        org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
+                        contentDispositionInline(binary.fileName()))
                 .body(binary.bytes());
     }
 
@@ -463,7 +463,7 @@ public class DccControlledFileController {
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
-                        org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
+                        contentDispositionInline(binary.fileName()))
                 .header(org.springframework.http.HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         PREVIEW_WATERMARK_HEADER + "," + ACCESS_EVENT_CODE_HEADER)
                 .header(PREVIEW_WATERMARK_HEADER, encodePreviewWatermark(binary.watermark()))
@@ -490,7 +490,7 @@ public class DccControlledFileController {
         return ResponseEntity.ok()
                 .contentType(org.springframework.http.MediaType.parseMediaType(binary.contentType()))
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
-                        org.springframework.http.ContentDisposition.inline().filename(binary.fileName()).build().toString())
+                        contentDispositionInline(binary.fileName()))
                 .body(binary.bytes());
     }
 
@@ -549,6 +549,13 @@ public class DccControlledFileController {
     private String encodePreviewWatermark(DccControlledPreviewWatermarkRespVO watermark) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(JsonUtils.toJsonString(watermark).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String contentDispositionInline(String fileName) {
+        return org.springframework.http.ContentDisposition.inline()
+                .filename(fileName, StandardCharsets.UTF_8)
+                .build()
+                .toString();
     }
 
     private DccRequestAuditContext auditContext(HttpServletRequest request, String explicitRequestId) {
