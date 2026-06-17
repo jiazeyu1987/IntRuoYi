@@ -21,19 +21,23 @@ def test_scheduler_role_smart_scheduling_sql_targets_existing_scheduler_roles() 
         "Missing enabled MES scheduler/planner role",
         "`role`.`name` IN ('排产员', '计划员', '生产计划员', '排产员/计划员')",
         "`role`.`code` IN ('planner', 'scheduler', 'mes_planner', 'mes_scheduler', 'production_planner', 'production_scheduler')",
-        "`smart_menu`.`id` IN (900120, 5590, 5580, 5262, 5540)",
+        "tmp_mes_scheduler_role_allowed_menu_ids",
+        "WITH RECURSIVE `smart_menu_tree` AS",
+        "`menu`.`id` = 900120",
     ]
 
     for snippet in required_snippets:
         assert snippet in text
 
 
-def test_scheduler_role_smart_scheduling_sql_grants_parent_and_core_tabs_idempotently() -> None:
+def test_scheduler_role_smart_scheduling_sql_grants_smart_scheduling_tree_idempotently() -> None:
     text = _read_sql()
 
     assert re.search(
         r"INSERT INTO `system_role_menu`[\s\S]*?FROM `tmp_mes_scheduler_role_targets` AS `target_role`[\s\S]*?"
-        r"JOIN `system_menu` AS `smart_menu`[\s\S]*?`smart_menu`\.`id` IN \(900120, 5590, 5580, 5262, 5540\)",
+        r"JOIN `tmp_mes_scheduler_role_allowed_menu_ids` AS `allowed_menu`[\s\S]*?"
+        r"JOIN `system_menu` AS `smart_menu`[\s\S]*?"
+        r"`smart_menu`\.`id` = `allowed_menu`\.`menu_id`",
         text,
     )
     assert re.search(
@@ -45,7 +49,24 @@ def test_scheduler_role_smart_scheduling_sql_grants_parent_and_core_tabs_idempot
         text,
     )
     assert "DELETE FROM `system_role_menu`" not in text
-    assert "UPDATE `system_role_menu`" not in text
+
+
+def test_scheduler_role_smart_scheduling_sql_removes_non_smart_menus_from_scheduler_role_only() -> None:
+    text = _read_sql()
+
+    assert re.search(
+        r"UPDATE `system_role_menu` AS `role_menu`[\s\S]*?"
+        r"JOIN `tmp_mes_scheduler_role_targets` AS `target_role`[\s\S]*?"
+        r"`target_role`\.`role_id` = `role_menu`\.`role_id`[\s\S]*?"
+        r"`target_role`\.`tenant_id` = `role_menu`\.`tenant_id`[\s\S]*?"
+        r"LEFT JOIN `tmp_mes_scheduler_role_allowed_menu_ids` AS `allowed_menu`[\s\S]*?"
+        r"`allowed_menu`\.`menu_id` = `role_menu`\.`menu_id`[\s\S]*?"
+        r"SET `role_menu`\.`deleted` = b'1'[\s\S]*?"
+        r"`role_menu`\.`deleted` = b'0'[\s\S]*?"
+        r"`allowed_menu`\.`menu_id` IS NULL",
+        text,
+    )
+    assert "DELETE FROM `system_role_menu`" not in text
 
 
 def test_scheduler_role_smart_scheduling_sql_keeps_tenant_package_gate() -> None:
@@ -53,5 +74,5 @@ def test_scheduler_role_smart_scheduling_sql_keeps_tenant_package_gate() -> None
 
     assert "JSON_VALID(`tenant_package`.`menu_ids`)" in text
     assert "JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST('900120' AS JSON), '$')" in text
-    assert "JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `smart_menu`.`id`) AS JSON), '$')" in text
+    assert "JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `allowed_menu`.`menu_id`) AS JSON), '$')" in text
     assert "Missing MES smart scheduling core menu ids 900120/5590/5580/5262/5540" in text

@@ -28,6 +28,28 @@ BEGIN
       SET MESSAGE_TEXT = 'Missing MES smart scheduling core menu ids 900120/5590/5580/5262/5540; cannot grant scheduler role tab';
   END IF;
 
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_allowed_menu_ids`;
+  CREATE TEMPORARY TABLE `tmp_mes_scheduler_role_allowed_menu_ids` AS
+  WITH RECURSIVE `smart_menu_tree` AS (
+    SELECT
+      `menu`.`id`
+    FROM `system_menu` AS `menu`
+    WHERE `menu`.`id` = 900120
+      AND `menu`.`deleted` = b'0'
+      AND `menu`.`status` = 0
+    UNION ALL
+    SELECT
+      `child`.`id`
+    FROM `system_menu` AS `child`
+    JOIN `smart_menu_tree` AS `parent`
+      ON `parent`.`id` = `child`.`parent_id`
+    WHERE `child`.`deleted` = b'0'
+      AND `child`.`status` = 0
+  )
+  SELECT DISTINCT
+    `smart_menu_tree`.`id` AS `menu_id`
+  FROM `smart_menu_tree`;
+
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_targets`;
   CREATE TEMPORARY TABLE `tmp_mes_scheduler_role_targets` (
     `role_id` bigint NOT NULL,
@@ -79,14 +101,24 @@ BEGIN
       ON `tenant_package`.`id` = `tenant`.`package_id`
      AND `tenant_package`.`deleted` = b'0'
      AND JSON_VALID(`tenant_package`.`menu_ids`)
-    JOIN `system_menu` AS `smart_menu`
-      ON `smart_menu`.`id` IN (900120, 5590, 5580, 5262, 5540)
-     AND `smart_menu`.`deleted` = b'0'
-    WHERE NOT JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `smart_menu`.`id`) AS JSON), '$')
+    JOIN `tmp_mes_scheduler_role_allowed_menu_ids` AS `allowed_menu`
+    WHERE NOT JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `allowed_menu`.`menu_id`) AS JSON), '$')
   ) THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing MES smart scheduling core menu in tenant package; cannot grant scheduler role tab';
+      SET MESSAGE_TEXT = 'Missing MES smart scheduling menu tree in tenant package; cannot grant scheduler role tab';
   END IF;
+
+  UPDATE `system_role_menu` AS `role_menu`
+  JOIN `tmp_mes_scheduler_role_targets` AS `target_role`
+    ON `target_role`.`role_id` = `role_menu`.`role_id`
+   AND `target_role`.`tenant_id` = `role_menu`.`tenant_id`
+  LEFT JOIN `tmp_mes_scheduler_role_allowed_menu_ids` AS `allowed_menu`
+    ON `allowed_menu`.`menu_id` = `role_menu`.`menu_id`
+  SET `role_menu`.`deleted` = b'1',
+      `role_menu`.`updater` = '1',
+      `role_menu`.`update_time` = NOW()
+  WHERE `role_menu`.`deleted` = b'0'
+    AND `allowed_menu`.`menu_id` IS NULL;
 
   INSERT INTO `system_role_menu` (
     `role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
@@ -108,10 +140,12 @@ BEGIN
     ON `tenant_package`.`id` = `tenant`.`package_id`
    AND `tenant_package`.`deleted` = b'0'
    AND JSON_VALID(`tenant_package`.`menu_ids`)
+  JOIN `tmp_mes_scheduler_role_allowed_menu_ids` AS `allowed_menu`
   JOIN `system_menu` AS `smart_menu`
-    ON `smart_menu`.`id` IN (900120, 5590, 5580, 5262, 5540)
+    ON `smart_menu`.`id` = `allowed_menu`.`menu_id`
    AND `smart_menu`.`deleted` = b'0'
-  WHERE JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `smart_menu`.`id`) AS JSON), '$')
+   AND `smart_menu`.`status` = 0
+  WHERE JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `allowed_menu`.`menu_id`) AS JSON), '$')
     AND NOT EXISTS (
       SELECT 1
       FROM `system_role_menu` AS `existing`
@@ -122,6 +156,7 @@ BEGIN
     );
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_targets`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_allowed_menu_ids`;
 END//
 DELIMITER ;
 
