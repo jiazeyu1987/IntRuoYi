@@ -27,3 +27,6 @@ mybatis:
 yudao:
   info:
     base-package: cn.iocoder.yudao.module
+  erp:
+    kingdee:
+      event-callback-secret: unit-test-kingdee-callback-secret

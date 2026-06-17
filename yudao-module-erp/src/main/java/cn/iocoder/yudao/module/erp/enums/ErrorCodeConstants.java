@@ -37,6 +37,13 @@ ErrorCode PURCHASE_ORDER_ITEM_RETURN_FAIL_IN_EXCEED = new ErrorCode(1_030_101_00
     ErrorCode KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID = new ErrorCode(1_030_101_020, "Kingdee K3Cloud生产订单响应无效：{}");
     ErrorCode KINGDEE_PRODUCTION_ORDER_REQUEST_INVALID = new ErrorCode(1_030_101_021, "Kingdee K3Cloud生产订单请求无效：{}");
 
+    // ========== ERP Kingdee 事件回调（1-030-901-000） ==========
+    ErrorCode KINGDEE_EVENT_CALLBACK_SECRET_MISSING = new ErrorCode(1_030_901_000, "Kingdee事件回调密钥未配置：{}");
+    ErrorCode KINGDEE_EVENT_CALLBACK_SIGNATURE_MISSING = new ErrorCode(1_030_901_001, "Kingdee事件回调签名参数缺失：{}");
+    ErrorCode KINGDEE_EVENT_CALLBACK_SIGNATURE_INVALID = new ErrorCode(1_030_901_002, "Kingdee事件回调签名无效");
+    ErrorCode KINGDEE_EVENT_CALLBACK_PAYLOAD_INVALID = new ErrorCode(1_030_901_003, "Kingdee事件回调载荷无效：{}");
+    ErrorCode KINGDEE_EVENT_CALLBACK_FIELD_MISSING = new ErrorCode(1_030_901_004, "Kingdee事件回调字段缺失：{}");
+
     // ========== ERP 采购入库（1-030-102-000） ==========
     ErrorCode PURCHASE_IN_NOT_EXISTS = new ErrorCode(1_030_102_000, "采购入库单不存在");
     ErrorCode PURCHASE_IN_DELETE_FAIL_APPROVE = new ErrorCode(1_030_102_001, "采购入库单({})已审核，无法删除");
