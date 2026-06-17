@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -66,17 +67,31 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(2L, summary.getResourceUnconfiguredCount());
         assertEquals(7L, summary.getBlockingIssueCount());
         assertEquals(4L, summary.getMaterialShortageCount());
-        assertEquals("每晚 02:00 自动重排；已报工、已完成、eDHR 已执行、手工锁定任务保持不动。", summary.getNightlyReplanText());
+        assertEquals("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。", summary.getNightlyReplanText());
         assertEquals("优先处理资源未配置 2 项、维修设备 1 台、物料短缺 4 项。", summary.getTodayActionSuggestion());
-        assertEquals(9, summary.getSteps().size());
+        assertEquals(8, summary.getSteps().size());
         assertEquals("生产订单", summary.getSteps().get(0).getName());
         assertEquals("/mes/pro/work-order", summary.getSteps().get(0).getPrimaryPath());
         assertEquals("生产报工", summary.getSteps().get(6).getName());
         assertEquals("/mes/pro/feedback", summary.getSteps().get(6).getPrimaryPath());
+        assertSchedulerSummaryHasNoEdhrBoundaryLeak(summary);
         assertFalse(summary.getBottlenecks().isEmpty());
         assertEquals("B060", summary.getBottlenecks().get(0).getProcessCode());
 
         verify(schedulerWorkbenchMapper).selectBottlenecks(beginTime, endTime);
+    }
+
+    private void assertSchedulerSummaryHasNoEdhrBoundaryLeak(MesProSchedulerWorkbenchSummaryRespVO summary) {
+        String allWorkbenchText = Stream.concat(
+                Stream.of(summary.getNightlyReplanText(), summary.getTodayActionSuggestion()),
+                summary.getSteps().stream()
+                        .flatMap(step -> Stream.of(step.getName(), step.getDescription(), step.getPrimaryPath()))
+        ).reduce("", (left, right) -> left + "\n" + right);
+        assertFalse(allWorkbenchText.contains("EDHR"), "排产工作台摘要不得展示 EDHR 内容");
+        assertFalse(allWorkbenchText.contains("eDHR"), "排产工作台摘要不得展示 eDHR 内容");
+        assertFalse(allWorkbenchText.contains("电子批记录"), "排产工作台摘要不得展示电子批记录内容");
+        assertFalse(allWorkbenchText.contains("批记录"), "排产工作台摘要不得展示批记录内容");
+        assertFalse(allWorkbenchText.contains("/edhr"), "排产工作台步骤不得跳转到 EDHR 路由");
     }
 
 }
