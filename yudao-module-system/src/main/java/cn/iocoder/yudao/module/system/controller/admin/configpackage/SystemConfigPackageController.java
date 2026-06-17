@@ -39,13 +39,10 @@ public class SystemConfigPackageController {
 
     @GetMapping("/export-excel")
     @Operation(summary = "导出系统配置包")
-    @Parameter(name = "includePasswordHash", description = "是否导出用户密码摘要", example = "false")
     @PreAuthorize("@ss.hasPermission('system:config-package:export')")
     @ApiAccessLog(operateType = EXPORT)
-    public void exportExcel(@RequestParam(value = "includePasswordHash", required = false, defaultValue = "false")
-                            Boolean includePasswordHash,
-                            HttpServletResponse response) throws IOException {
-        byte[] content = configPackageService.exportPackage(includePasswordHash);
+    public void exportExcel(HttpServletResponse response) throws IOException {
+        byte[] content = configPackageService.exportPackage();
         response.addHeader("Content-Disposition",
                 "attachment;filename=" + HttpUtils.encodeUtf8("系统配置包.xlsx"));
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8");

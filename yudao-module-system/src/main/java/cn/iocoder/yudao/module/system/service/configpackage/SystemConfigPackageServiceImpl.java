@@ -141,15 +141,13 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
     }
 
     @Override
-    public byte[] exportPackage(Boolean includePasswordHash) {
-        boolean exportPasswordHash = Boolean.TRUE.equals(includePasswordHash);
-        Snapshot snapshot = loadCurrentSnapshot(exportPasswordHash);
-        String passwordPolicy = exportPasswordHash ? PASSWORD_POLICY_RESTORE : PASSWORD_POLICY_PRESERVE;
-        String packageSha256 = hashSnapshot(snapshot.sheets(), exportPasswordHash);
+    public byte[] exportPackage() {
+        Snapshot snapshot = loadCurrentSnapshot(false);
+        String packageSha256 = hashSnapshot(snapshot.sheets(), false);
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
-            writeManifest(workbook, passwordPolicy, packageSha256);
+            writeManifest(workbook, PASSWORD_POLICY_PRESERVE, packageSha256);
             for (String sheetName : dataSheetNames()) {
-                writeSheet(workbook, sheetName, headers(sheetName, exportPasswordHash), snapshot.sheets().get(sheetName));
+                writeSheet(workbook, sheetName, headers(sheetName, false), snapshot.sheets().get(sheetName));
             }
             workbook.write(outputStream);
             return outputStream.toByteArray();
@@ -166,8 +164,8 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         PackageWorkbook pkg = readPackage(content, errors);
         String passwordPolicy = pkg.passwordPolicy();
         boolean packageIncludesPasswordHash = PASSWORD_POLICY_RESTORE.equals(passwordPolicy);
-        if (!PASSWORD_POLICY_PRESERVE.equals(passwordPolicy) && !PASSWORD_POLICY_RESTORE.equals(passwordPolicy)) {
-            errors.add("passwordPolicy 只能是 " + PASSWORD_POLICY_PRESERVE + " 或 " + PASSWORD_POLICY_RESTORE);
+        if (!PASSWORD_POLICY_PRESERVE.equals(passwordPolicy)) {
+            errors.add("passwordPolicy 只能是 " + PASSWORD_POLICY_PRESERVE + "；禁止导入用户密码摘要");
         }
         validateSourceTenant(pkg, errors);
         if (!errors.isEmpty()) {

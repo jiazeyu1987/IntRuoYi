@@ -33,6 +33,7 @@ import javax.sql.DataSource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import(SystemConfigPackageServiceImpl.class)
@@ -80,7 +81,7 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
                 VALUES (30, 20, 10, '', CURRENT_TIMESTAMP, '', CURRENT_TIMESTAMP, FALSE, 1)
                 """);
 
-        byte[] workbookBytes = service.exportPackage(false);
+        byte[] workbookBytes = service.exportPackage();
 
         assertEquals(REQUIRED_SHEETS, readSheetNames(workbookBytes));
         Map<String, String> manifest = readManifest(workbookBytes);
@@ -91,11 +92,17 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void exportPackageShouldNotExposePasswordHashOption() {
+        assertThrows(NoSuchMethodException.class,
+                () -> SystemConfigPackageService.class.getMethod("exportPackage", Boolean.class));
+    }
+
+    @Test
     void precheckShouldReportInvalidFrontendComponentAndNotWriteDatabase() throws Exception {
         seedConfigPackageMenu("配置包中心");
         seedRole(10L, "配置管理员");
         seedUser(20L, "operator", "source-password-hash");
-        byte[] exported = service.exportPackage(false);
+        byte[] exported = service.exportPackage();
         byte[] invalidPackage = replaceFirstMenuComponent(exported, "system/missing/index");
 
         SystemConfigPackagePrecheckRespVO result = service.precheck(invalidPackage, AVAILABLE_COMPONENTS);
@@ -112,7 +119,7 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
         seedRole(10L, "配置管理员");
         seedUser(20L, "operator", "source-password-hash");
 
-        byte[] exported = service.exportPackage(false);
+        byte[] exported = service.exportPackage();
         SystemConfigPackagePrecheckRespVO result = service.precheck(exported, AVAILABLE_COMPONENTS);
 
         assertTrue(result.getBlockingErrors().stream()
@@ -124,7 +131,7 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
         seedConfigPackageMenu("配置包中心");
         seedRole(10L, "配置管理员");
         seedUser(20L, "operator", "source-password-hash");
-        byte[] exported = service.exportPackage(false);
+        byte[] exported = service.exportPackage();
 
         try {
             TenantContextHolder.setTenantId(2L);
@@ -144,7 +151,7 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
         seedRole(10L, "配置管理员");
         seedRoleMenu(100L, 10L, 9000L);
         seedUser(20L, "operator", "source-password-hash");
-        byte[] desiredPackage = service.exportPackage(false);
+        byte[] desiredPackage = service.exportPackage();
 
         jdbcTemplate.update("DELETE FROM system_role_menu WHERE tenant_id = 1");
         jdbcTemplate.update("DELETE FROM system_role WHERE tenant_id = 1");

@@ -7,7 +7,7 @@ import java.util.Collection;
 
 public interface SystemConfigPackageService {
 
-    byte[] exportPackage(Boolean includePasswordHash);
+    byte[] exportPackage();
 
     SystemConfigPackagePrecheckRespVO precheck(byte[] content, Collection<String> availableComponents);
 
