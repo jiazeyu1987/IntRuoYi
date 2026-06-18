@@ -228,8 +228,13 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `title` VARCHAR(256) NOT NULL,
   `file_number` VARCHAR(64) NOT NULL,
   `product_master_id` BIGINT NULL,
-  `product_code` VARCHAR(32) NULL,
+  `product_code` VARCHAR(255) NULL,
   `product_name` VARCHAR(255) NULL,
+  `dcc_project_code_id` BIGINT NULL,
+  `project_code_recognition_type` VARCHAR(32) NULL,
+  `project_code_recognition_text` VARCHAR(255) NULL,
+  `project_code_recognized_by` BIGINT NULL,
+  `project_code_recognized_time` DATETIME NULL,
   `need_training` BIT NOT NULL DEFAULT 0,
   `process_type` VARCHAR(32) NOT NULL DEFAULT 'CONTROLLED_FILE',
   `version_no` VARCHAR(64) NOT NULL,
@@ -257,7 +262,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `creator` VARCHAR(64) NULL,
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_controlled_file_project_code` (`tenant_id`, `dcc_project_code_id`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (

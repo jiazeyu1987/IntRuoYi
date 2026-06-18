@@ -5,9 +5,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-public final class DccProductNameCodexCliTestMain {
+public final class DccProjectCodeCodexCliTestMain {
 
-    private DccProductNameCodexCliTestMain() {
+    private DccProjectCodeCodexCliTestMain() {
     }
 
     public static void main(String[] args) throws Exception {
@@ -27,8 +27,9 @@ public final class DccProductNameCodexCliTestMain {
             System.err.println("error: missing --output-last-message");
             System.exit(2);
         }
-        Files.writeString(Path.of(arguments.get(outputIndex + 1)),
-                "{\"productName\":\"回归测试产品\"}",
-                StandardCharsets.UTF_8);
+        String payload = arguments.contains("non-json")
+                ? "not-json"
+                : "{\"projectCodeId\":700,\"matchType\":\"PROJECT_CODE\",\"matchText\":\"CODE-A\"}";
+        Files.writeString(Path.of(arguments.get(outputIndex + 1)), payload, StandardCharsets.UTF_8);
     }
 }

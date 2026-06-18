@@ -3,8 +3,8 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
-import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProductNameRecognitionRespVO;
-import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProductNameRecognitionService;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProjectCodeRecognitionService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -28,32 +28,39 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class DccControlledFileProductNameRecognitionControllerTest extends BaseMockitoUnitTest {
+class DccControlledFileProjectCodeRecognitionControllerTest extends BaseMockitoUnitTest {
 
-    private static final String PRODUCT_NAME_RECOGNITION_PATH =
+    private static final String PROJECT_CODE_RECOGNITION_PATH =
+            "/dcc/controlled-files/{id:\\d+}/recognize-project-code";
+    private static final String OLD_PRODUCT_NAME_RECOGNITION_PATH =
             "/dcc/controlled-files/{id:\\d+}/recognize-product-name";
 
     @Mock
-    private DccControlledFileProductNameRecognitionService productNameRecognitionService;
+    private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
 
     @InjectMocks
     private DccControlledFileController controller;
 
     @Test
-    void recognizeProductName_mapsPostEndpointAndRequiresDocControlRoleOnly() throws Exception {
-        Method method = findMappedMethod(PostMapping.class, PRODUCT_NAME_RECOGNITION_PATH);
-        assertCommonResultType(method, DccControlledFileProductNameRecognitionRespVO.class);
+    void recognizeProjectCode_mapsPostEndpointRequiresDocControlAndRemovesOldEndpoint() throws Exception {
+        Method method = findMappedMethod(PostMapping.class, PROJECT_CODE_RECOGNITION_PATH);
+        assertCommonResultType(method, DccControlledFileProjectCodeRecognitionRespVO.class);
+        assertNoMappedMethod(PostMapping.class, OLD_PRODUCT_NAME_RECOGNITION_PATH);
 
         PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
-        assertNotNull(preAuthorize, "Missing @PreAuthorize on product name recognition endpoint");
+        assertNotNull(preAuthorize, "Missing @PreAuthorize on project-code recognition endpoint");
         assertTrue(preAuthorize.value().contains("@ss.hasRole('doc_control')"));
         assertFalse(preAuthorize.value().contains("super_admin"),
-                "Product name recognition must not allow super_admin unless the user also has doc_control");
+                "Project-code recognition must not allow super_admin unless the user also has doc_control");
 
-        DccControlledFileProductNameRecognitionRespVO respVO = new DccControlledFileProductNameRecognitionRespVO();
+        DccControlledFileProjectCodeRecognitionRespVO respVO = new DccControlledFileProjectCodeRecognitionRespVO();
         respVO.setControlledFileId(900L);
-        respVO.setProductName("万级净化车间沉降菌测试报告");
-        when(productNameRecognitionService.recognizeProductName(99L, 900L)).thenReturn(respVO);
+        respVO.setDccProjectCodeId(700L);
+        respVO.setProjectName("万级净化车间沉降菌测试报告");
+        respVO.setProjectCode("CODE-A");
+        respVO.setMatchType("PROJECT_NAME");
+        respVO.setMatchText("万级净化车间沉降菌测试报告");
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 900L)).thenReturn(respVO);
 
         CommonResult<?> result;
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
@@ -63,15 +70,25 @@ class DccControlledFileProductNameRecognitionControllerTest extends BaseMockitoU
 
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals(respVO, result.getData());
-        verify(productNameRecognitionService).recognizeProductName(99L, 900L);
+        verify(projectCodeRecognitionService).recognizeProjectCode(99L, 900L);
     }
 
     private Method findMappedMethod(Class<? extends Annotation> mappingAnnotationType, String expectedFullPath) {
-        return Arrays.stream(DccControlledFileController.class.getDeclaredMethods())
-                .filter(method -> method.isAnnotationPresent(mappingAnnotationType))
+        return mappedMethods(mappingAnnotationType)
                 .filter(method -> hasFullMappingPath(method.getAnnotation(mappingAnnotationType), expectedFullPath))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("Missing endpoint mapping: " + expectedFullPath));
+    }
+
+    private void assertNoMappedMethod(Class<? extends Annotation> mappingAnnotationType, String expectedFullPath) {
+        assertTrue(mappedMethods(mappingAnnotationType)
+                        .noneMatch(method -> hasFullMappingPath(method.getAnnotation(mappingAnnotationType), expectedFullPath)),
+                "Old endpoint mapping must be removed: " + expectedFullPath);
+    }
+
+    private Stream<Method> mappedMethods(Class<? extends Annotation> mappingAnnotationType) {
+        return Arrays.stream(DccControlledFileController.class.getDeclaredMethods())
+                .filter(method -> method.isAnnotationPresent(mappingAnnotationType));
     }
 
     private boolean hasFullMappingPath(Annotation methodMapping, String expectedFullPath) {

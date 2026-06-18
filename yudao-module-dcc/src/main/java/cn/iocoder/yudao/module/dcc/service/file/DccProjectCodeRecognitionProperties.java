@@ -6,10 +6,9 @@ import org.springframework.stereotype.Component;
 
 @Data
 @Component
-@ConfigurationProperties(prefix = "yudao.dcc.product-name-recognition")
-public class DccProductNameRecognitionProperties {
+@ConfigurationProperties(prefix = "yudao.dcc.project-code-recognition")
+public class DccProjectCodeRecognitionProperties {
 
     private String codexCliCommand = "cmd.exe /c codex.cmd";
     private Integer timeoutSeconds = 120;
-
 }

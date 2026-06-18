@@ -73,7 +73,8 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                 .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
-                .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType());
+                .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType())
+                .eqIfPresent(DccControlledFileDO::getDccProjectCodeId, reqVO.getDccProjectCodeId());
         String keyword = normalizeKeyword(reqVO.getKeyword());
         if (keyword != null) {
             query.and(wrapper -> wrapper.like(DccControlledFileDO::getTitle, keyword)

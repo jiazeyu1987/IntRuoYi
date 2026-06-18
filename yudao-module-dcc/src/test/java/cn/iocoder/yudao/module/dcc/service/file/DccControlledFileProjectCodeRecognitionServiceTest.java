@@ -1,0 +1,291 @@
+package cn.iocoder.yudao.module.dcc.service.file;
+
+import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_SOURCE_MISSING;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnitTest {
+
+    @Mock
+    private DccControlledFileMapper controlledFileMapper;
+    @Mock
+    private DccProjectCodeMapper projectCodeMapper;
+    @Mock
+    private FileService fileService;
+    @Mock
+    private PermissionApi permissionApi;
+    @Mock
+    private DccProjectCodeRecognitionCodexCliClient codexCliClient;
+
+    @InjectMocks
+    private DccControlledFileProjectCodeRecognitionServiceImpl recognitionService;
+
+    @Test
+    void recognizeProjectCode_uniqueProjectNamePersistsProjectCodeSnapshotAndKeepsProductMaster() throws Exception {
+        byte[] sourceContent = new byte[] {1, 2, 3, 4};
+        DccProjectCodeDO candidate = projectCode(700L, "万级净化车间沉降菌测试报告", "CODE-A");
+        mockReadableFile(sourceContent, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_NAME, "万级净化车间沉降菌测试报告"));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(900L, respVO.getControlledFileId());
+        assertEquals(700L, respVO.getDccProjectCodeId());
+        assertEquals("万级净化车间沉降菌测试报告", respVO.getProjectName());
+        assertEquals("CODE-A", respVO.getProjectCode());
+        assertEquals("PROJECT_NAME", respVO.getMatchType());
+        assertEquals("万级净化车间沉降菌测试报告", respVO.getMatchText());
+
+        ArgumentCaptor<DccProjectCodeRecognitionCommand> commandCaptor =
+                ArgumentCaptor.forClass(DccProjectCodeRecognitionCommand.class);
+        verify(codexCliClient).recognizeProjectCode(commandCaptor.capture());
+        assertEquals(900L, commandCaptor.getValue().controlledFileId());
+        assertEquals(321L, commandCaptor.getValue().sourceFileId());
+        assertEquals("6.4-51.xls", commandCaptor.getValue().sourceFileName());
+        assertEquals("application/vnd.ms-excel", commandCaptor.getValue().contentType());
+        assertArrayEquals(sourceContent, commandCaptor.getValue().sourceContent());
+        assertEquals(1, commandCaptor.getValue().candidates().size());
+        assertEquals(700L, commandCaptor.getValue().candidates().get(0).id());
+
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals(900L, updated.getId());
+        assertEquals(700L, updated.getDccProjectCodeId());
+        assertEquals("万级净化车间沉降菌测试报告", updated.getProductName());
+        assertEquals("CODE-A", updated.getProductCode());
+        assertEquals("PROJECT_NAME", updated.getProjectCodeRecognitionType());
+        assertEquals("万级净化车间沉降菌测试报告", updated.getProjectCodeRecognitionText());
+        assertEquals(99L, updated.getProjectCodeRecognizedBy());
+        assertNotNull(updated.getProjectCodeRecognizedTime());
+        assertNull(updated.getProductMasterId(), "recognition update must not modify MDM productMasterId");
+    }
+
+    @Test
+    void recognizeProjectCode_uniqueNonBlankProjectCodeMayResolveDuplicateProjectNames() throws Exception {
+        DccProjectCodeDO first = projectCode(700L, "重复项目", "CODE-A");
+        DccProjectCodeDO second = projectCode(701L, "重复项目", "CODE-B");
+        mockReadableFile(new byte[] {1}, List.of(first, second));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(701L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "CODE-B"));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(701L, respVO.getDccProjectCodeId());
+        assertEquals("重复项目", respVO.getProjectName());
+        assertEquals("CODE-B", respVO.getProjectCode());
+        assertEquals("PROJECT_CODE", respVO.getMatchType());
+    }
+
+    @Test
+    void recognizeProjectCode_allowsOverwriteExistingAssociationWithoutProductMasterChange() throws Exception {
+        DccProjectCodeDO candidate = projectCode(702L, "新项目", "CODE-NEW");
+        DccControlledFileDO file = fileWithSource();
+        file.setDccProjectCodeId(701L);
+        file.setProductMasterId(5000L);
+        mockReadableFile(file, new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(702L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "CODE-NEW"));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        recognitionService.recognizeProjectCode(99L, 900L);
+
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals(702L, updated.getDccProjectCodeId());
+        assertEquals("新项目", updated.getProductName());
+        assertEquals("CODE-NEW", updated.getProductCode());
+        assertNull(updated.getProductMasterId(), "recognition must not overwrite productMasterId");
+    }
+
+    @Test
+    void recognizeProjectCode_failsBeforeReadingFileWhenUserIsNotDocControl() {
+        when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(false);
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED);
+
+        verify(controlledFileMapper, never()).selectById(900L);
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_missingSourceFileFailsBeforeCodexInvocation() {
+        mockDocControl();
+        when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
+                .id(900L)
+                .sourceFileId(null)
+                .build());
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_SOURCE_MISSING);
+
+        verify(fileService, never()).getFile(any());
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_noEnabledCandidatesFailsBeforeCodexInvocation() throws Exception {
+        mockReadableFile(new byte[] {1}, List.of());
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE);
+
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_emptyAiResultFailsWithoutUpdatingDatabase() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class))).thenReturn(null);
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY);
+
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_candidateOutsideEnabledListOrDisabledCandidateFails() throws Exception {
+        mockReadableFile(new byte[] {1}, List.of(projectCode(700L, "项目A", "CODE-A")));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(701L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_NAME, "禁用项目"));
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
+
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_duplicateProjectCodeFailsForCodeMatch() throws Exception {
+        DccProjectCodeDO first = projectCode(700L, "项目A", "CODE-DUP");
+        DccProjectCodeDO second = projectCode(701L, "项目B", "CODE-DUP");
+        mockReadableFile(new byte[] {1}, List.of(first, second));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "CODE-DUP"));
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS, "projectCode=CODE-DUP");
+
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_blankProjectCodeCannotResolveCodeMatch() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, ""));
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
+
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_duplicateProjectNameFailsForNameMatch() throws Exception {
+        DccProjectCodeDO first = projectCode(700L, "重复项目", "CODE-A");
+        DccProjectCodeDO second = projectCode(701L, "重复项目", "CODE-B");
+        mockReadableFile(new byte[] {1}, List.of(first, second));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_NAME, "重复项目"));
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS, "projectName=重复项目");
+
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    private void mockReadableFile(byte[] sourceContent, List<DccProjectCodeDO> candidates) throws Exception {
+        mockReadableFile(fileWithSource(), sourceContent, candidates);
+    }
+
+    private void mockReadableFile(DccControlledFileDO file, byte[] sourceContent,
+                                  List<DccProjectCodeDO> candidates) throws Exception {
+        mockDocControl();
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(fileService.getFile(321L)).thenReturn(sourceFile());
+        when(fileService.getFileContent(28L, "qms/6.4-51.xls")).thenReturn(sourceContent);
+        when(projectCodeMapper.selectEnabledList()).thenReturn(candidates);
+    }
+
+    private void mockDocControl() {
+        when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(true);
+    }
+
+    private DccControlledFileDO captureUpdatedFile() {
+        ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
+        verify(controlledFileMapper).updateById(updateCaptor.capture());
+        return updateCaptor.getValue();
+    }
+
+    private DccControlledFileDO fileWithSource() {
+        return DccControlledFileDO.builder()
+                .id(900L)
+                .sourceFileId(321L)
+                .build();
+    }
+
+    private FileDO sourceFile() {
+        return FileDO.builder()
+                .id(321L)
+                .configId(28L)
+                .name("6.4-51.xls")
+                .path("qms/6.4-51.xls")
+                .type("application/vnd.ms-excel")
+                .build();
+    }
+
+    private DccProjectCodeDO projectCode(Long id, String projectName, String projectCode) {
+        return DccProjectCodeDO.builder()
+                .id(id)
+                .projectName(projectName)
+                .projectCode(projectCode)
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build();
+    }
+}

@@ -16,4 +16,5 @@ public class DccControlledFilePageReqVO extends PageParam {
     private String processType;
     private String keyword;
     private Boolean latestVersionOnly;
+    private Long dccProjectCodeId;
 }

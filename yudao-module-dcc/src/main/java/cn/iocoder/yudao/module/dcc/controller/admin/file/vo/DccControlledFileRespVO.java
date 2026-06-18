@@ -21,6 +21,11 @@ public class DccControlledFileRespVO {
     private Long productMasterId;
     private String productCode;
     private String productName;
+    private Long dccProjectCodeId;
+    private String projectCodeRecognitionType;
+    private String projectCodeRecognitionText;
+    private Long projectCodeRecognizedBy;
+    private LocalDateTime projectCodeRecognizedTime;
     private Boolean needTraining;
     private String processType;
     private String versionNo;

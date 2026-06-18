@@ -4,6 +4,9 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportPreviewRespVO;
@@ -18,6 +21,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -56,10 +60,34 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private DccProjectCodeImportBatchMapper importBatchMapper;
     @Resource
     private DccProjectCodeImportRowMapper importRowMapper;
+    @Resource
+    private DccControlledFileQueryService controlledFileQueryService;
 
     @Override
     public PageResult<DccProjectCodeDO> getProjectCodePage(DccProjectCodePageReqVO reqVO) {
         return projectCodeMapper.selectPage(reqVO);
+    }
+
+    @Override
+    public DccProjectCodeDO getProjectCode(Long id) {
+        DccProjectCodeDO projectCode = projectCodeMapper.selectById(id);
+        if (projectCode == null) {
+            throw new IllegalStateException("DCC_PROJECT_CODE_NOT_FOUND: id=" + id);
+        }
+        return projectCode;
+    }
+
+    @Override
+    public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, Long id,
+                                                                     DccProjectCodeControlledFilePageReqVO reqVO) {
+        getProjectCode(id);
+        DccControlledFilePageReqVO controlledFilePageReqVO = new DccControlledFilePageReqVO();
+        controlledFilePageReqVO.setPageNo(reqVO.getPageNo());
+        controlledFilePageReqVO.setPageSize(reqVO.getPageSize());
+        controlledFilePageReqVO.setKeyword(reqVO.getKeyword());
+        controlledFilePageReqVO.setStatus(reqVO.getStatus());
+        controlledFilePageReqVO.setDccProjectCodeId(id);
+        return controlledFileQueryService.getControlledFilePage(userId, controlledFilePageReqVO);
     }
 
     @Override

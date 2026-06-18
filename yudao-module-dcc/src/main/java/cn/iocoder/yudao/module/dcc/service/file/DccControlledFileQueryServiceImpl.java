@@ -1037,6 +1037,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         copiedReqVO.setKeyword(reqVO.getKeyword());
         copiedReqVO.setIncludeDescendantDirectories(reqVO.getIncludeDescendantDirectories());
         copiedReqVO.setLatestVersionOnly(reqVO.getLatestVersionOnly());
+        copiedReqVO.setDccProjectCodeId(reqVO.getDccProjectCodeId());
         return copiedReqVO;
     }
 
@@ -1154,8 +1155,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setPreviewKind(previewFile == null ? null
                 : DccControlledFilePreviewKindEnum.resolve(previewFile.getName(), previewFile.getType()).getCode());
         respVO.setFileNumber(file.getFileNumber());
+        respVO.setProductMasterId(file.getProductMasterId());
         respVO.setProductCode(file.getProductCode());
         respVO.setProductName(file.getProductName());
+        respVO.setDccProjectCodeId(file.getDccProjectCodeId());
+        respVO.setProjectCodeRecognitionType(file.getProjectCodeRecognitionType());
+        respVO.setProjectCodeRecognitionText(file.getProjectCodeRecognitionText());
+        respVO.setProjectCodeRecognizedBy(file.getProjectCodeRecognizedBy());
+        respVO.setProjectCodeRecognizedTime(file.getProjectCodeRecognizedTime());
         respVO.setNeedTraining(file.getNeedTraining());
         respVO.setProcessType(file.getProcessType());
         respVO.setVersionNo(file.getVersionNo());
