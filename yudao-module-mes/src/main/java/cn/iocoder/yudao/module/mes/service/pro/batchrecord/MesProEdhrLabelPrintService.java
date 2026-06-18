@@ -14,6 +14,16 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintTaskMarkFailedReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintTaskRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintExportAuditRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintHistoryCopyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintHistoryCopyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintHistoryExportReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintPolicyActivateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintPolicyCreateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintPolicyPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintPolicyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReprintApplyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReprintRequestRespVO;
 
 public interface MesProEdhrLabelPrintService {
 
@@ -34,4 +44,16 @@ public interface MesProEdhrLabelPrintService {
     MesProEdhrPrintTaskRespVO markPrintTaskFailed(MesProEdhrPrintTaskMarkFailedReqVO reqVO);
 
     MesProEdhrPrintTaskRespVO confirmPrintTask(MesProEdhrPrintTaskConfirmReqVO reqVO);
+
+    PageResult<MesProEdhrPrintPolicyRespVO> getPrintPolicyPage(MesProEdhrPrintPolicyPageReqVO reqVO);
+
+    MesProEdhrPrintPolicyRespVO createPrintPolicy(MesProEdhrPrintPolicyCreateReqVO reqVO);
+
+    MesProEdhrPrintPolicyRespVO activatePrintPolicy(MesProEdhrPrintPolicyActivateReqVO reqVO);
+
+    MesProEdhrReprintRequestRespVO applyReprint(MesProEdhrReprintApplyReqVO reqVO);
+
+    MesProEdhrPrintHistoryCopyRespVO createVoidHistoryCopy(MesProEdhrPrintHistoryCopyReqVO reqVO);
+
+    MesProEdhrPrintExportAuditRespVO exportPrintHistory(MesProEdhrPrintHistoryExportReqVO reqVO);
 }

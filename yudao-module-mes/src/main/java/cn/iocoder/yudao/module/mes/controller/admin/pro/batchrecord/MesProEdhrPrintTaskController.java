@@ -7,6 +7,12 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintTaskMarkFailedReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintTaskRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintExportAuditRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintHistoryCopyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintHistoryCopyRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrPrintHistoryExportReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReprintApplyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReprintRequestRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrLabelPrintService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -56,5 +62,26 @@ public class MesProEdhrPrintTaskController {
     public CommonResult<MesProEdhrPrintTaskRespVO> confirm(
             @Valid @RequestBody MesProEdhrPrintTaskConfirmReqVO reqVO) {
         return success(labelPrintService.confirmPrintTask(reqVO));
+    }
+
+    @PostMapping("/reprint/apply")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-print-task:reprint')")
+    public CommonResult<MesProEdhrReprintRequestRespVO> applyReprint(
+            @Valid @RequestBody MesProEdhrReprintApplyReqVO reqVO) {
+        return success(labelPrintService.applyReprint(reqVO));
+    }
+
+    @PostMapping("/history-copy")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-print-task:history-copy')")
+    public CommonResult<MesProEdhrPrintHistoryCopyRespVO> createVoidHistoryCopy(
+            @Valid @RequestBody MesProEdhrPrintHistoryCopyReqVO reqVO) {
+        return success(labelPrintService.createVoidHistoryCopy(reqVO));
+    }
+
+    @PostMapping("/export-history")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-print-task:export')")
+    public CommonResult<MesProEdhrPrintExportAuditRespVO> exportPrintHistory(
+            @Valid @RequestBody MesProEdhrPrintHistoryExportReqVO reqVO) {
+        return success(labelPrintService.exportPrintHistory(reqVO));
     }
 }
