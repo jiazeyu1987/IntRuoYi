@@ -239,8 +239,13 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `title` varchar(256) NOT NULL,
   `file_number` varchar(64) NOT NULL,
   `product_master_id` bigint DEFAULT NULL,
-  `product_code` varchar(32) DEFAULT NULL,
+  `product_code` varchar(255) DEFAULT NULL,
   `product_name` varchar(255) DEFAULT NULL,
+  `dcc_project_code_id` bigint DEFAULT NULL,
+  `project_code_recognition_type` varchar(32) DEFAULT NULL,
+  `project_code_recognition_text` varchar(255) DEFAULT NULL,
+  `project_code_recognized_by` bigint DEFAULT NULL,
+  `project_code_recognized_time` datetime DEFAULT NULL,
   `need_training` bit(1) NOT NULL DEFAULT b'0',
   `process_type` varchar(32) NOT NULL DEFAULT 'CONTROLLED_FILE',
   `version_no` varchar(64) NOT NULL,
@@ -272,7 +277,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   KEY `idx_dcc_controlled_file_master` (`master_id`),
   KEY `idx_dcc_controlled_file_category` (`category_id`),
   KEY `idx_dcc_controlled_file_directory` (`directory_id`),
-  KEY `idx_dcc_controlled_file_status` (`status`)
+  KEY `idx_dcc_controlled_file_status` (`status`),
+  KEY `idx_dcc_controlled_file_project_code` (`tenant_id`, `dcc_project_code_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file revision';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (

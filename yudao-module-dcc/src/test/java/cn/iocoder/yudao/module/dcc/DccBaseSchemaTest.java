@@ -330,6 +330,49 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSupportProjectCodeRecognitionLink() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path migrationFile = projectDir.resolve("sql/mysql/20260618_dcc_project_code_recognition_link.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC project-code recognition link migration must exist");
+
+        List<String> expectedColumns = List.of(
+                "dcc_project_code_id",
+                "project_code_recognition_type",
+                "project_code_recognition_text",
+                "project_code_recognized_by",
+                "project_code_recognized_time");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        assertSchemaHasColumns(baseSchema, "dcc_controlled_file", expectedColumns);
+        assertTrue(baseSchema.contains("idx_dcc_controlled_file_project_code"),
+                "DCC base schema must index tenant/project-code reverse lookup");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "project-code recognition link");
+        for (String column : expectedColumns) {
+            assertTrue(Pattern.compile(
+                            "ensure_dcc_column\\s*\\(\\s*'dcc_controlled_file'\\s*,\\s*'"
+                                    + Pattern.quote(column) + "'",
+                            Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(migrationSchema).find(),
+                    "DCC project-code link migration must patch " + column + " through ensure_dcc_column");
+        }
+        assertTrue(Pattern.compile(
+                        "ensure_dcc_index\\s*\\(\\s*'dcc_controlled_file'\\s*,\\s*'idx_dcc_controlled_file_project_code'",
+                        Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(migrationSchema).find(),
+                "DCC project-code link migration must patch reverse lookup index through ensure_dcc_index");
+        assertTrue(migrationSchema.contains("`tenant_id`, `dcc_project_code_id`"),
+                "DCC project-code reverse lookup index must be tenant scoped");
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file", expectedColumns);
+        assertTrue(testSchema.contains("idx_dcc_controlled_file_project_code"),
+                "DCC test schema must include project-code reverse lookup index");
+    }
+
+    @Test
     void mysqlSchemaShouldIncludeDccBrowserPerformanceIndexes() throws Exception {
         Path projectDir = findProjectDir();
         Path migrationFile = projectDir.resolve("sql/mysql/20260617_dcc_browser_performance_indexes.sql");

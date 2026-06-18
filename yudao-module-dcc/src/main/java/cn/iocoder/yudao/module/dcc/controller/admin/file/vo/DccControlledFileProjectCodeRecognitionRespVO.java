@@ -1,0 +1,14 @@
+package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
+
+import lombok.Data;
+
+@Data
+public class DccControlledFileProjectCodeRecognitionRespVO {
+
+    private Long controlledFileId;
+    private Long dccProjectCodeId;
+    private String projectName;
+    private String projectCode;
+    private String matchType;
+    private String matchText;
+}

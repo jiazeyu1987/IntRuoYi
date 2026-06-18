@@ -22,7 +22,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNas
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
-import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProductNameRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProductOptionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
@@ -50,7 +50,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
-import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProductNameRecognitionService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProjectCodeRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import cn.iocoder.yudao.module.dcc.service.file.DccRequestAuditContext;
@@ -117,7 +117,7 @@ public class DccControlledFileController {
     @Resource
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Resource
-    private DccControlledFileProductNameRecognitionService productNameRecognitionService;
+    private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
     @Resource
@@ -333,12 +333,12 @@ public class DccControlledFileController {
         return success(true);
     }
 
-    @PostMapping("/{id:\\d+}/recognize-product-name")
-    @Operation(summary = "Recognize controlled file product name with Codex CLI")
+    @PostMapping("/{id:\\d+}/recognize-project-code")
+    @Operation(summary = "Recognize controlled file DCC basic data with Codex CLI")
     @PreAuthorize("@ss.hasRole('doc_control')")
-    public CommonResult<DccControlledFileProductNameRecognitionRespVO> recognizeProductName(
+    public CommonResult<DccControlledFileProjectCodeRecognitionRespVO> recognizeProjectCode(
             @PathVariable("id") Long id) {
-        return success(productNameRecognitionService.recognizeProductName(getLoginUserId(), id));
+        return success(projectCodeRecognitionService.recognizeProjectCode(getLoginUserId(), id));
     }
 
     @PostMapping("/{id:\\d+}/withdraw")
