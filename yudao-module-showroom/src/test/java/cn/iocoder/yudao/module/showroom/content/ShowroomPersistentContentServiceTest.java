@@ -259,8 +259,8 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
                 .filter(hall -> "company_honor".equals(hall.hallCode()))
                 .findFirst()
                 .orElseThrow();
-        assertEquals("公司荣誉展柜", honorHall.name());
-        assertEquals("Company Honor Showcase", honorHall.nameEn());
+        assertEquals("企业荣誉展柜", honorHall.name());
+        assertEquals("Corporate Honors Showcase", honorHall.nameEn());
         assertEquals(List.of(draft.awardId()), honorHall.itemMappings().stream()
                 .filter(mapping -> ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()))
                 .map(ShowroomHallItemMapping::itemId)

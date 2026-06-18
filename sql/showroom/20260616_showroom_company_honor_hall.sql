@@ -1,4 +1,27 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260613_showroom_award_and_hall_item_schema; type=data; riskLevel=medium
 SET @showroom_company_honor_target_tenant_id = IFNULL(@showroom_company_honor_target_tenant_id, 0);
+
+SET @showroom_company_honor_award_count := (
+    SELECT COUNT(*)
+    FROM `showroom_award`
+    WHERE `deleted` = b'0'
+      AND `current_revision_id` IS NOT NULL
+      AND (@showroom_company_honor_target_tenant_id = 0
+           OR `tenant_id` = @showroom_company_honor_target_tenant_id)
+);
+
+DROP PROCEDURE IF EXISTS `_showroom_company_honor_hall_requirements`;
+DELIMITER //
+CREATE PROCEDURE `_showroom_company_honor_hall_requirements`()
+BEGIN
+    IF @showroom_company_honor_award_count = 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'SHOWROOM_ENTERPRISE_HONOR_AWARD_MISSING: no published awards are available for enterprise honor hall mapping';
+    END IF;
+END//
+DELIMITER ;
+CALL `_showroom_company_honor_hall_requirements`();
+DROP PROCEDURE `_showroom_company_honor_hall_requirements`;
 
 UPDATE `showroom_hall` h
 JOIN (
@@ -10,10 +33,10 @@ JOIN (
            OR `tenant_id` = @showroom_company_honor_target_tenant_id)
     GROUP BY `tenant_id`
 ) t ON t.`tenant_id` = h.`tenant_id`
-SET h.`name` = '公司荣誉展柜',
-    h.`name_en` = 'Company Honor Showcase',
-    h.`description` = '集中展示公司荣誉奖项。',
-    h.`description_en` = 'Presents company honors and awards.',
+SET h.`name` = '企业荣誉展柜',
+    h.`name_en` = 'Corporate Honors Showcase',
+    h.`description` = '集中呈现企业在产品创新、质量管理、品牌影响力、行业认可和社会责任等方面获得的荣誉奖项，完整承载从 Excel 奖项页签导入的奖项信息，展示公司长期积累的专业实力、合规能力与市场信任。',
+    h.`description_en` = 'A curated showcase of the company''s honors across product innovation, quality management, brand influence, industry recognition, and social responsibility. It presents every award imported from the Excel Awards sheet, highlighting sustained expertise, compliance strength, and market trust.',
     h.`status` = 'ACTIVE',
     h.`deleted` = b'0',
     h.`updater` = 'system',
@@ -25,10 +48,10 @@ INSERT INTO `showroom_hall` (
     `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
 )
 SELECT 'company_honor',
-       '公司荣誉展柜',
-       'Company Honor Showcase',
-       '集中展示公司荣誉奖项。',
-       'Presents company honors and awards.',
+       '企业荣誉展柜',
+       'Corporate Honors Showcase',
+       '集中呈现企业在产品创新、质量管理、品牌影响力、行业认可和社会责任等方面获得的荣誉奖项，完整承载从 Excel 奖项页签导入的奖项信息，展示公司长期积累的专业实力、合规能力与市场信任。',
+       'A curated showcase of the company''s honors across product innovation, quality management, brand influence, industry recognition, and social responsibility. It presents every award imported from the Excel Awards sheet, highlighting sustained expertise, compliance strength, and market trust.',
        COALESCE((
            SELECT MAX(h2.`display_order`)
            FROM `showroom_hall` h2

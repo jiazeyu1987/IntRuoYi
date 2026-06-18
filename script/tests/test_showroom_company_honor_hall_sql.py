@@ -13,11 +13,17 @@ def read_sql() -> str:
 def test_company_honor_hall_script_has_target_tenant_guard() -> None:
     text = read_sql()
 
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260613_showroom_award_and_hall_item_schema; type=data; riskLevel=medium"
+    )
     assert "SET @showroom_company_honor_target_tenant_id = IFNULL(@showroom_company_honor_target_tenant_id, 0);" in text
     assert text.count("@showroom_company_honor_target_tenant_id = 0") >= 4
     assert text.count("`tenant_id` = @showroom_company_honor_target_tenant_id") >= 3
     assert "FROM `showroom_award`" in text
     assert "`current_revision_id` IS NOT NULL" in text
+    assert "SIGNAL SQLSTATE '45000'" in text
+    assert "SHOWROOM_ENTERPRISE_HONOR_AWARD_MISSING" in text
 
 
 def test_company_honor_hall_script_upserts_canonical_hall() -> None:
@@ -28,8 +34,10 @@ def test_company_honor_hall_script_upserts_canonical_hall() -> None:
         "WHERE h.`hall_code` = 'company_honor'",
         "INSERT INTO `showroom_hall`",
         "SELECT 'company_honor'",
-        "'Company Honor Showcase'",
-        "'Presents company honors and awards.'",
+        "'企业荣誉展柜'",
+        "'Corporate Honors Showcase'",
+        "'集中呈现企业在产品创新、质量管理、品牌影响力、行业认可和社会责任等方面获得的荣誉奖项，完整承载从 Excel 奖项页签导入的奖项信息，展示公司长期积累的专业实力、合规能力与市场信任。'",
+        "'A curated showcase of the company''s honors across product innovation, quality management, brand influence, industry recognition, and social responsibility. It presents every award imported from the Excel Awards sheet, highlighting sustained expertise, compliance strength, and market trust.'",
         "LEFT JOIN `showroom_hall` h",
         "AND h.`hall_code` = 'company_honor'",
         "WHERE h.`id` IS NULL",

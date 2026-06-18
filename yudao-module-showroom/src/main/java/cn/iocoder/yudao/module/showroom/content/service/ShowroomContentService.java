@@ -36,10 +36,10 @@ public class ShowroomContentService implements ShowroomContentOperations {
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String ACTION_PUBLISH = "PUBLISH";
     private static final String COMPANY_HONOR_HALL_CODE = "company_honor";
-    private static final String COMPANY_HONOR_HALL_NAME = "公司荣誉展柜";
-    private static final String COMPANY_HONOR_HALL_NAME_EN = "Company Honor Showcase";
-    private static final String COMPANY_HONOR_HALL_DESCRIPTION = "集中展示公司荣誉奖项。";
-    private static final String COMPANY_HONOR_HALL_DESCRIPTION_EN = "Presents company honors and awards.";
+    private static final String COMPANY_HONOR_HALL_NAME = "企业荣誉展柜";
+    private static final String COMPANY_HONOR_HALL_NAME_EN = "Corporate Honors Showcase";
+    private static final String COMPANY_HONOR_HALL_DESCRIPTION = "集中呈现企业在产品创新、质量管理、品牌影响力、行业认可和社会责任等方面获得的荣誉奖项，完整承载从 Excel 奖项页签导入的奖项信息，展示公司长期积累的专业实力、合规能力与市场信任。";
+    private static final String COMPANY_HONOR_HALL_DESCRIPTION_EN = "A curated showcase of the company's honors across product innovation, quality management, brand influence, industry recognition, and social responsibility. It presents every award imported from the Excel Awards sheet, highlighting sustained expertise, compliance strength, and market trust.";
 
     private long companyIdSequence = 1L;
     private long companyRevisionIdSequence = 100L;
