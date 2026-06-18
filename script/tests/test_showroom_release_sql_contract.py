@@ -5,6 +5,7 @@ from script.release.release_migration_policy_gate import run_migration_policy_ga
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PUBLISH_SCRIPT = REPO_ROOT / "script" / "deploy" / "publish-int-ruoyi.ps1"
+SHOWROOM_HALL_CANVAS_SQL = REPO_ROOT / "sql" / "showroom" / "20260606_showroom_hall_product_canvas_layout.sql"
 SHOWROOM_AWARD_SQL = REPO_ROOT / "sql" / "showroom" / "20260613_showroom_award_and_hall_item_schema.sql"
 SHOWROOM_AWARD_DO = (
     REPO_ROOT
@@ -49,7 +50,8 @@ def test_showroom_award_schema_is_required_by_runtime_and_has_release_metadata()
 
     assert '@TableName("showroom_award")' in award_do
     assert sql.startswith(
-        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium"
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260606_showroom_hall_product_canvas_layout; type=schema; riskLevel=medium"
     )
     for snippet in [
         "CREATE TABLE IF NOT EXISTS `showroom_award`",
@@ -89,14 +91,22 @@ def test_publish_required_sql_contract_includes_showroom_award_schema_source_pat
 def test_policy_gate_accepts_explicit_showroom_award_sql_file_with_source_prefix() -> None:
     report = run_migration_policy_gate(
         REPO_ROOT / "sql" / "showroom",
-        sql_paths=[SHOWROOM_AWARD_SQL],
+        sql_paths=[SHOWROOM_HALL_CANVAS_SQL, SHOWROOM_AWARD_SQL],
         file_prefix="sql/showroom",
     )
 
     assert report["status"] == "passed"
-    assert report["migrationCount"] == 1
-    assert report["migrations"][0]["migrationId"] == "20260613_showroom_award_and_hall_item_schema"
-    assert report["migrations"][0]["file"] == "sql/showroom/20260613_showroom_award_and_hall_item_schema.sql"
+    assert report["migrationCount"] == 2
+    migrations = {migration["migrationId"]: migration for migration in report["migrations"]}
+    assert migrations["20260606_showroom_hall_product_canvas_layout"]["file"] == (
+        "sql/showroom/20260606_showroom_hall_product_canvas_layout.sql"
+    )
+    assert migrations["20260613_showroom_award_and_hall_item_schema"]["file"] == (
+        "sql/showroom/20260613_showroom_award_and_hall_item_schema.sql"
+    )
+    assert migrations["20260613_showroom_award_and_hall_item_schema"]["dependsOn"] == [
+        "20260606_showroom_hall_product_canvas_layout"
+    ]
 
 
 def test_deploy_release_checks_showroom_award_schema_before_backend_start() -> None:
