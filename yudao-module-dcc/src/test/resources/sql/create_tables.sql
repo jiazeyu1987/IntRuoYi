@@ -967,3 +967,70 @@ CREATE TABLE IF NOT EXISTS `dcc_nas_acl_restore_log` (
   PRIMARY KEY (`id`),
   CONSTRAINT `uk_dcc_nas_acl_restore_log_attempt` UNIQUE (`plan_item_id`, `attempt_no`, `action_type`)
 );
+
+CREATE TABLE IF NOT EXISTS `dcc_project_code` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `doc_control_no` VARCHAR(64) NULL,
+  `project_name` VARCHAR(255) NOT NULL,
+  `project_code` VARCHAR(64) NOT NULL DEFAULT '',
+  `category` VARCHAR(128) NULL,
+  `commissioned_production` VARCHAR(128) NULL,
+  `project_leader` VARCHAR(128) NULL,
+  `project_engineer` VARCHAR(128) NULL,
+  `storage_location` VARCHAR(128) NULL,
+  `priority` VARCHAR(64) NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `last_import_batch_id` BIGINT NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_project_code_tenant_project` UNIQUE (`tenant_id`, `project_name`, `project_code`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_project_code_import_batch` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `status` VARCHAR(32) NOT NULL,
+  `total_count` INT NOT NULL DEFAULT 0,
+  `create_count` INT NOT NULL DEFAULT 0,
+  `update_count` INT NOT NULL DEFAULT 0,
+  `disable_count` INT NOT NULL DEFAULT 0,
+  `unchanged_count` INT NOT NULL DEFAULT 0,
+  `failure_count` INT NOT NULL DEFAULT 0,
+  `confirmed_at` DATETIME NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_project_code_import_row` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `batch_id` BIGINT NOT NULL,
+  `row_no` INT NOT NULL,
+  `doc_control_no` VARCHAR(64) NULL,
+  `project_name` VARCHAR(255) NULL,
+  `project_code` VARCHAR(64) NOT NULL DEFAULT '',
+  `category` VARCHAR(128) NULL,
+  `commissioned_production` VARCHAR(128) NULL,
+  `project_leader` VARCHAR(128) NULL,
+  `project_engineer` VARCHAR(128) NULL,
+  `storage_location` VARCHAR(128) NULL,
+  `priority` VARCHAR(64) NULL,
+  `current_status` VARCHAR(32) NULL,
+  `import_action` VARCHAR(32) NOT NULL,
+  `failure_reason` VARCHAR(500) NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);

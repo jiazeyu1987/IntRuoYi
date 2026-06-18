@@ -49,6 +49,38 @@ def test_dcc_base_schema_seeds_controlled_file_menu_entries() -> None:
     assert "dcc/controlled-file/mine/index" in text
 
 
+def test_dcc_base_schema_defines_project_code_basic_data_contract() -> None:
+    schema_path = REPO_ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql"
+    text = schema_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "CREATE TABLE IF NOT EXISTS `dcc_project_code`",
+        "CREATE TABLE IF NOT EXISTS `dcc_project_code_import_batch`",
+        "CREATE TABLE IF NOT EXISTS `dcc_project_code_import_row`",
+        "`doc_control_no` varchar(64) DEFAULT NULL",
+        "`project_name` varchar(255) NOT NULL",
+        "`project_code` varchar(64) NOT NULL DEFAULT ''",
+        "`storage_location` varchar(128) DEFAULT NULL",
+        "UNIQUE KEY `uk_dcc_project_code_tenant_project` (`tenant_id`, `project_name`, `project_code`)",
+        "KEY `idx_dcc_project_code_import_row_batch` (`tenant_id`, `batch_id`, `row_no`)",
+        "'DCC基础数据'",
+        "'controlled-file/basic-data'",
+        "'dcc/controlled-file/basic-data/index'",
+        "'dcc:project-code:query'",
+        "'dcc:project-code:import'",
+        "'dcc:project-code:export'",
+        "SET @dcc_project_code_menu_id := (",
+        "`parent_id` = @dcc_project_code_menu_id",
+        "`path` = 'controlled-file/categories'",
+    ]
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert "SELECT 6818, 'DCC基础数据'" not in text
+    assert "SELECT 990210, 'DCC基础数据'" in text
+    assert "TRUNCATE `dcc_project_code`" not in text
+
+
 def test_dcc_base_schema_scopes_auto_synced_code_uniqueness_by_tenant() -> None:
     base_schema = (REPO_ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql").read_text(
         encoding="utf-8"

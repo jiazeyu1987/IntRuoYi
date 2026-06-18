@@ -146,6 +146,53 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSeedProjectCodeBasicDataMenuAndTables() throws Exception {
+        Path projectDir = findProjectDir();
+        Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        String schema = Files.readString(schemaFile);
+
+        assertNotNull(findCreateBlock(schema, "dcc_project_code"),
+                "DCC schema must create the project-code base data table");
+        assertNotNull(findCreateBlock(schema, "dcc_project_code_import_batch"),
+                "DCC schema must create the project-code import batch table");
+        assertNotNull(findCreateBlock(schema, "dcc_project_code_import_row"),
+                "DCC schema must create the project-code import row table");
+        assertSchemaHasColumns(schema, "dcc_project_code", List.of(
+                "doc_control_no", "project_name", "project_code", "category",
+                "commissioned_production", "project_leader", "project_engineer",
+                "storage_location", "priority", "status", "last_import_batch_id"));
+        assertUniqueKeyColumns(schema, "dcc_project_code", "uk_dcc_project_code_tenant_project",
+                List.of("tenant_id", "project_name", "project_code"), "runtime");
+
+        assertTrue(schema.contains("DCC基础数据"),
+                "DCC schema must seed the basic-data menu name");
+        assertTrue(schema.contains("SELECT 990210, 'DCC基础数据'"),
+                "DCC basic-data menu id must avoid the existing 68xx controlled-file menu range");
+        assertFalse(schema.contains("SELECT 6818, 'DCC基础数据'"),
+                "DCC basic-data menu must not reuse the existing DCC audit menu id");
+        assertTrue(schema.contains("controlled-file/basic-data"),
+                "DCC schema must seed the basic-data menu path");
+        assertTrue(schema.contains("dcc/controlled-file/basic-data/index"),
+                "DCC schema must seed the basic-data menu component");
+        assertTrue(schema.contains("SET @dcc_project_code_menu_id"),
+                "DCC basic-data button seed must resolve the page id before assigning button parents");
+        assertTrue(schema.contains("`parent_id` = @dcc_project_code_menu_id"),
+                "DCC basic-data button seed must repair existing permission rows to the basic-data page");
+        assertTrue(schema.contains("dcc:project-code:query"),
+                "DCC schema must seed query permission");
+        assertTrue(schema.contains("dcc:project-code:import"),
+                "DCC schema must seed import permission");
+        assertTrue(schema.contains("dcc:project-code:export"),
+                "DCC schema must seed export permission");
+        assertTrue(schema.contains("FROM `system_role_menu` src"),
+                "DCC basic-data seed must mirror existing DCC role coverage");
+        assertTrue(schema.contains("source_menu.`path` = 'controlled-file/categories'"),
+                "DCC basic-data seed must mirror role coverage from the existing DCC base-maintenance page");
+        assertFalse(schema.contains("src.`menu_id` = 6803"),
+                "DCC basic-data role seed must resolve the source menu by path instead of hard-coding menu id");
+    }
+
+    @Test
     void mysqlSchemaShouldSeedReadableTrainingMineMenuAndRestoreRoleCoverage() throws Exception {
         Path projectDir = findProjectDir();
         Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
