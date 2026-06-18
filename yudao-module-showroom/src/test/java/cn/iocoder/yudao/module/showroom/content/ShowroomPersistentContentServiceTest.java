@@ -247,25 +247,43 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void awardPublishShouldEnsureCompanyHonorHallAndBindAwardOnlyThere() {
-        var draft = contentService.saveAwardDraft(new ShowroomAwardDraft(
+    void awardPublishShouldEnsureSplitCompanyHonorHallsAndBindAwardsByHalf() {
+        var firstDraft = contentService.saveAwardDraft(new ShowroomAwardDraft(
                 null, "AWARD-HONOR-001", "公司荣誉奖", "Company Honor Award",
                 "中文讲解", "English narration", "颁发单位", "2026",
                 "/admin-api/infra/file/28/get/showroom/award/honor.png"));
+        var secondDraft = contentService.saveAwardDraft(new ShowroomAwardDraft(
+                null, "AWARD-HONOR-002", "质量荣誉奖", "Quality Honor Award",
+                "中文讲解", "English narration", "颁发单位", "2026",
+                "/admin-api/infra/file/28/get/showroom/award/honor-2.png"));
 
-        contentService.publishAwardRevision(draft.revisionId(), 902L);
+        contentService.publishAwardRevision(firstDraft.revisionId(), 901L);
+        contentService.publishAwardRevision(secondDraft.revisionId(), 902L);
 
-        var honorHall = contentService.listHalls().stream()
-                .filter(hall -> "company_honor".equals(hall.hallCode()))
+        var firstHonorHall = contentService.listHalls().stream()
+                .filter(hall -> "hall_09".equals(hall.hallCode()))
                 .findFirst()
                 .orElseThrow();
-        assertEquals("企业荣誉展柜", honorHall.name());
-        assertEquals("Corporate Honors Showcase", honorHall.nameEn());
-        assertEquals(List.of(draft.awardId()), honorHall.itemMappings().stream()
+        var secondHonorHall = contentService.listHalls().stream()
+                .filter(hall -> "hall_10".equals(hall.hallCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("企业荣誉展柜1", firstHonorHall.name());
+        assertEquals("Corporate Honors Showcase 1", firstHonorHall.nameEn());
+        assertEquals("企业荣誉展柜2", secondHonorHall.name());
+        assertEquals("Corporate Honors Showcase 2", secondHonorHall.nameEn());
+        assertEquals(List.of(firstDraft.awardId()), firstHonorHall.itemMappings().stream()
                 .filter(mapping -> ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()))
                 .map(ShowroomHallItemMapping::itemId)
                 .toList());
-        assertTrue(honorHall.itemMappings().get(0).hasCompleteLayout());
+        assertEquals(List.of(secondDraft.awardId()), secondHonorHall.itemMappings().stream()
+                .filter(mapping -> ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()))
+                .map(ShowroomHallItemMapping::itemId)
+                .toList());
+        assertTrue(firstHonorHall.itemMappings().get(0).hasCompleteLayout());
+        assertTrue(secondHonorHall.itemMappings().get(0).hasCompleteLayout());
+        assertTrue(contentService.listHalls().stream()
+                .noneMatch(hall -> "company_honor".equals(hall.hallCode())));
         verify(releaseAutoPublishService).markDirty("AWARD_REVISION_PUBLISHED", 902L);
     }
 
