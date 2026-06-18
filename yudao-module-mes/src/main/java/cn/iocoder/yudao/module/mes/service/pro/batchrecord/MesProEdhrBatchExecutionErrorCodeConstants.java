@@ -40,4 +40,14 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_416, "排产完成创建 eDHR 批次缺少前置条件：{}");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID =
             new ErrorCode(1_040_750_417, "仅批次负责人可关闭 eDHR 批次：{}");
+    ErrorCode PRO_EDHR_RELEASE_PRECHECK_REQUIRED =
+            new ErrorCode(1_040_750_430, "eDHR 放行前检查未通过，禁止提交放行");
+    ErrorCode PRO_EDHR_RELEASE_STATUS_INVALID =
+            new ErrorCode(1_040_750_431, "当前 eDHR 放行状态不允许该操作");
+    ErrorCode PRO_EDHR_RELEASE_REASON_REQUIRED =
+            new ErrorCode(1_040_750_432, "eDHR 放行驳回或撤回必须填写原因");
+    ErrorCode PRO_EDHR_RELEASE_SIGNOFF_REQUIRED =
+            new ErrorCode(1_040_750_433, "eDHR 放行批准缺少签核证据");
+    ErrorCode PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED =
+            new ErrorCode(1_040_750_434, "eDHR 放行动作缺少幂等键");
 }

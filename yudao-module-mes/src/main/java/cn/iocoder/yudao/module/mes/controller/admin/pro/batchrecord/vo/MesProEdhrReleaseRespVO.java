@@ -62,4 +62,32 @@ public class MesProEdhrReleaseRespVO {
     private String precheckSummary;
 
     private String precheckSnapshotJson;
+
+    private String submitIdempotencyKey;
+
+    private Long submittedBy;
+
+    private LocalDateTime submittedAt;
+
+    private String approvalIdempotencyKey;
+
+    private Long approvedBy;
+
+    private LocalDateTime approvedAt;
+
+    private String approvalSignoffEvidenceHash;
+
+    private String approvalOpinion;
+
+    private Long rejectedBy;
+
+    private LocalDateTime rejectedAt;
+
+    private String rejectReason;
+
+    private Long withdrawnBy;
+
+    private LocalDateTime withdrawnAt;
+
+    private String withdrawReason;
 }
