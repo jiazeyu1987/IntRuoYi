@@ -1,0 +1,31 @@
+package cn.iocoder.yudao.module.srm.enums.coderule;
+
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+
+import java.util.Arrays;
+
+/**
+ * SRM D7-1 编码规则目标表单枚举。
+ */
+@Getter
+@AllArgsConstructor
+public enum SrmCodeRuleTargetFormEnum {
+
+    PROCUREMENT_PLAN("PROCUREMENT_PLAN", "采购计划"),
+    PROCUREMENT_PLAN_LINE("PROCUREMENT_PLAN_LINE", "采购计划行"),
+    FRAMEWORK_PLAN("FRAMEWORK_PLAN", "框架采购计划"),
+    FRAMEWORK_AGREEMENT("FRAMEWORK_AGREEMENT", "框架协议"),
+    TENDER_PROJECT("TENDER_PROJECT", "招标项目"),
+    NON_TENDER_PROJECT("NON_TENDER_PROJECT", "非招标项目"),
+    PROCUREMENT_CONTRACT("PROCUREMENT_CONTRACT", "采购合同"),
+    EXPERT_DRAW_APPLICATION("EXPERT_DRAW_APPLICATION", "专家抽取申请");
+
+    private final String targetForm;
+    private final String name;
+
+    public static boolean contains(String targetForm) {
+        return Arrays.stream(values()).anyMatch(item -> item.targetForm.equals(targetForm));
+    }
+
+}
