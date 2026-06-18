@@ -1,0 +1,405 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.hutool.core.util.StrUtil;
+import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePrecheckReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseCheckItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseCheckItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
+import com.alibaba.fastjson.JSON;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS;
+
+@Service
+public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
+
+    public static final String STATUS_PRECHECK_REQUIRED = "PRECHECK_REQUIRED";
+    public static final String STATUS_PRECHECK_FAILED = "PRECHECK_FAILED";
+    public static final String STATUS_PRECHECK_PASSED = "PRECHECK_PASSED";
+
+    public static final String ITEM_STATUS_OPEN = "OPEN";
+    public static final String ITEM_STATUS_SUPERSEDED = "SUPERSEDED";
+
+    public static final String CHECK_RESULT_PASS = "PASS";
+    public static final String CHECK_RESULT_FAIL = "FAIL";
+    public static final String CHECK_RESULT_BLOCKER = "BLOCKER";
+
+    public static final String CHECK_DHR_COMPLETENESS = "DHR_COMPLETENESS";
+    public static final String CHECK_INSPECTION_RESULT = "INSPECTION_RESULT";
+    public static final String CHECK_DEVIATION_CLOSED = "DEVIATION_CLOSED";
+    public static final String CHECK_REWORK_CLOSED = "REWORK_CLOSED";
+    public static final String CHECK_SCRAP_RECORDED = "SCRAP_RECORDED";
+    public static final String CHECK_INVENTORY_CONSISTENCY = "INVENTORY_CONSISTENCY";
+
+    private static final int BATCH_STATUS_CLOSED = 30;
+    private static final int BATCH_STATUS_ARCHIVED = 40;
+    private static final String SEVERITY_INFO = "INFO";
+    private static final String SEVERITY_BLOCKER = "BLOCKER";
+    private static final String MODULE_EDHR = "EDHR";
+    private static final String MODULE_QMS = "QMS";
+    private static final String MODULE_MES = "MES";
+    private static final String MODULE_WMS = "WMS";
+
+    @Resource
+    private MesProEdhrBatchExecutionMapper batchExecutionMapper;
+    @Resource
+    private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
+    @Resource
+    private MesProEdhrReleaseCheckItemMapper releaseCheckItemMapper;
+
+    @Override
+    public PageResult<MesProEdhrReleaseRespVO> getPage(MesProEdhrReleasePageReqVO reqVO) {
+        EdhrBatchExecutionPageReqVO batchReqVO = toBatchPageReq(reqVO);
+        PageResult<MesProEdhrBatchExecutionDO> page = batchExecutionMapper.selectPage(batchReqVO);
+        List<Long> batchExecutionIds = page.getList().stream()
+                .map(MesProEdhrBatchExecutionDO::getId)
+                .toList();
+        Map<Long, MesProEdhrReleaseTransactionDO> transactionByBatchId =
+                releaseTransactionMapper.selectListByBatchExecutionIds(batchExecutionIds).stream()
+                        .collect(Collectors.toMap(MesProEdhrReleaseTransactionDO::getBatchExecutionId,
+                                Function.identity(), (left, right) -> left));
+        List<MesProEdhrReleaseRespVO> list = page.getList().stream()
+                .map(batch -> toResp(batch, transactionByBatchId.get(batch.getId())))
+                .filter(item -> statusMatches(reqVO, item))
+                .toList();
+        return new PageResult<>(list, page.getTotal());
+    }
+
+    @Override
+    public MesProEdhrReleaseRespVO get(Long id) {
+        MesProEdhrReleaseTransactionDO transaction = releaseTransactionMapper.selectById(id);
+        if (transaction == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
+        }
+        MesProEdhrBatchExecutionDO batch = requireBatchExecution(transaction.getBatchExecutionId());
+        return toResp(batch, transaction);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrReleaseRespVO precheck(MesProEdhrReleasePrecheckReqVO reqVO) {
+        MesProEdhrReleaseTransactionDO existingTransaction = null;
+        if (reqVO.getReleaseTransactionId() != null) {
+            existingTransaction = releaseTransactionMapper.selectById(reqVO.getReleaseTransactionId());
+            if (existingTransaction == null) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
+            }
+        }
+        Long batchExecutionId = existingTransaction == null ? reqVO.getBatchExecutionId() : existingTransaction.getBatchExecutionId();
+        MesProEdhrBatchExecutionDO batch = requireBatchExecution(batchExecutionId);
+        MesProEdhrReleaseTransactionDO transaction = existingTransaction == null
+                ? releaseTransactionMapper.selectByBatchExecutionId(batch.getId()) : existingTransaction;
+        if (transaction == null) {
+            transaction = buildInitialTransaction(batch);
+            releaseTransactionMapper.insert(transaction);
+        }
+
+        releaseCheckItemMapper.closeOpenByReleaseTransactionId(transaction.getId());
+        LocalDateTime checkedAt = now();
+        List<MesProEdhrReleaseCheckItemDO> checkItems = buildCheckItems(transaction.getId(), batch, checkedAt);
+        checkItems.forEach(releaseCheckItemMapper::insert);
+
+        int failedCount = (int) checkItems.stream()
+                .filter(item -> !CHECK_RESULT_PASS.equals(item.getCheckResult()))
+                .count();
+        int blockingCount = (int) checkItems.stream()
+                .filter(item -> CHECK_RESULT_BLOCKER.equals(item.getCheckResult())
+                        || SEVERITY_BLOCKER.equals(item.getSeverity()))
+                .count();
+        String releaseStatus = failedCount == 0 ? STATUS_PRECHECK_PASSED : STATUS_PRECHECK_FAILED;
+        Map<String, Object> snapshot = buildSnapshot(batch, checkItems, releaseStatus, checkedAt);
+        String precheckSnapshotJson = JSON.toJSONString(snapshot);
+
+        transaction = new MesProEdhrReleaseTransactionDO()
+                .setId(transaction.getId())
+                .setDhrStatus(resultOf(checkItems, CHECK_DHR_COMPLETENESS))
+                .setInspectionStatus(resultOf(checkItems, CHECK_INSPECTION_RESULT))
+                .setDeviationStatus(resultOf(checkItems, CHECK_DEVIATION_CLOSED))
+                .setReworkStatus(resultOf(checkItems, CHECK_REWORK_CLOSED))
+                .setScrapStatus(resultOf(checkItems, CHECK_SCRAP_RECORDED))
+                .setInventoryStatus(resultOf(checkItems, CHECK_INVENTORY_CONSISTENCY))
+                .setReleaseStatus(releaseStatus)
+                .setRequiredCheckCount(checkItems.size())
+                .setFailedCheckCount(failedCount)
+                .setBlockingCheckCount(blockingCount)
+                .setLastPrecheckAt(checkedAt)
+                .setPrecheckSnapshotJson(precheckSnapshotJson);
+        releaseTransactionMapper.updateById(transaction);
+        return toResp(batch, releaseTransactionMapper.selectById(transaction.getId()));
+    }
+
+    @Override
+    public PageResult<MesProEdhrReleaseCheckItemRespVO> getCheckItemPage(MesProEdhrReleaseCheckItemPageReqVO reqVO) {
+        return BeanUtils.toBean(releaseCheckItemMapper.selectPage(reqVO), MesProEdhrReleaseCheckItemRespVO.class);
+    }
+
+    private EdhrBatchExecutionPageReqVO toBatchPageReq(MesProEdhrReleasePageReqVO reqVO) {
+        EdhrBatchExecutionPageReqVO batchReqVO = new EdhrBatchExecutionPageReqVO();
+        batchReqVO.setPageNo(reqVO.getPageNo());
+        batchReqVO.setPageSize(reqVO.getPageSize());
+        batchReqVO.setBatchExecutionCode(reqVO.getBatchExecutionCode());
+        batchReqVO.setWorkOrderCode(reqVO.getWorkOrderCode());
+        batchReqVO.setBatchCode(reqVO.getBatchCode());
+        batchReqVO.setProductCode(reqVO.getProductCode());
+        batchReqVO.setCreateTime(reqVO.getCreateTime());
+        return batchReqVO;
+    }
+
+    private boolean statusMatches(MesProEdhrReleasePageReqVO reqVO, MesProEdhrReleaseRespVO item) {
+        return matches(reqVO.getReleaseStatus(), item.getReleaseStatus())
+                && matches(reqVO.getDhrStatus(), item.getDhrStatus())
+                && matches(reqVO.getInspectionStatus(), item.getInspectionStatus());
+    }
+
+    private boolean matches(String expected, String actual) {
+        return StrUtil.isBlank(expected) || Objects.equals(expected, actual);
+    }
+
+    private MesProEdhrBatchExecutionDO requireBatchExecution(Long batchExecutionId) {
+        MesProEdhrBatchExecutionDO batch = batchExecutionId == null ? null : batchExecutionMapper.selectById(batchExecutionId);
+        if (batch == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
+        }
+        return batch;
+    }
+
+    private MesProEdhrReleaseTransactionDO buildInitialTransaction(MesProEdhrBatchExecutionDO batch) {
+        return new MesProEdhrReleaseTransactionDO()
+                .setReleaseCode("EDHR-REL-" + batch.getId())
+                .setBatchExecutionId(batch.getId())
+                .setBatchExecutionCode(batch.getBatchExecutionCode())
+                .setWorkOrderId(batch.getWorkOrderId())
+                .setWorkOrderCode(batch.getWorkOrderCode())
+                .setBatchCode(batch.getBatchCode())
+                .setProductId(batch.getProductId())
+                .setProductCode(batch.getProductCode())
+                .setProductName(batch.getProductName())
+                .setRouteId(batch.getRouteId())
+                .setRouteCode(batch.getRouteCode())
+                .setRouteName(batch.getRouteName())
+                .setDhrStatus(STATUS_PRECHECK_REQUIRED)
+                .setInspectionStatus(STATUS_PRECHECK_REQUIRED)
+                .setDeviationStatus(STATUS_PRECHECK_REQUIRED)
+                .setReworkStatus(STATUS_PRECHECK_REQUIRED)
+                .setScrapStatus(STATUS_PRECHECK_REQUIRED)
+                .setInventoryStatus(STATUS_PRECHECK_REQUIRED)
+                .setReleaseStatus(STATUS_PRECHECK_REQUIRED)
+                .setRequiredCheckCount(0)
+                .setFailedCheckCount(0)
+                .setBlockingCheckCount(0)
+                .setVersion(1);
+    }
+
+    private List<MesProEdhrReleaseCheckItemDO> buildCheckItems(Long releaseTransactionId,
+                                                              MesProEdhrBatchExecutionDO batch,
+                                                              LocalDateTime checkedAt) {
+        return List.of(
+                buildDhrCompletenessItem(releaseTransactionId, batch, checkedAt),
+                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_INSPECTION_RESULT,
+                        "检验结果检查", "INSPECTION", MODULE_QMS,
+                        "未接入当前批次/SN 的 IQC/IPQC/OQC/RQC 合格记录来源",
+                        "补齐检验记录接口或配置检验来源后重新预检"),
+                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_DEVIATION_CLOSED,
+                        "偏差关闭检查", "DEVIATION", MODULE_QMS,
+                        "未接入当前批次/SN 的偏差关闭状态来源",
+                        "确认偏差记录已关闭并接入偏差查询后重新预检"),
+                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_REWORK_CLOSED,
+                        "返工完成检查", "REWORK", MODULE_MES,
+                        "未接入当前批次/SN 的返工审批与完成记录来源",
+                        "补齐返工记录和审批状态后重新预检"),
+                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_SCRAP_RECORDED,
+                        "报废记录检查", "SCRAP", MODULE_MES,
+                        "未接入当前批次/SN 的报废记录来源",
+                        "确认报废记录齐套或明确无报废后重新预检"),
+                buildSourceMissingItem(releaseTransactionId, batch, checkedAt, CHECK_INVENTORY_CONSISTENCY,
+                        "库存一致性检查", "INVENTORY", MODULE_WMS,
+                        "未接入当前批次/SN 的库存数量、状态和质量状态来源",
+                        "接入库存记录并确认放行数量、批次/SN 与库存状态一致"));
+    }
+
+    private MesProEdhrReleaseCheckItemDO buildDhrCompletenessItem(Long releaseTransactionId,
+                                                                  MesProEdhrBatchExecutionDO batch,
+                                                                  LocalDateTime checkedAt) {
+        boolean closed = Objects.equals(batch.getStatus(), BATCH_STATUS_CLOSED)
+                || Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED);
+        boolean taskComplete = batch.getTaskTotal() != null
+                && batch.getTaskTotal() > 0
+                && Objects.equals(batch.getTaskTotal(), batch.getTaskApprovedCount());
+        boolean hasArchiveHash = StrUtil.isNotBlank(batch.getAggregateHash());
+        boolean pass = closed && taskComplete && hasArchiveHash;
+        String failureReason = pass ? "DHR 批次已关闭/归档，任务已全部批准且存在聚合摘要"
+                : "DHR 批次未关闭/归档、任务未全部批准或缺少聚合摘要";
+        String suggestion = pass ? "无需处理"
+                : "完成所有 eDHR 任务、生成聚合摘要并关闭或归档批次后重新预检";
+        return buildItem(releaseTransactionId, batch, checkedAt, CHECK_DHR_COMPLETENESS,
+                "DHR", "DHR 完整性检查", pass ? CHECK_RESULT_PASS : CHECK_RESULT_FAIL,
+                pass ? SEVERITY_INFO : SEVERITY_BLOCKER, MODULE_EDHR,
+                "EDHR_BATCH_EXECUTION", String.valueOf(batch.getId()), batch.getBatchExecutionCode(),
+                failureReason, suggestion);
+    }
+
+    private MesProEdhrReleaseCheckItemDO buildSourceMissingItem(Long releaseTransactionId,
+                                                               MesProEdhrBatchExecutionDO batch,
+                                                               LocalDateTime checkedAt,
+                                                               String checkCode,
+                                                               String checkName,
+                                                               String category,
+                                                               String module,
+                                                               String failureReason,
+                                                               String suggestion) {
+        return buildItem(releaseTransactionId, batch, checkedAt, checkCode, category, checkName,
+                CHECK_RESULT_BLOCKER, SEVERITY_BLOCKER, module,
+                "EDHR_BATCH_EXECUTION", String.valueOf(batch.getId()), batch.getBatchExecutionCode(),
+                failureReason, suggestion);
+    }
+
+    private MesProEdhrReleaseCheckItemDO buildItem(Long releaseTransactionId,
+                                                   MesProEdhrBatchExecutionDO batch,
+                                                   LocalDateTime checkedAt,
+                                                   String checkCode,
+                                                   String checkCategory,
+                                                   String checkName,
+                                                   String checkResult,
+                                                   String severity,
+                                                   String responsibilityModule,
+                                                   String sourceObjectType,
+                                                   String sourceObjectId,
+                                                   String sourceObjectCode,
+                                                   String failureReason,
+                                                   String remediationSuggestion) {
+        String impactScopeJson = JSON.toJSONString(Map.of(
+                "batchExecutionId", batch.getId(),
+                "workOrderCode", StrUtil.nullToEmpty(batch.getWorkOrderCode()),
+                "batchCode", StrUtil.nullToEmpty(batch.getBatchCode()),
+                "productCode", StrUtil.nullToEmpty(batch.getProductCode()),
+                "routeCode", StrUtil.nullToEmpty(batch.getRouteCode())));
+        String evidenceHash = DigestUtil.sha256Hex(String.join("|",
+                checkCode,
+                String.valueOf(batch.getId()),
+                checkResult,
+                severity,
+                failureReason,
+                impactScopeJson));
+        return MesProEdhrReleaseCheckItemDO.builder()
+                .releaseTransactionId(releaseTransactionId)
+                .checkCode(checkCode)
+                .checkCategory(checkCategory)
+                .checkName(checkName)
+                .checkResult(checkResult)
+                .itemStatus(ITEM_STATUS_OPEN)
+                .severity(severity)
+                .responsibilityModule(responsibilityModule)
+                .sourceObjectType(sourceObjectType)
+                .sourceObjectId(sourceObjectId)
+                .sourceObjectCode(sourceObjectCode)
+                .sourceRecordUrl("/mes/pro/feedback/edhr-tracking?batchExecutionId=" + batch.getId())
+                .failureReason(failureReason)
+                .remediationSuggestion(remediationSuggestion)
+                .impactScopeJson(impactScopeJson)
+                .evidenceHash(evidenceHash)
+                .checkedAt(checkedAt)
+                .build();
+    }
+
+    private Map<String, Object> buildSnapshot(MesProEdhrBatchExecutionDO batch,
+                                              List<MesProEdhrReleaseCheckItemDO> checkItems,
+                                              String releaseStatus,
+                                              LocalDateTime checkedAt) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("batchExecutionId", batch.getId());
+        snapshot.put("batchExecutionCode", batch.getBatchExecutionCode());
+        snapshot.put("workOrderCode", batch.getWorkOrderCode());
+        snapshot.put("batchCode", batch.getBatchCode());
+        snapshot.put("productCode", batch.getProductCode());
+        snapshot.put("releaseStatus", releaseStatus);
+        snapshot.put("checkedAt", checkedAt);
+        snapshot.put("items", checkItems.stream()
+                .map(item -> Map.of(
+                        "checkCode", item.getCheckCode(),
+                        "checkResult", item.getCheckResult(),
+                        "severity", item.getSeverity(),
+                        "responsibilityModule", item.getResponsibilityModule(),
+                        "sourceObjectCode", item.getSourceObjectCode()))
+                .toList());
+        return snapshot;
+    }
+
+    private String resultOf(List<MesProEdhrReleaseCheckItemDO> checkItems, String checkCode) {
+        return checkItems.stream()
+                .filter(item -> Objects.equals(item.getCheckCode(), checkCode))
+                .map(MesProEdhrReleaseCheckItemDO::getCheckResult)
+                .findFirst()
+                .orElse(STATUS_PRECHECK_REQUIRED);
+    }
+
+    private MesProEdhrReleaseRespVO toResp(MesProEdhrBatchExecutionDO batch,
+                                           MesProEdhrReleaseTransactionDO transaction) {
+        String releaseStatus = transaction == null ? STATUS_PRECHECK_REQUIRED : transaction.getReleaseStatus();
+        return new MesProEdhrReleaseRespVO()
+                .setReleaseTransactionId(transaction == null ? null : transaction.getId())
+                .setReleaseCode(transaction == null ? null : transaction.getReleaseCode())
+                .setBatchExecutionId(batch.getId())
+                .setBatchExecutionCode(batch.getBatchExecutionCode())
+                .setWorkOrderId(batch.getWorkOrderId())
+                .setWorkOrderCode(batch.getWorkOrderCode())
+                .setBatchCode(batch.getBatchCode())
+                .setProductId(batch.getProductId())
+                .setProductCode(batch.getProductCode())
+                .setProductName(batch.getProductName())
+                .setRouteId(batch.getRouteId())
+                .setRouteCode(batch.getRouteCode())
+                .setRouteName(batch.getRouteName())
+                .setBatchExecutionStatus(batch.getStatus())
+                .setDhrStatus(transaction == null ? STATUS_PRECHECK_REQUIRED : transaction.getDhrStatus())
+                .setInspectionStatus(transaction == null ? STATUS_PRECHECK_REQUIRED : transaction.getInspectionStatus())
+                .setDeviationStatus(transaction == null ? STATUS_PRECHECK_REQUIRED : transaction.getDeviationStatus())
+                .setReworkStatus(transaction == null ? STATUS_PRECHECK_REQUIRED : transaction.getReworkStatus())
+                .setScrapStatus(transaction == null ? STATUS_PRECHECK_REQUIRED : transaction.getScrapStatus())
+                .setInventoryStatus(transaction == null ? STATUS_PRECHECK_REQUIRED : transaction.getInventoryStatus())
+                .setReleaseStatus(releaseStatus)
+                .setRequiredCheckCount(transaction == null ? 0 : transaction.getRequiredCheckCount())
+                .setFailedCheckCount(transaction == null ? 0 : transaction.getFailedCheckCount())
+                .setBlockingCheckCount(transaction == null ? 0 : transaction.getBlockingCheckCount())
+                .setLastPrecheckAt(transaction == null ? null : transaction.getLastPrecheckAt())
+                .setPrecheckSummary(resolvePrecheckSummary(releaseStatus, transaction))
+                .setPrecheckSnapshotJson(transaction == null ? null : transaction.getPrecheckSnapshotJson());
+    }
+
+    private String resolvePrecheckSummary(String releaseStatus, MesProEdhrReleaseTransactionDO transaction) {
+        if (STATUS_PRECHECK_REQUIRED.equals(releaseStatus) || transaction == null) {
+            return "尚未执行放行前检查";
+        }
+        if (STATUS_PRECHECK_PASSED.equals(releaseStatus)) {
+            return "放行前检查通过";
+        }
+        return "放行前检查失败：" + transaction.getBlockingCheckCount() + " 个阻塞项，"
+                + transaction.getFailedCheckCount() + " 个失败项";
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+    }
+}
