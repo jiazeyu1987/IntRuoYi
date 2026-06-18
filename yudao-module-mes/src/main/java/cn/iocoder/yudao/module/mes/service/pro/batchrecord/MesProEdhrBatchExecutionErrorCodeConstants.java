@@ -50,4 +50,16 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_433, "eDHR 放行批准缺少签核证据");
     ErrorCode PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED =
             new ErrorCode(1_040_750_434, "eDHR 放行动作缺少幂等键");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_REASON_REQUIRED =
+            new ErrorCode(1_040_750_440, "eDHR 流程干预必须填写原因");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_SIGNOFF_REQUIRED =
+            new ErrorCode(1_040_750_441, "eDHR 流程干预缺少签核证据");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_AUTHORIZATION_REQUIRED =
+            new ErrorCode(1_040_750_442, "eDHR 管理员干预必须填写授权依据");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_IDEMPOTENCY_KEY_REQUIRED =
+            new ErrorCode(1_040_750_443, "eDHR 流程干预缺少幂等键");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_BACKEND_MUTATION_FORBIDDEN =
+            new ErrorCode(1_040_750_444, "后台修数、SQL 或直接改状态不能作为合规流程干预");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_ACTION_INVALID =
+            new ErrorCode(1_040_750_445, "当前 eDHR 流程干预动作缺少必要上下文");
 }
