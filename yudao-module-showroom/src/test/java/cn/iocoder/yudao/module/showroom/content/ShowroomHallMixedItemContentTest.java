@@ -18,7 +18,7 @@ class ShowroomHallMixedItemContentTest {
     private final ShowroomContentService contentService = new ShowroomContentService();
 
     @Test
-    void awardPublishShouldBindCompanyHonorHallAndKeepNormalHallProductOnly() {
+    void awardPublishShouldBindSplitCompanyHonorHallsAndKeepNormalHallProductOnly() {
         Long hallId = contentService.createHall("mixed", "混合展柜", "Mixed Hall", "混合展柜描述",
                 "Mixed hall description").hallId();
         Long productId = contentService.saveProductDraft(new ShowroomProductDraft(null, "P-MIXED-001",
@@ -26,24 +26,37 @@ class ShowroomHallMixedItemContentTest {
         Long awardId = contentService.saveAwardDraft(new ShowroomAwardDraft(null, "AWARD-001",
                 "创新奖", "", "中文讲解", "", "颁发单位", "2026", "/cover/award.png")).awardId();
         Long awardRevisionId = contentService.getLatestAwardRevision(awardId).revisionId();
+        Long secondAwardId = contentService.saveAwardDraft(new ShowroomAwardDraft(null, "AWARD-002",
+                "质量奖", "", "中文讲解", "", "颁发单位", "2026", "/cover/award-2.png")).awardId();
+        Long secondAwardRevisionId = contentService.getLatestAwardRevision(secondAwardId).revisionId();
 
         contentService.replaceHallItemMappings(hallId, List.of(
                 new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_PRODUCT, productId, 10)));
         contentService.publishAwardRevision(awardRevisionId, 901L);
+        contentService.publishAwardRevision(secondAwardRevisionId, 901L);
 
         assertEquals(List.of(ShowroomHallItemMapping.TYPE_PRODUCT),
                 contentService.getHall(hallId).itemMappings().stream()
                         .map(ShowroomHallItemMapping::itemType)
                         .toList());
-        ShowroomHallItemMapping honorAward = contentService.listHalls().stream()
-                .filter(hall -> "company_honor".equals(hall.hallCode()))
+        ShowroomHallItemMapping firstHonorAward = contentService.listHalls().stream()
+                .filter(hall -> "hall_09".equals(hall.hallCode()))
                 .findFirst()
                 .orElseThrow()
                 .itemMappings()
                 .get(0);
-        assertEquals(ShowroomHallItemMapping.TYPE_AWARD, honorAward.itemType());
-        assertEquals(awardId, honorAward.itemId());
-        assertTrue(honorAward.hasCompleteLayout());
+        ShowroomHallItemMapping secondHonorAward = contentService.listHalls().stream()
+                .filter(hall -> "hall_10".equals(hall.hallCode()))
+                .findFirst()
+                .orElseThrow()
+                .itemMappings()
+                .get(0);
+        assertEquals(ShowroomHallItemMapping.TYPE_AWARD, firstHonorAward.itemType());
+        assertEquals(awardId, firstHonorAward.itemId());
+        assertEquals(ShowroomHallItemMapping.TYPE_AWARD, secondHonorAward.itemType());
+        assertEquals(secondAwardId, secondHonorAward.itemId());
+        assertTrue(firstHonorAward.hasCompleteLayout());
+        assertTrue(secondHonorAward.hasCompleteLayout());
     }
 
     @Test
@@ -67,7 +80,7 @@ class ShowroomHallMixedItemContentTest {
         Long awardRevisionId = contentService.getLatestAwardRevision(awardId).revisionId();
         contentService.publishAwardRevision(awardRevisionId, 901L);
         Long hallId = contentService.listHalls().stream()
-                .filter(hall -> "company_honor".equals(hall.hallCode()))
+                .filter(hall -> "hall_09".equals(hall.hallCode()))
                 .findFirst()
                 .orElseThrow()
                 .hallId();

@@ -254,6 +254,12 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
         mockFile(113L, 11L, "showroom/hall/company-honor.png", "image/png", "company-honor-preview");
         mockFile(114L, 12L, "showroom/audio/company-honor-zh.mp3", "audio/mpeg", "company-honor-audio-zh");
         mockFile(115L, 12L, "showroom/audio/company-honor-en.mp3", "audio/mpeg", "company-honor-audio-en");
+        mockFile(116L, 11L, "showroom/award/social-award-2.png", "image/png", "award-cover-2");
+        mockFile(117L, 12L, "showroom/audio/award-zh-2.mp3", "audio/mpeg", "award-audio-zh-2");
+        mockFile(118L, 12L, "showroom/audio/award-en-2.mp3", "audio/mpeg", "award-audio-en-2");
+        mockFile(119L, 11L, "showroom/hall/company-honor-2.png", "image/png", "company-honor-preview-2");
+        mockFile(120L, 12L, "showroom/audio/company-honor-zh-2.mp3", "audio/mpeg", "company-honor-audio-zh-2");
+        mockFile(121L, 12L, "showroom/audio/company-honor-en-2.mp3", "audio/mpeg", "company-honor-audio-en-2");
         ShowroomAwardRevision award = contentService.publishAwardRevision(contentService.saveAwardDraft(
                 new ShowroomAwardDraft(null, "AWARD-API-003", "社会贡献奖", "Social Contribution Award",
                         "社会贡献奖中文讲解", "Social contribution award English narration",
@@ -264,7 +270,7 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
         publishNarration(ShowroomNarrationTargetType.AWARD, award.awardId(), award.revisionId(),
                 ShowroomNarrationLanguage.EN, award.fields().get("description_en"), 112L);
         ShowroomHall honorHall = contentService.listHalls().stream()
-                .filter(hall -> "company_honor".equals(hall.hallCode()))
+                .filter(hall -> "hall_09".equals(hall.hallCode()))
                 .findFirst()
                 .orElseThrow();
         publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, honorHall.hallId(), honorHall.hallId(), 113L);
@@ -272,6 +278,24 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
                 ShowroomNarrationLanguage.ZH, honorHall.description(), 114L);
         publishNarration(ShowroomNarrationTargetType.HALL, honorHall.hallId(), honorHall.hallId(),
                 ShowroomNarrationLanguage.EN, honorHall.descriptionEn(), 115L);
+        ShowroomAwardRevision award2 = contentService.publishAwardRevision(contentService.saveAwardDraft(
+                new ShowroomAwardDraft(null, "AWARD-API-004", "质量荣誉奖", "Quality Honor Award",
+                        "质量荣誉奖中文讲解", "Quality honor award English narration",
+                        "嘉定区江桥镇人民政府", "2023年度",
+                        "/admin-api/infra/file/11/get/showroom/award/social-award-2.png")).revisionId(), 904L);
+        publishNarration(ShowroomNarrationTargetType.AWARD, award2.awardId(), award2.revisionId(),
+                ShowroomNarrationLanguage.ZH, award2.fields().get("description_zh"), 117L);
+        publishNarration(ShowroomNarrationTargetType.AWARD, award2.awardId(), award2.revisionId(),
+                ShowroomNarrationLanguage.EN, award2.fields().get("description_en"), 118L);
+        ShowroomHall honorHall2 = contentService.listHalls().stream()
+                .filter(hall -> "hall_10".equals(hall.hallCode()))
+                .findFirst()
+                .orElseThrow();
+        publishPreviewAsset(ShowroomPreviewAssetTargetType.HALL, honorHall2.hallId(), honorHall2.hallId(), 119L);
+        publishNarration(ShowroomNarrationTargetType.HALL, honorHall2.hallId(), honorHall2.hallId(),
+                ShowroomNarrationLanguage.ZH, honorHall2.description(), 120L);
+        publishNarration(ShowroomNarrationTargetType.HALL, honorHall2.hallId(), honorHall2.hallId(),
+                ShowroomNarrationLanguage.EN, honorHall2.descriptionEn(), 121L);
         bindDefaultSiteStage();
 
         ShowroomMaterializedRelease release = publisherService.publishRelease(900L, fixture.publishedAt(),

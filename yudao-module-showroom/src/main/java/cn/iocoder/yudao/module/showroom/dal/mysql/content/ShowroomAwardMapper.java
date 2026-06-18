@@ -29,6 +29,7 @@ public interface ShowroomAwardMapper extends BaseMapperX<ShowroomAwardDO> {
         return selectList(new LambdaQueryWrapperX<ShowroomAwardDO>()
                 .eq(ShowroomAwardDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .isNotNull(ShowroomAwardDO::getCurrentRevisionId)
+                .orderByAsc(ShowroomAwardDO::getAwardCode)
                 .orderByAsc(ShowroomAwardDO::getId));
     }
 

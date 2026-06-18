@@ -35,11 +35,6 @@ public class ShowroomContentService implements ShowroomContentOperations {
     private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String ACTION_PUBLISH = "PUBLISH";
-    private static final String COMPANY_HONOR_HALL_CODE = "company_honor";
-    private static final String COMPANY_HONOR_HALL_NAME = "企业荣誉展柜";
-    private static final String COMPANY_HONOR_HALL_NAME_EN = "Corporate Honors Showcase";
-    private static final String COMPANY_HONOR_HALL_DESCRIPTION = "集中呈现企业在产品创新、质量管理、品牌影响力、行业认可和社会责任等方面获得的荣誉奖项，完整承载从 Excel 奖项页签导入的奖项信息，展示公司长期积累的专业实力、合规能力与市场信任。";
-    private static final String COMPANY_HONOR_HALL_DESCRIPTION_EN = "A curated showcase of the company's honors across product innovation, quality management, brand influence, industry recognition, and social responsibility. It presents every award imported from the Excel Awards sheet, highlighting sustained expertise, compliance strength, and market trust.";
 
     private long companyIdSequence = 1L;
     private long companyRevisionIdSequence = 100L;
@@ -511,37 +506,31 @@ public class ShowroomContentService implements ShowroomContentOperations {
     }
 
     private void requireHallItemPlacementAllowed(ShowroomHall hall, List<ShowroomHallItemMapping> orderedMappings) {
-        boolean companyHonorHall = isCompanyHonorHall(hall);
+        boolean companyHonorHall = isEnterpriseHonorHall(hall);
         for (ShowroomHallItemMapping mapping : orderedMappings) {
             if (ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()) && !companyHonorHall) {
                 throw new IllegalStateException(
-                        "SHOWROOM_AWARD_HALL_FORBIDDEN: awards must be placed in company honor hall");
+                        "SHOWROOM_AWARD_HALL_FORBIDDEN: awards must be placed in enterprise honor halls");
             }
             if (ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType()) && companyHonorHall) {
                 throw new IllegalStateException(
-                        "SHOWROOM_COMPANY_HONOR_HALL_PRODUCT_FORBIDDEN: company honor hall only accepts awards");
+                        "SHOWROOM_COMPANY_HONOR_HALL_PRODUCT_FORBIDDEN: enterprise honor halls only accept awards");
             }
         }
     }
 
     private void ensureCompanyHonorHallAwardMappings() {
-        ShowroomHall honorHall = ensureCompanyHonorHall();
-        List<ShowroomHallItemMapping> mappings = new ArrayList<>();
-        int displayOrder = 1;
-        for (AwardAggregate award : awards.values()) {
-            if (award.currentRevisionId == null) {
-                continue;
-            }
-            mappings.add(new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_AWARD,
-                    award.awardId, displayOrder++));
-        }
-        if (mappings.isEmpty()) {
-            return;
-        }
-        List<ShowroomHallItemMapping> layoutMappings = withDefaultItemLayout(mappings);
+        ensureCompanyHonorHalls();
+        List<AwardAggregate> publishedAwards = awards.values().stream()
+                .filter(award -> award.currentRevisionId != null)
+                .sorted(Comparator.comparing((AwardAggregate award) -> nullToEmpty(award.awardCode))
+                        .thenComparing(award -> award.awardId))
+                .toList();
+        Map<String, List<ShowroomHallItemMapping>> mappingsByHallCode = splitCompanyHonorAwardMappings(publishedAwards);
         halls.replaceAll((hallId, hall) -> {
-            if (honorHall.hallId().equals(hallId)) {
-                return toHallWithItems(hall, layoutMappings);
+            if (isEnterpriseHonorHall(hall)) {
+                List<ShowroomHallItemMapping> mappings = mappingsByHallCode.getOrDefault(hall.hallCode(), List.of());
+                return toHallWithItems(hall, mappings.isEmpty() ? List.of() : withDefaultItemLayout(mappings));
             }
             return toHallWithItems(hall, hall.itemMappings().stream()
                     .filter(mapping -> !ShowroomHallItemMapping.TYPE_AWARD.equals(mapping.itemType()))
@@ -549,17 +538,41 @@ public class ShowroomContentService implements ShowroomContentOperations {
         });
     }
 
-    private ShowroomHall ensureCompanyHonorHall() {
-        return halls.values().stream()
-                .filter(ShowroomContentService::isCompanyHonorHall)
-                .findFirst()
-                .orElseGet(() -> {
-                    ShowroomHall hall = new ShowroomHall(hallIdSequence++, COMPANY_HONOR_HALL_CODE,
-                            COMPANY_HONOR_HALL_NAME, COMPANY_HONOR_HALL_NAME_EN,
-                            COMPANY_HONOR_HALL_DESCRIPTION, COMPANY_HONOR_HALL_DESCRIPTION_EN, List.of());
-                    halls.put(hall.hallId(), hall);
-                    return hall;
-                });
+    private List<ShowroomHall> ensureCompanyHonorHalls() {
+        halls.entrySet().removeIf(entry ->
+                ShowroomEnterpriseHonorHalls.LEGACY_HALL_CODE.equals(entry.getValue().hallCode()));
+        List<ShowroomHall> result = new ArrayList<>();
+        for (ShowroomEnterpriseHonorHalls.Definition definition : ShowroomEnterpriseHonorHalls.DEFINITIONS) {
+            ShowroomHall hall = halls.values().stream()
+                    .filter(existing -> definition.hallCode().equals(existing.hallCode()))
+                    .findFirst()
+                    .map(existing -> new ShowroomHall(existing.hallId(), definition.hallCode(), definition.name(),
+                            definition.nameEn(), definition.description(), definition.descriptionEn(),
+                            existing.canvasBackgroundImageUrl(), existing.productMappings(), existing.itemMappings()))
+                    .orElseGet(() -> new ShowroomHall(hallIdSequence++, definition.hallCode(), definition.name(),
+                            definition.nameEn(), definition.description(), definition.descriptionEn(), List.of()));
+            halls.put(hall.hallId(), hall);
+            result.add(hall);
+        }
+        return result;
+    }
+
+    private static Map<String, List<ShowroomHallItemMapping>> splitCompanyHonorAwardMappings(
+            List<AwardAggregate> publishedAwards) {
+        Map<String, List<ShowroomHallItemMapping>> mappingsByHallCode = new LinkedHashMap<>();
+        for (ShowroomEnterpriseHonorHalls.Definition definition : ShowroomEnterpriseHonorHalls.DEFINITIONS) {
+            mappingsByHallCode.put(definition.hallCode(), new ArrayList<>());
+        }
+        int firstHalfCount = (publishedAwards.size() + 1) / 2;
+        for (int index = 0; index < publishedAwards.size(); index++) {
+            ShowroomEnterpriseHonorHalls.Definition definition = index < firstHalfCount
+                    ? ShowroomEnterpriseHonorHalls.DEFINITIONS.get(0)
+                    : ShowroomEnterpriseHonorHalls.DEFINITIONS.get(1);
+            List<ShowroomHallItemMapping> mappings = mappingsByHallCode.get(definition.hallCode());
+            mappings.add(new ShowroomHallItemMapping(ShowroomHallItemMapping.TYPE_AWARD,
+                    publishedAwards.get(index).awardId, mappings.size() + 1));
+        }
+        return mappingsByHallCode;
     }
 
     private static List<ShowroomHallItemMapping> withDefaultItemLayout(
@@ -570,8 +583,8 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return applyProductLayoutToItems(orderedMappings, layoutCarriers);
     }
 
-    private static boolean isCompanyHonorHall(ShowroomHall hall) {
-        return hall != null && COMPANY_HONOR_HALL_CODE.equals(hall.hallCode());
+    private static boolean isEnterpriseHonorHall(ShowroomHall hall) {
+        return hall != null && ShowroomEnterpriseHonorHalls.isEnterpriseHonorHallCode(hall.hallCode());
     }
 
     public ShowroomHall getHall(Long hallId) {
