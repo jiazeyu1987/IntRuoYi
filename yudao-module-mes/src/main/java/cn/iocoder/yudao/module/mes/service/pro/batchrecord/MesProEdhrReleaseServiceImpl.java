@@ -5,17 +5,26 @@ import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseEventPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseEventRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePrecheckReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseSubmitReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseWithdrawReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseCheckItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionEventDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseCheckItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionEventMapper;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import com.alibaba.fastjson.JSON;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -32,6 +41,11 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_PRECHECK_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_REASON_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_SIGNOFF_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_RELEASE_STATUS_INVALID;
 
 @Service
 public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
@@ -39,6 +53,15 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     public static final String STATUS_PRECHECK_REQUIRED = "PRECHECK_REQUIRED";
     public static final String STATUS_PRECHECK_FAILED = "PRECHECK_FAILED";
     public static final String STATUS_PRECHECK_PASSED = "PRECHECK_PASSED";
+    public static final String STATUS_PENDING_APPROVAL = "PENDING_APPROVAL";
+    public static final String STATUS_RELEASED = "RELEASED";
+    public static final String STATUS_REJECTED = "REJECTED";
+    public static final String STATUS_WITHDRAWN = "WITHDRAWN";
+
+    public static final String EVENT_TYPE_SUBMIT = "SUBMIT";
+    public static final String EVENT_TYPE_APPROVE = "APPROVE";
+    public static final String EVENT_TYPE_REJECT = "REJECT";
+    public static final String EVENT_TYPE_WITHDRAW = "WITHDRAW";
 
     public static final String ITEM_STATUS_OPEN = "OPEN";
     public static final String ITEM_STATUS_SUPERSEDED = "SUPERSEDED";
@@ -69,6 +92,8 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Resource
     private MesProEdhrReleaseCheckItemMapper releaseCheckItemMapper;
+    @Resource
+    private MesProEdhrReleaseTransactionEventMapper releaseTransactionEventMapper;
 
     @Override
     public PageResult<MesProEdhrReleaseRespVO> getPage(MesProEdhrReleasePageReqVO reqVO) {
@@ -112,6 +137,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         MesProEdhrBatchExecutionDO batch = requireBatchExecution(batchExecutionId);
         MesProEdhrReleaseTransactionDO transaction = existingTransaction == null
                 ? releaseTransactionMapper.selectByBatchExecutionId(batch.getId()) : existingTransaction;
+        if (transaction != null) {
+            requirePrecheckEditable(transaction);
+        }
         if (transaction == null) {
             transaction = buildInitialTransaction(batch);
             releaseTransactionMapper.insert(transaction);
@@ -152,8 +180,136 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrReleaseRespVO submit(MesProEdhrReleaseSubmitReqVO reqVO) {
+        String idempotencyKey = requireIdempotencyKey(reqVO.getIdempotencyKey());
+        MesProEdhrReleaseTransactionEventDO existingEvent =
+                releaseTransactionEventMapper.selectByReleaseTransactionIdAndEventTypeAndIdempotencyKey(
+                        reqVO.getReleaseTransactionId(), EVENT_TYPE_SUBMIT, idempotencyKey);
+        if (existingEvent != null) {
+            return get(reqVO.getReleaseTransactionId());
+        }
+
+        MesProEdhrReleaseTransactionDO transaction = requireTransaction(reqVO.getReleaseTransactionId());
+        requirePrecheckPassed(transaction);
+        String fromStatus = transaction.getReleaseStatus();
+        LocalDateTime occurredAt = now();
+        Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
+        String reason = StrUtil.blankToDefault(StrUtil.trim(reqVO.getSubmitReason()), "提交放行审批");
+
+        releaseTransactionMapper.updateById(new MesProEdhrReleaseTransactionDO()
+                .setId(transaction.getId())
+                .setReleaseStatus(STATUS_PENDING_APPROVAL)
+                .setSubmitIdempotencyKey(idempotencyKey)
+                .setSubmittedBy(actorUserId)
+                .setSubmittedAt(occurredAt));
+        transaction = releaseTransactionMapper.selectById(transaction.getId());
+        recordTransactionEvent(transaction, EVENT_TYPE_SUBMIT, fromStatus, STATUS_PENDING_APPROVAL,
+                actorUserId, reason, null, idempotencyKey, null, occurredAt);
+        return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrReleaseRespVO approve(MesProEdhrReleaseApproveReqVO reqVO) {
+        String idempotencyKey = requireIdempotencyKey(reqVO.getIdempotencyKey());
+        String signoffEvidenceHash = requireSignoffEvidence(reqVO.getSignoffEvidenceHash());
+        MesProEdhrReleaseTransactionEventDO existingEvent =
+                releaseTransactionEventMapper.selectByReleaseTransactionIdAndEventTypeAndIdempotencyKey(
+                        reqVO.getReleaseTransactionId(), EVENT_TYPE_APPROVE, idempotencyKey);
+        if (existingEvent != null) {
+            return get(reqVO.getReleaseTransactionId());
+        }
+
+        MesProEdhrReleaseTransactionDO transaction = requireTransaction(reqVO.getReleaseTransactionId());
+        requirePendingApproval(transaction);
+        String fromStatus = transaction.getReleaseStatus();
+        LocalDateTime occurredAt = now();
+        Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
+        String opinion = StrUtil.trim(reqVO.getApprovalOpinion());
+
+        releaseTransactionMapper.updateById(new MesProEdhrReleaseTransactionDO()
+                .setId(transaction.getId())
+                .setReleaseStatus(STATUS_RELEASED)
+                .setApprovalIdempotencyKey(idempotencyKey)
+                .setApprovedBy(actorUserId)
+                .setApprovedAt(occurredAt)
+                .setApprovalSignoffEvidenceHash(signoffEvidenceHash)
+                .setApprovalOpinion(opinion));
+        transaction = releaseTransactionMapper.selectById(transaction.getId());
+        recordTransactionEvent(transaction, EVENT_TYPE_APPROVE, fromStatus, STATUS_RELEASED,
+                actorUserId, null, opinion, idempotencyKey, signoffEvidenceHash, occurredAt);
+        return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrReleaseRespVO reject(MesProEdhrReleaseRejectReqVO reqVO) {
+        String idempotencyKey = requireIdempotencyKey(reqVO.getIdempotencyKey());
+        String reason = requireReason(reqVO.getRejectReason());
+        MesProEdhrReleaseTransactionEventDO existingEvent =
+                releaseTransactionEventMapper.selectByReleaseTransactionIdAndEventTypeAndIdempotencyKey(
+                        reqVO.getReleaseTransactionId(), EVENT_TYPE_REJECT, idempotencyKey);
+        if (existingEvent != null) {
+            return get(reqVO.getReleaseTransactionId());
+        }
+
+        MesProEdhrReleaseTransactionDO transaction = requireTransaction(reqVO.getReleaseTransactionId());
+        requirePendingApproval(transaction);
+        String fromStatus = transaction.getReleaseStatus();
+        LocalDateTime occurredAt = now();
+        Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
+
+        releaseTransactionMapper.updateById(new MesProEdhrReleaseTransactionDO()
+                .setId(transaction.getId())
+                .setReleaseStatus(STATUS_REJECTED)
+                .setRejectedBy(actorUserId)
+                .setRejectedAt(occurredAt)
+                .setRejectReason(reason));
+        transaction = releaseTransactionMapper.selectById(transaction.getId());
+        recordTransactionEvent(transaction, EVENT_TYPE_REJECT, fromStatus, STATUS_REJECTED,
+                actorUserId, reason, null, idempotencyKey, null, occurredAt);
+        return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrReleaseRespVO withdraw(MesProEdhrReleaseWithdrawReqVO reqVO) {
+        String idempotencyKey = requireIdempotencyKey(reqVO.getIdempotencyKey());
+        String reason = requireReason(reqVO.getWithdrawReason());
+        MesProEdhrReleaseTransactionEventDO existingEvent =
+                releaseTransactionEventMapper.selectByReleaseTransactionIdAndEventTypeAndIdempotencyKey(
+                        reqVO.getReleaseTransactionId(), EVENT_TYPE_WITHDRAW, idempotencyKey);
+        if (existingEvent != null) {
+            return get(reqVO.getReleaseTransactionId());
+        }
+
+        MesProEdhrReleaseTransactionDO transaction = requireTransaction(reqVO.getReleaseTransactionId());
+        requirePendingApproval(transaction);
+        String fromStatus = transaction.getReleaseStatus();
+        LocalDateTime occurredAt = now();
+        Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
+
+        releaseTransactionMapper.updateById(new MesProEdhrReleaseTransactionDO()
+                .setId(transaction.getId())
+                .setReleaseStatus(STATUS_WITHDRAWN)
+                .setWithdrawnBy(actorUserId)
+                .setWithdrawnAt(occurredAt)
+                .setWithdrawReason(reason));
+        transaction = releaseTransactionMapper.selectById(transaction.getId());
+        recordTransactionEvent(transaction, EVENT_TYPE_WITHDRAW, fromStatus, STATUS_WITHDRAWN,
+                actorUserId, reason, null, idempotencyKey, null, occurredAt);
+        return toResp(requireBatchExecution(transaction.getBatchExecutionId()), transaction);
+    }
+
+    @Override
     public PageResult<MesProEdhrReleaseCheckItemRespVO> getCheckItemPage(MesProEdhrReleaseCheckItemPageReqVO reqVO) {
         return BeanUtils.toBean(releaseCheckItemMapper.selectPage(reqVO), MesProEdhrReleaseCheckItemRespVO.class);
+    }
+
+    @Override
+    public PageResult<MesProEdhrReleaseEventRespVO> getEventPage(MesProEdhrReleaseEventPageReqVO reqVO) {
+        return BeanUtils.toBean(releaseTransactionEventMapper.selectPage(reqVO), MesProEdhrReleaseEventRespVO.class);
     }
 
     private EdhrBatchExecutionPageReqVO toBatchPageReq(MesProEdhrReleasePageReqVO reqVO) {
@@ -184,6 +340,70 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
         }
         return batch;
+    }
+
+    private MesProEdhrReleaseTransactionDO requireTransaction(Long releaseTransactionId) {
+        MesProEdhrReleaseTransactionDO transaction = releaseTransactionId == null
+                ? null : releaseTransactionMapper.selectById(releaseTransactionId);
+        if (transaction == null) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
+        }
+        return transaction;
+    }
+
+    private void requirePrecheckEditable(MesProEdhrReleaseTransactionDO transaction) {
+        if (STATUS_PRECHECK_REQUIRED.equals(transaction.getReleaseStatus())
+                || STATUS_PRECHECK_FAILED.equals(transaction.getReleaseStatus())
+                || STATUS_PRECHECK_PASSED.equals(transaction.getReleaseStatus())) {
+            return;
+        }
+        throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+    }
+
+    private void requirePrecheckPassed(MesProEdhrReleaseTransactionDO transaction) {
+        Integer failedCheckCount = transaction.getFailedCheckCount();
+        Integer blockingCheckCount = transaction.getBlockingCheckCount();
+        if (STATUS_PRECHECK_PASSED.equals(transaction.getReleaseStatus())
+                && zero(failedCheckCount)
+                && zero(blockingCheckCount)) {
+            return;
+        }
+        throw exception(PRO_EDHR_RELEASE_PRECHECK_REQUIRED);
+    }
+
+    private void requirePendingApproval(MesProEdhrReleaseTransactionDO transaction) {
+        if (STATUS_PENDING_APPROVAL.equals(transaction.getReleaseStatus())) {
+            return;
+        }
+        throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
+    }
+
+    private String requireReason(String rawReason) {
+        String reason = StrUtil.trim(rawReason);
+        if (StrUtil.isBlank(reason)) {
+            throw exception(PRO_EDHR_RELEASE_REASON_REQUIRED);
+        }
+        return reason;
+    }
+
+    private String requireSignoffEvidence(String rawSignoffEvidenceHash) {
+        String signoffEvidenceHash = StrUtil.trim(rawSignoffEvidenceHash);
+        if (StrUtil.isBlank(signoffEvidenceHash)) {
+            throw exception(PRO_EDHR_RELEASE_SIGNOFF_REQUIRED);
+        }
+        return signoffEvidenceHash;
+    }
+
+    private String requireIdempotencyKey(String rawIdempotencyKey) {
+        String idempotencyKey = StrUtil.trim(rawIdempotencyKey);
+        if (StrUtil.isBlank(idempotencyKey)) {
+            throw exception(PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED);
+        }
+        return idempotencyKey;
+    }
+
+    private boolean zero(Integer value) {
+        return value == null || value == 0;
     }
 
     private MesProEdhrReleaseTransactionDO buildInitialTransaction(MesProEdhrBatchExecutionDO batch) {
@@ -347,6 +567,58 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         return snapshot;
     }
 
+    private void recordTransactionEvent(MesProEdhrReleaseTransactionDO transaction,
+                                        String eventType,
+                                        String fromStatus,
+                                        String toStatus,
+                                        Long actorUserId,
+                                        String reason,
+                                        String opinion,
+                                        String idempotencyKey,
+                                        String signoffEvidenceHash,
+                                        LocalDateTime occurredAt) {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("releaseTransactionId", transaction.getId());
+        snapshot.put("releaseCode", transaction.getReleaseCode());
+        snapshot.put("batchExecutionId", transaction.getBatchExecutionId());
+        snapshot.put("batchExecutionCode", transaction.getBatchExecutionCode());
+        snapshot.put("eventType", eventType);
+        snapshot.put("fromStatus", fromStatus);
+        snapshot.put("toStatus", toStatus);
+        snapshot.put("actorUserId", actorUserId);
+        snapshot.put("reason", reason);
+        snapshot.put("opinion", opinion);
+        snapshot.put("idempotencyKey", idempotencyKey);
+        snapshot.put("signoffEvidenceHash", signoffEvidenceHash);
+        snapshot.put("failedCheckCount", transaction.getFailedCheckCount());
+        snapshot.put("blockingCheckCount", transaction.getBlockingCheckCount());
+        snapshot.put("occurredAt", occurredAt);
+        String eventSnapshotJson = JSON.toJSONString(snapshot);
+        String evidenceHash = DigestUtil.sha256Hex(String.join("|",
+                String.valueOf(transaction.getId()),
+                eventType,
+                fromStatus,
+                toStatus,
+                String.valueOf(actorUserId),
+                idempotencyKey,
+                StrUtil.nullToEmpty(signoffEvidenceHash),
+                eventSnapshotJson));
+        releaseTransactionEventMapper.insert(MesProEdhrReleaseTransactionEventDO.builder()
+                .releaseTransactionId(transaction.getId())
+                .eventType(eventType)
+                .fromStatus(fromStatus)
+                .toStatus(toStatus)
+                .actorUserId(actorUserId)
+                .reason(reason)
+                .opinion(opinion)
+                .idempotencyKey(idempotencyKey)
+                .signoffEvidenceHash(signoffEvidenceHash)
+                .eventSnapshotJson(eventSnapshotJson)
+                .evidenceHash(evidenceHash)
+                .occurredAt(occurredAt)
+                .build());
+    }
+
     private String resultOf(List<MesProEdhrReleaseCheckItemDO> checkItems, String checkCode) {
         return checkItems.stream()
                 .filter(item -> Objects.equals(item.getCheckCode(), checkCode))
@@ -385,7 +657,21 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setBlockingCheckCount(transaction == null ? 0 : transaction.getBlockingCheckCount())
                 .setLastPrecheckAt(transaction == null ? null : transaction.getLastPrecheckAt())
                 .setPrecheckSummary(resolvePrecheckSummary(releaseStatus, transaction))
-                .setPrecheckSnapshotJson(transaction == null ? null : transaction.getPrecheckSnapshotJson());
+                .setPrecheckSnapshotJson(transaction == null ? null : transaction.getPrecheckSnapshotJson())
+                .setSubmitIdempotencyKey(transaction == null ? null : transaction.getSubmitIdempotencyKey())
+                .setSubmittedBy(transaction == null ? null : transaction.getSubmittedBy())
+                .setSubmittedAt(transaction == null ? null : transaction.getSubmittedAt())
+                .setApprovalIdempotencyKey(transaction == null ? null : transaction.getApprovalIdempotencyKey())
+                .setApprovedBy(transaction == null ? null : transaction.getApprovedBy())
+                .setApprovedAt(transaction == null ? null : transaction.getApprovedAt())
+                .setApprovalSignoffEvidenceHash(transaction == null ? null : transaction.getApprovalSignoffEvidenceHash())
+                .setApprovalOpinion(transaction == null ? null : transaction.getApprovalOpinion())
+                .setRejectedBy(transaction == null ? null : transaction.getRejectedBy())
+                .setRejectedAt(transaction == null ? null : transaction.getRejectedAt())
+                .setRejectReason(transaction == null ? null : transaction.getRejectReason())
+                .setWithdrawnBy(transaction == null ? null : transaction.getWithdrawnBy())
+                .setWithdrawnAt(transaction == null ? null : transaction.getWithdrawnAt())
+                .setWithdrawReason(transaction == null ? null : transaction.getWithdrawReason());
     }
 
     private String resolvePrecheckSummary(String releaseStatus, MesProEdhrReleaseTransactionDO transaction) {
@@ -394,6 +680,18 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         }
         if (STATUS_PRECHECK_PASSED.equals(releaseStatus)) {
             return "放行前检查通过";
+        }
+        if (STATUS_PENDING_APPROVAL.equals(releaseStatus)) {
+            return "放行审批待处理";
+        }
+        if (STATUS_RELEASED.equals(releaseStatus)) {
+            return "放行已批准";
+        }
+        if (STATUS_REJECTED.equals(releaseStatus)) {
+            return "放行已驳回：" + StrUtil.nullToDefault(transaction.getRejectReason(), "未记录原因");
+        }
+        if (STATUS_WITHDRAWN.equals(releaseStatus)) {
+            return "放行已撤回：" + StrUtil.nullToDefault(transaction.getWithdrawReason(), "未记录原因");
         }
         return "放行前检查失败：" + transaction.getBlockingCheckCount() + " 个阻塞项，"
                 + transaction.getFailedCheckCount() + " 个失败项";

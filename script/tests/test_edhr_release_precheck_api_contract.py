@@ -24,7 +24,7 @@ def test_edhr_release_precheck_backend_files_exist() -> None:
         read_text(relative_path)
 
 
-def test_edhr_release_controller_exposes_precheck_first_slice_only() -> None:
+def test_edhr_release_controller_keeps_precheck_contract_after_lifecycle_slice() -> None:
     source = read_text(
         "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/batchrecord/MesProEdhrReleaseController.java"
     )
@@ -40,14 +40,7 @@ def test_edhr_release_controller_exposes_precheck_first_slice_only() -> None:
     ]:
         assert fragment in source
 
-    for forbidden in [
-        "/submit",
-        "/approve",
-        "/reject",
-        "/withdraw",
-        "/intervene",
-    ]:
-        assert forbidden not in source
+    assert "/intervene" not in source
 
 
 def test_edhr_release_service_contract_is_fail_fast_structured_and_idempotent() -> None:

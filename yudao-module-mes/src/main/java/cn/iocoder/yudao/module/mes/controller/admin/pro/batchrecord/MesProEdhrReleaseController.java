@@ -2,11 +2,17 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseCheckItemRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseEventPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseEventRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleasePrecheckReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseSubmitReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseWithdrawReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReleaseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -53,11 +59,47 @@ public class MesProEdhrReleaseController {
         return success(releaseService.precheck(reqVO));
     }
 
+    @PostMapping("/submit")
+    @Operation(summary = "提交 eDHR 放行审批")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-release:submit')")
+    public CommonResult<MesProEdhrReleaseRespVO> submit(@Valid @RequestBody MesProEdhrReleaseSubmitReqVO reqVO) {
+        return success(releaseService.submit(reqVO));
+    }
+
+    @PostMapping("/approve")
+    @Operation(summary = "批准 eDHR 放行")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-release:approve')")
+    public CommonResult<MesProEdhrReleaseRespVO> approve(@Valid @RequestBody MesProEdhrReleaseApproveReqVO reqVO) {
+        return success(releaseService.approve(reqVO));
+    }
+
+    @PostMapping("/reject")
+    @Operation(summary = "驳回 eDHR 放行")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-release:reject')")
+    public CommonResult<MesProEdhrReleaseRespVO> reject(@Valid @RequestBody MesProEdhrReleaseRejectReqVO reqVO) {
+        return success(releaseService.reject(reqVO));
+    }
+
+    @PostMapping("/withdraw")
+    @Operation(summary = "撤回 eDHR 放行")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-release:withdraw')")
+    public CommonResult<MesProEdhrReleaseRespVO> withdraw(@Valid @RequestBody MesProEdhrReleaseWithdrawReqVO reqVO) {
+        return success(releaseService.withdraw(reqVO));
+    }
+
     @GetMapping("/check-item/page")
     @Operation(summary = "分页查询 eDHR 放行前检查项")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-release:query')")
     public CommonResult<PageResult<MesProEdhrReleaseCheckItemRespVO>> getCheckItemPage(
             @Valid MesProEdhrReleaseCheckItemPageReqVO reqVO) {
         return success(releaseService.getCheckItemPage(reqVO));
+    }
+
+    @GetMapping("/event/page")
+    @Operation(summary = "分页查询 eDHR 放行事务事件")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-release:event-query')")
+    public CommonResult<PageResult<MesProEdhrReleaseEventRespVO>> getEventPage(
+            @Valid MesProEdhrReleaseEventPageReqVO reqVO) {
+        return success(releaseService.getEventPage(reqVO));
     }
 }
