@@ -680,11 +680,16 @@ def test_publish_script_packages_and_applies_all_versioned_release_sql_for_all_d
     assert "'20260611_mes_smart_scheduling_tabs.sql' { return '20260611_100_mes_smart_scheduling_tabs.sql' }" in text
     assert "'20260611_mes_scheduler_workbench_smart_scheduling_tab.sql' { return '20260611_110_mes_scheduler_workbench_smart_scheduling_tab.sql' }" in text
     assert "'20260611_mes_smart_scheduling_extra_tabs.sql' { return '20260611_120_mes_smart_scheduling_extra_tabs.sql' }" in text
+    assert "function Get-ReleaseDatabaseSqlRoots" in text
+    assert "RelativePath = 'sql/mysql'" in text
+    assert "RelativePath = 'sql/showroom'" in text
+    assert "IncludeFiles = @('20260613_showroom_award_and_hall_item_schema.sql')" in text
     assert "function Get-ReleaseDatabaseSqlScripts" in text
     assert "Get-ChildItem -LiteralPath $sqlRoot -Filter '*.sql' -File" in text
     assert "$_.Name -match '^20\\d{6}_.+\\.sql$'" in text
-    assert "Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName $_.Name } }, Name" in text
-    assert "Path = ('sql/mysql/' + $_.Name)" in text
+    assert "Read-ReleaseMigrationMetadata -SqlPath $file.FullName" in text
+    assert "Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName ([System.IO.Path]::GetFileName(([string]$_.Path).Replace('/', [System.IO.Path]::DirectorySeparatorChar))) } }, Path" in text
+    assert "Path = ($relativeRoot + '/' + $file.Name)" in text
     assert "$requiredDatabaseSqlScripts = Get-ReleaseDatabaseSqlScripts" in text
     assert "ruoyi-vue-pro.sql" not in text[text.index("function Get-ReleaseDatabaseSqlScripts"):text.index("$requiredSqlLocalDir")]
     assert "quartz.sql" not in text[text.index("function Get-ReleaseDatabaseSqlScripts"):text.index("$requiredSqlLocalDir")]
@@ -707,7 +712,7 @@ def test_publish_script_packages_and_applies_all_versioned_release_sql_for_all_d
     assert "test -f '$remoteSqlPath' && echo REQUIRED_SQL_EXISTS" in text
     assert "Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment" in text
     assert "docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro" in text
-    assert "allowedEnvironments = @($entry.Environments)" in text
+    assert "allowedEnvironments = @($metadata.allowedEnvironments)" in text
     assert "$cleanupTargets += $remoteRequiredSqlDir" in text
     assert 'Invoke-SshCommand "rm -rf $cleanupArgs && mkdir -p $mkdirArgs"' in text
 
