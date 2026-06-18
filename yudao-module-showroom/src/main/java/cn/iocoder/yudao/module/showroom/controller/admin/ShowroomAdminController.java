@@ -616,6 +616,14 @@ public class ShowroomAdminController {
         return success(runtime.updateHallCanvasBackground(reqVO));
     }
 
+    @PostMapping("/hall/publish-preview-asset")
+    public CommonResult<HallPreviewAssetPublishRespVO> publishHallPreviewAsset(
+            @RequestBody HallPreviewAssetPublishReqVO reqVO) {
+        requireOperatorUserId();
+        requirePublicityRole("发布展柜预览图");
+        return success(runtime.publishHallPreviewAsset(reqVO));
+    }
+
     @GetMapping("/hall/product-options")
     public CommonResult<List<HallProductOptionRespVO>> getHallProductOptions() {
         return success(runtime.listHallProductOptions());
@@ -1135,6 +1143,13 @@ public class ShowroomAdminController {
     }
 
     public record HallCanvasBackgroundReqVO(Long hallId, String canvasBackgroundImageUrl) {
+    }
+
+    public record HallPreviewAssetPublishReqVO(Long hallId, Long imageFileId) {
+    }
+
+    public record HallPreviewAssetPublishRespVO(Long hallId, Long previewAssetVersionId, Long imageFileId,
+                                                String previewImageUrl, boolean live) {
     }
 
     public record ApprovalActionReqVO(Long id, Long reviewerUserId,
