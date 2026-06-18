@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `showroom_award` (
     `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'Award ID',
     `award_code` varchar(64) NOT NULL COMMENT 'Award code, e.g. AWARD-001',
