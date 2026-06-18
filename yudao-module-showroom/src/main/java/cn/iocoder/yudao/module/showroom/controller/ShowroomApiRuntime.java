@@ -35,8 +35,11 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProd
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import cn.iocoder.yudao.module.showroom.controller.display.ShowroomDisplayController;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetKey;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetDraftCommand;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetFiles;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
+import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetVersion;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
@@ -1545,6 +1548,30 @@ public class ShowroomApiRuntime {
         Objects.requireNonNull(req, "SHOWROOM_REQUIRED_FIELD_MISSING: hall canvas background request is required");
         Objects.requireNonNull(req.hallId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall id is required");
         return contentService.updateHallCanvasBackground(req.hallId(), req.canvasBackgroundImageUrl());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShowroomAdminController.HallPreviewAssetPublishRespVO publishHallPreviewAsset(
+            ShowroomAdminController.HallPreviewAssetPublishReqVO req) {
+        Objects.requireNonNull(req, "SHOWROOM_REQUIRED_FIELD_MISSING: hall preview asset request is required");
+        Long hallId = requireId(req.hallId(), "SHOWROOM_TARGET_NOT_FOUND: hall id is required");
+        Long imageFileId = requireId(req.imageFileId(),
+                "SHOWROOM_PREVIEW_STATIC_ASSET_MISSING: hall preview imageFileId is required");
+        ShowroomHall hall = contentService.getHall(hallId);
+        requirePreviewFile(imageFileId);
+        ShowroomPreviewAssetDraftCommand command = new ShowroomPreviewAssetDraftCommand(
+                ShowroomPreviewAssetTargetType.HALL,
+                hall.hallId(),
+                hall.hallId(),
+                new ShowroomPreviewAssetFiles(imageFileId, imageFileId, imageFileId));
+        ShowroomPreviewAssetVersion draft = previewAssetService.bindStaticPreviewAssets(command);
+        ShowroomPreviewAssetVersion published = previewAssetService.publishDirectly(draft.id());
+        return new ShowroomAdminController.HallPreviewAssetPublishRespVO(
+                hall.hallId(),
+                published.id(),
+                published.files().desktopFileId(),
+                fileUrl(published.files().desktopFileId()),
+                published.live());
     }
 
     private ShowroomHallProductMapping toHallProductMapping(
@@ -3932,6 +3959,18 @@ public class ShowroomApiRuntime {
         }
         return "/admin-api/infra/file/" + file.getConfigId() + "/get/"
                 + UriUtils.encodePath(file.getPath(), StandardCharsets.UTF_8);
+    }
+
+    private FileDO requirePreviewFile(Long fileId) {
+        FileDO file = fileMapper.selectById(fileId);
+        if (file == null) {
+            throw new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: file not found: " + fileId);
+        }
+        if (file.getConfigId() == null || file.getPath() == null || file.getPath().isBlank()) {
+            throw new IllegalStateException(
+                    "SHOWROOM_PREVIEW_STATIC_ASSET_MISSING: hall preview file metadata is incomplete: " + fileId);
+        }
+        return file;
     }
 
     private static String fieldLabel(String targetType, String fieldCode) {
