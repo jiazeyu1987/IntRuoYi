@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 SELECT COUNT(*)
 INTO @showroom_hall_product_layout_x_column_count
 FROM information_schema.COLUMNS
