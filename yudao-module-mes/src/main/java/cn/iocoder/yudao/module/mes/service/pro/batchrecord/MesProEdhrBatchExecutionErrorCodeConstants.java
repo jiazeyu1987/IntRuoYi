@@ -62,4 +62,20 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_444, "后台修数、SQL 或直接改状态不能作为合规流程干预");
     ErrorCode PRO_EDHR_FLOW_INTERVENTION_ACTION_INVALID =
             new ErrorCode(1_040_750_445, "当前 eDHR 流程干预动作缺少必要上下文");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_OBJECT_TYPE_INVALID =
+            new ErrorCode(1_040_750_446, "eDHR 统一变更对象类型不在受控范围内");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_REASON_REQUIRED =
+            new ErrorCode(1_040_750_447, "eDHR 统一变更必须填写原因");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_DIFF_REQUIRED =
+            new ErrorCode(1_040_750_448, "eDHR 统一变更必须提供差异快照");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_IMPACT_REQUIRED =
+            new ErrorCode(1_040_750_449, "eDHR 统一变更必须提供显式影响范围");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_SIGNOFF_REQUIRED =
+            new ErrorCode(1_040_750_450, "eDHR 统一变更缺少签核证据");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_IDEMPOTENCY_KEY_REQUIRED =
+            new ErrorCode(1_040_750_451, "eDHR 统一变更缺少幂等键");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_OVERWRITE_FORBIDDEN =
+            new ErrorCode(1_040_750_452, "eDHR 统一变更禁止覆盖当前历史版本");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_STATUS_INVALID =
+            new ErrorCode(1_040_750_453, "当前 eDHR 统一变更状态不允许该操作");
 }
