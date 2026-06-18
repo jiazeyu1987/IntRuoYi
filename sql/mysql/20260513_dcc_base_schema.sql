@@ -801,6 +801,79 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_download_record` (
   KEY `idx_dcc_protection_download_user_time` (`user_id`, `requested_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file encrypted download record';
 
+CREATE TABLE IF NOT EXISTS `dcc_project_code` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `doc_control_no` varchar(64) DEFAULT NULL,
+  `project_name` varchar(255) NOT NULL,
+  `project_code` varchar(64) NOT NULL DEFAULT '',
+  `category` varchar(128) DEFAULT NULL,
+  `commissioned_production` varchar(128) DEFAULT NULL,
+  `project_leader` varchar(128) DEFAULT NULL,
+  `project_engineer` varchar(128) DEFAULT NULL,
+  `storage_location` varchar(128) DEFAULT NULL,
+  `priority` varchar(64) DEFAULT NULL,
+  `status` varchar(32) NOT NULL,
+  `last_import_batch_id` bigint DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_project_code_tenant_project` (`tenant_id`, `project_name`, `project_code`),
+  KEY `idx_dcc_project_code_status` (`tenant_id`, `status`),
+  KEY `idx_dcc_project_code_category` (`tenant_id`, `category`),
+  KEY `idx_dcc_project_code_priority` (`tenant_id`, `priority`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC project code basic data';
+
+CREATE TABLE IF NOT EXISTS `dcc_project_code_import_batch` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `status` varchar(32) NOT NULL,
+  `total_count` int NOT NULL DEFAULT 0,
+  `create_count` int NOT NULL DEFAULT 0,
+  `update_count` int NOT NULL DEFAULT 0,
+  `disable_count` int NOT NULL DEFAULT 0,
+  `unchanged_count` int NOT NULL DEFAULT 0,
+  `failure_count` int NOT NULL DEFAULT 0,
+  `confirmed_at` datetime DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_project_code_import_batch_status` (`tenant_id`, `status`, `create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC project code import batch';
+
+CREATE TABLE IF NOT EXISTS `dcc_project_code_import_row` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `batch_id` bigint NOT NULL,
+  `row_no` int NOT NULL,
+  `doc_control_no` varchar(64) DEFAULT NULL,
+  `project_name` varchar(255) DEFAULT NULL,
+  `project_code` varchar(64) NOT NULL DEFAULT '',
+  `category` varchar(128) DEFAULT NULL,
+  `commissioned_production` varchar(128) DEFAULT NULL,
+  `project_leader` varchar(128) DEFAULT NULL,
+  `project_engineer` varchar(128) DEFAULT NULL,
+  `storage_location` varchar(128) DEFAULT NULL,
+  `priority` varchar(64) DEFAULT NULL,
+  `current_status` varchar(32) DEFAULT NULL,
+  `import_action` varchar(32) NOT NULL,
+  `failure_reason` varchar(500) DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_project_code_import_row_batch` (`tenant_id`, `batch_id`, `row_no`),
+  KEY `idx_dcc_project_code_import_row_action` (`tenant_id`, `batch_id`, `import_action`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC project code import preview row';
+
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6800, 'DCC文控中心', '', 1, 70, 0, '/dcc', 'ep:files', '', 'DccRoot', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
@@ -823,8 +896,120 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controll
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6804, 'DCC岗位分配', 'dcc:controlled-file:position:manage', 2, 4, 6800, 'controlled-file/positions', 'ep:user', 'dcc/controlled-file/positions/index', 'DccControlledFilePositions', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 990210, 'DCC基础数据', 'dcc:project-code:query', 2, 4, 6800, 'controlled-file/basic-data', 'ep:data-analysis', 'dcc/controlled-file/basic-data/index', 'DccProjectCodeBasicData', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990210 OR `path` = 'controlled-file/basic-data' OR `permission` = 'dcc:project-code:query');
+
+UPDATE `system_menu`
+SET `name` = 'DCC基础数据',
+    `parent_id` = 6800,
+    `path` = 'controlled-file/basic-data',
+    `icon` = 'ep:data-analysis',
+    `component` = 'dcc/controlled-file/basic-data/index',
+    `component_name` = 'DccProjectCodeBasicData',
+    `permission` = 'dcc:project-code:query',
+    `type` = 2,
+    `sort` = 4,
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE `permission` = 'dcc:project-code:query'
+  AND `deleted` = b'0';
+
+SET @dcc_project_code_menu_id := (
+    SELECT `id`
+    FROM `system_menu`
+    WHERE `path` = 'controlled-file/basic-data'
+      AND `deleted` = b'0'
+    LIMIT 1
+);
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 990211, 'DCC项目代码导入', 'dcc:project-code:import', 3, 1, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990211 OR `permission` = 'dcc:project-code:import');
+
+UPDATE `system_menu`
+SET `name` = 'DCC项目代码导入',
+    `parent_id` = @dcc_project_code_menu_id,
+    `type` = 3,
+    `sort` = 1,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND `permission` = 'dcc:project-code:import'
+  AND `deleted` = b'0';
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 990212, 'DCC项目代码导出', 'dcc:project-code:export', 3, 2, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990212 OR `permission` = 'dcc:project-code:export');
+
+UPDATE `system_menu`
+SET `name` = 'DCC项目代码导出',
+    `parent_id` = @dcc_project_code_menu_id,
+    `type` = 3,
+    `sort` = 2,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND `permission` = 'dcc:project-code:export'
+  AND `deleted` = b'0';
+
+INSERT INTO `system_role_menu`
+(`role_id`, `menu_id`, `creator`, `updater`, `tenant_id`)
+SELECT src.`role_id`, target_menu.`id`, src.`creator`, src.`updater`, src.`tenant_id`
+FROM `system_role_menu` src
+JOIN `system_menu` source_menu
+  ON source_menu.`path` = 'controlled-file/categories'
+ AND source_menu.`deleted` = b'0'
+JOIN `system_menu` target_menu
+  ON (
+      target_menu.`path` = 'controlled-file/basic-data'
+      OR target_menu.`permission` IN ('dcc:project-code:import', 'dcc:project-code:export')
+ )
+ AND target_menu.`deleted` = b'0'
+WHERE src.`menu_id` = source_menu.`id`
+  AND src.`deleted` = b'0'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM `system_role_menu` existing
+      WHERE existing.`role_id` = src.`role_id`
+        AND existing.`menu_id` = target_menu.`id`
+        AND existing.`deleted` = b'0'
+  );
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 6804, 'DCC岗位分配', 'dcc:controlled-file:position:manage', 2, 5, 6800, 'controlled-file/positions', 'ep:user', 'dcc/controlled-file/positions/index', 'DccControlledFilePositions', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:position:manage');
+
+UPDATE `system_menu`
+SET `sort` = 5,
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE `permission` = 'dcc:controlled-file:position:manage'
+  AND `deleted` = b'0';
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
