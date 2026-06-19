@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterial
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
@@ -40,6 +41,7 @@ import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
 import cn.iocoder.yudao.module.mes.enums.cal.MesCalHolidayTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
@@ -120,6 +122,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProRouteProductService routeProductService;
     @Resource
     private MesProRouteProcessService routeProcessService;
+    @Resource
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Resource
     private MesMdProductionLineService productionLineService;
     @Resource
@@ -314,9 +318,16 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     }
                     return workOrderService.getWorkOrderMap(ids);
                 }));
+        Set<Long> edhrEnabledRouteIds = computation.scheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getRouteId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .filter(this::hasEnabledEdhrBatchConfig)
+                .collect(Collectors.toSet());
         for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
             if (computation.latestStartRejectedPlans.containsKey(scheduleOrder.getWorkOrderId())
-                    || CollUtil.isEmpty(computation.finalSteps.get(scheduleOrder.getWorkOrderId()))) {
+                    || CollUtil.isEmpty(computation.finalSteps.get(scheduleOrder.getWorkOrderId()))
+                    || !edhrEnabledRouteIds.contains(scheduleOrder.getRouteId())) {
                 continue;
             }
             MesProWorkOrderDO workOrder = workOrderMap.get(scheduleOrder.getWorkOrderId());
@@ -329,6 +340,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     .setRouteId(scheduleOrder.getRouteId())
                     .setRemark("排产完成自动创建"));
         }
+    }
+
+    private boolean hasEnabledEdhrBatchConfig(Long routeId) {
+        return Optional.ofNullable(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(
+                        routeId, MesProRouteUseTypeEnum.BATCH.getType()))
+                .orElse(Collections.emptyList())
+                .stream()
+                .anyMatch(config -> Boolean.TRUE.equals(config.getEnabled()));
     }
 
     @Override

@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProduction
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
@@ -26,6 +27,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterial
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
@@ -91,6 +93,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProRouteProductService routeProductService;
     @Mock
     private MesProRouteProcessService routeProcessService;
+    @Mock
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Mock
     private MesMdProductionLineService productionLineService;
     @Mock
@@ -476,6 +480,75 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void apply_shouldSkipEdhrBatchCreationWhenRouteHasNoEnabledBatchConfig() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(800L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+        lenient().doThrow(new IllegalStateException("unexpected eDHR trigger"))
+                .when(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        var response = assertDoesNotThrow(() -> autoScheduleService.apply(applyReq));
+
+        assertTrue(response.getApplied());
+        verify(edhrBatchExecutionService, never()).openOrCreateFromScheduleCompletion(any());
+    }
+
+    @Test
+    void apply_shouldPropagateEdhrPrerequisiteFailureWhenRouteHasEnabledBatchConfig() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(20L, "BATCH")).thenReturn(List.of(
+                MesProRouteUseProcessConfigDO.builder()
+                        .routeId(20L)
+                        .routeProcessId(3L)
+                        .useType("BATCH")
+                        .enabled(Boolean.TRUE)
+                        .executionMode("SEQUENTIAL")
+                        .build()));
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(850L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+        doThrow(new IllegalStateException("eDHR prerequisite missing"))
+                .when(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> autoScheduleService.apply(applyReq));
+
+        assertEquals("eDHR prerequisite missing", ex.getMessage());
+        verify(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
+    }
+
+    @Test
     void apply_shouldTriggerEdhrBatchCreationAfterScheduleComplete() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
@@ -484,6 +557,14 @@ class MesProAutoScheduleServiceImplTest {
         when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(20L, "BATCH")).thenReturn(List.of(
+                MesProRouteUseProcessConfigDO.builder()
+                        .routeId(20L)
+                        .routeProcessId(3L)
+                        .useType("BATCH")
+                        .enabled(Boolean.TRUE)
+                        .executionMode("SEQUENTIAL")
+                        .build()));
         when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
         when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-001");
         doAnswer(invocation -> {

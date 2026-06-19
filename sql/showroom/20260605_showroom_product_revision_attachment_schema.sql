@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `showroom_product_revision_attachment` (
     `id` bigint NOT NULL AUTO_INCREMENT,
     `product_id` bigint NOT NULL,

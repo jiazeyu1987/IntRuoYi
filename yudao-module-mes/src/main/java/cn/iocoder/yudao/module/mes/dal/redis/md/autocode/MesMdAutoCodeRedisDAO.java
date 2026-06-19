@@ -6,6 +6,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.time.Duration;
+import java.util.function.Supplier;
 
 /**
  * MES 编码规则的 Redis DAO
@@ -27,17 +28,19 @@ public class MesMdAutoCodeRedisDAO {
      * @param start 起始值（仅在 key 不存在时使用）
      * @return 递增后的值
      */
-    public Long increment(String keySuffix, Duration duration,  Integer start, Integer step) {
+    public Long increment(String keySuffix, Duration duration, Supplier<Long> initialValueSupplier, Integer step) {
         String key = RedisKeyConstants.AUTO_CODE + keySuffix;
 
-        // 情况一：如果 key 不存在，初始化为 startNo
-        Boolean success = stringRedisTemplate.opsForValue().setIfAbsent(key, String.valueOf(start));
-        if (Boolean.TRUE.equals(success)) {
-            // 设置成功，说明是第一次，设置过期时间并返回 startNo
-            if (duration != null) {
-                stringRedisTemplate.expire(key, duration);
+        String currentValue = stringRedisTemplate.opsForValue().get(key);
+        if (currentValue == null) {
+            Long initialValue = initialValueSupplier.get();
+            Boolean success = stringRedisTemplate.opsForValue().setIfAbsent(key, String.valueOf(initialValue));
+            if (Boolean.TRUE.equals(success)) {
+                if (duration != null) {
+                    stringRedisTemplate.expire(key, duration);
+                }
+                return initialValue;
             }
-            return start.longValue();
         }
 
         // 情况二：key 已存在，递增

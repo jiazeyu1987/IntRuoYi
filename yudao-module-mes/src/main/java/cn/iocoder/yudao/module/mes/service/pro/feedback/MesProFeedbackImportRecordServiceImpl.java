@@ -330,6 +330,10 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     }
 
     private Long resolveApproveUserId(MesProFeedbackImportRecordDO importRecord, ThirdPartyFeedbackImportPayload payload) {
+        AdminUserDO approverByUsername = adminUserMapper.selectByUsername(payload.getApproverName());
+        if (approverByUsername != null) {
+            return approverByUsername.getId();
+        }
         List<AdminUserDO> approvers = adminUserMapper.selectListByNicknamesExact(List.of(payload.getApproverName()));
         if (approvers == null || approvers.isEmpty()) {
             throw exception(PRO_FEEDBACK_IMPORT_APPROVER_NOT_EXISTS, payload.getSheetName(), payload.getRowNo(), payload.getApproverName());
