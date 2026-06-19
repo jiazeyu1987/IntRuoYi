@@ -41,6 +41,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -221,6 +223,59 @@ class MesProFeedbackImportRecordServiceImplTest {
         assertEquals(700L, recordCaptor.getValue().getFeedbackId());
         assertEquals(10L, recordCaptor.getValue().getScheduleOrderId());
         assertEquals(20L, recordCaptor.getValue().getScheduleOrderProcessId());
+    }
+
+    @Test
+    void attributeImportRecord_shouldResolveApproverByUsernameBeforeNickname() {
+        payload.setApproverName("messmokesupervisor");
+        importRecord.setSourcePayloadJson(JsonUtils.toJsonString(payload));
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
+                .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
+        when(adminUserMapper.selectByUsername("messmokesupervisor"))
+                .thenReturn(AdminUserDO.builder().id(910260L).username("messmokesupervisor").nickname("eDHR矩阵-审批人").build());
+        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
+                .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
+        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
+        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+
+        Long feedbackId = service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
+                .setImportRecordId(1L)
+                .setScheduleOrderId(10L)
+                .setScheduleOrderProcessId(20L));
+
+        assertEquals(700L, feedbackId);
+        verify(adminUserMapper).selectByUsername("messmokesupervisor");
+        verify(adminUserMapper, never()).selectListByNicknamesExact(List.of("messmokesupervisor"));
+    }
+
+    @Test
+    void attributeImportRecord_shouldFailWhenApproverNicknameNotUniqueAndUsernameMissing() {
+        payload.setApproverName("eDHR矩阵-审批人");
+        importRecord.setSourcePayloadJson(JsonUtils.toJsonString(payload));
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
+                .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(adminUserMapper.selectByUsername("aoteman")).thenReturn(AdminUserDO.builder().id(600L).username("aoteman").build());
+        when(adminUserMapper.selectByUsername("eDHR矩阵-审批人")).thenReturn(null);
+        when(adminUserMapper.selectListByNicknamesExact(List.of("eDHR矩阵-审批人")))
+                .thenReturn(List.of(
+                        AdminUserDO.builder().id(910253L).username("mes_smoke_supervisor").nickname("eDHR矩阵-审批人").build(),
+                        AdminUserDO.builder().id(910260L).username("messmokesupervisor").nickname("eDHR矩阵-审批人").build()
+                ));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.attributeImportRecord(
+                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L).setScheduleOrderProcessId(20L)));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE.getCode(), ex.getCode());
     }
 
     @Test

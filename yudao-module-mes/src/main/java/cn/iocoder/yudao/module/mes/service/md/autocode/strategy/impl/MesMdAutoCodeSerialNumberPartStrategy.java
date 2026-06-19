@@ -2,7 +2,9 @@ package cn.iocoder.yudao.module.mes.service.md.autocode.strategy.impl;
 
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.autocode.MesMdAutoCodeRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.autocode.MesMdAutoCodePartDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.autocode.MesMdAutoCodeRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.redis.md.autocode.MesMdAutoCodeRedisDAO;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeCycleMethodEnum;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodePartTypeEnum;
@@ -24,6 +26,8 @@ public class MesMdAutoCodeSerialNumberPartStrategy implements MesMdAutoCodePartS
 
     @Resource
     private MesMdAutoCodeRedisDAO redisDAO;
+    @Resource
+    private MesMdAutoCodeRecordMapper recordMapper;
 
     @Override
     public Integer getType() {
@@ -32,15 +36,16 @@ public class MesMdAutoCodeSerialNumberPartStrategy implements MesMdAutoCodePartS
 
     @Override
     public String generate(MesMdAutoCodePartDO part, MesMdAutoCodeContext context) {
+        LocalDateTime now = LocalDateTime.now();
         // 1.1 构建 Redis key 后缀
-        String keySuffix = buildRedisKeySuffix(part, context);
+        String keySuffix = buildRedisKeySuffix(part, context, now);
         // 1.2 获取过期时间
         Duration duration = Boolean.TRUE.equals(part.getCycleFlag()) ? getExpireDuration(part.getCycleMethod()) : null;
 
         // 2. 获取流水号
         Integer step = part.getSerialStep() != null ? part.getSerialStep() : 1;
-        Integer startNo = part.getSerialStartNo() != null ? part.getSerialStartNo() : 1;
-        Long serialNo = redisDAO.increment(keySuffix, duration, startNo, step);
+        Long serialNo = redisDAO.increment(keySuffix, duration,
+                () -> resolveInitialSerialValue(part, context, now, step), step);
 
         // 3. 格式化输出（补零）
         String serialStr = String.valueOf(serialNo);
@@ -54,7 +59,7 @@ public class MesMdAutoCodeSerialNumberPartStrategy implements MesMdAutoCodePartS
     /**
      * 构建 Redis key 后缀
      */
-    private String buildRedisKeySuffix(MesMdAutoCodePartDO part, MesMdAutoCodeContext context) {
+    private String buildRedisKeySuffix(MesMdAutoCodePartDO part, MesMdAutoCodeContext context, LocalDateTime time) {
         StringBuilder keySuffix = new StringBuilder();
         keySuffix.append(context.getRule().getId());
 
@@ -65,7 +70,6 @@ public class MesMdAutoCodeSerialNumberPartStrategy implements MesMdAutoCodePartS
 
         // 根据循环方式构建 key 后缀
         keySuffix.append(":");
-        LocalDateTime time = LocalDateTime.now();
         if (part.getCycleMethod().equals(MesMdAutoCodeCycleMethodEnum.YEAR.getMethod())) {
             keySuffix.append(DateUtil.format(time, "yyyy"));
         } else if (part.getCycleMethod().equals(MesMdAutoCodeCycleMethodEnum.MONTH.getMethod())) {
@@ -84,6 +88,47 @@ public class MesMdAutoCodeSerialNumberPartStrategy implements MesMdAutoCodePartS
             throw new IllegalArgumentException("未知的循环方式：" + part.getCycleMethod());
         }
         return keySuffix.toString();
+    }
+
+    private Long resolveInitialSerialValue(MesMdAutoCodePartDO part, MesMdAutoCodeContext context,
+                                           LocalDateTime now, Integer step) {
+        Integer startNo = part.getSerialStartNo() != null ? part.getSerialStartNo() : 1;
+        LocalDateTime[] cycleWindow = resolveCycleWindow(part, now);
+        boolean filterByInputChar = Boolean.TRUE.equals(part.getCycleFlag())
+                && MesMdAutoCodeCycleMethodEnum.INPUT_CHAR.getMethod().equals(part.getCycleMethod());
+        MesMdAutoCodeRecordDO latestRecord = recordMapper.selectLatestSerialRecord(context.getRule().getId(),
+                filterByInputChar ? context.getInputChar() : null, filterByInputChar, cycleWindow[0], cycleWindow[1]);
+        if (latestRecord == null || latestRecord.getSerialNo() == null) {
+            return startNo.longValue();
+        }
+        return Math.max(startNo.longValue(), latestRecord.getSerialNo() + step);
+    }
+
+    private LocalDateTime[] resolveCycleWindow(MesMdAutoCodePartDO part, LocalDateTime now) {
+        if (!Boolean.TRUE.equals(part.getCycleFlag()) || part.getCycleMethod() == null) {
+            return new LocalDateTime[]{null, null};
+        }
+        if (part.getCycleMethod().equals(MesMdAutoCodeCycleMethodEnum.YEAR.getMethod())) {
+            LocalDateTime start = now.toLocalDate().withDayOfYear(1).atStartOfDay();
+            return new LocalDateTime[]{start, start.plusYears(1)};
+        }
+        if (part.getCycleMethod().equals(MesMdAutoCodeCycleMethodEnum.MONTH.getMethod())) {
+            LocalDateTime start = now.toLocalDate().withDayOfMonth(1).atStartOfDay();
+            return new LocalDateTime[]{start, start.plusMonths(1)};
+        }
+        if (part.getCycleMethod().equals(MesMdAutoCodeCycleMethodEnum.DAY.getMethod())) {
+            LocalDateTime start = now.toLocalDate().atStartOfDay();
+            return new LocalDateTime[]{start, start.plusDays(1)};
+        }
+        if (part.getCycleMethod().equals(MesMdAutoCodeCycleMethodEnum.HOUR.getMethod())) {
+            LocalDateTime start = now.withMinute(0).withSecond(0).withNano(0);
+            return new LocalDateTime[]{start, start.plusHours(1)};
+        }
+        if (part.getCycleMethod().equals(MesMdAutoCodeCycleMethodEnum.MINUTE.getMethod())) {
+            LocalDateTime start = now.withSecond(0).withNano(0);
+            return new LocalDateTime[]{start, start.plusMinutes(1)};
+        }
+        return new LocalDateTime[]{null, null};
     }
 
     /**

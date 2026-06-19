@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260613_showroom_award_and_hall_item_schema; type=schema; riskLevel=medium
 SET @column_exists := (
     SELECT COUNT(1)
     FROM INFORMATION_SCHEMA.COLUMNS

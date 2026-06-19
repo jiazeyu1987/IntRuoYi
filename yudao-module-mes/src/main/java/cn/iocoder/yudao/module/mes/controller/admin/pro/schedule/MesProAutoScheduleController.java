@@ -87,4 +87,12 @@ public class MesProAutoScheduleController {
         return success(autoScheduleService.getDependencies(workOrderIds, taskIds));
     }
 
+    @PostMapping("/dependencies")
+    @Operation(summary = "查询当前甘特图依赖线")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:query', 'mes:pro-schedule-order:query')")
+    public CommonResult<List<GanttLinkRespVO>> getDependencies(
+            @Valid @RequestBody MesProAutoScheduleDependencyReqVO reqVO) {
+        return success(autoScheduleService.getDependencies(reqVO.getWorkOrderIds(), reqVO.getTaskIds()));
+    }
+
 }

@@ -683,7 +683,9 @@ def test_publish_script_packages_and_applies_all_versioned_release_sql_for_all_d
     assert "function Get-ReleaseDatabaseSqlRoots" in text
     assert "RelativePath = 'sql/mysql'" in text
     assert "RelativePath = 'sql/showroom'" in text
-    assert "IncludeFiles = @('20260613_showroom_award_and_hall_item_schema.sql')" in text
+    assert "20260605_showroom_product_revision_attachment_schema.sql" in text
+    assert "20260613_showroom_award_and_hall_item_schema.sql" in text
+    assert "20260615_showroom_hall_canvas_background.sql" in text
     assert "function Get-ReleaseDatabaseSqlScripts" in text
     assert "Get-ChildItem -LiteralPath $sqlRoot -Filter '*.sql' -File" in text
     assert "$_.Name -match '^20\\d{6}_.+\\.sql$'" in text

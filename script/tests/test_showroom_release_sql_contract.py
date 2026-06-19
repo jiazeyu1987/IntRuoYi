@@ -6,7 +6,9 @@ from script.release.release_migration_policy_gate import run_migration_policy_ga
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PUBLISH_SCRIPT = REPO_ROOT / "script" / "deploy" / "publish-int-ruoyi.ps1"
 SHOWROOM_HALL_CANVAS_SQL = REPO_ROOT / "sql" / "showroom" / "20260606_showroom_hall_product_canvas_layout.sql"
+SHOWROOM_PRODUCT_ATTACHMENT_SQL = REPO_ROOT / "sql" / "showroom" / "20260605_showroom_product_revision_attachment_schema.sql"
 SHOWROOM_AWARD_SQL = REPO_ROOT / "sql" / "showroom" / "20260613_showroom_award_and_hall_item_schema.sql"
+SHOWROOM_HALL_BACKGROUND_SQL = REPO_ROOT / "sql" / "showroom" / "20260615_showroom_hall_canvas_background.sql"
 SHOWROOM_AWARD_DO = (
     REPO_ROOT
     / "yudao-module-showroom"
@@ -67,6 +69,25 @@ def test_showroom_award_schema_is_required_by_runtime_and_has_release_metadata()
         assert snippet in sql
 
 
+def test_showroom_runtime_schema_gaps_have_release_metadata() -> None:
+    product_attachment_sql = SHOWROOM_PRODUCT_ATTACHMENT_SQL.read_text(encoding="utf-8")
+    hall_background_sql = SHOWROOM_HALL_BACKGROUND_SQL.read_text(encoding="utf-8")
+
+    assert product_attachment_sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=; type=schema; riskLevel=medium"
+    )
+    assert "CREATE TABLE IF NOT EXISTS `showroom_product_revision_attachment`" in product_attachment_sql
+    assert "uk_showroom_product_revision_attachment_file" in product_attachment_sql
+
+    assert hall_background_sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260613_showroom_award_and_hall_item_schema; type=schema; riskLevel=medium"
+    )
+    assert "COLUMN_NAME = 'canvas_background_image_url'" in hall_background_sql
+    assert "ALTER TABLE `showroom_hall` ADD COLUMN `canvas_background_image_url`" in hall_background_sql
+
+
 def test_publish_required_sql_contract_includes_showroom_award_schema_source_path() -> None:
     text = read_publish_script()
     roots_body = extract_function(text, "Get-ReleaseDatabaseSqlRoots")
@@ -76,7 +97,9 @@ def test_publish_required_sql_contract_includes_showroom_award_schema_source_pat
 
     assert "Get-ReleaseDatabaseSqlRoots" in text
     assert "sql/showroom" in roots_body
+    assert "20260605_showroom_product_revision_attachment_schema.sql" in roots_body
     assert "20260613_showroom_award_and_hall_item_schema.sql" in roots_body
+    assert "20260615_showroom_hall_canvas_background.sql" in roots_body
     assert "Read-ReleaseMigrationMetadata -SqlPath $file.FullName" in collect_body
     assert "sourcePath = $relativePath" in manifest_body
     assert "Read-ReleaseMigrationMetadata" in manifest_body
@@ -117,15 +140,22 @@ def test_deploy_release_checks_showroom_award_schema_before_backend_start() -> N
         "showroom_award",
         "showroom_award_revision",
         "showroom_hall_item",
+        "showroom_product_revision_attachment",
+        "showroom_hall",
+        "canvas_background_image_url",
         "uk_showroom_award_code",
         "uk_showroom_award_revision_no",
         "idx_showroom_award_revision_award",
         "uk_showroom_hall_item",
         "idx_showroom_hall_item_order",
         "idx_showroom_hall_item_item",
+        "uk_showroom_product_revision_attachment_file",
+        "idx_showroom_product_revision_attachment_revision",
+        "idx_showroom_product_revision_attachment_product",
         "SHOWROOM_AWARD_SCHEMA_MISSING",
         "information_schema.TABLES",
         "information_schema.STATISTICS",
+        "information_schema.COLUMNS",
     ]:
         assert snippet in preflight_body
 

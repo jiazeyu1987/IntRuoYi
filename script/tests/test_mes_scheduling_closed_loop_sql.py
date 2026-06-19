@@ -51,6 +51,12 @@ SCRIPTS = {
         "system_menu",
         "排产员工作台",
     ],
+    "20260619_mes_schedule_order_process_snapshot_identity_p8.sql": [
+        "mes_pro_schedule_order_process",
+        "process_code",
+        "process_name",
+        "mes_pro_process",
+    ],
 }
 
 
@@ -119,6 +125,25 @@ def test_mes_nightly_replan_job_runs_every_day_after_erp_sync() -> None:
         "每天凌晨 2 点 30 分重排 MES 排产工单",
         "'0 30 2 * * ?'",
         "infra_job",
+    ]
+
+    for token in required_tokens:
+        assert token in sql
+
+
+def test_schedule_order_process_snapshot_identity_fix_adds_missing_columns_and_backfills() -> None:
+    sql = _read_sql("20260619_mes_schedule_order_process_snapshot_identity_p8.sql")
+
+    required_tokens = [
+        "release-migration:",
+        "allowedEnvironments=test,backup,prod",
+        "dependsOn=20260610_mes_schedule_order_p1",
+        "ALTER TABLE `mes_pro_schedule_order_process` ADD COLUMN `process_code`",
+        "ALTER TABLE `mes_pro_schedule_order_process` ADD COLUMN `process_name`",
+        "UPDATE `mes_pro_schedule_order_process` process_snapshot",
+        "LEFT JOIN `mes_pro_process` process",
+        "process_snapshot.`process_code` = COALESCE(process_snapshot.`process_code`, process.`code`)",
+        "process_snapshot.`process_name` = COALESCE(process_snapshot.`process_name`, process.`name`)",
     ]
 
     for token in required_tokens:
