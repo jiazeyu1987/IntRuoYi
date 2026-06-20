@@ -127,3 +127,13 @@ GREEN: commit-precheck-maven -> PASS, `mvn --% -pl yudao-module-infra,yudao-modu
 GREEN: commit-precheck-staged -> PASS, `git diff --cached --check` 通过，暂存范围 159 个文件，未包含 `runtime/` 运行期产物。
 
 RED: backend-commit-without-tdd-task-dir -> FAIL, `git commit -m "任务: 完成测试服发布链路修复"` 被提交钩子阻断，原因是未设置 `TDD_TASK_DIR`。
+
+BDD: backup-nas-transfer-task-16-fail-cleanup -> Given 备份服务器 DCC 本地文件夹导入任务 16 残留为 UPLOADING 并阻塞新导入，When 用户明确要求停掉任务 16、标记失败并清理剩余，Then 仅对备份服 task_id=16 执行定点失败标记和剩余项清理核验，不影响正式服和其他任务。
+GREEN: experience-preflight -> PASS, 2026-06-16 13:19:46 已按门禁读取 docs/server-access.md、docs/release-backup-restore.md、docs/experience-index.md；目标环境 backup，目标主机 172.30.30.59，授权范围仅 DCC NAS transfer task 16 失败标记与剩余清理，正式服不操作。
+GREEN: backup-nas-transfer-task-16-fail-cleanup -> PASS, 备份服 task_id=16 已从 UPLOADING 标记为 FAILED；task 明细中剩余的 1805 个 DIRECTORY 和 9331 个 FILE 项已统一标记为 FAILED，当前活跃任务数为 0。后端最近日志仅保留 13:17:49 的 nas transfer task already active: 16 失败记录，未再产生新的 active task。
+
+GREEN: backup-nas-transfer-task-17-fail-cleanup -> PASS, 备份服 task_id=17 已从 UPLOADING 标记为 FAILED；该任务 uploaded_file_count=0、uploaded_total_bytes=0，未发现需额外失败化的明细计数输出，当前活跃任务数为 0。
+
+BDD: nas-test-package-cleanup -> Given NAS 上 BackupPackage 全部为测试备份包且 ReleasePackage 只需保留 26-06-16_03-21-37，When 用户明确要求删除测试备份包和其他构建包，Then 清理命令必须硬校验根目录并只删除目标目录的一层子项，不删除 NAS 根目录、ReleasePackage 根目录或保留版本。
+GREEN: experience-preflight -> PASS, 2026-06-16 14:54:19 已确认本次授权范围为 NAS 测试备份包清理与发布包保留清理；目标路径 /mnt/nas/Backup/BackupPackage 与 /mnt/nas/Backup/ReleasePackage；保留构建包 26-06-16_03-21-37；正式服不操作。
+GREEN: nas-test-package-cleanup -> PASS, 已清理 /mnt/nas/Backup/BackupPackage 的 136 个直接子项，清理后剩余 0；已清理 /mnt/nas/Backup/ReleasePackage 中除 26-06-16_03-21-37 外的 79 个直接子项，清理后仅剩 26-06-16_03-21-37，且保留包 manifest.json 与 release-manifest.json 存在。
