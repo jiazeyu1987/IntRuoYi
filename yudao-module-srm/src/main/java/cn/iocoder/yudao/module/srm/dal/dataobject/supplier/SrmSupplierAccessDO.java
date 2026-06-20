@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @TableName("srm_supplier_access")
@@ -28,6 +29,32 @@ public class SrmSupplierAccessDO extends TenantBaseDO {
     private Boolean enabled;
 
     private String accessRemark;
+
+    private String portalContactName;
+
+    private String portalContactPhone;
+
+    private LocalDate qualificationExpireDate;
+
+    private String sampleTestStatus;
+
+    private Long sampleAuditBy;
+
+    private String sampleAuditName;
+
+    private LocalDateTime sampleAuditTime;
+
+    private String sampleAuditRemark;
+
+    private String trialOrderStatus;
+
+    private Long trialAuditBy;
+
+    private String trialAuditName;
+
+    private LocalDateTime trialAuditTime;
+
+    private String trialAuditRemark;
 
     private Long submittedBy;
 

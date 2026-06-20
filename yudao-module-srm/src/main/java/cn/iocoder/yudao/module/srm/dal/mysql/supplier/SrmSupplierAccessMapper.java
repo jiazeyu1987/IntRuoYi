@@ -7,6 +7,8 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.srm.controller.admin.supplieraccess.vo.SrmSupplierAccessPageReqVO;
 import cn.iocoder.yudao.module.srm.dal.dataobject.supplier.SrmSupplierAccessDO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -14,6 +16,9 @@ import java.util.List;
 
 @Mapper
 public interface SrmSupplierAccessMapper extends BaseMapperX<SrmSupplierAccessDO> {
+
+    @Delete("DELETE FROM srm_supplier_access WHERE id = #{id} AND tenant_id = #{tenantId}")
+    int deleteByIdForce(@Param("id") Long id, @Param("tenantId") Long tenantId);
 
     default PageResult<SrmSupplierAccessDO> selectPage(SrmSupplierAccessPageReqVO reqVO, Collection<Long> supplierIds) {
         if (supplierIds != null && supplierIds.isEmpty()) {

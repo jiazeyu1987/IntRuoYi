@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.srm.dal.mysql.supplier.SrmErpSupplierMapper;
 import cn.iocoder.yudao.module.srm.dal.mysql.supplier.SrmSupplierAccessMapper;
 import cn.iocoder.yudao.module.srm.dal.mysql.supplier.SrmSupplierRiskMapper;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierAccessStatusEnum;
+import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierOnboardingStageStatusEnum;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierRiskLevelEnum;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierRiskSourceTypeEnum;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierRiskStatusEnum;
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -40,6 +42,8 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
     private SrmSupplierRiskMapper supplierRiskMapper;
     @Resource(name = "srmErpSupplierMapper")
     private SrmErpSupplierMapper srmErpSupplierMapper;
+    @Resource
+    private SrmSupplierPortalApplicationService supplierPortalApplicationService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -54,6 +58,19 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
         access.setTenantId(getRequiredTenantId());
         access.setAccessStatus(SrmSupplierAccessStatusEnum.PENDING.getStatus());
         access.setEnabled(true);
+        access.setPortalContactName(createReqVO.getPortalContactName());
+        access.setPortalContactPhone(createReqVO.getPortalContactPhone());
+        access.setQualificationExpireDate(createReqVO.getQualificationExpireDate());
+        access.setSampleTestStatus(SrmSupplierOnboardingStageStatusEnum.PENDING.getStatus());
+        access.setSampleAuditBy(null);
+        access.setSampleAuditName(null);
+        access.setSampleAuditTime(null);
+        access.setSampleAuditRemark(null);
+        access.setTrialOrderStatus(SrmSupplierOnboardingStageStatusEnum.NOT_STARTED.getStatus());
+        access.setTrialAuditBy(null);
+        access.setTrialAuditName(null);
+        access.setTrialAuditTime(null);
+        access.setTrialAuditRemark(null);
         access.setSubmittedBy(userId);
         access.setSubmittedName(nickname);
         access.setSubmittedTime(now);
@@ -77,7 +94,19 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
 
         access.setSupplierId(updateReqVO.getSupplierId());
         access.setAccessRemark(updateReqVO.getAccessRemark());
+        access.setPortalContactName(updateReqVO.getPortalContactName());
+        access.setPortalContactPhone(updateReqVO.getPortalContactPhone());
+        access.setQualificationExpireDate(updateReqVO.getQualificationExpireDate());
         supplierAccessMapper.updateById(access);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteSupplierAccess(Long id) {
+        SrmSupplierAccessDO access = validateSupplierAccessExists(id);
+        // Supplier access must be re-creatable for the same supplier; physical delete
+        // prevents historical logic-deleted rows from holding the tenant/supplier unique key.
+        supplierAccessMapper.deleteByIdForce(access.getId(), getRequiredTenantId());
     }
 
     @Override
@@ -88,6 +117,12 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
         Long userId = getRequiredLoginUserId();
         String nickname = getRequiredLoginUserNickname();
         validateNotSelfAudit(access, userId);
+        if (!SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus().equals(access.getSampleTestStatus())) {
+            throw exception(SUPPLIER_ACCESS_SAMPLE_STAGE_BLOCKED);
+        }
+        if (!SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus().equals(access.getTrialOrderStatus())) {
+            throw exception(SUPPLIER_ACCESS_TRIAL_STAGE_BLOCKED);
+        }
         if (!supplierRiskMapper.selectOpenHighRiskListBySupplierId(getRequiredTenantId(), access.getSupplierId()).isEmpty()) {
             throw exception(SUPPLIER_ACCESS_APPROVE_HIGH_RISK_BLOCKED);
         }
@@ -97,6 +132,94 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
         access.setAuditName(nickname);
         access.setAuditTime(LocalDateTime.now());
         access.setAuditRemark(auditReqVO.getAuditRemark());
+        supplierAccessMapper.updateById(access);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void approveSampleTest(SrmSupplierAccessAuditReqVO auditReqVO) {
+        SrmSupplierAccessDO access = validateSupplierAccessExists(auditReqVO.getId());
+        validateAccessPendingForStage(access);
+        validatePortalApplicationApproved(access.getSupplierId());
+        Long userId = getRequiredLoginUserId();
+        String nickname = getRequiredLoginUserNickname();
+        access.setSampleTestStatus(SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus());
+        access.setSampleAuditBy(userId);
+        access.setSampleAuditName(nickname);
+        access.setSampleAuditTime(LocalDateTime.now());
+        access.setSampleAuditRemark(auditReqVO.getAuditRemark());
+        if (!SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus().equals(access.getTrialOrderStatus())) {
+            access.setTrialOrderStatus(SrmSupplierOnboardingStageStatusEnum.PENDING.getStatus());
+            access.setTrialAuditBy(null);
+            access.setTrialAuditName(null);
+            access.setTrialAuditTime(null);
+            access.setTrialAuditRemark(null);
+        }
+        supplierAccessMapper.updateById(access);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void rejectSampleTest(SrmSupplierAccessAuditReqVO auditReqVO) {
+        SrmSupplierAccessDO access = validateSupplierAccessExists(auditReqVO.getId());
+        validateAccessPendingForStage(access);
+        validatePortalApplicationApproved(access.getSupplierId());
+        if (StrUtil.isBlank(auditReqVO.getAuditRemark())) {
+            throw exception(SUPPLIER_ACCESS_SAMPLE_REJECT_REMARK_REQUIRED);
+        }
+        Long userId = getRequiredLoginUserId();
+        String nickname = getRequiredLoginUserNickname();
+        access.setSampleTestStatus(SrmSupplierOnboardingStageStatusEnum.REJECTED.getStatus());
+        access.setSampleAuditBy(userId);
+        access.setSampleAuditName(nickname);
+        access.setSampleAuditTime(LocalDateTime.now());
+        access.setSampleAuditRemark(auditReqVO.getAuditRemark());
+        access.setTrialOrderStatus(SrmSupplierOnboardingStageStatusEnum.NOT_STARTED.getStatus());
+        access.setTrialAuditBy(null);
+        access.setTrialAuditName(null);
+        access.setTrialAuditTime(null);
+        access.setTrialAuditRemark(null);
+        supplierAccessMapper.updateById(access);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void approveTrialOrder(SrmSupplierAccessAuditReqVO auditReqVO) {
+        SrmSupplierAccessDO access = validateSupplierAccessExists(auditReqVO.getId());
+        validateAccessPendingForStage(access);
+        validatePortalApplicationApproved(access.getSupplierId());
+        if (!SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus().equals(access.getSampleTestStatus())) {
+            throw exception(SUPPLIER_ACCESS_SAMPLE_STAGE_BLOCKED);
+        }
+        Long userId = getRequiredLoginUserId();
+        String nickname = getRequiredLoginUserNickname();
+        access.setTrialOrderStatus(SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus());
+        access.setTrialAuditBy(userId);
+        access.setTrialAuditName(nickname);
+        access.setTrialAuditTime(LocalDateTime.now());
+        access.setTrialAuditRemark(auditReqVO.getAuditRemark());
+        supplierAccessMapper.updateById(access);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void rejectTrialOrder(SrmSupplierAccessAuditReqVO auditReqVO) {
+        SrmSupplierAccessDO access = validateSupplierAccessExists(auditReqVO.getId());
+        validateAccessPendingForStage(access);
+        validatePortalApplicationApproved(access.getSupplierId());
+        if (!SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus().equals(access.getSampleTestStatus())) {
+            throw exception(SUPPLIER_ACCESS_SAMPLE_STAGE_BLOCKED);
+        }
+        if (StrUtil.isBlank(auditReqVO.getAuditRemark())) {
+            throw exception(SUPPLIER_ACCESS_TRIAL_REJECT_REMARK_REQUIRED);
+        }
+        Long userId = getRequiredLoginUserId();
+        String nickname = getRequiredLoginUserNickname();
+        access.setTrialOrderStatus(SrmSupplierOnboardingStageStatusEnum.REJECTED.getStatus());
+        access.setTrialAuditBy(userId);
+        access.setTrialAuditName(nickname);
+        access.setTrialAuditTime(LocalDateTime.now());
+        access.setTrialAuditRemark(auditReqVO.getAuditRemark());
         supplierAccessMapper.updateById(access);
     }
 
@@ -149,6 +272,64 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
     }
 
     @Override
+    public SrmSupplierProfileRespVO getSupplierProfile(Long supplierId) {
+        SrmErpSupplierDO supplier = validateReferenceSupplier(supplierId);
+        SrmSupplierAccessDO access = supplierAccessMapper.selectBySupplierId(getRequiredTenantId(), supplierId);
+        List<SrmSupplierRiskDO> riskList = supplierRiskMapper.selectListBySupplierIds(Collections.singletonList(supplierId));
+        if (access == null) {
+            SrmSupplierProfileRespVO respVO = new SrmSupplierProfileRespVO();
+            respVO.setSupplierId(supplierId);
+            respVO.setSupplierName(supplier.getName());
+            respVO.setAccessStatus(SrmSupplierAccessStatusEnum.PENDING.getStatus());
+            respVO.setAccessStatusLabel("未建档");
+            respVO.setEnabled(false);
+            respVO.setQualificationStatusLabel("未登记");
+            respVO.setSampleTestStatus(SrmSupplierOnboardingStageStatusEnum.NOT_STARTED.getStatus());
+            respVO.setSampleTestStatusLabel(SrmSupplierOnboardingStageStatusEnum.getLabel(SrmSupplierOnboardingStageStatusEnum.NOT_STARTED.getStatus()));
+            respVO.setTrialOrderStatus(SrmSupplierOnboardingStageStatusEnum.NOT_STARTED.getStatus());
+            respVO.setTrialOrderStatusLabel(SrmSupplierOnboardingStageStatusEnum.getLabel(SrmSupplierOnboardingStageStatusEnum.NOT_STARTED.getStatus()));
+            respVO.setOnboardingStageSummary("待建档");
+            respVO.setEligibilitySummary("未建档");
+            respVO.setOpenHighRiskCount(0L);
+            respVO.setRiskList(Collections.emptyList());
+            return respVO;
+        }
+        Long openHighRiskCount = supplierRiskMapper.selectOpenHighRiskCountBySupplierId(supplierId);
+        SrmSupplierProfileRespVO respVO = new SrmSupplierProfileRespVO();
+        respVO.setSupplierId(supplierId);
+        respVO.setSupplierName(supplier.getName());
+        respVO.setAccessId(access.getId());
+        respVO.setAccessStatus(access.getAccessStatus());
+        respVO.setAccessStatusLabel(SrmSupplierAccessStatusEnum.getLabel(access.getAccessStatus()));
+        respVO.setEnabled(access.getEnabled());
+        respVO.setPortalContactName(access.getPortalContactName());
+        respVO.setPortalContactPhone(access.getPortalContactPhone());
+        respVO.setQualificationExpireDate(access.getQualificationExpireDate());
+        respVO.setQualificationStatusLabel(resolveQualificationStatusLabel(access));
+        respVO.setSampleTestStatus(access.getSampleTestStatus());
+        respVO.setSampleTestStatusLabel(SrmSupplierOnboardingStageStatusEnum.getLabel(access.getSampleTestStatus()));
+        respVO.setTrialOrderStatus(access.getTrialOrderStatus());
+        respVO.setTrialOrderStatusLabel(SrmSupplierOnboardingStageStatusEnum.getLabel(access.getTrialOrderStatus()));
+        respVO.setOnboardingStageSummary(resolveOnboardingStageSummary(access));
+        respVO.setEligibilitySummary(resolveEligibilitySummary(access, openHighRiskCount));
+        respVO.setAccessRemark(access.getAccessRemark());
+        respVO.setSubmittedName(access.getSubmittedName());
+        respVO.setSubmittedTime(access.getSubmittedTime());
+        respVO.setAuditName(access.getAuditName());
+        respVO.setAuditTime(access.getAuditTime());
+        respVO.setAuditRemark(access.getAuditRemark());
+        respVO.setSampleAuditName(access.getSampleAuditName());
+        respVO.setSampleAuditTime(access.getSampleAuditTime());
+        respVO.setSampleAuditRemark(access.getSampleAuditRemark());
+        respVO.setTrialAuditName(access.getTrialAuditName());
+        respVO.setTrialAuditTime(access.getTrialAuditTime());
+        respVO.setTrialAuditRemark(access.getTrialAuditRemark());
+        respVO.setOpenHighRiskCount(openHighRiskCount);
+        respVO.setRiskList(buildSupplierRiskRespList(riskList));
+        return respVO;
+    }
+
+    @Override
     public SrmSupplierEligibilityRespVO checkSupplierEligibility(Long supplierId) {
         LocalDateTime checkedTime = LocalDateTime.now();
         Long tenantId = getRequiredTenantId();
@@ -183,6 +364,11 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
             respVO.setBlockedReason("当前租户尚未建立该供应商的准入档案");
             return respVO;
         }
+        if (!supplierPortalApplicationService.hasApprovedPortalApplication(supplierId)) {
+            respVO.setEligible(false);
+            respVO.setBlockedReason("供应商尚未完成门户资料审核通过");
+            return respVO;
+        }
 
         respVO.setAccessStatus(access.getAccessStatus());
         respVO.setAccessStatusLabel(SrmSupplierAccessStatusEnum.getLabel(access.getAccessStatus()));
@@ -196,6 +382,11 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
         if (Boolean.FALSE.equals(access.getEnabled())) {
             respVO.setEligible(false);
             respVO.setBlockedReason("供应商准入档案已停用");
+            return respVO;
+        }
+        if (isQualificationExpired(access)) {
+            respVO.setEligible(false);
+            respVO.setBlockedReason("供应商资质已过期，需更新后才能继续业务操作");
             return respVO;
         }
         if (!openHighRisks.isEmpty()) {
@@ -383,6 +574,15 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
             respVO.setAccessStatusLabel(SrmSupplierAccessStatusEnum.getLabel(access.getAccessStatus()));
             respVO.setEnabled(access.getEnabled());
             respVO.setAccessRemark(access.getAccessRemark());
+            respVO.setPortalContactName(access.getPortalContactName());
+            respVO.setPortalContactPhone(access.getPortalContactPhone());
+            respVO.setQualificationExpireDate(access.getQualificationExpireDate());
+            respVO.setQualificationStatusLabel(resolveQualificationStatusLabel(access));
+            respVO.setSampleTestStatus(access.getSampleTestStatus());
+            respVO.setSampleTestStatusLabel(SrmSupplierOnboardingStageStatusEnum.getLabel(access.getSampleTestStatus()));
+            respVO.setTrialOrderStatus(access.getTrialOrderStatus());
+            respVO.setTrialOrderStatusLabel(SrmSupplierOnboardingStageStatusEnum.getLabel(access.getTrialOrderStatus()));
+            respVO.setOnboardingStageSummary(resolveOnboardingStageSummary(access));
             respVO.setOpenHighRiskCount(openHighRiskCount);
             respVO.setEligibilitySummary(resolveEligibilitySummary(access, openHighRiskCount));
             respVO.setSubmittedName(access.getSubmittedName());
@@ -440,21 +640,85 @@ public class SrmSupplierAccessRiskServiceImpl implements SrmSupplierAccessRiskSe
         }
     }
 
+    private void validateAccessPendingForStage(SrmSupplierAccessDO access) {
+        if (!SrmSupplierAccessStatusEnum.PENDING.getStatus().equals(access.getAccessStatus())) {
+            throw exception(SUPPLIER_ACCESS_STATUS_INVALID, access.getAccessStatus());
+        }
+    }
+
+    private void validatePortalApplicationApproved(Long supplierId) {
+        if (!supplierPortalApplicationService.hasApprovedPortalApplication(supplierId)) {
+            throw exception(SUPPLIER_PORTAL_APPLICATION_NOT_APPROVED);
+        }
+    }
+
     private String resolveSupplierName(Long supplierId, SrmErpSupplierDO supplier) {
         return supplier != null ? supplier.getName() : "ERP供应商缺失#" + supplierId;
     }
 
     private String resolveEligibilitySummary(SrmSupplierAccessDO access, Long openHighRiskCount) {
         if (!SrmSupplierAccessStatusEnum.APPROVED.getStatus().equals(access.getAccessStatus())) {
-            return "未准入";
+            return resolveOnboardingStageSummary(access);
         }
         if (Boolean.FALSE.equals(access.getEnabled())) {
             return "已停用";
+        }
+        if (isQualificationExpired(access)) {
+            return "资质已过期";
+        }
+        if (isQualificationExpiringSoon(access)) {
+            return "资质待更新";
         }
         if (openHighRiskCount != null && openHighRiskCount > 0) {
             return "高风险阻断";
         }
         return "合格";
+    }
+
+    private String resolveOnboardingStageSummary(SrmSupplierAccessDO access) {
+        if (SrmSupplierOnboardingStageStatusEnum.REJECTED.getStatus().equals(access.getSampleTestStatus())) {
+            return "样品测试驳回";
+        }
+        if (SrmSupplierOnboardingStageStatusEnum.PENDING.getStatus().equals(access.getSampleTestStatus())) {
+            return "样品测试中";
+        }
+        if (SrmSupplierOnboardingStageStatusEnum.REJECTED.getStatus().equals(access.getTrialOrderStatus())) {
+            return "小批试用驳回";
+        }
+        if (SrmSupplierOnboardingStageStatusEnum.NOT_STARTED.getStatus().equals(access.getTrialOrderStatus())) {
+            return "样品测试中";
+        }
+        if (SrmSupplierOnboardingStageStatusEnum.PENDING.getStatus().equals(access.getTrialOrderStatus())) {
+            return "小批试用中";
+        }
+        if (SrmSupplierOnboardingStageStatusEnum.PASSED.getStatus().equals(access.getTrialOrderStatus())) {
+            return "待准入审批";
+        }
+        return "待准入";
+    }
+
+    private String resolveQualificationStatusLabel(SrmSupplierAccessDO access) {
+        if (access.getQualificationExpireDate() == null) {
+            return "未登记";
+        }
+        if (isQualificationExpired(access)) {
+            return "已过期";
+        }
+        if (isQualificationExpiringSoon(access)) {
+            return "待更新";
+        }
+        return "有效";
+    }
+
+    private boolean isQualificationExpired(SrmSupplierAccessDO access) {
+        return access.getQualificationExpireDate() != null
+                && access.getQualificationExpireDate().isBefore(LocalDate.now());
+    }
+
+    private boolean isQualificationExpiringSoon(SrmSupplierAccessDO access) {
+        return access.getQualificationExpireDate() != null
+                && !isQualificationExpired(access)
+                && !access.getQualificationExpireDate().isAfter(LocalDate.now().plusDays(30));
     }
 
     private List<String> buildRiskSources(List<SrmSupplierRiskDO> riskList) {

@@ -33,4 +33,18 @@ public interface SrmErpSupplierMapper extends BaseMapperX<SrmErpSupplierDO> {
         return selectList(new LambdaQueryWrapperX<SrmErpSupplierDO>()
                 .in(SrmErpSupplierDO::getId, ids));
     }
+
+    default SrmErpSupplierDO selectByTaxNo(Long tenantId, String taxNo) {
+        return selectOne(new LambdaQueryWrapperX<SrmErpSupplierDO>()
+                .eqIfPresent(SrmErpSupplierDO::getTenantId, tenantId)
+                .eqIfPresent(SrmErpSupplierDO::getTaxNo, taxNo)
+                .last("LIMIT 1"));
+    }
+
+    default SrmErpSupplierDO selectByExactName(Long tenantId, String name) {
+        return selectOne(new LambdaQueryWrapperX<SrmErpSupplierDO>()
+                .eqIfPresent(SrmErpSupplierDO::getTenantId, tenantId)
+                .eqIfPresent(SrmErpSupplierDO::getName, name)
+                .last("LIMIT 1"));
+    }
 }

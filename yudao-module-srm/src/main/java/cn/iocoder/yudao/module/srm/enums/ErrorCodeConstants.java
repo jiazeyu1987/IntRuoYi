@@ -40,6 +40,15 @@ public interface ErrorCodeConstants {
     ErrorCode SUPPLIER_ACCESS_REJECT_REMARK_REQUIRED = new ErrorCode(1_090_200_016, "驳回准入时必须填写审核意见");
     ErrorCode SUPPLIER_ACCESS_DISABLE_REASON_REQUIRED = new ErrorCode(1_090_200_017, "停用供应商准入时必须填写停用原因");
     ErrorCode SUPPLIER_RISK_RESOLUTION_REMARK_REQUIRED = new ErrorCode(1_090_200_018, "处理供应商风险时必须填写处理说明");
+    ErrorCode SUPPLIER_ACCESS_SAMPLE_STAGE_BLOCKED = new ErrorCode(1_090_200_019, "样品测试未通过，不能继续后续流程");
+    ErrorCode SUPPLIER_ACCESS_TRIAL_STAGE_BLOCKED = new ErrorCode(1_090_200_020, "小批试用未通过，不能继续后续流程");
+    ErrorCode SUPPLIER_ACCESS_SAMPLE_REJECT_REMARK_REQUIRED = new ErrorCode(1_090_200_021, "驳回样品测试时必须填写审核意见");
+    ErrorCode SUPPLIER_ACCESS_TRIAL_REJECT_REMARK_REQUIRED = new ErrorCode(1_090_200_022, "驳回小批试用时必须填写审核意见");
+    ErrorCode SUPPLIER_PORTAL_APPLICATION_NOT_EXISTS = new ErrorCode(1_090_200_023, "供应商门户申请不存在");
+    ErrorCode SUPPLIER_PORTAL_APPLICATION_STATUS_INVALID = new ErrorCode(1_090_200_024, "供应商门户申请当前状态不允许执行该操作：{}");
+    ErrorCode SUPPLIER_PORTAL_APPLICATION_SUBMIT_REQUIRED_FIELDS = new ErrorCode(1_090_200_025, "供应商门户申请提交前必须完整填写企业、联系人、资质和付款资料");
+    ErrorCode SUPPLIER_PORTAL_APPLICATION_REJECT_REMARK_REQUIRED = new ErrorCode(1_090_200_026, "驳回供应商门户申请时必须填写审核意见");
+    ErrorCode SUPPLIER_PORTAL_APPLICATION_NOT_APPROVED = new ErrorCode(1_090_200_027, "供应商尚未完成门户资料审核通过，不能进入准入审批");
 
     // ========== SRM 采购计划与框架协议（1-090-300-000） ==========
     ErrorCode PROCUREMENT_PLAN_NOT_EXISTS = new ErrorCode(1_090_300_000, "采购计划不存在");

@@ -99,10 +99,13 @@ BEGIN
         OR (`id` = 991015 AND `permission` <> 'srm:supplier-access:audit')
         OR (`id` = 991016 AND `permission` <> 'srm:supplier-access:enable')
         OR (`id` = 991017 AND `permission` <> 'srm:supplier-access:check')
+        OR (`id` = 991018 AND `permission` <> 'srm:supplier-access:delete')
         OR (`id` = 991020 AND (`path` <> 'risk' OR `component` <> 'srm/supplier-risk/index' OR `component_name` <> 'SrmSupplierRisk'))
         OR (`id` = 991021 AND `permission` <> 'srm:supplier-risk:query')
         OR (`id` = 991022 AND `permission` <> 'srm:supplier-risk:create')
         OR (`id` = 991023 AND `permission` <> 'srm:supplier-risk:resolve')
+        OR (`id` = 991024 AND (`path` <> 'profile' OR `component` <> 'srm/supplier-profile/index' OR `component_name` <> 'SrmSupplierProfile'))
+        OR (`id` = 991025 AND `permission` <> 'srm:supplier-profile:query')
       )
   ) THEN
     SIGNAL SQLSTATE '45000'
@@ -159,6 +162,11 @@ BEGIN
 
   INSERT INTO `system_menu`
   (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+  SELECT 991018, '准入删除', 'srm:supplier-access:delete', 3, 7, 991011, '', '', '', '', 0, b'1', b'1', b'1', 'srm-d7-2', NOW(), 'srm-d7-2', NOW(), b'0'
+  WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `deleted` = b'0' AND (`id` = 991018 OR `permission` = 'srm:supplier-access:delete'));
+
+  INSERT INTO `system_menu`
+  (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
   SELECT 991020, '风险管理', 'srm:supplier-risk:query', 2, 2, 991010, 'risk', 'ep:warning', 'srm/supplier-risk/index', 'SrmSupplierRisk', 0, b'1', b'1', b'1', 'srm-d7-2', NOW(), 'srm-d7-2', NOW(), b'0'
   WHERE NOT EXISTS (
     SELECT 1 FROM `system_menu`
@@ -205,12 +213,24 @@ BEGIN
       SET MESSAGE_TEXT = 'Missing SRM supplier-risk route menu for get-permission-info';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `system_menu`
+    WHERE `deleted` = b'0'
+      AND `path` = 'profile'
+      AND `component` = 'srm/supplier-profile/index'
+      AND `component_name` = 'SrmSupplierProfile'
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Missing SRM supplier-profile route menu for get-permission-info';
+  END IF;
+
   DROP TEMPORARY TABLE IF EXISTS `tmp_srm_d7_2_menu_ids`;
   CREATE TEMPORARY TABLE `tmp_srm_d7_2_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
   WHERE `deleted` = b'0'
-    AND `id` IN (991010, 991011, 991012, 991013, 991014, 991015, 991016, 991017, 991020, 991021, 991022, 991023);
+    AND `id` IN (991010, 991011, 991012, 991013, 991014, 991015, 991016, 991017, 991018, 991020, 991021, 991022, 991023, 991024, 991025);
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_srm_d7_2_package_menu_ids`;
   CREATE TEMPORARY TABLE `tmp_srm_d7_2_package_menu_ids` (

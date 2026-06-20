@@ -41,6 +41,15 @@ public class SrmSupplierAccessController {
         return success(true);
     }
 
+    @DeleteMapping("/delete")
+    @Operation(summary = "删除 SRM 供应商准入档案")
+    @Parameter(name = "id", description = "准入档案编号", required = true, example = "1")
+    @PreAuthorize("@ss.hasPermission('srm:supplier-access:delete')")
+    public CommonResult<Boolean> deleteSupplierAccess(@RequestParam("id") Long id) {
+        supplierAccessRiskService.deleteSupplierAccess(id);
+        return success(true);
+    }
+
     @PutMapping("/approve")
     @Operation(summary = "通过 SRM 供应商准入")
     @PreAuthorize("@ss.hasPermission('srm:supplier-access:audit')")
@@ -57,6 +66,38 @@ public class SrmSupplierAccessController {
         return success(true);
     }
 
+    @PutMapping("/sample/approve")
+    @Operation(summary = "通过供应商样品测试")
+    @PreAuthorize("@ss.hasPermission('srm:supplier-access:audit')")
+    public CommonResult<Boolean> approveSampleTest(@Valid @RequestBody SrmSupplierAccessAuditReqVO auditReqVO) {
+        supplierAccessRiskService.approveSampleTest(auditReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/sample/reject")
+    @Operation(summary = "驳回供应商样品测试")
+    @PreAuthorize("@ss.hasPermission('srm:supplier-access:audit')")
+    public CommonResult<Boolean> rejectSampleTest(@Valid @RequestBody SrmSupplierAccessAuditReqVO auditReqVO) {
+        supplierAccessRiskService.rejectSampleTest(auditReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/trial/approve")
+    @Operation(summary = "通过供应商小批试用")
+    @PreAuthorize("@ss.hasPermission('srm:supplier-access:audit')")
+    public CommonResult<Boolean> approveTrialOrder(@Valid @RequestBody SrmSupplierAccessAuditReqVO auditReqVO) {
+        supplierAccessRiskService.approveTrialOrder(auditReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/trial/reject")
+    @Operation(summary = "驳回供应商小批试用")
+    @PreAuthorize("@ss.hasPermission('srm:supplier-access:audit')")
+    public CommonResult<Boolean> rejectTrialOrder(@Valid @RequestBody SrmSupplierAccessAuditReqVO auditReqVO) {
+        supplierAccessRiskService.rejectTrialOrder(auditReqVO);
+        return success(true);
+    }
+
     @PutMapping("/enable")
     @Operation(summary = "启停 SRM 供应商准入档案")
     @PreAuthorize("@ss.hasPermission('srm:supplier-access:enable')")
@@ -70,6 +111,14 @@ public class SrmSupplierAccessController {
     @PreAuthorize("@ss.hasPermission('srm:supplier-access:query')")
     public CommonResult<PageResult<SrmSupplierAccessRespVO>> getSupplierAccessPage(@Valid SrmSupplierAccessPageReqVO pageReqVO) {
         return success(supplierAccessRiskService.getSupplierAccessPage(pageReqVO));
+    }
+
+    @GetMapping("/profile")
+    @Operation(summary = "获得 SRM 供应商统一档案")
+    @Parameter(name = "supplierId", description = "ERP 供应商编号", required = true, example = "2")
+    @PreAuthorize("@ss.hasPermission('srm:supplier-profile:query')")
+    public CommonResult<SrmSupplierProfileRespVO> getSupplierProfile(@RequestParam("supplierId") Long supplierId) {
+        return success(supplierAccessRiskService.getSupplierProfile(supplierId));
     }
 
     @GetMapping("/check")
