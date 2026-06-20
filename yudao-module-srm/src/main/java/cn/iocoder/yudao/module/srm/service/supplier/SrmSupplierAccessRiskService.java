@@ -14,13 +14,25 @@ public interface SrmSupplierAccessRiskService {
 
     void updateSupplierAccess(@Valid SrmSupplierAccessSaveReqVO updateReqVO);
 
+    void deleteSupplierAccess(Long id);
+
     void approveSupplierAccess(@Valid SrmSupplierAccessAuditReqVO auditReqVO);
 
     void rejectSupplierAccess(@Valid SrmSupplierAccessAuditReqVO auditReqVO);
 
+    void approveSampleTest(@Valid SrmSupplierAccessAuditReqVO auditReqVO);
+
+    void rejectSampleTest(@Valid SrmSupplierAccessAuditReqVO auditReqVO);
+
+    void approveTrialOrder(@Valid SrmSupplierAccessAuditReqVO auditReqVO);
+
+    void rejectTrialOrder(@Valid SrmSupplierAccessAuditReqVO auditReqVO);
+
     void enableSupplierAccess(@Valid SrmSupplierAccessEnableReqVO enableReqVO);
 
     PageResult<SrmSupplierAccessRespVO> getSupplierAccessPage(SrmSupplierAccessPageReqVO pageReqVO);
+
+    SrmSupplierProfileRespVO getSupplierProfile(Long supplierId);
 
     SrmSupplierEligibilityRespVO checkSupplierEligibility(Long supplierId);
 

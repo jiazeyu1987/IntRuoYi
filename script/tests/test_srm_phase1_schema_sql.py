@@ -4,6 +4,8 @@ import re
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260618_srm_d7_1_code_rule_baseline.sql"
+ACCESS_PROFILE_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260620_srm_phase1_supplier_access_profile.sql"
+PORTAL_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260621_srm_phase1_supplier_portal.sql"
 CODE_RULE_DO_PATH = (
     REPO_ROOT
     / "yudao-module-srm"
@@ -76,6 +78,16 @@ def read_sql() -> str:
 
 def normalized_sql() -> str:
     return " ".join(read_sql().split())
+
+
+def read_access_profile_sql() -> str:
+    assert ACCESS_PROFILE_SQL_PATH.exists(), f"missing Phase 1 access profile SQL: {ACCESS_PROFILE_SQL_PATH}"
+    return ACCESS_PROFILE_SQL_PATH.read_text(encoding="utf-8")
+
+
+def read_portal_sql() -> str:
+    assert PORTAL_SQL_PATH.exists(), f"missing Phase 1 portal SQL: {PORTAL_SQL_PATH}"
+    return PORTAL_SQL_PATH.read_text(encoding="utf-8")
 
 
 def test_srm_d7_1_release_migration_metadata_uses_manifest_contract() -> None:
@@ -225,3 +237,74 @@ def test_srm_code_generation_uses_transactional_for_update_locks() -> None:
     assert "codeRuleCounterMapper.selectByRuleIdAndPeriodKeyForUpdate(codeRule.getId(), periodKey)" in generate_code_body
     assert "codeRuleMapper.selectByTargetForm(targetForm)" not in generate_code_body
     assert "codeRuleCounterMapper.selectByRuleIdAndPeriodKey(codeRule.getId(), periodKey)" not in generate_code_body
+
+
+def test_srm_phase1_access_profile_sql_declares_portal_fields_and_stage_columns() -> None:
+    sql = read_access_profile_sql()
+
+    first_line = sql.splitlines()[0]
+    assert first_line == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260619_srm_d7_2_supplier_access_risk; type=schema; riskLevel=medium"
+    )
+
+    for snippet in [
+        "ALTER TABLE `srm_supplier_access`",
+        "`portal_contact_name` varchar(64)",
+        "`portal_contact_phone` varchar(32)",
+        "`qualification_expire_date` date",
+        "`sample_test_status` varchar(32)",
+        "`sample_audit_by` bigint",
+        "`sample_audit_name` varchar(64)",
+        "`sample_audit_time` datetime",
+        "`sample_audit_remark` varchar(500)",
+        "`trial_order_status` varchar(32)",
+        "`trial_audit_by` bigint",
+        "`trial_audit_name` varchar(64)",
+        "`trial_audit_time` datetime",
+        "`trial_audit_remark` varchar(500)",
+        "ADD COLUMN IF NOT EXISTS",
+    ]:
+        assert snippet in sql
+
+
+def test_srm_phase1_portal_sql_declares_application_table_and_permissions() -> None:
+    sql = read_portal_sql()
+    normalized = " ".join(sql.split())
+
+    assert "CREATE TABLE IF NOT EXISTS `srm_supplier_portal_application`" in sql
+    for snippet in [
+        "`tenant_id` bigint NOT NULL",
+        "`user_id` bigint NOT NULL",
+        "`supplier_id` bigint DEFAULT NULL",
+        "`company_name` varchar(128)",
+        "`unified_social_credit_code` varchar(64)",
+        "`contact_name` varchar(64)",
+        "`contact_phone` varchar(32)",
+        "`contact_email` varchar(128)",
+        "`qualification_attachment_urls` varchar(2000)",
+        "`qualification_expire_date` date DEFAULT NULL",
+        "`bank_name` varchar(128)",
+        "`bank_account` varchar(128)",
+        "`bank_address` varchar(255)",
+        "`application_status` varchar(32)",
+        "`submitter_name` varchar(64)",
+        "`submitted_time` datetime DEFAULT NULL",
+        "`audit_by` bigint DEFAULT NULL",
+        "`audit_name` varchar(64)",
+        "`audit_time` datetime DEFAULT NULL",
+        "`audit_remark` varchar(500)",
+        "UNIQUE KEY `uk_srm_supplier_portal_application_tenant_user` (`tenant_id`,`user_id`,`deleted`)",
+        "KEY `idx_srm_supplier_portal_application_tenant_status` (`tenant_id`,`application_status`,`submitted_time`)",
+        "供应商门户注册申请",
+        "991026",
+        "991027",
+        "991028",
+        "srm:supplier-portal:review",
+        "srm:supplier-portal:audit",
+        "srm/supplier-portal/review/index",
+    ]:
+        assert snippet in sql
+
+    assert "ON DUPLICATE KEY UPDATE" not in normalized
+    assert "INSERT IGNORE" not in normalized

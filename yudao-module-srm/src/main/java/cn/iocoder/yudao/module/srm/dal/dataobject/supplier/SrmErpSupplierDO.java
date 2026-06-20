@@ -26,7 +26,23 @@ public class SrmErpSupplierDO extends BaseDO {
 
     private String name;
 
+    private String contact;
+
+    private String mobile;
+
+    private String email;
+
+    private String remark;
+
     private Integer status;
+
+    private String taxNo;
+
+    private String bankName;
+
+    private String bankAccount;
+
+    private String bankAddress;
 
     private Long tenantId;
 }
