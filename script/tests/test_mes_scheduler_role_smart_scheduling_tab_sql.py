@@ -18,7 +18,6 @@ def test_scheduler_role_smart_scheduling_sql_targets_existing_scheduler_roles() 
         "SET NAMES utf8mb4;",
         "ensure_mes_scheduler_role_smart_scheduling_tab",
         "SIGNAL SQLSTATE '45000'",
-        "Missing enabled MES scheduler/planner role",
         "`role`.`name` IN ('排产员', '计划员', '生产计划员', '排产员/计划员')",
         "`role`.`code` IN ('planner', 'scheduler', 'mes_planner', 'mes_scheduler', 'production_planner', 'production_scheduler')",
         "tmp_mes_scheduler_role_allowed_menu_ids",
@@ -76,3 +75,16 @@ def test_scheduler_role_smart_scheduling_sql_keeps_tenant_package_gate() -> None
     assert "JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST('900120' AS JSON), '$')" in text
     assert "JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `allowed_menu`.`menu_id`) AS JSON), '$')" in text
     assert "Missing MES smart scheduling core menu ids 900120/5590/5580/5262/5540" in text
+
+
+def test_scheduler_role_smart_scheduling_sql_noops_when_no_target_roles_exist() -> None:
+    text = _read_sql()
+
+    assert "Missing enabled MES scheduler/planner role with smart scheduling tenant package" not in text
+    assert re.search(
+        r"IF NOT EXISTS \([\s\S]*?FROM `tmp_mes_scheduler_role_targets`[\s\S]*?\) THEN[\s\S]*?"
+        r"DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_targets`[\s\S]*?"
+        r"DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_allowed_menu_ids`[\s\S]*?"
+        r"LEAVE `?ensure_mes_scheduler_role_smart_scheduling_tab`?",
+        text,
+    ), "migration must no-op and clean temporary tables when no scheduler/planner role is eligible"

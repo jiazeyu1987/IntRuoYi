@@ -70,6 +70,21 @@ def test_preflight_accepts_dependency_applied_earlier_in_same_plan() -> None:
     assert [item["action"] for item in plan["items"]] == ["APPLY", "APPLY"]
 
 
+def test_preflight_accepts_dependency_planned_later_in_same_plan() -> None:
+    plan = build_preflight_plan(
+        [
+            migration(migrationId="child", dependsOn=["parent"]),
+            migration(migrationId="parent"),
+        ],
+        {},
+        target_environment="test",
+    )
+
+    assert plan["status"] == "passed"
+    assert [item["migrationId"] for item in plan["items"]] == ["parent", "child"]
+    assert [item["action"] for item in plan["items"]] == ["APPLY", "APPLY"]
+
+
 def test_preflight_outputs_apply_when_safe() -> None:
     plan = build_preflight_plan([migration()], {}, target_environment="test")
 

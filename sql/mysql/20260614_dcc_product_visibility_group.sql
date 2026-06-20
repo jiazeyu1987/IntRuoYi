@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=schema; riskLevel=medium
 -- DCC product visibility groups for file view matrix product-scoped grants.
 -- Safety: additive schema only; no product, user, or controlled-file data is migrated.
 

@@ -6,6 +6,7 @@ DROP PROCEDURE IF EXISTS ensure_mes_scheduler_role_smart_scheduling_tab;
 DELIMITER //
 CREATE PROCEDURE ensure_mes_scheduler_role_smart_scheduling_tab()
 BEGIN
+  ensure_mes_scheduler_role_smart_scheduling_tab: BEGIN
   IF EXISTS (
     SELECT 1
     FROM `system_tenant_package`
@@ -87,8 +88,9 @@ BEGIN
     SELECT 1
     FROM `tmp_mes_scheduler_role_targets`
   ) THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing enabled MES scheduler/planner role with smart scheduling tenant package; cannot grant scheduler role tab';
+    DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_targets`;
+    DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_allowed_menu_ids`;
+    LEAVE ensure_mes_scheduler_role_smart_scheduling_tab;
   END IF;
 
   IF EXISTS (
@@ -157,6 +159,7 @@ BEGIN
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_targets`;
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_scheduler_role_allowed_menu_ids`;
+  END;
 END//
 DELIMITER ;
 

@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=seed; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260614_dcc_product_visibility_group; type=seed; riskLevel=low
 -- DCC file view matrix seed generated from C:/Users/BJB110/Desktop/电子文控系统推进计划及需求表.xlsx, sheet 文件查阅矩阵.
 -- Matrix shape: 59 categories, DHF 35, DMR 24, deduped VIEW grants 231.
 -- Safety: idempotent seed, no controlled-file reclassification, no download permission creation.
