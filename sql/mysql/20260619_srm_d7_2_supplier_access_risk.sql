@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_srm_d7_1_code_rule_baseline.sql; type=schema-menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_srm_d7_1_code_rule_baseline; type=schema; riskLevel=medium
 -- SRM D7-2 supplier access and risk gate: schema, menu, permission, tenant package and role menu binding.
 -- Fail fast when D7-1 base menus are missing or tenant package menu JSON is invalid.
 
