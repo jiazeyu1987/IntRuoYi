@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260620_srm_d10_1_tender.sql; type=schema-menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260620_srm_d10_1_tender; type=schema; riskLevel=medium
 -- SRM D9-1 procurement contract, payment, signing, attachment and source writeback.
 
 SET NAMES utf8mb4;

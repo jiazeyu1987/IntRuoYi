@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260619_srm_d8_1_non_bidding.sql; type=schema-menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260619_srm_d8_1_non_bidding; type=schema; riskLevel=medium
 -- SRM D10-1 tender project, submission, expert committee, candidate and winning result.
 
 SET NAMES utf8mb4;

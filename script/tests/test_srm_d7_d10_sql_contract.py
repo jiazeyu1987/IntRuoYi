@@ -67,6 +67,21 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def test_srm_d7_d10_release_migration_metadata_uses_manifest_contract() -> None:
+    expected_metadata = {
+        SQL_PATH: "dependsOn=20260618_srm_d7_1_code_rule_baseline; type=schema; riskLevel=medium",
+        T2_SQL_PATH: "dependsOn=20260619_srm_d7_2_supplier_access_risk; type=schema; riskLevel=medium",
+        T3_SQL_PATH: "dependsOn=20260619_srm_d7_3_plan_framework; type=schema; riskLevel=medium",
+        T4_SQL_PATH: "dependsOn=20260619_srm_d8_1_non_bidding; type=schema; riskLevel=medium",
+        T5_SQL_PATH: "dependsOn=20260620_srm_d10_1_tender; type=schema; riskLevel=medium",
+    }
+    for sql_path, suffix in expected_metadata.items():
+        first_line = read(sql_path).splitlines()[0]
+        assert first_line == f"-- release-migration: allowedEnvironments=test,backup,prod; {suffix}"
+        assert ".sql" not in first_line
+        assert "type=schema-menu" not in first_line
+
+
 def normalized_sql() -> str:
     return " ".join(read(SQL_PATH).split())
 

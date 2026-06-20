@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema-menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- SRM D7-1 code-rule baseline: schema, menu, permissions, tenant package and role menu binding.
 -- Fail fast for conflicting menu ids or invalid tenant package JSON; no fallback default success.
 

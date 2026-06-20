@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260619_srm_d7_3_plan_framework.sql; type=schema-menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260619_srm_d7_3_plan_framework; type=schema; riskLevel=medium
 -- SRM D8-1 non-bidding procurement publish, quotation, deal and contractable source.
 
 SET NAMES utf8mb4;

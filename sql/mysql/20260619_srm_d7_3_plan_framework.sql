@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260619_srm_d7_2_supplier_access_risk.sql; type=schema-menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260619_srm_d7_2_supplier_access_risk; type=schema; riskLevel=medium
 -- SRM D7-3 procurement plan, sourcing conversion, framework plan and framework agreement.
 
 SET NAMES utf8mb4;

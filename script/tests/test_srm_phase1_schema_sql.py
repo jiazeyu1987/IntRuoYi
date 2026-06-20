@@ -78,6 +78,15 @@ def normalized_sql() -> str:
     return " ".join(read_sql().split())
 
 
+def test_srm_d7_1_release_migration_metadata_uses_manifest_contract() -> None:
+    first_line = read_sql().splitlines()[0]
+    assert first_line == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=; type=schema; riskLevel=medium"
+    )
+    assert "type=schema-menu" not in first_line
+
+
 def test_srm_code_rule_tables_and_columns_are_declared() -> None:
     sql = read_sql()
 
