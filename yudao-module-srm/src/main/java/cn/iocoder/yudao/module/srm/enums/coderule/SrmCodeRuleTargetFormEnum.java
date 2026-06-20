@@ -19,6 +19,9 @@ public enum SrmCodeRuleTargetFormEnum {
     TENDER_PROJECT("TENDER_PROJECT", "招标项目"),
     NON_TENDER_PROJECT("NON_TENDER_PROJECT", "非招标项目"),
     PROCUREMENT_CONTRACT("PROCUREMENT_CONTRACT", "采购合同"),
+    PURCHASE_ORDER("PURCHASE_ORDER", "采购订单协同单"),
+    PURCHASE_ORDER_LINE("PURCHASE_ORDER_LINE", "采购订单协同行"),
+    PURCHASE_ORDER_CHANGE("PURCHASE_ORDER_CHANGE", "采购订单变更单"),
     EXPERT_DRAW_APPLICATION("EXPERT_DRAW_APPLICATION", "专家抽取申请");
 
     private final String targetForm;
