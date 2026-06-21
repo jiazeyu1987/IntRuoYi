@@ -249,7 +249,6 @@ def test_srm_phase1_access_profile_sql_declares_portal_fields_and_stage_columns(
     )
 
     for snippet in [
-        "ALTER TABLE `srm_supplier_access`",
         "`portal_contact_name` varchar(64)",
         "`portal_contact_phone` varchar(32)",
         "`qualification_expire_date` date",
@@ -263,14 +262,30 @@ def test_srm_phase1_access_profile_sql_declares_portal_fields_and_stage_columns(
         "`trial_audit_name` varchar(64)",
         "`trial_audit_time` datetime",
         "`trial_audit_remark` varchar(500)",
-        "ADD COLUMN IF NOT EXISTS",
     ]:
         assert snippet in sql
+
+    for snippet in [
+        "DROP PROCEDURE IF EXISTS ensure_srm_phase1_supplier_access_profile",
+        "CREATE PROCEDURE ensure_srm_phase1_supplier_access_profile()",
+        "FROM information_schema.COLUMNS",
+        "TABLE_NAME = 'srm_supplier_access'",
+        "CALL ensure_srm_phase1_supplier_access_profile();",
+    ]:
+        assert snippet in sql
+
+    assert "ADD COLUMN IF NOT EXISTS" not in sql
 
 
 def test_srm_phase1_portal_sql_declares_application_table_and_permissions() -> None:
     sql = read_portal_sql()
     normalized = " ".join(sql.split())
+    first_line = sql.splitlines()[0]
+
+    assert first_line == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260620_srm_phase1_supplier_access_profile; type=schema; riskLevel=medium"
+    )
 
     assert "CREATE TABLE IF NOT EXISTS `srm_supplier_portal_application`" in sql
     for snippet in [
