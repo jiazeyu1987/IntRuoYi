@@ -220,6 +220,7 @@ mvn -pl yudao-module-srm -Dtest=SrmSupplierAccessRiskServiceTest,SrmSupplierPort
 依赖和 blocker 获取清单见：
 
 - `docs/srm/srm9-landing-plan.md`
+- `docs/dependencies/srm9-blocker-manifest.json`
 - `docs/dependencies/dependency-inventory.md`
 - `docs/dependencies/launch-blockers.md`
 
@@ -244,3 +245,9 @@ python -X utf8 script/srm/check_srm_w0_freeze_gate.py --freeze-pack docs/srm/srm
 - `--wave W1` -> `W1 blocked: W0-01 is BLOCKED`
 - `--wave W0` -> `W0 freeze pack readable`
 - `--wave W0-06` -> `W0-06 allowed: W0-06 is FROZEN`
+
+机器 blocker manifest 一致性检查：
+
+```powershell
+python -X utf8 script/srm/check_srm_blocker_manifest.py --manifest docs/dependencies/srm9-blocker-manifest.json --freeze-pack docs/srm/srm9-w0-freeze-pack.md --landing-plan docs/srm/srm9-landing-plan.md
+```
