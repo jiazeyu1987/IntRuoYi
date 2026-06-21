@@ -31,13 +31,15 @@ Out of scope:
 - `D:\ProjectPackage\Int\IntRuoyi\docs\worktree-memory.md`
 - `D:\ProjectPackage\Int\IntRuoyi\docs\login-access.md`
 - 2026-06-21 主系统 `/system/nas` admin 只读发现证据：真实登录 `芋道源码/admin`，NAS 配置完整且根目录可读；未记录任何密码、token、外部端点或 NAS 账号明文。
+- 2026-06-21 主系统 `/erp/kingdee-config` admin 只读发现证据：金蝶基础连接、账套、用户名、密码、LCID 和产品/生产/BOM/采购/销售同步配置均存在；证据已脱敏。
+- 2026-06-21 真实库只读聚合证据：admin 租户已有 `98` 条金蝶供应商映射、`297` 条 `PUR_PurchaseOrder` 同步记录，以及多类金蝶读同步运行/水位记录。
 
 ## Dependency Categories
 
 | Category | SRM Dependency | Related Wave | Status |
 | --- | --- | --- | --- |
 | External APIs | Enterprise information provider | W1 | `missing` |
-| External APIs | K3 supplier master data write-back | W1 | `missing` |
+| External APIs | K3 supplier master data write-back | W1 | `partially-confirmed` |
 | Data, migration, import/export | Mold price and ladder price rule samples | W2 | `missing` |
 | Identity and access | Quotation comparison approval owners and approvers | W2 | `missing` |
 | Data, migration, import/export | Supplier performance metrics and source data | W3 | `missing` |
@@ -57,6 +59,8 @@ Out of scope:
 | Machine-readable blocker manifest | `docs/dependencies/srm9-blocker-manifest.json` | `python -X utf8 script/srm/check_srm_blocker_manifest.py --manifest docs/dependencies/srm9-blocker-manifest.json --freeze-pack docs/srm/srm9-w0-freeze-pack.md --landing-plan docs/srm/srm9-landing-plan.md` | Keeps W0-W6, Excel item coverage, blocker IDs, and freeze-package statuses consistent |
 | W0-06 regression baseline | `docs/srm/srm9-w0-freeze-pack.md` | Review W0-06 section and existing SRM test scripts | Only regression protection, not new development |
 | Admin NAS readonly source | Main system `/system/nas` with `芋道源码/admin` | Playwright real login, read-only NAS config and directory listing | Confirms the NAS source is reachable; does not provide SRM supplier K3 FormId, field mapping, sandbox write authorization, or failure policy |
+| Existing ERP Kingdee config | Main system `/erp/kingdee-config` with `芋道源码/admin` | Playwright real login and readonly `/erp/kingdee-config/get` | Confirms base connection/account-set style configuration exists; does not authorize SRM supplier write-back |
+| Existing Kingdee read-sync data | `erp_kingdee_supplier_sync_record`, `erp_kingdee_purchase_order_sync_record`, `erp_kingdee_sync_run`, `erp_kingdee_sync_watermark` | Read-only aggregate SQL; no supplier names, credentials, token, or endpoint host exported | Confirms reusable K3 read-sync history and supplier mapping; not a SRM -> K3 write-back contract |
 | Local default runtime targets | `.runtime/runtime.env` in both worktrees | Inspect runtime env files | Services not started in W0 |
 
 ## Placeholder Dependencies
@@ -72,7 +76,7 @@ Out of scope:
 | ID | Missing Dependency | Blocks | Required Input | Impact |
 | --- | --- | --- | --- | --- |
 | SRM9-DEP-001 | Enterprise information provider contract | W1 | Provider, endpoint, auth, query key, field mapping, error cases, test sample | Cannot implement enterprise lookup or autofill |
-| SRM9-DEP-002 | K3 write-back contract | W1 | Product line/version, account set, sandbox, FormId, field mapping, idempotency, retry policy | NAS source is reachable, but supplier master write-back contract remains missing; cannot implement supplier self-maintenance sync to K3 |
+| SRM9-DEP-002 | K3 supplier write-back contract | W1 | Supplier master target FormId, SRM -> K3 field mapping, sandbox write/readback sample, idempotency, retry policy | Existing ERP Kingdee config and read-sync history are reusable, but supplier master write-back contract remains missing; cannot implement supplier self-maintenance sync to K3 |
 | SRM9-DEP-003 | Mold price and ladder price business rules | W2 | Pricing examples, quantity intervals, tax/currency rules, attachment rules | Cannot implement pricing model without inventing rules |
 | SRM9-DEP-004 | Quotation comparison approval policy | W2 | Approver roles, BPM or SRM approval choice, reject/return/withdraw behavior | Cannot enforce final supplier selection gate |
 | SRM9-DEP-005 | Supplier performance scoring contract | W3 | Metrics, weights, thresholds, yearly grading, warning closure rule | Cannot calculate fair or traceable scores |
@@ -89,7 +93,7 @@ Out of scope:
 | ID | Owner | Acquisition Step | Ready Evidence |
 | --- | --- | --- | --- |
 | SRM9-DEP-001 | 待业务/IT 指定 | Confirm enterprise information provider and export API contract | Signed or reviewed provider contract plus sample request/response |
-| SRM9-DEP-002 | 待 ERP/K3 负责人指定 | Confirm K3 product line, account set, API package, FormId, and sandbox | K3 sandbox access statement plus field mapping |
+| SRM9-DEP-002 | 待 ERP/K3 负责人指定 | Confirm supplier master write-back API package, target FormId, field mapping, sandbox write/readback sample, idempotency and retry policy | K3 supplier write-back field mapping plus sandbox success/failure evidence |
 | SRM9-DEP-003 | 采购业务负责人待指定 | Provide mold and ladder price examples | Approved pricing rule examples |
 | SRM9-DEP-004 | 采购/审批流程负责人待指定 | Decide BPM engine vs SRM-local approval | Approved approval state diagram |
 | SRM9-DEP-005 | 采购管理/质量/交付负责人待指定 | Freeze performance metrics and thresholds | Metric dictionary with owners |
