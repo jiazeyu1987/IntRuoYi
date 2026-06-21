@@ -18,13 +18,14 @@ It is based on the W0 freeze package and does not claim any missing external dep
 - `D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260621-srm9-worktree-delivery\verification-report.md`
 - `D:\ProjectPackage\Int\IntRuoyi\docs\integrations\kingdee-erp-official-docs.md`
 - 2026-06-21 主系统 `/system/nas` admin 只读发现：NAS 配置完整、根目录可读；未发现足以冻结 SRM 供应商 K3 写回的 FormId、字段映射或测试写入授权。
+- 2026-06-21 主系统 `/erp/kingdee-config` admin 只读发现：金蝶基础连接和同步配置存在；真实库聚合显示已有金蝶读同步水位、供应商映射和 `PUR_PurchaseOrder` 同步记录；未输出敏感值。
 
 ## Development Blockers
 
 | ID | Blocker | Blocks | Required Resolution |
 | --- | --- | --- | --- |
 | SRM9-DEV-001 | Enterprise information provider contract missing | W1 | Provider, auth, field mapping, test samples, error cases |
-| SRM9-DEV-002 | K3 write-back contract missing | W1 | NAS 资料源已确认可访问；仍需 product line, account set, supplier FormId, sandbox write/readback policy |
+| SRM9-DEV-002 | K3 supplier write-back contract missing | W1 | NAS 资料源、金蝶基础配置和读同步历史已确认可访问/可复用；仍需 supplier FormId、SRM -> K3 字段映射、sandbox write/readback policy |
 | SRM9-DEV-003 | Mold/ladder price rules missing | W2 | Approved rule examples and validation behavior |
 | SRM9-DEV-004 | Quotation approval policy missing | W2 | Approval owner, state flow, reject/return/withdraw rules |
 | SRM9-DEV-005 | Performance and dashboard metrics missing | W3 | Metric dictionary, weights, thresholds, source ownership |

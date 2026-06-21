@@ -25,9 +25,9 @@
       "freezePackage": "W0-01",
       "freezePackageStatus": "BLOCKED",
       "excelItems": ["1", "2"],
-      "allowedActions": ["Prepare enterprise information provider questions", "Prepare K3 field mapping questions"],
-      "disallowedActions": ["Implement enterprise autofill", "Implement K3 write-back success path"],
-      "requiredEvidence": ["Provider contract", "K3 product line and account set", "Field mapping", "Sandbox samples", "Failure policy"],
+      "allowedActions": ["Prepare enterprise information provider questions", "Reuse existing ERP Kingdee config and read-sync evidence", "Prepare SRM supplier write-back field mapping questions"],
+      "disallowedActions": ["Implement enterprise autofill", "Reimplement existing ERP Kingdee config/read-sync", "Implement K3 supplier write-back success path"],
+      "requiredEvidence": ["Provider contract", "Existing ERP Kingdee config readonly evidence", "Supplier write-back target FormId", "SRM to K3 field mapping", "Sandbox write/readback samples", "Failure policy"],
       "blockerIds": ["SRM9-DEP-001", "SRM9-DEP-002", "SRM9-DEP-012"]
     },
     "W2": {
@@ -94,7 +94,7 @@
   },
   "blockers": {
     "SRM9-DEP-001": {"wave": "W1", "type": "development", "status": "BLOCKED", "missing": "Enterprise information provider contract"},
-    "SRM9-DEP-002": {"wave": "W1", "type": "development", "status": "BLOCKED", "missing": "K3 write-back contract"},
+    "SRM9-DEP-002": {"wave": "W1", "type": "development", "status": "BLOCKED", "missing": "K3 supplier master write-back contract"},
     "SRM9-DEP-003": {"wave": "W2", "type": "development", "status": "BLOCKED", "missing": "Mold price and ladder price business rules"},
     "SRM9-DEP-004": {"wave": "W2", "type": "development", "status": "BLOCKED", "missing": "Quotation comparison approval policy"},
     "SRM9-DEP-005": {"wave": "W3", "type": "development", "status": "BLOCKED", "missing": "Supplier performance scoring contract"},

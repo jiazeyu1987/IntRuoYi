@@ -43,6 +43,21 @@ def test_w0_01_records_admin_nas_discovery_without_unblocking_k3() -> None:
     assert "| K3 FormId | 明确供应商主数据或其他目标业务对象 FormId | `BLOCKED` |" in text
 
 
+def test_w0_01_records_existing_kingdee_config_without_unblocking_writeback() -> None:
+    freeze_text = FREEZE_PACK.read_text(encoding="utf-8")
+    landing_text = LANDING_PLAN.read_text(encoding="utf-8")
+    manifest = json.loads(BLOCKER_MANIFEST.read_text(encoding="utf-8"))
+
+    assert "admin ERP 金蝶配置与同步历史只读证据" in freeze_text
+    assert "`/erp/kingdee-config` 可由 `芋道源码/admin` 打开" in freeze_text
+    assert "`98` 条不同金蝶供应商号映射" in freeze_text
+    assert "`297` 条 `PUR_PurchaseOrder` 成功同步记录" in freeze_text
+    assert "代码和表结构未发现 SRM 供应商主数据写回 K3 的保存实现" in freeze_text
+    assert "不得重复开发供应商门户、准入审批、公开/邀请询价主链、采购订单主链、现有 ERP 金蝶基础配置/读同步" in landing_text
+    assert "Existing ERP Kingdee config readonly evidence" in manifest["waves"]["W1"]["requiredEvidence"]
+    assert manifest["blockers"]["SRM9-DEP-002"]["missing"] == "K3 supplier master write-back contract"
+
+
 def test_w0_check_passes_when_freeze_pack_is_readable() -> None:
     result = run_gate("--freeze-pack", str(FREEZE_PACK), "--wave", "W0")
 
