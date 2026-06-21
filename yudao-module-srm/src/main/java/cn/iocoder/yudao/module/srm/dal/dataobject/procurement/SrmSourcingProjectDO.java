@@ -36,6 +36,8 @@ public class SrmSourcingProjectDO extends TenantBaseDO {
 
     private BigDecimal expectedAmount;
 
+    private String quoteMode;
+
     private LocalDateTime quoteStartTime;
 
     private LocalDateTime quoteEndTime;

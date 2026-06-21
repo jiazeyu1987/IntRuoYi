@@ -15,4 +15,10 @@ public interface SrmNonBiddingQuoteLineMapper extends BaseMapperX<SrmNonBiddingQ
                 .eq(SrmNonBiddingQuoteLineDO::getQuoteId, quoteId)
                 .orderByAsc(SrmNonBiddingQuoteLineDO::getId));
     }
+
+    default List<SrmNonBiddingQuoteLineDO> selectListByMaterialId(Long materialId) {
+        return selectList(new LambdaQueryWrapperX<SrmNonBiddingQuoteLineDO>()
+                .eq(SrmNonBiddingQuoteLineDO::getMaterialId, materialId)
+                .orderByAsc(SrmNonBiddingQuoteLineDO::getId));
+    }
 }

@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS "srm_sourcing_project" (
     "source_plan_id" bigint NOT NULL,
     "source_plan_no" varchar(64) NOT NULL,
     "expected_amount" decimal(18,2) NOT NULL,
+    "quote_mode" varchar(32) DEFAULT NULL,
     "quote_start_time" timestamp DEFAULT NULL,
     "quote_end_time" timestamp DEFAULT NULL,
     "publish_attachment_url" varchar(500) DEFAULT NULL,

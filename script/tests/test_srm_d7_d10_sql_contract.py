@@ -294,6 +294,7 @@ def test_srm_t3_non_bidding_schema_menu_and_services_are_contractual() -> None:
     for snippet in [
         "`quote_start_time` datetime",
         "`quote_end_time` datetime",
+        "`quote_mode` varchar(32) DEFAULT NULL",
         "`publish_attachment_url` varchar(500)",
         "`deal_quote_id` bigint",
         "`deal_supplier_id` bigint",
@@ -338,7 +339,12 @@ def test_srm_t3_non_bidding_schema_menu_and_services_are_contractual() -> None:
         "SrmSourcingProjectStatusEnum.PUBLISHED",
         "SrmSourcingProjectStatusEnum.DEAL_CONFIRMED",
         "NON_BIDDING_PUBLISH_ATTACHMENT_REQUIRED",
+        "NON_BIDDING_QUOTE_MODE_INVALID",
         "NON_BIDDING_QUOTE_DUPLICATE",
+        "project.getQuoteMode()",
+        "QUOTE_MODE_PUBLIC.equals(normalizeQuoteMode(project.getQuoteMode()))",
+        "setComparisonSummary(buildComparisonSummary(quotes))",
+        "setPriceTrends(buildPriceTrends(project, respVO.getLines()))",
         "getContractableProjectPage",
     ]:
         assert snippet in service
@@ -346,6 +352,19 @@ def test_srm_t3_non_bidding_schema_menu_and_services_are_contractual() -> None:
     mapper = read(SOURCING_PROJECT_MAPPER_PATH)
     assert "selectContractableNonBiddingPage" in mapper
     assert "isNull(SrmSourcingProjectDO::getContractId)" in mapper
+
+
+def test_srm_t3_phase2_quote_mode_and_price_trend_contract_is_declared() -> None:
+    sql = read(T3_SQL_PATH)
+
+    for snippet in [
+        "column_name` = 'quote_mode'",
+        "ADD COLUMN `quote_mode` varchar(32) DEFAULT NULL COMMENT '询价模式'",
+        "'srm:non-bidding-project:publish'",
+        "'srm:non-bidding-project:quote'",
+        "'srm:non-bidding-project:deal'",
+    ]:
+        assert snippet in sql
 
 
 def test_srm_t4_tender_schema_menu_and_services_are_contractual() -> None:
