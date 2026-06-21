@@ -127,7 +127,7 @@ BEGIN
   WHERE NOT EXISTS (
     SELECT 1 FROM `system_menu`
     WHERE `deleted` = b'0'
-      AND (`id` = 991011 OR `component` = 'srm/supplier-access/index' OR `permission` = 'srm:supplier-access:query')
+      AND (`id` = 991011 OR `component` = 'srm/supplier-access/index' OR (`permission` = 'srm:supplier-access:query' AND `type` = 2))
   );
 
   INSERT INTO `system_menu`
@@ -171,7 +171,7 @@ BEGIN
   WHERE NOT EXISTS (
     SELECT 1 FROM `system_menu`
     WHERE `deleted` = b'0'
-      AND (`id` = 991020 OR `component` = 'srm/supplier-risk/index' OR `permission` = 'srm:supplier-risk:query')
+      AND (`id` = 991020 OR `component` = 'srm/supplier-risk/index' OR (`permission` = 'srm:supplier-risk:query' AND `type` = 2))
   );
 
   INSERT INTO `system_menu`
@@ -188,6 +188,20 @@ BEGIN
   (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
   SELECT 991023, '风险处理', 'srm:supplier-risk:resolve', 3, 3, 991020, '', '', '', '', 0, b'1', b'1', b'1', 'srm-d7-2', NOW(), 'srm-d7-2', NOW(), b'0'
   WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `deleted` = b'0' AND (`id` = 991023 OR `permission` = 'srm:supplier-risk:resolve'));
+
+  INSERT INTO `system_menu`
+  (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+  SELECT 991024, '?????', 'srm:supplier-profile:query', 2, 3, 991010, 'profile', 'ep:office-building', 'srm/supplier-profile/index', 'SrmSupplierProfile', 0, b'1', b'1', b'1', 'srm-d7-2', NOW(), 'srm-d7-2', NOW(), b'0'
+  WHERE NOT EXISTS (
+    SELECT 1 FROM `system_menu`
+    WHERE `deleted` = b'0'
+      AND (`id` = 991024 OR `component` = 'srm/supplier-profile/index' OR (`permission` = 'srm:supplier-profile:query' AND `type` = 2))
+  );
+
+  INSERT INTO `system_menu`
+  (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+  SELECT 991025, '???????', 'srm:supplier-profile:query', 3, 1, 991024, '', '', '', '', 0, b'1', b'1', b'1', 'srm-d7-2', NOW(), 'srm-d7-2', NOW(), b'0'
+  WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `deleted` = b'0' AND (`id` = 991025 OR (`permission` = 'srm:supplier-profile:query' AND `type` = 3)));
 
   IF NOT EXISTS (
     SELECT 1

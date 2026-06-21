@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260620_srm_phase1_supplier_access_profile; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `srm_supplier_portal_application` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '门户申请编号',
   `tenant_id` bigint NOT NULL COMMENT '租户编号',
