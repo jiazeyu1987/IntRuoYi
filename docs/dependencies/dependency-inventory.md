@@ -61,6 +61,7 @@ Out of scope:
 | Admin NAS readonly source | Main system `/system/nas` with `芋道源码/admin` | Playwright real login, read-only NAS config and directory listing | Confirms the NAS source is reachable; does not provide SRM supplier K3 FormId, field mapping, sandbox write authorization, or failure policy |
 | Existing ERP Kingdee config | Main system `/erp/kingdee-config` with `芋道源码/admin` | Playwright real login and readonly `/erp/kingdee-config/get` | Confirms base connection/account-set style configuration exists; does not authorize SRM supplier write-back |
 | Existing Kingdee read-sync data | `erp_kingdee_supplier_sync_record`, `erp_kingdee_purchase_order_sync_record`, `erp_kingdee_sync_run`, `erp_kingdee_sync_watermark` | Read-only aggregate SQL; no supplier names, credentials, token, or endpoint host exported | Confirms reusable K3 read-sync history and supplier mapping; not a SRM -> K3 write-back contract |
+| SRM page E2E sample | `103 / 山东瑛泰医疗器械有限公司 / INT-010` in test tenant | Playwright login as `测试租户/aoteman`, portal review approval, supplier access eligibility check | Confirms one K3-mapped SRM supplier sample is usable for current page verification; not a K3 `BD_Supplier.Save` write-back sample |
 | Local default runtime targets | `.runtime/runtime.env` in both worktrees | Inspect runtime env files | Services not started in W0 |
 
 ## Placeholder Dependencies
@@ -86,7 +87,7 @@ Out of scope:
 | SRM9-DEP-009 | Reconciliation authoritative data sources | W4 | PO price source, received quantity source, qualified quantity source, dispute confirmation | Cannot generate authoritative reconciliation |
 | SRM9-DEP-010 | E-signature platform contract | W5 | Provider, environment, approval identities, signing evidence fields, failure cases | Cannot implement real signature approval |
 | SRM9-DEP-011 | Finance push contract | W5 | Endpoint, auth, payload, receipt fields, retry and manual handling | Cannot implement real finance integration |
-| SRM9-DEP-012 | Approved test samples for real integration | W1-W5 | Tenant/account, sample IDs, reset/ownership policy | Cannot run real E2E or integration verification |
+| SRM9-DEP-012 | Approved test samples for real integration | W1-W5 | Tenant/account, sample IDs, reset/ownership policy | SRM page sample `103` is now available; K3 write/readback, enterprise information, pricing, PDA, quality, signature and finance samples remain missing for future real integration E2E |
 
 ## Owners and Acquisition Steps
 

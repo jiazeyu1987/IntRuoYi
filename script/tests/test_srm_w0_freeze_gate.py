@@ -39,7 +39,8 @@ def test_w0_01_records_admin_nas_discovery_without_unblocking_k3() -> None:
 
     assert "admin NAS 只读发现证据" in text
     assert "NAS 配置完整且根目录可读" in text
-    assert "未发现 SRM 供应商主数据写回所需的 K3 FormId" in text
+    assert "`BD_Supplier` 保存探针能登录 K3" in text
+    assert "创建/使用组织字段契约未解" in text
     assert "| K3 FormId | 明确供应商主数据或其他目标业务对象 FormId | `BLOCKED` |" in text
 
 
@@ -67,9 +68,9 @@ def test_w0_01_records_nearest_real_candidate_without_unblocking_writeback() -> 
     assert "供应商 ID `103`" in freeze_text
     assert "`山东瑛泰医疗器械有限公司`" in freeze_text
     assert "金蝶来源编号 `INT-010`" in freeze_text
-    assert "仅用于 SRM 侧只读页面验证" in freeze_text
-    assert "最近似候选样本" in landing_text
-    assert "Nearest SRM-side readonly candidate sample" in manifest["waves"]["W1"]["requiredEvidence"]
+    assert "返回 `eligible=true`" in freeze_text
+    assert "最近似候选样本真实页面验证" in landing_text
+    assert "K3-mapped portal-approved SRM page E2E sample" in manifest["waves"]["W1"]["requiredEvidence"]
     assert manifest["waves"]["W1"]["status"] == "BLOCKED"
 
 
@@ -81,7 +82,7 @@ def test_w0_01_records_portal_ready_readonly_e2e_sample() -> None:
     assert "供应商 ID `108`" in freeze_text
     assert "`SRM Portal E2E 20260620183546`" in freeze_text
     assert "无金蝶映射" in freeze_text
-    assert "103 是 K3 映射候选但门户审核缺失" in freeze_text
+    assert "103。108 仍保留为无金蝶映射的页面链路对照样本" in freeze_text
     assert "108 / SRM Portal E2E 20260620183546" in landing_text
 
 

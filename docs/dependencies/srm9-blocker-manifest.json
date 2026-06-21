@@ -25,9 +25,9 @@
       "freezePackage": "W0-01",
       "freezePackageStatus": "BLOCKED",
       "excelItems": ["1", "2"],
-      "allowedActions": ["Prepare enterprise information provider questions", "Reuse existing ERP Kingdee config and read-sync evidence", "Prepare SRM supplier write-back field mapping questions", "Use nearest real candidate sample for SRM-side readonly verification", "Use portal-approved SRM-side readonly E2E sample to verify current page path"],
+      "allowedActions": ["Prepare enterprise information provider questions", "Reuse existing ERP Kingdee config and read-sync evidence", "Prepare SRM supplier write-back field mapping questions", "Use supplier 103 as K3-mapped portal-approved SRM page E2E sample", "Use supplier 108 as SRM-only page path comparison sample"],
       "disallowedActions": ["Implement enterprise autofill", "Reimplement existing ERP Kingdee config/read-sync", "Implement K3 supplier write-back success path"],
-      "requiredEvidence": ["Provider contract", "Existing ERP Kingdee config readonly evidence", "Supplier write-back target FormId", "SRM to K3 field mapping", "Sandbox write/readback samples", "Failure policy", "Nearest SRM-side readonly candidate sample", "Portal-approved readonly E2E sample"],
+      "requiredEvidence": ["Provider contract", "Existing ERP Kingdee config readonly evidence", "Supplier write-back target FormId", "SRM to K3 field mapping", "Sandbox write/readback samples", "Failure policy", "K3-mapped portal-approved SRM page E2E sample", "SRM-only page path comparison sample"],
       "blockerIds": ["SRM9-DEP-001", "SRM9-DEP-002", "SRM9-DEP-012"]
     },
     "W2": {
