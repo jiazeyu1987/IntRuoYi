@@ -71,6 +71,18 @@ def test_post_release_role_gate_prepares_required_users_and_roles():
     assert "$2a$10$0acJOIk2D25/oC87nyclE..0lzeu9DtQ/n3geP4fkun/zIVRhHJIO" in sql
 
 
+def test_post_release_role_gate_bootstraps_missing_scheduler_role_for_admin_tenant():
+    sql = read_sql()
+
+    assert "IF scheduler_role_id IS NULL THEN" in sql
+    assert "INSERT INTO `system_role`" in sql
+    assert "SET scheduler_role_id = LAST_INSERT_ID();" in sql
+    assert "UPDATE `system_role`" in sql
+    assert "`name` = '排产员'" in sql
+    assert "'post-release scheduler E2E gate role'" in sql
+    assert "Missing enabled scheduler role; cannot prepare zhaojie smart scheduling E2E account" not in sql
+
+
 def test_post_release_role_gate_enforces_menu_contracts():
     sql = read_sql()
 
