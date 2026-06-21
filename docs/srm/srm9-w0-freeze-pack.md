@@ -6,6 +6,8 @@
 
 任何 W1-W5 生产代码任务启动前，必须先让对应冻结包从 `BLOCKED` 变为 `FROZEN`。否则不得写接口假实现、默认成功、静态看板、mock 联通或受控模拟改名。
 
+按可落地程度排序的执行计划见 `docs/srm/srm9-landing-plan.md`。本文件负责冻结状态和输入模板，落地计划负责说明先做哪一类任务、何时可以开代码、如何测试和如何避免重复开发。
+
 ## 2. 总体门禁
 
 | 冻结包 | 覆盖需求 | 当前状态 | 当前允许动作 | 禁止动作 |
@@ -217,6 +219,7 @@ mvn -pl yudao-module-srm -Dtest=SrmSupplierAccessRiskServiceTest,SrmSupplierPort
 
 依赖和 blocker 获取清单见：
 
+- `docs/srm/srm9-landing-plan.md`
 - `docs/dependencies/dependency-inventory.md`
 - `docs/dependencies/launch-blockers.md`
 

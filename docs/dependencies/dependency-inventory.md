@@ -19,6 +19,7 @@ Out of scope:
 ## Evidence Reviewed
 
 - `docs/srm/srm9-w0-freeze-pack.md`
+- `docs/srm/srm9-landing-plan.md`
 - `script/srm/check_srm_w0_freeze_gate.py`
 - `script/tests/test_srm_w0_freeze_gate.py`
 - `D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260621-srm9-worktree-delivery\w0-freeze-ledger.md`
@@ -47,7 +48,7 @@ Out of scope:
 
 | Dependency | Evidence | Verification Method | Notes |
 | --- | --- | --- | --- |
-| `srm9` backend worktree | `codex/srm9` branch, latest commit `310708b120` | `git log -2 --oneline --name-only` | Contains W0 freeze pack and executable gate |
+| `srm9` backend worktree | `codex/srm9` branch with committed W0 freeze, gate, blocker, and landing docs | `git log --oneline --name-only` | Contains W0 freeze pack, executable gate, dependency inventory, and landing plan |
 | `srm9` frontend worktree | `codex/srm9` branch, status only `.runtime/` | `git status --short` | No frontend production change in W0 |
 | W0 executable gate | `script/srm/check_srm_w0_freeze_gate.py` | `python -X utf8 -m pytest script/tests/test_srm_w0_freeze_gate.py` | Blocks W1-W5 while dependencies remain blocked |
 | W0-06 regression baseline | `docs/srm/srm9-w0-freeze-pack.md` | Review W0-06 section and existing SRM test scripts | Only regression protection, not new development |
