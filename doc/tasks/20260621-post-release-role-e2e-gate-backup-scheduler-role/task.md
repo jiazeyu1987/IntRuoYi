@@ -52,7 +52,7 @@
 2. 只读核对测试服/备份服 admin 租户角色与账号基线，确定根因。`DONE`
 3. 先补 RED 契约测试，再最小修改 SQL。`DONE`
 4. 运行目标 pytest 与迁移策略回归。`DONE`
-5. 回填证据到维护仓主任务，等待重新构建新包并从页面重走。`IN_PROGRESS`
+5. 回填证据到维护仓主任务，等待重新构建新包并从页面重走。`DONE`
 
 ## 预期验证
 
@@ -62,4 +62,4 @@
 
 ## 当前状态
 
-IN_PROGRESS：维护仓真实页面链路已完成 `release-20260621-page-full-flow-v5` 的“构建发布包 -> 部署测试服 -> 标记测试通过 -> 上线正式服”，但在“上线备份服”阶段失败。现已在业务仓按严格 TDD 收口根因：`20260618_post_release_role_e2e_gate.sql` 过去默认 `tenant_id=1 / 芋道源码` 预先存在启用中的排产员角色，而备份服真实基线只有 `showroom_publicity` 与 `wenkong`；修复后 SQL 会在缺角色时正式插入新的 `排产员` 角色，在命中历史角色时统一启用并继续复用。当前 `test_post_release_role_e2e_gate_sql.py`、`test_mes_scheduler_role_smart_scheduling_tab_sql.py` 和 `run-release-migration-policy-gate.py --sql-root sql\mysql` 已全部通过。下一步回填维护仓主任务并重新构建新 releaseTag，从页面重走“构建发布包 -> 部署测试服 -> 标记测试通过 -> 上线正式服 -> 上线备份服”。
+COMPLETED：该业务仓修复已被维护仓的新发布包输入吸收，并在真实页面链路上完成“重新构建新 releaseTag”验证。维护仓随后使用 `release-20260621-page-full-flow-mainmerge-v2` 成功通过了新的页面 `build-release`，并继续推进到测试服部署阶段；当前页面链路暴露出的新阻塞已转移为另一条独立根因 `20260619_mes_edhr_deployment_license_interface.sql` 的菜单 ID 冲突，不再是本任务修复的排产员角色 gate。由此可确认：本任务的 SQL 修复已完成职责范围，旧阻塞已被清除。

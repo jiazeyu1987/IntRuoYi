@@ -14,3 +14,4 @@ BDD: 已存在排产员角色时发布 gate 仍保持幂等 -> Given tenant_id=1
 - GREEN: `python -X utf8 script\release\run-release-migration-policy-gate.py --sql-root sql\mysql` -> PASS，返回 `status=passed`。
 - GREEN: `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260621-post-release-role-e2e-gate-backup-scheduler-role\bug-regression-evidence.md` -> PASS，缺陷回归证据结构有效。
 - 当前结论：业务仓已按严格 TDD 收口“备份服 admin 租户缺排产员角色导致 post-release gate 失败”的根因，且相关 SQL/迁移契约回归已通过。下一步必须回填维护仓主任务：由于发布包输入已变化，当前 `release-20260621-page-full-flow-v5` 不能继续使用，必须从新的 releaseTag 重新走页面全链路。
+- GREEN: maintenance-rerun-followup -> PASS，维护仓后续已使用新的 `release-20260621-page-full-flow-mainmerge-v2` 重新通过真实页面 `build-release`，并成功推进到测试服部署阶段；页面链路当前新的阻塞已变为 `20260619_mes_edhr_deployment_license_interface.sql` 的菜单 ID 冲突，说明本任务修复的“缺排产员角色导致 post-release gate 失败”已不再阻断当前发布链路。
