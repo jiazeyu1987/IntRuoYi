@@ -1,4 +1,4 @@
--- flow-intervention-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_mes_edhr_release_transaction_lifecycle; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_mes_edhr_release_transaction_lifecycle; type=schema; riskLevel=medium
 -- eDHR commercial flow intervention log: return, withdraw, transfer, add-sign, admin intervention, and auditable flow events.
 -- This migration is idempotent and fail-fast for invalid tenant package menu JSON.
 

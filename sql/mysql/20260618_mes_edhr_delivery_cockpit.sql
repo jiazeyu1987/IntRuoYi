@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR commercial delivery cockpit first slice.
 -- Required first-slice package codes: CSV_VALIDATION, OQ_PQ, TRAINING, DEPLOYMENT_AUTH, INTERFACE, OPERATIONS.
 SET NAMES utf8mb4;

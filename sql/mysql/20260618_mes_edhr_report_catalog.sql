@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `mes_pro_edhr_dataset_definition` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `dataset_code` varchar(64) NOT NULL COMMENT '数据集编码',

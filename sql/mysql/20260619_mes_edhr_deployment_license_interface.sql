@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_mes_edhr_delivery_cockpit; type=schema; riskLevel=medium
 -- eDHR commercial deployment, license and interface evidence slice.
 -- This slice depends on mes_pro_edhr_delivery_project from T6-01.
 SET NAMES utf8mb4;
