@@ -52,4 +52,16 @@ class JobStartupSyncRunnerTest {
         assertSame(failure, thrown);
     }
 
+    @Test
+    void run_skipsSyncWhenQuartzIsDisabled() throws Exception {
+        JobService jobService = mock(JobService.class);
+        SchedulerManager schedulerManager = mock(SchedulerManager.class);
+        when(schedulerManager.isEnabled()).thenReturn(false);
+        JobStartupSyncRunner runner = new JobStartupSyncRunner(jobService, schedulerManager);
+
+        runner.run(null);
+
+        verify(jobService, never()).syncJob();
+    }
+
 }

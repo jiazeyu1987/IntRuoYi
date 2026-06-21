@@ -22,7 +22,7 @@ public class JobStartupSyncRunner implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) throws SchedulerException {
         if (!schedulerManager.isEnabled()) {
-            log.info("[run][跳过定时任务同步，因为 Quartz 未启用]");
+            log.info("[run][Quartz 已禁用，跳过启动阶段定时任务同步]");
             return;
         }
         jobService.syncJob();
