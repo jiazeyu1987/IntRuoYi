@@ -133,6 +133,40 @@ def test_srm_t1_menu_permissions_and_components_are_declared() -> None:
         assert snippet in sql
 
 
+
+
+def test_srm_t1_profile_route_and_permission_are_declared() -> None:
+    sql = read(SQL_PATH)
+    for snippet in [
+        "SELECT 991024",
+        "SELECT 991025",
+        "`path` <> 'profile'",
+        "`component` = 'srm/supplier-profile/index'",
+        "`component_name` = 'SrmSupplierProfile'",
+        "'srm:supplier-profile:query'",
+        "Missing SRM supplier-profile route menu for get-permission-info",
+    ]:
+        assert snippet in sql
+
+
+def test_srm_t1_route_menu_guards_do_not_confuse_query_buttons_with_pages() -> None:
+    sql = read(SQL_PATH)
+    buggy_guards = [
+        "(`id` = 991011 OR `component` = 'srm/supplier-access/index' OR `permission` = 'srm:supplier-access:query')",
+        "(`id` = 991020 OR `component` = 'srm/supplier-risk/index' OR `permission` = 'srm:supplier-risk:query')",
+        "(`id` = 991024 OR `component` = 'srm/supplier-profile/index' OR `permission` = 'srm:supplier-profile:query')",
+    ]
+    fixed_guards = [
+        "(`id` = 991011 OR `component` = 'srm/supplier-access/index' OR (`permission` = 'srm:supplier-access:query' AND `type` = 2))",
+        "(`id` = 991020 OR `component` = 'srm/supplier-risk/index' OR (`permission` = 'srm:supplier-risk:query' AND `type` = 2))",
+        "(`id` = 991024 OR `component` = 'srm/supplier-profile/index' OR (`permission` = 'srm:supplier-profile:query' AND `type` = 2))",
+    ]
+    for snippet in buggy_guards:
+        assert snippet not in sql
+    for snippet in fixed_guards:
+        assert snippet in sql
+
+
 def test_srm_t1_sql_is_fail_fast_and_does_not_write_erp_supplier() -> None:
     sql = read(SQL_PATH)
     upper_sql = sql.upper()
