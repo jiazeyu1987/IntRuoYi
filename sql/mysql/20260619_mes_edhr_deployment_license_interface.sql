@@ -78,30 +78,60 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_deployment_gate_item` (
   KEY `idx_mes_pro_edhr_deployment_gate_status` (`tenant_id`, `deployment_id`, `gate_status`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='eDHR部署交付门禁项';
 
-INSERT INTO `system_menu`
-(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900296, 'eDHR部署授权接口', '', 2, 296, 900220, '/mes/pro/feedback/edhr-deployment', 'ep:guide', 'mes/pro/edhr-deployment/DeploymentPage', 'MesProEdhrDeployment', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900296 OR `path` = '/mes/pro/feedback/edhr-deployment');
+-- Clean legacy deployment menu residues first so old path/permission rows
+-- cannot block insertion of the new 900315-900319 menu set.
+DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_deployment_legacy_menu_ids`;
+CREATE TEMPORARY TABLE `tmp_mes_edhr_deployment_legacy_menu_ids` AS
+SELECT `id` AS `menu_id`
+FROM `system_menu`
+WHERE `deleted` = b'0'
+  AND (
+    `id` IN (900296, 900297, 900298, 900299, 900300)
+    OR (
+      (`path` = '/mes/pro/feedback/edhr-deployment'
+       OR `permission` LIKE 'mes:pro-edhr-deployment:%')
+      AND `id` NOT IN (900315, 900316, 900317, 900318, 900319)
+    )
+  );
+
+DELETE `role_menu`
+FROM `system_role_menu` AS `role_menu`
+JOIN `tmp_mes_edhr_deployment_legacy_menu_ids` AS `legacy`
+  ON `legacy`.`menu_id` = `role_menu`.`menu_id`
+WHERE `role_menu`.`deleted` = b'0';
+
+DELETE `menu`
+FROM `system_menu` AS `menu`
+JOIN `tmp_mes_edhr_deployment_legacy_menu_ids` AS `legacy`
+  ON `legacy`.`menu_id` = `menu`.`id`
+WHERE `menu`.`deleted` = b'0';
+
+DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_deployment_legacy_menu_ids`;
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900297, 'eDHR部署查询', 'mes:pro-edhr-deployment:query', 3, 1, 900296, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900297 OR `permission` = 'mes:pro-edhr-deployment:query');
+SELECT 900315, 'eDHR部署授权接口', '', 2, 315, 900220, '/mes/pro/feedback/edhr-deployment', 'ep:guide', 'mes/pro/edhr-deployment/DeploymentPage', 'MesProEdhrDeployment', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900315 OR `path` = '/mes/pro/feedback/edhr-deployment');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900298, 'eDHR部署创建', 'mes:pro-edhr-deployment:create', 3, 2, 900296, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900298 OR `permission` = 'mes:pro-edhr-deployment:create');
+SELECT 900316, 'eDHR部署查询', 'mes:pro-edhr-deployment:query', 3, 1, 900315, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900316 OR `permission` = 'mes:pro-edhr-deployment:query');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900299, 'eDHR部署补证据', 'mes:pro-edhr-deployment:update', 3, 3, 900296, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900299 OR `permission` = 'mes:pro-edhr-deployment:update');
+SELECT 900317, 'eDHR部署创建', 'mes:pro-edhr-deployment:create', 3, 2, 900315, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900317 OR `permission` = 'mes:pro-edhr-deployment:create');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900300, 'eDHR部署预检', 'mes:pro-edhr-deployment:precheck', 3, 4, 900296, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900300 OR `permission` = 'mes:pro-edhr-deployment:precheck');
+SELECT 900318, 'eDHR部署补证据', 'mes:pro-edhr-deployment:update', 3, 3, 900315, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900318 OR `permission` = 'mes:pro-edhr-deployment:update');
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 900319, 'eDHR部署预检', 'mes:pro-edhr-deployment:precheck', 3, 4, 900315, '', '', '', '', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900319 OR `permission` = 'mes:pro-edhr-deployment:precheck');
 
 UPDATE `system_menu`
 SET `name` = 'eDHR部署授权接口',
@@ -120,24 +150,24 @@ SET `name` = 'eDHR部署授权接口',
     `updater` = 'system',
     `update_time` = NOW(),
     `deleted` = b'0'
-WHERE `id` = 900296
+WHERE `id` = 900315
   AND `path` = '/mes/pro/feedback/edhr-deployment';
 
 UPDATE `system_menu`
 SET `name` = CASE `id`
-      WHEN 900297 THEN 'eDHR部署查询'
-      WHEN 900298 THEN 'eDHR部署创建'
-      WHEN 900299 THEN 'eDHR部署补证据'
-      WHEN 900300 THEN 'eDHR部署预检'
+      WHEN 900316 THEN 'eDHR部署查询'
+      WHEN 900317 THEN 'eDHR部署创建'
+      WHEN 900318 THEN 'eDHR部署补证据'
+      WHEN 900319 THEN 'eDHR部署预检'
     END,
     `type` = 3,
     `sort` = CASE `id`
-      WHEN 900297 THEN 1
-      WHEN 900298 THEN 2
-      WHEN 900299 THEN 3
-      WHEN 900300 THEN 4
+      WHEN 900316 THEN 1
+      WHEN 900317 THEN 2
+      WHEN 900318 THEN 3
+      WHEN 900319 THEN 4
     END,
-    `parent_id` = 900296,
+    `parent_id` = 900315,
     `path` = '',
     `icon` = '',
     `component` = '',
@@ -149,10 +179,10 @@ SET `name` = CASE `id`
     `updater` = 'system',
     `update_time` = NOW(),
     `deleted` = b'0'
-WHERE (`id` = 900297 AND `permission` = 'mes:pro-edhr-deployment:query')
-   OR (`id` = 900298 AND `permission` = 'mes:pro-edhr-deployment:create')
-   OR (`id` = 900299 AND `permission` = 'mes:pro-edhr-deployment:update')
-   OR (`id` = 900300 AND `permission` = 'mes:pro-edhr-deployment:precheck');
+WHERE (`id` = 900316 AND `permission` = 'mes:pro-edhr-deployment:query')
+   OR (`id` = 900317 AND `permission` = 'mes:pro-edhr-deployment:create')
+   OR (`id` = 900318 AND `permission` = 'mes:pro-edhr-deployment:update')
+   OR (`id` = 900319 AND `permission` = 'mes:pro-edhr-deployment:precheck');
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_deployment_test_tenant_menus;
 
@@ -187,7 +217,7 @@ BEGIN
   CREATE TEMPORARY TABLE `tmp_mes_edhr_deployment_menu_ids` AS
   SELECT `id` AS `menu_id`
   FROM `system_menu`
-  WHERE `id` IN (900296, 900297, 900298, 900299, 900300)
+  WHERE `id` IN (900315, 900316, 900317, 900318, 900319)
     AND `deleted` = b'0';
 
   IF (SELECT COUNT(1) FROM `tmp_mes_edhr_deployment_menu_ids`) <> 5 THEN
@@ -198,7 +228,7 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1
     FROM `system_menu`
-    WHERE `id` = 900296
+    WHERE `id` = 900315
       AND `name` = 'eDHR部署授权接口'
       AND `path` = '/mes/pro/feedback/edhr-deployment'
       AND `component` = 'mes/pro/edhr-deployment/DeploymentPage'
@@ -213,13 +243,13 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM `system_menu`
-    WHERE `id` IN (900297, 900298, 900299, 900300)
+    WHERE `id` IN (900316, 900317, 900318, 900319)
       AND (
-        `parent_id` <> 900296
-        OR (`id` = 900297 AND (`name` <> 'eDHR部署查询' OR `permission` <> 'mes:pro-edhr-deployment:query'))
-        OR (`id` = 900298 AND (`name` <> 'eDHR部署创建' OR `permission` <> 'mes:pro-edhr-deployment:create'))
-        OR (`id` = 900299 AND (`name` <> 'eDHR部署补证据' OR `permission` <> 'mes:pro-edhr-deployment:update'))
-        OR (`id` = 900300 AND (`name` <> 'eDHR部署预检' OR `permission` <> 'mes:pro-edhr-deployment:precheck'))
+        `parent_id` <> 900315
+        OR (`id` = 900316 AND (`name` <> 'eDHR部署查询' OR `permission` <> 'mes:pro-edhr-deployment:query'))
+        OR (`id` = 900317 AND (`name` <> 'eDHR部署创建' OR `permission` <> 'mes:pro-edhr-deployment:create'))
+        OR (`id` = 900318 AND (`name` <> 'eDHR部署补证据' OR `permission` <> 'mes:pro-edhr-deployment:update'))
+        OR (`id` = 900319 AND (`name` <> 'eDHR部署预检' OR `permission` <> 'mes:pro-edhr-deployment:precheck'))
         OR `deleted` <> b'0'
       )
   ) THEN
