@@ -4,11 +4,23 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260618_mes_edhr_oq_pq_execution_deviation.sql"
+FLOW_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260618_mes_edhr_flow_intervention_log.sql"
+UNIFIED_CHANGE_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260618_mes_edhr_unified_change_impact.sql"
 
 
 def read_sql() -> str:
     assert SQL_PATH.exists(), "eDHR OQ/PQ execution and deviation SQL must be delivered"
     return SQL_PATH.read_text(encoding="utf-8")
+
+
+def read_flow_sql() -> str:
+    assert FLOW_SQL_PATH.exists(), "eDHR flow intervention SQL must exist for menu id conflict checks"
+    return FLOW_SQL_PATH.read_text(encoding="utf-8")
+
+
+def read_unified_change_sql() -> str:
+    assert UNIFIED_CHANGE_SQL_PATH.exists(), "eDHR unified change SQL must exist for menu id conflict checks"
+    return UNIFIED_CHANGE_SQL_PATH.read_text(encoding="utf-8")
 
 
 def test_oq_pq_schema_declares_execution_case_run_step_and_deviation_tables() -> None:
@@ -131,6 +143,29 @@ def test_oq_pq_schema_fails_fast_for_menu_and_parent_prerequisites() -> None:
 
     assert "SIGNAL SQLSTATE '45000'" in text
     assert "JSON_VALID(`package`.`menu_ids`)" in text
+
+
+def test_oq_pq_schema_uses_dedicated_menu_ids_and_normalizes_legacy_rows() -> None:
+    text = read_sql()
+    flow_text = read_flow_sql()
+    unified_change_text = read_unified_change_sql()
+
+    for menu_id in ["900290", "900291", "900292"]:
+        assert menu_id in flow_text
+
+    for menu_id in ["900293", "900294", "900295"]:
+        assert menu_id in unified_change_text
+
+    for menu_id in ["900332", "900333", "900334", "900335", "900336", "900337"]:
+        assert menu_id in text
+
+    for fragment in [
+        "tmp_mes_edhr_oq_pq_legacy_menu_map",
+        "DELETE `legacy_menu` FROM `system_menu` AS `legacy_menu`",
+        "DELETE `role_menu` FROM `system_role_menu` AS `role_menu`",
+        "COALESCE(`legacy_map`.`new_menu_id`, CAST(`menu`.`menu_id` AS UNSIGNED))",
+    ]:
+        assert fragment in text
 
 
 def test_oq_pq_schema_avoids_default_success_or_destructive_patterns() -> None:
