@@ -1,0 +1,92 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SQL_PATH = ROOT / "sql/mysql/20260618_mes_edhr_release_transaction_lifecycle.sql"
+
+
+def read_sql() -> str:
+    assert SQL_PATH.exists(), "eDHR 放行事务生命周期 SQL 必须存在。"
+    return SQL_PATH.read_text(encoding="utf-8")
+
+
+def test_release_transaction_lifecycle_sql_extends_transaction_table() -> None:
+    sql = read_sql()
+
+    for fragment in [
+        "ALTER TABLE `mes_pro_edhr_release_transaction`",
+        "`submit_idempotency_key` varchar(128)",
+        "`submitted_by` bigint",
+        "`submitted_at` datetime",
+        "`approval_idempotency_key` varchar(128)",
+        "`approved_by` bigint",
+        "`approved_at` datetime",
+        "`approval_signoff_evidence_hash` char(64)",
+        "`approval_opinion` varchar(500)",
+        "`rejected_by` bigint",
+        "`rejected_at` datetime",
+        "`reject_reason` varchar(500)",
+        "`withdrawn_by` bigint",
+        "`withdrawn_at` datetime",
+        "`withdraw_reason` varchar(500)",
+    ]:
+        assert fragment in sql
+
+
+def test_release_transaction_event_table_is_idempotent_and_auditable() -> None:
+    sql = read_sql()
+
+    for fragment in [
+        "CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_transaction_event`",
+        "`release_transaction_id` bigint NOT NULL",
+        "`event_type` varchar(32) NOT NULL",
+        "`from_status` varchar(32) NOT NULL",
+        "`to_status` varchar(32) NOT NULL",
+        "`actor_user_id` bigint",
+        "`reason` varchar(500)",
+        "`opinion` varchar(500)",
+        "`idempotency_key` varchar(128) NOT NULL",
+        "`signoff_evidence_hash` char(64)",
+        "`event_snapshot_json` longtext",
+        "`evidence_hash` char(64) NOT NULL",
+        "`occurred_at` datetime NOT NULL",
+        "uk_mes_pro_edhr_release_event_idempotency",
+        "idx_mes_pro_edhr_release_event_transaction",
+    ]:
+        assert fragment in sql
+
+
+def test_release_transaction_lifecycle_permissions_are_explicit() -> None:
+    sql = read_sql()
+
+    for fragment in [
+        "mes:pro-edhr-release:submit",
+        "mes:pro-edhr-release:approve",
+        "mes:pro-edhr-release:reject",
+        "mes:pro-edhr-release:withdraw",
+        "mes:pro-edhr-release:event-query",
+        "eDHR放行驳回",
+        "eDHR放行撤回",
+        "eDHR放行事务事件查询",
+        "JSON_VALID(`package`.`menu_ids`)",
+        "SIGNAL SQLSTATE '45000'",
+        "system_role_menu",
+        "tenant_admin",
+    ]:
+        assert fragment in sql
+
+
+def test_release_transaction_lifecycle_sql_has_no_hidden_shortcuts() -> None:
+    sql = read_sql().upper()
+
+    for forbidden in [
+        "DROP TABLE",
+        "TRUNCATE",
+        "DELETE FROM",
+        "INSERT IGNORE",
+        "ON DUPLICATE",
+        "DEFAULT_SUCCESS",
+        "MOCK_SIGNOFF",
+        "DEFAULT_RELEASED",
+    ]:
+        assert forbidden not in sql

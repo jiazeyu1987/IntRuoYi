@@ -40,4 +40,42 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_416, "排产完成创建 eDHR 批次缺少前置条件：{}");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID =
             new ErrorCode(1_040_750_417, "仅批次负责人可关闭 eDHR 批次：{}");
+    ErrorCode PRO_EDHR_RELEASE_PRECHECK_REQUIRED =
+            new ErrorCode(1_040_750_430, "eDHR 放行前检查未通过，禁止提交放行");
+    ErrorCode PRO_EDHR_RELEASE_STATUS_INVALID =
+            new ErrorCode(1_040_750_431, "当前 eDHR 放行状态不允许该操作");
+    ErrorCode PRO_EDHR_RELEASE_REASON_REQUIRED =
+            new ErrorCode(1_040_750_432, "eDHR 放行驳回或撤回必须填写原因");
+    ErrorCode PRO_EDHR_RELEASE_SIGNOFF_REQUIRED =
+            new ErrorCode(1_040_750_433, "eDHR 放行批准缺少签核证据");
+    ErrorCode PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED =
+            new ErrorCode(1_040_750_434, "eDHR 放行动作缺少幂等键");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_REASON_REQUIRED =
+            new ErrorCode(1_040_750_440, "eDHR 流程干预必须填写原因");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_SIGNOFF_REQUIRED =
+            new ErrorCode(1_040_750_441, "eDHR 流程干预缺少签核证据");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_AUTHORIZATION_REQUIRED =
+            new ErrorCode(1_040_750_442, "eDHR 管理员干预必须填写授权依据");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_IDEMPOTENCY_KEY_REQUIRED =
+            new ErrorCode(1_040_750_443, "eDHR 流程干预缺少幂等键");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_BACKEND_MUTATION_FORBIDDEN =
+            new ErrorCode(1_040_750_444, "后台修数、SQL 或直接改状态不能作为合规流程干预");
+    ErrorCode PRO_EDHR_FLOW_INTERVENTION_ACTION_INVALID =
+            new ErrorCode(1_040_750_445, "当前 eDHR 流程干预动作缺少必要上下文");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_OBJECT_TYPE_INVALID =
+            new ErrorCode(1_040_750_446, "eDHR 统一变更对象类型不在受控范围内");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_REASON_REQUIRED =
+            new ErrorCode(1_040_750_447, "eDHR 统一变更必须填写原因");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_DIFF_REQUIRED =
+            new ErrorCode(1_040_750_448, "eDHR 统一变更必须提供差异快照");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_IMPACT_REQUIRED =
+            new ErrorCode(1_040_750_449, "eDHR 统一变更必须提供显式影响范围");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_SIGNOFF_REQUIRED =
+            new ErrorCode(1_040_750_450, "eDHR 统一变更缺少签核证据");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_IDEMPOTENCY_KEY_REQUIRED =
+            new ErrorCode(1_040_750_451, "eDHR 统一变更缺少幂等键");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_OVERWRITE_FORBIDDEN =
+            new ErrorCode(1_040_750_452, "eDHR 统一变更禁止覆盖当前历史版本");
+    ErrorCode PRO_EDHR_UNIFIED_CHANGE_STATUS_INVALID =
+            new ErrorCode(1_040_750_453, "当前 eDHR 统一变更状态不允许该操作");
 }
