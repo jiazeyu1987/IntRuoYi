@@ -214,3 +214,25 @@ mvn -pl yudao-module-srm -Dtest=SrmSupplierAccessRiskServiceTest,SrmSupplierPort
 ## 9. 下一步
 
 业务/接口方按本文件补齐任一冻结包后，执行者需先更新对应状态为 `FROZEN`，再创建对应 W1-W5 实现任务。未达到 `FROZEN` 时继续编码应视为错误需求。
+
+## 10. 可执行门禁
+
+本 worktree 提供 W0 冻结检查脚本：
+
+```powershell
+python -X utf8 script/srm/check_srm_w0_freeze_gate.py --freeze-pack docs/srm/srm9-w0-freeze-pack.md --wave W1
+```
+
+返回规则：
+
+| 返回码 | 含义 |
+| --- | --- |
+| `0` | 目标波次对应冻结包为 `FROZEN`，或 W0 文件可读 |
+| `1` | 目标波次对应冻结包仍为 `BLOCKED` 或 `DEFERRED` |
+| `2` | 冻结包缺失、波次不支持或状态不可解析 |
+
+当前示例：
+
+- `--wave W1` -> `W1 blocked: W0-01 is BLOCKED`
+- `--wave W0` -> `W0 freeze pack readable`
+- `--wave W0-06` -> `W0-06 allowed: W0-06 is FROZEN`
