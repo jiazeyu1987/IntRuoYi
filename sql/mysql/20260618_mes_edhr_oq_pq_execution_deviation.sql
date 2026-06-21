@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_mes_edhr_validation_package_matrix; type=schema; riskLevel=medium
 -- eDHR commercial OQ/PQ execution and deviation retest third slice.
 -- This slice depends on mes_pro_edhr_validation_package from T6-02.
 SET NAMES utf8mb4;

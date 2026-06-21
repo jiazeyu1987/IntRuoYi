@@ -38,11 +38,34 @@ def test_preflight_reapplies_checksum_mismatch() -> None:
     assert plan["items"][0]["action"] == "APPLY"
 
 
-def test_preflight_blocks_environment_not_allowed() -> None:
+def test_preflight_skips_environment_not_allowed() -> None:
     plan = build_preflight_plan([migration()], {}, target_environment="prod")
 
+    assert plan["status"] == "passed"
+    assert plan["items"][0]["action"] == "SKIP_ENV_NOT_ALLOWED"
+    assert "not allowed" in plan["items"][0]["reason"]
+
+
+def test_preflight_blocks_dependency_when_parent_is_skipped_for_environment() -> None:
+    plan = build_preflight_plan(
+        [
+            migration(migrationId="parent"),
+            migration(
+                migrationId="child",
+                allowedEnvironments=["prod"],
+                dependsOn=["parent"],
+            ),
+        ],
+        {},
+        target_environment="prod",
+    )
+
     assert plan["status"] == "blocked"
-    assert plan["items"][0]["action"] == "BLOCKED_ENV_NOT_ALLOWED"
+    assert [item["action"] for item in plan["items"]] == [
+        "SKIP_ENV_NOT_ALLOWED",
+        "BLOCKED_DEPENDENCY_MISSING",
+    ]
+    assert "skipped for environment" in plan["items"][1]["reason"]
 
 
 def test_preflight_blocks_missing_dependency() -> None:

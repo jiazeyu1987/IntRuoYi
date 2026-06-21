@@ -130,6 +130,54 @@ def test_deployment_schema_fails_fast_for_menu_and_parent_prerequisites() -> Non
     assert "JSON_VALID(`package`.`menu_ids`)" in text
 
 
+def test_deployment_schema_uses_dedicated_menu_ids_and_cleans_legacy_rows() -> None:
+    text = read_sql()
+
+    for fragment in [
+        "SELECT 900315, 'eDHR部署授权接口'",
+        "SELECT 900316, 'eDHR部署查询'",
+        "SELECT 900317, 'eDHR部署创建'",
+        "SELECT 900318, 'eDHR部署补证据'",
+        "SELECT 900319, 'eDHR部署预检'",
+        "WHERE `id` IN (900315, 900316, 900317, 900318, 900319)",
+        "CREATE TEMPORARY TABLE `tmp_mes_edhr_deployment_legacy_menu_ids` AS",
+        "`permission` LIKE 'mes:pro-edhr-deployment:%'",
+        "`path` = '/mes/pro/feedback/edhr-deployment'",
+        "DELETE `role_menu`",
+        "FROM `system_role_menu` AS `role_menu`",
+        "DELETE `menu`",
+        "FROM `system_menu` AS `menu`",
+        "`id` NOT IN (900315, 900316, 900317, 900318, 900319)",
+    ]:
+        assert fragment in text
+
+    for legacy_fragment in [
+        "SELECT 900296, 'eDHR部署授权接口'",
+        "SELECT 900297, 'eDHR部署查询'",
+        "SELECT 900298, 'eDHR部署创建'",
+        "SELECT 900299, 'eDHR部署补证据'",
+        "SELECT 900300, 'eDHR部署预检'",
+        "WHERE `id` IN (900296, 900297, 900298, 900299, 900300)",
+    ]:
+        assert legacy_fragment not in text
+
+
+def test_deployment_schema_cleans_legacy_rows_before_inserting_new_menu_ids() -> None:
+    text = read_sql()
+
+    cleanup_index = text.index(
+        "CREATE TEMPORARY TABLE `tmp_mes_edhr_deployment_legacy_menu_ids` AS"
+    )
+    page_insert_index = text.index("SELECT 900315, 'eDHR部署授权接口'")
+    precheck_insert_index = text.index("SELECT 900319, 'eDHR部署预检'")
+
+    assert cleanup_index < page_insert_index < precheck_insert_index, (
+        "Legacy eDHR deployment menus must be cleaned before inserting the new "
+        "900315-900319 page/button rows; otherwise old path/permission residues "
+        "can block inserts and leave the deployment menu set incomplete."
+    )
+
+
 def test_deployment_schema_avoids_default_success_or_destructive_patterns() -> None:
     text = read_sql()
 

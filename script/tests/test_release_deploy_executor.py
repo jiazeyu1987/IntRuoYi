@@ -35,6 +35,25 @@ def test_executor_runs_only_apply_items_and_records_statuses() -> None:
     assert summary["skipped"] == ["already"]
 
 
+def test_executor_accepts_environment_skips_without_recording_state() -> None:
+    executed: list[str] = []
+    states: list[tuple[str, str]] = []
+
+    summary = execute_preflight_apply_migrations(
+        {"status": "passed", "items": [item("test_only", "SKIP_ENV_NOT_ALLOWED"), item("next")]},
+        execute_sql=lambda entry: executed.append(entry["migrationId"]),
+        record_state=lambda entry, status, error_message=None: states.append((entry["migrationId"], status)),
+    )
+
+    assert executed == ["next"]
+    assert states == [
+        ("next", "RUNNING"),
+        ("next", "APPLIED"),
+    ]
+    assert summary["applied"] == ["next"]
+    assert summary["skipped"] == ["test_only"]
+
+
 def test_executor_blocks_plan_with_blocked_item_before_sql_execution() -> None:
     executed: list[str] = []
     states: list[tuple[str, str]] = []
