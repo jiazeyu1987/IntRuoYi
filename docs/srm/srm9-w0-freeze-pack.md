@@ -215,6 +215,11 @@ mvn -pl yudao-module-srm -Dtest=SrmSupplierAccessRiskServiceTest,SrmSupplierPort
 
 业务/接口方按本文件补齐任一冻结包后，执行者需先更新对应状态为 `FROZEN`，再创建对应 W1-W5 实现任务。未达到 `FROZEN` 时继续编码应视为错误需求。
 
+依赖和 blocker 获取清单见：
+
+- `docs/dependencies/dependency-inventory.md`
+- `docs/dependencies/launch-blockers.md`
+
 ## 10. 可执行门禁
 
 本 worktree 提供 W0 冻结检查脚本：
