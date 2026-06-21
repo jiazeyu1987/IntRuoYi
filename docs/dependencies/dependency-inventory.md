@@ -30,6 +30,7 @@ Out of scope:
 - `D:\ProjectPackage\Int\IntRuoyi\docs\integrations\kingdee-erp-official-docs.md`
 - `D:\ProjectPackage\Int\IntRuoyi\docs\worktree-memory.md`
 - `D:\ProjectPackage\Int\IntRuoyi\docs\login-access.md`
+- 2026-06-21 主系统 `/system/nas` admin 只读发现证据：真实登录 `芋道源码/admin`，NAS 配置完整且根目录可读；未记录任何密码、token、外部端点或 NAS 账号明文。
 
 ## Dependency Categories
 
@@ -55,6 +56,7 @@ Out of scope:
 | W0 executable gate | `script/srm/check_srm_w0_freeze_gate.py` | `python -X utf8 -m pytest script/tests/test_srm_w0_freeze_gate.py` | Blocks W1-W5 while dependencies remain blocked |
 | Machine-readable blocker manifest | `docs/dependencies/srm9-blocker-manifest.json` | `python -X utf8 script/srm/check_srm_blocker_manifest.py --manifest docs/dependencies/srm9-blocker-manifest.json --freeze-pack docs/srm/srm9-w0-freeze-pack.md --landing-plan docs/srm/srm9-landing-plan.md` | Keeps W0-W6, Excel item coverage, blocker IDs, and freeze-package statuses consistent |
 | W0-06 regression baseline | `docs/srm/srm9-w0-freeze-pack.md` | Review W0-06 section and existing SRM test scripts | Only regression protection, not new development |
+| Admin NAS readonly source | Main system `/system/nas` with `芋道源码/admin` | Playwright real login, read-only NAS config and directory listing | Confirms the NAS source is reachable; does not provide SRM supplier K3 FormId, field mapping, sandbox write authorization, or failure policy |
 | Local default runtime targets | `.runtime/runtime.env` in both worktrees | Inspect runtime env files | Services not started in W0 |
 
 ## Placeholder Dependencies
@@ -70,7 +72,7 @@ Out of scope:
 | ID | Missing Dependency | Blocks | Required Input | Impact |
 | --- | --- | --- | --- | --- |
 | SRM9-DEP-001 | Enterprise information provider contract | W1 | Provider, endpoint, auth, query key, field mapping, error cases, test sample | Cannot implement enterprise lookup or autofill |
-| SRM9-DEP-002 | K3 write-back contract | W1 | Product line/version, account set, sandbox, FormId, field mapping, idempotency, retry policy | Cannot implement supplier self-maintenance sync to K3 |
+| SRM9-DEP-002 | K3 write-back contract | W1 | Product line/version, account set, sandbox, FormId, field mapping, idempotency, retry policy | NAS source is reachable, but supplier master write-back contract remains missing; cannot implement supplier self-maintenance sync to K3 |
 | SRM9-DEP-003 | Mold price and ladder price business rules | W2 | Pricing examples, quantity intervals, tax/currency rules, attachment rules | Cannot implement pricing model without inventing rules |
 | SRM9-DEP-004 | Quotation comparison approval policy | W2 | Approver roles, BPM or SRM approval choice, reject/return/withdraw behavior | Cannot enforce final supplier selection gate |
 | SRM9-DEP-005 | Supplier performance scoring contract | W3 | Metrics, weights, thresholds, yearly grading, warning closure rule | Cannot calculate fair or traceable scores |
