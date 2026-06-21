@@ -45,15 +45,33 @@ BEGIN
     INTO scheduler_role_id
   FROM `system_role`
   WHERE `tenant_id` = admin_tenant_id
-    AND `status` = 0
-    AND `deleted` = b'0'
     AND (`name` = '排产员' OR `code` IN ('planner', 'scheduler', 'mes_planner', 'mes_scheduler', 'production_planner', 'production_scheduler', '排产员'))
-  ORDER BY (`name` = '排产员') DESC, `id`
+  ORDER BY (`status` = 0 AND `deleted` = b'0') DESC, (`name` = '排产员') DESC, (`code` = '排产员') DESC, `id`
   LIMIT 1;
 
   IF scheduler_role_id IS NULL THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing enabled scheduler role; cannot prepare zhaojie smart scheduling E2E account';
+    INSERT INTO `system_role` (
+      `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`,
+      `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
+    )
+    VALUES (
+      '排产员', '排产员', 12, 1, '', 0, 2, 'post-release scheduler E2E gate role',
+      'post-release-role-e2e-gate', NOW(), 'post-release-role-e2e-gate', NOW(), b'0', admin_tenant_id
+    );
+    SET scheduler_role_id = LAST_INSERT_ID();
+  ELSE
+    UPDATE `system_role`
+    SET `name` = '排产员',
+        `sort` = CASE WHEN `sort` <= 0 THEN 12 ELSE `sort` END,
+        `data_scope` = 1,
+        `data_scope_dept_ids` = '',
+        `status` = 0,
+        `type` = 2,
+        `remark` = COALESCE(NULLIF(`remark`, ''), 'post-release scheduler E2E gate role'),
+        `updater` = 'post-release-role-e2e-gate',
+        `update_time` = NOW(),
+        `deleted` = b'0'
+    WHERE `id` = scheduler_role_id;
   END IF;
 
   SELECT `id`
