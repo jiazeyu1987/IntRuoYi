@@ -34,6 +34,15 @@ def test_w1_is_blocked_until_master_data_freeze() -> None:
     assert "BLOCKED" in result.stdout
 
 
+def test_w0_01_records_admin_nas_discovery_without_unblocking_k3() -> None:
+    text = FREEZE_PACK.read_text(encoding="utf-8")
+
+    assert "admin NAS 只读发现证据" in text
+    assert "NAS 配置完整且根目录可读" in text
+    assert "未发现 SRM 供应商主数据写回所需的 K3 FormId" in text
+    assert "| K3 FormId | 明确供应商主数据或其他目标业务对象 FormId | `BLOCKED` |" in text
+
+
 def test_w0_check_passes_when_freeze_pack_is_readable() -> None:
     result = run_gate("--freeze-pack", str(FREEZE_PACK), "--wave", "W0")
 
