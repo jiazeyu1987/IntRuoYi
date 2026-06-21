@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_mes_edhr_delivery_cockpit; type=schema; riskLevel=medium
 -- eDHR commercial validation package and traceability matrix second slice.
 -- This slice declares CSV baseline fields, URS/FRS/RISK/IQ/OQ/PQ items and trace links only.
 SET NAMES utf8mb4;
