@@ -95,6 +95,7 @@ public interface ErrorCodeConstants {
     ErrorCode NON_BIDDING_PUBLISH_WINDOW_INVALID = new ErrorCode(1_090_400_003, "非招标项目报价时间窗无效");
     ErrorCode NON_BIDDING_PUBLISH_ATTACHMENT_REQUIRED = new ErrorCode(1_090_400_004, "非招标项目发布必须上传附件");
     ErrorCode NON_BIDDING_PUBLISH_SUPPLIER_REQUIRED = new ErrorCode(1_090_400_005, "非招标项目发布必须选择供应商范围");
+    ErrorCode NON_BIDDING_QUOTE_MODE_INVALID = new ErrorCode(1_090_400_016, "非招标项目询价模式非法");
     ErrorCode NON_BIDDING_QUOTE_WINDOW_CLOSED = new ErrorCode(1_090_400_006, "当前不在非招标项目报价时间窗内");
     ErrorCode NON_BIDDING_QUOTE_SUPPLIER_NOT_INVITED = new ErrorCode(1_090_400_007, "供应商未受邀参与该非招标项目");
     ErrorCode NON_BIDDING_QUOTE_DUPLICATE = new ErrorCode(1_090_400_008, "供应商已报价，不能重复报价");

@@ -74,6 +74,17 @@ BEGIN
     FROM `information_schema`.`columns`
     WHERE `table_schema` = DATABASE()
       AND `table_name` = 'srm_sourcing_project'
+      AND `column_name` = 'quote_mode'
+  ) THEN
+    ALTER TABLE `srm_sourcing_project`
+      ADD COLUMN `quote_mode` varchar(32) DEFAULT NULL COMMENT '询价模式';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `information_schema`.`columns`
+    WHERE `table_schema` = DATABASE()
+      AND `table_name` = 'srm_sourcing_project'
       AND `column_name` = 'quote_start_time'
   ) THEN
     ALTER TABLE `srm_sourcing_project`

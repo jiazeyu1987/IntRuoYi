@@ -33,6 +33,8 @@ import static cn.iocoder.yudao.module.srm.enums.ErrorCodeConstants.*;
 public class SrmNonBiddingProcurementServiceImpl implements SrmNonBiddingProcurementService {
 
     private static final String QUOTE_STATUS_SUBMITTED = "SUBMITTED";
+    private static final String QUOTE_MODE_INVITE = "INVITE";
+    private static final String QUOTE_MODE_PUBLIC = "PUBLIC";
     private static final int MONEY_SCALE = 2;
 
     @Resource
@@ -64,6 +66,7 @@ public class SrmNonBiddingProcurementServiceImpl implements SrmNonBiddingProcure
         }
 
         LocalDateTime now = LocalDateTime.now();
+        project.setQuoteMode(normalizeQuoteMode(publishReqVO.getQuoteMode()));
         project.setQuoteStartTime(publishReqVO.getQuoteStartTime());
         project.setQuoteEndTime(publishReqVO.getQuoteEndTime());
         project.setPublishAttachmentUrl(publishReqVO.getAttachmentUrl());
@@ -94,7 +97,8 @@ public class SrmNonBiddingProcurementServiceImpl implements SrmNonBiddingProcure
         if (!Boolean.TRUE.equals(eligibility.getEligible())) {
             throw exception(SUPPLIER_ELIGIBILITY_BLOCKED, eligibility.getBlockedReason());
         }
-        if (supplierScopeMapper.selectByProjectIdAndSupplierId(project.getId(), quoteReqVO.getSupplierId()) == null) {
+        if (requiresInvitedSupplier(project)
+                && supplierScopeMapper.selectByProjectIdAndSupplierId(project.getId(), quoteReqVO.getSupplierId()) == null) {
             throw exception(NON_BIDDING_QUOTE_SUPPLIER_NOT_INVITED);
         }
         if (quoteMapper.selectByProjectIdAndSupplierId(project.getId(), quoteReqVO.getSupplierId()) != null) {
@@ -225,7 +229,8 @@ public class SrmNonBiddingProcurementServiceImpl implements SrmNonBiddingProcure
         if (StrUtil.isBlank(reqVO.getAttachmentUrl())) {
             throw exception(NON_BIDDING_PUBLISH_ATTACHMENT_REQUIRED);
         }
-        if (distinctSupplierIds(reqVO.getSupplierIds()).isEmpty()) {
+        String quoteMode = normalizeQuoteMode(reqVO.getQuoteMode());
+        if (QUOTE_MODE_INVITE.equals(quoteMode) && distinctSupplierIds(reqVO.getSupplierIds()).isEmpty()) {
             throw exception(NON_BIDDING_PUBLISH_SUPPLIER_REQUIRED);
         }
     }
@@ -303,6 +308,8 @@ public class SrmNonBiddingProcurementServiceImpl implements SrmNonBiddingProcure
         respVO.setSourcePlanId(project.getSourcePlanId());
         respVO.setSourcePlanNo(project.getSourcePlanNo());
         respVO.setExpectedAmount(project.getExpectedAmount());
+        respVO.setQuoteMode(project.getQuoteMode());
+        respVO.setQuoteModeLabel(buildQuoteModeLabel(project.getQuoteMode()));
         respVO.setQuoteStartTime(project.getQuoteStartTime());
         respVO.setQuoteEndTime(project.getQuoteEndTime());
         respVO.setPublishAttachmentUrl(project.getPublishAttachmentUrl());
@@ -321,10 +328,28 @@ public class SrmNonBiddingProcurementServiceImpl implements SrmNonBiddingProcure
         respVO.setSupplierScopes(supplierScopeMapper.selectListByProjectId(project.getId()).stream()
                 .map(this::buildSupplierScopeResp)
                 .collect(Collectors.toList()));
-        respVO.setQuotes(quoteMapper.selectListByProjectId(project.getId()).stream()
+        List<SrmNonBiddingQuoteDO> quotes = quoteMapper.selectListByProjectId(project.getId());
+        respVO.setQuotes(quotes.stream()
                 .map(this::buildQuoteResp)
                 .collect(Collectors.toList()));
+        respVO.setComparisonSummary(buildComparisonSummary(quotes));
+        respVO.setPriceTrends(buildPriceTrends(project, respVO.getLines()));
         return respVO;
+    }
+
+    private boolean requiresInvitedSupplier(SrmSourcingProjectDO project) {
+        return !QUOTE_MODE_PUBLIC.equals(normalizeQuoteMode(project.getQuoteMode()));
+    }
+
+    private String normalizeQuoteMode(String quoteMode) {
+        if (QUOTE_MODE_PUBLIC.equals(quoteMode) || QUOTE_MODE_INVITE.equals(quoteMode)) {
+            return quoteMode;
+        }
+        throw exception(NON_BIDDING_QUOTE_MODE_INVALID);
+    }
+
+    private String buildQuoteModeLabel(String quoteMode) {
+        return QUOTE_MODE_PUBLIC.equals(quoteMode) ? "公开询价" : "邀请询价";
     }
 
     private SrmNonBiddingProjectRespVO.Line buildLineResp(SrmSourcingProjectLineDO line) {
@@ -377,6 +402,111 @@ public class SrmNonBiddingProcurementServiceImpl implements SrmNonBiddingProcure
         respVO.setUnitPrice(line.getUnitPrice());
         respVO.setLineAmount(line.getLineAmount());
         return respVO;
+    }
+
+    private SrmNonBiddingProjectRespVO.ComparisonSummary buildComparisonSummary(List<SrmNonBiddingQuoteDO> quotes) {
+        if (quotes.isEmpty()) {
+            return null;
+        }
+        List<SrmNonBiddingQuoteDO> sortedQuotes = quotes.stream()
+                .sorted(Comparator.comparing(SrmNonBiddingQuoteDO::getQuoteAmount)
+                        .thenComparing(SrmNonBiddingQuoteDO::getQuotedTime, Comparator.nullsLast(LocalDateTime::compareTo))
+                        .thenComparing(SrmNonBiddingQuoteDO::getId))
+                .collect(Collectors.toList());
+        SrmNonBiddingProjectRespVO.ComparisonSummary summary = new SrmNonBiddingProjectRespVO.ComparisonSummary();
+        summary.setSupplierQuoteCount(sortedQuotes.size());
+        summary.setLowestQuoteAmount(sortedQuotes.get(0).getQuoteAmount());
+        summary.setLowestQuoteSupplierId(sortedQuotes.get(0).getSupplierId());
+        summary.setLowestQuoteSupplierName(sortedQuotes.get(0).getSupplierName());
+        summary.setHighestQuoteAmount(sortedQuotes.get(sortedQuotes.size() - 1).getQuoteAmount());
+        summary.setAverageQuoteAmount(toMoney(quotes.stream()
+                .map(SrmNonBiddingQuoteDO::getQuoteAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .divide(BigDecimal.valueOf(sortedQuotes.size()), MONEY_SCALE, RoundingMode.HALF_UP)));
+        summary.setQuoteRankings(buildQuoteRankings(sortedQuotes));
+        return summary;
+    }
+
+    private List<SrmNonBiddingProjectRespVO.QuoteRanking> buildQuoteRankings(List<SrmNonBiddingQuoteDO> sortedQuotes) {
+        List<SrmNonBiddingProjectRespVO.QuoteRanking> rankings = new ArrayList<>();
+        for (int i = 0; i < sortedQuotes.size(); i++) {
+            SrmNonBiddingQuoteDO quote = sortedQuotes.get(i);
+            SrmNonBiddingProjectRespVO.QuoteRanking ranking = new SrmNonBiddingProjectRespVO.QuoteRanking();
+            ranking.setRankNo(i + 1);
+            ranking.setQuoteId(quote.getId());
+            ranking.setSupplierId(quote.getSupplierId());
+            ranking.setSupplierName(quote.getSupplierName());
+            ranking.setQuoteAmount(quote.getQuoteAmount());
+            ranking.setQuotedTime(quote.getQuotedTime());
+            rankings.add(ranking);
+        }
+        return rankings;
+    }
+
+    private List<SrmNonBiddingProjectRespVO.PriceTrend> buildPriceTrends(SrmSourcingProjectDO project,
+                                                                         List<SrmNonBiddingProjectRespVO.Line> lines) {
+        return lines.stream()
+                .map(line -> buildPriceTrend(project, line))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+    }
+
+    private SrmNonBiddingProjectRespVO.PriceTrend buildPriceTrend(SrmSourcingProjectDO currentProject,
+                                                                  SrmNonBiddingProjectRespVO.Line line) {
+        List<SrmNonBiddingQuoteLineDO> historyLines = quoteLineMapper.selectListByMaterialId(line.getMaterialId());
+        if (historyLines.isEmpty()) {
+            return null;
+        }
+        Map<Long, SrmNonBiddingQuoteDO> quoteMap = quoteMapper.selectBatchIds(historyLines.stream()
+                        .map(SrmNonBiddingQuoteLineDO::getQuoteId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .collect(Collectors.toList()))
+                .stream()
+                .collect(Collectors.toMap(SrmNonBiddingQuoteDO::getId, Function.identity()));
+        Map<Long, SrmSourcingProjectDO> projectMap = sourcingProjectMapper.selectBatchIds(historyLines.stream()
+                        .map(SrmNonBiddingQuoteLineDO::getProjectId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .collect(Collectors.toList()))
+                .stream()
+                .collect(Collectors.toMap(SrmSourcingProjectDO::getId, Function.identity()));
+
+        List<SrmNonBiddingProjectRespVO.PriceTrendPoint> points = historyLines.stream()
+                .map(historyLine -> buildPriceTrendPoint(historyLine, quoteMap, projectMap))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(SrmNonBiddingProjectRespVO.PriceTrendPoint::getQuotedTime,
+                        Comparator.nullsLast(LocalDateTime::compareTo)))
+                .collect(Collectors.toList());
+        if (points.isEmpty()) {
+            return null;
+        }
+        SrmNonBiddingProjectRespVO.PriceTrend trend = new SrmNonBiddingProjectRespVO.PriceTrend();
+        trend.setMaterialId(line.getMaterialId());
+        trend.setMaterialCode(line.getMaterialCode());
+        trend.setMaterialName(line.getMaterialName());
+        trend.setPoints(points);
+        return trend;
+    }
+
+    private SrmNonBiddingProjectRespVO.PriceTrendPoint buildPriceTrendPoint(SrmNonBiddingQuoteLineDO historyLine,
+                                                                            Map<Long, SrmNonBiddingQuoteDO> quoteMap,
+                                                                            Map<Long, SrmSourcingProjectDO> projectMap) {
+        SrmNonBiddingQuoteDO quote = quoteMap.get(historyLine.getQuoteId());
+        SrmSourcingProjectDO project = projectMap.get(historyLine.getProjectId());
+        if (quote == null || project == null) {
+            return null;
+        }
+        SrmNonBiddingProjectRespVO.PriceTrendPoint point = new SrmNonBiddingProjectRespVO.PriceTrendPoint();
+        point.setProjectId(project.getId());
+        point.setProjectNo(project.getProjectNo());
+        point.setQuoteId(quote.getId());
+        point.setSupplierId(quote.getSupplierId());
+        point.setSupplierName(quote.getSupplierName());
+        point.setUnitPrice(historyLine.getUnitPrice());
+        point.setLineAmount(historyLine.getLineAmount());
+        point.setQuotedTime(quote.getQuotedTime());
+        return point;
     }
 
     private Long getRequiredLoginUserId() {
