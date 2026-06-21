@@ -18,6 +18,9 @@ public class SrmNonBiddingPublishReqVO {
     @NotNull(message = "报价截止时间不能为空")
     private LocalDateTime quoteEndTime;
 
+    @NotNull(message = "询价模式不能为空")
+    private String quoteMode;
+
     private String attachmentUrl;
 
     private List<Long> supplierIds;
