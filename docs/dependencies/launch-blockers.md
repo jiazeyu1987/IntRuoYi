@@ -19,13 +19,14 @@ It is based on the W0 freeze package and does not claim any missing external dep
 - `D:\ProjectPackage\Int\IntRuoyi\docs\integrations\kingdee-erp-official-docs.md`
 - 2026-06-21 主系统 `/system/nas` admin 只读发现：NAS 配置完整、根目录可读；未发现足以冻结 SRM 供应商 K3 写回的 FormId、字段映射或测试写入授权。
 - 2026-06-21 主系统 `/erp/kingdee-config` admin 只读发现：金蝶基础连接和同步配置存在；真实库聚合显示已有金蝶读同步水位、供应商映射和 `PUR_PurchaseOrder` 同步记录；未输出敏感值。
+- 2026-06-22 测试租户真实页面样本：`103 / 山东瑛泰医疗器械有限公司 / INT-010` 已通过门户审核台和准入资格校验 Playwright E2E，可作为 SRM 页面样本；K3 `BD_Supplier.Save` 写回样本仍未通过。
 
 ## Development Blockers
 
 | ID | Blocker | Blocks | Required Resolution |
 | --- | --- | --- | --- |
 | SRM9-DEV-001 | Enterprise information provider contract missing | W1 | Provider, auth, field mapping, test samples, error cases |
-| SRM9-DEV-002 | K3 supplier write-back contract missing | W1 | NAS 资料源、金蝶基础配置和读同步历史已确认可访问/可复用；仍需 supplier FormId、SRM -> K3 字段映射、sandbox write/readback policy |
+| SRM9-DEV-002 | K3 supplier write-back contract missing | W1 | NAS 资料源、金蝶基础配置和读同步历史已确认可访问/可复用；`BD_Supplier.Save` 探针仍因组织字段失败；仍需 supplier FormId、SRM -> K3 字段映射、sandbox write/readback policy |
 | SRM9-DEV-003 | Mold/ladder price rules missing | W2 | Approved rule examples and validation behavior |
 | SRM9-DEV-004 | Quotation approval policy missing | W2 | Approval owner, state flow, reject/return/withdraw rules |
 | SRM9-DEV-005 | Performance and dashboard metrics missing | W3 | Metric dictionary, weights, thresholds, source ownership |
@@ -37,7 +38,7 @@ It is based on the W0 freeze package and does not claim any missing external dep
 
 | ID | Blocker | Blocks | Required Resolution |
 | --- | --- | --- | --- |
-| SRM9-TEST-001 | Enterprise/K3 sandbox samples missing | W1 E2E | Owned samples and approved test environment |
+| SRM9-TEST-001 | Enterprise/K3 sandbox samples missing | W1 E2E | SRM 页面样本 `103` 已补齐；仍需企业信息库样本和 K3 `BD_Supplier.Save` 写回/回读样本 |
 | SRM9-TEST-002 | Pricing and approval edge-case samples missing | W2 tests | Mold price, ladder price, rejection, withdrawal samples |
 | SRM9-TEST-003 | Real performance source data missing | W3 tests | Monthly source records and expected score examples |
 | SRM9-TEST-004 | Real PDA/warehouse/quality samples missing | W4 E2E | Issue, receiving, inspection, return, reconciliation samples |
