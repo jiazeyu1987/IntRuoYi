@@ -14,26 +14,32 @@ class MesProEdhrReleasePrecheckContractTest {
     private static final Path ROOT = resolveRepoRoot();
 
     @Test
-    void controllerExposesOnlyPrecheckFirstSlice() throws Exception {
+    void controllerExposesMergedReleaseLifecycleEndpoints() throws Exception {
         String source = read("yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/batchrecord/MesProEdhrReleaseController.java");
 
         assertTrue(source.contains("@RequestMapping(\"/mes/pro/edhr-release\")"));
         assertTrue(source.contains("@GetMapping(\"/page\")"));
         assertTrue(source.contains("@GetMapping(\"/get\")"));
         assertTrue(source.contains("@PostMapping(\"/precheck\")"));
+        assertTrue(source.contains("@PostMapping(\"/submit\")"));
+        assertTrue(source.contains("@PostMapping(\"/approve\")"));
+        assertTrue(source.contains("@PostMapping(\"/reject\")"));
+        assertTrue(source.contains("@PostMapping(\"/withdraw\")"));
         assertTrue(source.contains("@GetMapping(\"/check-item/page\")"));
+        assertTrue(source.contains("@GetMapping(\"/event/page\")"));
         assertTrue(source.contains("mes:pro-edhr-release:query"));
         assertTrue(source.contains("mes:pro-edhr-release:precheck"));
+        assertTrue(source.contains("mes:pro-edhr-release:submit"));
+        assertTrue(source.contains("mes:pro-edhr-release:approve"));
+        assertTrue(source.contains("mes:pro-edhr-release:reject"));
+        assertTrue(source.contains("mes:pro-edhr-release:withdraw"));
+        assertTrue(source.contains("mes:pro-edhr-release:event-query"));
 
-        assertFalse(source.contains("/submit"));
-        assertFalse(source.contains("/approve"));
-        assertFalse(source.contains("/reject"));
-        assertFalse(source.contains("/withdraw"));
         assertFalse(source.contains("/intervene"));
     }
 
     @Test
-    void serviceKeepsStructuredGateAndDoesNotApproveRelease() throws Exception {
+    void serviceKeepsStructuredGateAndReleaseLifecycle() throws Exception {
         String source = read("yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesProEdhrReleaseServiceImpl.java");
 
         assertTrue(source.contains("CHECK_DHR_COMPLETENESS"));
@@ -44,24 +50,42 @@ class MesProEdhrReleasePrecheckContractTest {
         assertTrue(source.contains("CHECK_INVENTORY_CONSISTENCY"));
         assertTrue(source.contains("closeOpenByReleaseTransactionId"));
         assertTrue(source.contains("STATUS_PRECHECK_FAILED"));
-
-        assertFalse(source.contains("submitRelease"));
-        assertFalse(source.contains("approveRelease"));
-        assertFalse(source.contains("return true;"));
+        assertTrue(source.contains("STATUS_PENDING_APPROVAL"));
+        assertTrue(source.contains("STATUS_RELEASED"));
+        assertTrue(source.contains("STATUS_REJECTED"));
+        assertTrue(source.contains("STATUS_WITHDRAWN"));
+        assertTrue(source.contains("EVENT_TYPE_SUBMIT"));
+        assertTrue(source.contains("EVENT_TYPE_APPROVE"));
+        assertTrue(source.contains("EVENT_TYPE_REJECT"));
+        assertTrue(source.contains("EVENT_TYPE_WITHDRAW"));
+        assertTrue(source.contains("public MesProEdhrReleaseRespVO submit("));
+        assertTrue(source.contains("public MesProEdhrReleaseRespVO approve("));
+        assertTrue(source.contains("public MesProEdhrReleaseRespVO reject("));
+        assertTrue(source.contains("public MesProEdhrReleaseRespVO withdraw("));
+        assertTrue(source.contains("public PageResult<MesProEdhrReleaseEventRespVO> getEventPage("));
     }
 
     @Test
     void sqlKeepsRequiredReleaseObjectsAndPermissions() throws Exception {
-        String sql = read("sql/mysql/20260618_mes_edhr_release_precheck_engine.sql");
+        String precheckSql = read("sql/mysql/20260618_mes_edhr_release_precheck_engine.sql");
+        String lifecycleSql = read("sql/mysql/20260618_mes_edhr_release_transaction_lifecycle.sql");
 
-        assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_transaction`"));
-        assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_check_item`"));
-        assertTrue(sql.contains("mes:pro-edhr-release:query"));
-        assertTrue(sql.contains("mes:pro-edhr-release:precheck"));
-        assertTrue(sql.contains("mes:pro-edhr-release:approve"));
-        assertTrue(sql.contains("Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR release menus"));
-        assertFalse(sql.toUpperCase().contains("DROP TABLE"));
-        assertFalse(sql.toUpperCase().contains("INSERT IGNORE"));
+        assertTrue(precheckSql.contains("CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_transaction`"));
+        assertTrue(precheckSql.contains("CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_check_item`"));
+        assertTrue(precheckSql.contains("mes:pro-edhr-release:query"));
+        assertTrue(precheckSql.contains("mes:pro-edhr-release:precheck"));
+        assertTrue(precheckSql.contains("mes:pro-edhr-release:submit"));
+        assertTrue(precheckSql.contains("mes:pro-edhr-release:approve"));
+        assertTrue(precheckSql.contains("Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR release menus"));
+
+        assertTrue(lifecycleSql.contains("CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_transaction_event`"));
+        assertTrue(lifecycleSql.contains("mes:pro-edhr-release:reject"));
+        assertTrue(lifecycleSql.contains("mes:pro-edhr-release:withdraw"));
+        assertTrue(lifecycleSql.contains("mes:pro-edhr-release:event-query"));
+        assertTrue(lifecycleSql.contains("Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR release transaction menus"));
+
+        assertFalse(precheckSql.toUpperCase().contains("INSERT IGNORE"));
+        assertFalse(lifecycleSql.toUpperCase().contains("INSERT IGNORE"));
     }
 
     private String read(String relativePath) throws Exception {

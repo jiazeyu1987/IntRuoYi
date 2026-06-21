@@ -746,12 +746,28 @@ def test_deploy_release_uses_required_sql_from_release_manifest_not_current_work
 
     assert "function Get-ReleasePackageDatabaseSqlScripts" in text
     assert "$requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts" in deploy_block
-    assert "$artifactPath.StartsWith('required-sql/')" in text
-    assert "Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName ([System.IO.Path]::GetFileName([string]$_.path)) } }, path" in text
-    assert "Release package contains no required SQL artifacts" in text
+    assert "manifest.json missing in release package for required SQL" in text
+    assert "$manifest.requiredSql" in text
+    assert "$manifest.database.requiredDataSets" in text
+    assert "$manifest.database.schemaMigrations" in text
+    assert "Environments = @($allowedEnvironments)" in text
+    assert "sourcePath missing in release package required SQL entry" in text
+    assert "required SQL entry allowedEnvironments is empty" in text
+    assert "Sort-Object @{ Expression = { Get-ReleaseDatabaseSqlSortKey -FileName ([System.IO.Path]::GetFileName([string]$_.sourcePath)) } }, sourcePath" in text
+    assert "Release package contains no required SQL entries" in text
     assert deploy_block.index("Copy-ReleasePackageFromNas -PackageTag $ReleaseTag") < deploy_block.index(
         "$requiredDatabaseSqlScripts = Get-ReleasePackageDatabaseSqlScripts"
     ) < deploy_block.index("Assert-RequiredDatabaseSqlScriptsInRelease")
+
+
+def test_build_release_packages_all_required_sql_across_environments() -> None:
+    text = read_publish_script()
+    copy_start = text.index("function Copy-RequiredDatabaseSqlScripts")
+    copy_end = text.index("function Assert-RequiredDatabaseSqlScriptsInRelease", copy_start)
+    copy_block = text[copy_start:copy_end]
+
+    assert "foreach ($entry in $requiredDatabaseSqlScripts)" in copy_block
+    assert "Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment" not in copy_block
 
 
 def test_deploy_release_executes_only_preflight_apply_migrations() -> None:
@@ -764,6 +780,7 @@ def test_deploy_release_executes_only_preflight_apply_migrations() -> None:
     assert "preflight-plan.json missing in release package; run preflight-release before deploy-release" in text
     assert "preflight-plan.json status must be passed before deploy-release" in text
     assert "preflight-plan.json contains blocked migration" in text
+    assert "SKIP_ENV_NOT_ALLOWED" in text
     assert "function Get-ReleasePreflightApplyItems" in text
     assert "function Invoke-ReleaseMigrationStateUpdate" in text
     assert "INSERT INTO infra_release_migration" in text

@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260618_mes_edhr_existing_contract; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- eDHR independent form template, instance, value and event baseline.
 -- First slice boundary: no recordbook, no controlled tags, no approval, no electronic signature, no attachment, no print/export.
 

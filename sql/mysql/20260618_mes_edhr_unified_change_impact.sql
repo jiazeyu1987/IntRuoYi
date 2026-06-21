@@ -1,4 +1,4 @@
--- unified-change-migration: allowedEnvironments=test,backup,prod; dependsOn=20260612_mes_edhr_record_change_menu; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260612_mes_edhr_record_change_menu; type=schema; riskLevel=medium
 -- eDHR commercial unified change request and impact analysis contract for form, DHR, and recordbook templates.
 -- This migration is idempotent and fail-fast for invalid tenant package menu JSON.
 

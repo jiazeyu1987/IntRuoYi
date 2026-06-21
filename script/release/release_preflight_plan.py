@@ -9,10 +9,10 @@ from pathlib import Path
 
 BLOCKED_ACTIONS = {
     "BLOCKED_CHECKSUM_MISMATCH",
-    "BLOCKED_ENV_NOT_ALLOWED",
     "BLOCKED_DEPENDENCY_MISSING",
     "BLOCKED_PREREQUISITE_MISSING",
 }
+SKIP_ENV_NOT_ALLOWED = "SKIP_ENV_NOT_ALLOWED"
 
 
 def _state_for(target_state: dict[str, dict[str, object]], migration_id: str) -> dict[str, object] | None:
@@ -73,6 +73,7 @@ def build_preflight_plan(
     items: list[dict[str, object]] = []
     ordered_migrations = _order_migrations_by_dependencies(migrations)
     known_migrations = {str(migration["migrationId"]) for migration in ordered_migrations}
+    planned_actions: dict[str, str] = {}
     satisfied_migrations = {
         migration_id
         for migration_id, state in target_state.items()
@@ -82,7 +83,8 @@ def build_preflight_plan(
         migration_id = str(migration["migrationId"])
         allowed = [str(item) for item in migration.get("allowedEnvironments", [])]
         if target_environment not in allowed:
-            items.append(_item(migration, "BLOCKED_ENV_NOT_ALLOWED", f"{target_environment} is not allowed"))
+            items.append(_item(migration, SKIP_ENV_NOT_ALLOWED, f"{target_environment} is not allowed"))
+            planned_actions[migration_id] = SKIP_ENV_NOT_ALLOWED
             continue
 
         state = _state_for(target_state, migration_id)
@@ -92,9 +94,11 @@ def build_preflight_plan(
             if str(state.get("sha256")) in accepted_checksums:
                 items.append(_item(migration, "SKIP_ALREADY_APPLIED", "migration already applied with matching checksum"))
                 satisfied_migrations.add(migration_id)
+                planned_actions[migration_id] = "SKIP_ALREADY_APPLIED"
             else:
                 items.append(_item(migration, "APPLY", "target checksum differs from manifest; reapply current required SQL"))
                 satisfied_migrations.add(migration_id)
+                planned_actions[migration_id] = "APPLY"
             continue
 
         missing_dependencies = []
@@ -102,7 +106,15 @@ def build_preflight_plan(
             dependency_id = str(dependency)
             if dependency_id in satisfied_migrations:
                 continue
+            dependency_action = planned_actions.get(dependency_id)
+            if dependency_action == SKIP_ENV_NOT_ALLOWED:
+                missing_dependencies.append(f"{dependency_id} (skipped for environment)")
+                continue
+            if dependency_action is not None:
+                missing_dependencies.append(f"{dependency_id} ({dependency_action})")
+                continue
             if dependency_id in known_migrations:
+                missing_dependencies.append(dependency_id)
                 continue
             missing_dependencies.append(dependency_id)
         if missing_dependencies:
@@ -113,10 +125,12 @@ def build_preflight_plan(
                     "missing applied dependencies: " + ", ".join(missing_dependencies),
                 )
             )
+            planned_actions[migration_id] = "BLOCKED_DEPENDENCY_MISSING"
             continue
 
         items.append(_item(migration, "APPLY", "migration is pending and prerequisites are satisfied"))
         satisfied_migrations.add(migration_id)
+        planned_actions[migration_id] = "APPLY"
 
     return {
         "status": "blocked" if any(item["action"] in BLOCKED_ACTIONS for item in items) else "passed",

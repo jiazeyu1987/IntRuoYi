@@ -48,6 +48,26 @@ def test_policy_gate_rejects_missing_dependency(tmp_path: Path) -> None:
         run_migration_policy_gate(sql_root)
 
 
+def test_policy_gate_rejects_dependency_environment_superset(tmp_path: Path) -> None:
+    sql_root = tmp_path / "sql" / "mysql"
+    sql_root.mkdir(parents=True)
+    write_sql(
+        sql_root,
+        "20260613_parent.sql",
+        "-- release-migration: allowedEnvironments=test; dependsOn=; type=schema; riskLevel=medium\n"
+        "CREATE TABLE IF NOT EXISTS parent_table (id bigint);\n",
+    )
+    write_sql(
+        sql_root,
+        "20260613_child.sql",
+        "-- release-migration: allowedEnvironments=test,backup; dependsOn=20260613_parent; type=schema; riskLevel=medium\n"
+        "CREATE TABLE IF NOT EXISTS child_table (id bigint);\n",
+    )
+
+    with pytest.raises(MigrationPolicyError, match="allowedEnvironments must be a subset"):
+        run_migration_policy_gate(sql_root)
+
+
 def test_policy_gate_rejects_frozen_checksum_change(tmp_path: Path) -> None:
     sql_root = tmp_path / "sql" / "mysql"
     sql_root.mkdir(parents=True)
