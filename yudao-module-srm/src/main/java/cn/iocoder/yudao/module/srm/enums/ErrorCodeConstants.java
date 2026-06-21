@@ -145,4 +145,28 @@ public interface ErrorCodeConstants {
     ErrorCode PROCUREMENT_CONTRACT_CANCEL_REASON_REQUIRED = new ErrorCode(1_090_600_015, "作废采购合同必须填写作废原因");
     ErrorCode PROCUREMENT_CONTRACT_HEADER_INVALID = new ErrorCode(1_090_600_016, "采购合同基础信息无效");
 
+    // ========== SRM 委外执行与对账（1-090-700-000） ==========
+    ErrorCode OUTSOURCE_EXECUTION_NOT_EXISTS = new ErrorCode(1_090_700_000, "委外执行单不存在");
+    ErrorCode OUTSOURCE_EXECUTION_DUPLICATE = new ErrorCode(1_090_700_001, "当前采购订单已创建委外执行单");
+    ErrorCode OUTSOURCE_EXECUTION_SOURCE_ORDER_NOT_CONFIRMED = new ErrorCode(1_090_700_002, "采购订单协同单必须已确认后才能创建委外执行单");
+    ErrorCode OUTSOURCE_EXECUTION_STATUS_INVALID = new ErrorCode(1_090_700_003, "委外执行单当前状态不允许该操作：{}");
+    ErrorCode OUTSOURCE_EXECUTION_SUPPLIER_FORBIDDEN = new ErrorCode(1_090_700_004, "当前登录供应商不能操作该委外执行单");
+    ErrorCode OUTSOURCE_EXECUTION_SUPPLIER_CONTEXT_MISSING = new ErrorCode(1_090_700_005, "当前登录供应商上下文缺失，不能查看或操作委外执行单");
+    ErrorCode OUTSOURCE_EXECUTION_QUANTITY_INVALID = new ErrorCode(1_090_700_006, "委外执行数量无效");
+    ErrorCode OUTSOURCE_EXECUTION_PROGRESS_INVALID = new ErrorCode(1_090_700_007, "委外执行进度无效");
+    ErrorCode OUTSOURCE_EXECUTION_INSPECT_INVALID = new ErrorCode(1_090_700_008, "检验数量无效");
+    ErrorCode OUTSOURCE_EXECUTION_RECONCILIATION_PREREQUISITE_MISSING = new ErrorCode(1_090_700_009, "委外执行单缺少对账前置数据：{}");
+    ErrorCode RECONCILIATION_NOT_EXISTS = new ErrorCode(1_090_700_010, "委外对账单不存在");
+    ErrorCode RECONCILIATION_STATUS_INVALID = new ErrorCode(1_090_700_011, "委外对账单当前状态不允许该操作：{}");
+
+    // ========== SRM 付款执行（1-090-800-000） ==========
+    ErrorCode PAYMENT_EXECUTION_NOT_EXISTS = new ErrorCode(1_090_800_000, "付款执行单不存在");
+    ErrorCode PAYMENT_EXECUTION_DUPLICATE = new ErrorCode(1_090_800_001, "当前对账单已创建付款执行单");
+    ErrorCode PAYMENT_EXECUTION_STATUS_INVALID = new ErrorCode(1_090_800_002, "付款执行单当前状态不允许该操作：{}");
+    ErrorCode PAYMENT_EXECUTION_CONTRACT_SUPPLIER_MISMATCH = new ErrorCode(1_090_800_003, "采购合同与对账单供应商不匹配");
+    ErrorCode PAYMENT_EXECUTION_CONTRACT_PAYMENT_REQUIRED = new ErrorCode(1_090_800_004, "采购合同缺少付款约定，不能创建付款执行单");
+    ErrorCode PAYMENT_EXECUTION_RECONCILIATION_REQUIRED = new ErrorCode(1_090_800_005, "委外对账单不存在或尚未完成对账");
+    ErrorCode PAYMENT_EXECUTION_REJECT_REMARK_REQUIRED = new ErrorCode(1_090_800_006, "驳回付款申请时必须填写驳回原因");
+    ErrorCode PAYMENT_EXECUTION_PUSH_REMARK_REQUIRED = new ErrorCode(1_090_800_007, "记录财务推送状态时必须填写说明");
+
 }
