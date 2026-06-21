@@ -58,6 +58,33 @@ def test_w0_01_records_existing_kingdee_config_without_unblocking_writeback() ->
     assert manifest["blockers"]["SRM9-DEP-002"]["missing"] == "K3 supplier master write-back contract"
 
 
+def test_w0_01_records_nearest_real_candidate_without_unblocking_writeback() -> None:
+    freeze_text = FREEZE_PACK.read_text(encoding="utf-8")
+    landing_text = LANDING_PLAN.read_text(encoding="utf-8")
+    manifest = json.loads(BLOCKER_MANIFEST.read_text(encoding="utf-8"))
+
+    assert "测试租户最近似候选样本" in freeze_text
+    assert "供应商 ID `103`" in freeze_text
+    assert "`山东瑛泰医疗器械有限公司`" in freeze_text
+    assert "金蝶来源编号 `INT-010`" in freeze_text
+    assert "仅用于 SRM 侧只读页面验证" in freeze_text
+    assert "最近似候选样本" in landing_text
+    assert "Nearest SRM-side readonly candidate sample" in manifest["waves"]["W1"]["requiredEvidence"]
+    assert manifest["waves"]["W1"]["status"] == "BLOCKED"
+
+
+def test_w0_01_records_portal_ready_readonly_e2e_sample() -> None:
+    freeze_text = FREEZE_PACK.read_text(encoding="utf-8")
+    landing_text = LANDING_PLAN.read_text(encoding="utf-8")
+
+    assert "SRM 侧可走通候选样本" in freeze_text
+    assert "供应商 ID `108`" in freeze_text
+    assert "`SRM Portal E2E 20260620183546`" in freeze_text
+    assert "无金蝶映射" in freeze_text
+    assert "103 是 K3 映射候选但门户审核缺失" in freeze_text
+    assert "108 / SRM Portal E2E 20260620183546" in landing_text
+
+
 def test_w0_check_passes_when_freeze_pack_is_readable() -> None:
     result = run_gate("--freeze-pack", str(FREEZE_PACK), "--wave", "W0")
 
