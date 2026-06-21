@@ -10,6 +10,7 @@ It is based on the W0 freeze package and does not claim any missing external dep
 
 - `docs/dependencies/dependency-inventory.md`
 - `docs/srm/srm9-w0-freeze-pack.md`
+- `docs/srm/srm9-landing-plan.md`
 - `script/srm/check_srm_w0_freeze_gate.py`
 - `script/tests/test_srm_w0_freeze_gate.py`
 - `D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260621-srm9-worktree-delivery\verification-report.md`
