@@ -20,7 +20,9 @@ Out of scope:
 
 - `docs/srm/srm9-w0-freeze-pack.md`
 - `docs/srm/srm9-landing-plan.md`
+- `docs/dependencies/srm9-blocker-manifest.json`
 - `script/srm/check_srm_w0_freeze_gate.py`
+- `script/srm/check_srm_blocker_manifest.py`
 - `script/tests/test_srm_w0_freeze_gate.py`
 - `D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260621-srm9-worktree-delivery\w0-freeze-ledger.md`
 - `D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260621-srm-current-state-plan-refresh\implementation-readiness-ledger.md`
@@ -51,6 +53,7 @@ Out of scope:
 | `srm9` backend worktree | `codex/srm9` branch with committed W0 freeze, gate, blocker, and landing docs | `git log --oneline --name-only` | Contains W0 freeze pack, executable gate, dependency inventory, and landing plan |
 | `srm9` frontend worktree | `codex/srm9` branch, status only `.runtime/` | `git status --short` | No frontend production change in W0 |
 | W0 executable gate | `script/srm/check_srm_w0_freeze_gate.py` | `python -X utf8 -m pytest script/tests/test_srm_w0_freeze_gate.py` | Blocks W1-W5 while dependencies remain blocked |
+| Machine-readable blocker manifest | `docs/dependencies/srm9-blocker-manifest.json` | `python -X utf8 script/srm/check_srm_blocker_manifest.py --manifest docs/dependencies/srm9-blocker-manifest.json --freeze-pack docs/srm/srm9-w0-freeze-pack.md --landing-plan docs/srm/srm9-landing-plan.md` | Keeps W0-W6, Excel item coverage, blocker IDs, and freeze-package statuses consistent |
 | W0-06 regression baseline | `docs/srm/srm9-w0-freeze-pack.md` | Review W0-06 section and existing SRM test scripts | Only regression protection, not new development |
 | Local default runtime targets | `.runtime/runtime.env` in both worktrees | Inspect runtime env files | Services not started in W0 |
 
@@ -101,6 +104,7 @@ Out of scope:
 | Dependency | Verification Method |
 | --- | --- |
 | Enterprise information provider | Contract review plus test call evidence; failure cases must be observable |
+| Blocker manifest consistency | Script validation against W0 freeze pack and landing plan; status drift must fail |
 | K3 write-back | Sandbox write/readback evidence and failed-sync evidence |
 | Pricing rules | Rule examples converted to RED tests before implementation |
 | Approval policy | State-machine tests for approve/reject/return/withdraw |

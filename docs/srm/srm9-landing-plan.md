@@ -14,6 +14,12 @@
 python -X utf8 script/srm/check_srm_w0_freeze_gate.py --freeze-pack docs/srm/srm9-w0-freeze-pack.md --wave W1
 ```
 
+机器可校验的 blocker 清单见 `docs/dependencies/srm9-blocker-manifest.json`。文档变更后应同步运行：
+
+```powershell
+python -X utf8 script/srm/check_srm_blocker_manifest.py --manifest docs/dependencies/srm9-blocker-manifest.json --freeze-pack docs/srm/srm9-w0-freeze-pack.md --landing-plan docs/srm/srm9-landing-plan.md
+```
+
 ## 2. 落地程度分级
 
 | 等级 | 含义 | 是否允许写生产代码 | 下一步 |
@@ -60,6 +66,7 @@ python -X utf8 script/srm/check_srm_w0_freeze_gate.py --freeze-pack docs/srm/srm
 | 任务 | 类型 | 交付物 | 验收 |
 | --- | --- | --- | --- |
 | W0-01 至 W0-05 输入冻结 | 文档/契约 | 更新 `docs/srm/srm9-w0-freeze-pack.md` 对应状态和模板 | 对应 `--wave W1-W5` 从阻塞变为允许 |
+| 机器 blocker manifest 维护 | 文档/门禁 | 更新 `docs/dependencies/srm9-blocker-manifest.json` | manifest 校验脚本通过，且与冻结包状态一致 |
 | W0-06 回归基线维护 | 文档/测试 | 保持既有 SRM E2E 和后端测试清单可追踪 | 不新增重复脚本，不破坏已有基线 |
 | 依赖 owner 补齐 | 文档/管理 | 更新 `docs/dependencies/dependency-inventory.md` 和 `launch-blockers.md` owner | 每个 blocker 有 owner、获取步骤、验收材料 |
 

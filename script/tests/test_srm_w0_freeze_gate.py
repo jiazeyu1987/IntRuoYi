@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import json
 from pathlib import Path
 
 
@@ -9,6 +10,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "script" / "srm" / "check_srm_w0_freeze_gate.py"
 FREEZE_PACK = REPO_ROOT / "docs" / "srm" / "srm9-w0-freeze-pack.md"
 LANDING_PLAN = REPO_ROOT / "docs" / "srm" / "srm9-landing-plan.md"
+BLOCKER_MANIFEST = REPO_ROOT / "docs" / "dependencies" / "srm9-blocker-manifest.json"
+MANIFEST_SCRIPT = REPO_ROOT / "script" / "srm" / "check_srm_blocker_manifest.py"
 
 
 def run_gate(*args: str) -> subprocess.CompletedProcess[str]:
@@ -85,3 +88,59 @@ def test_landing_plan_ranks_all_waves_and_excel_items() -> None:
 
     assert "不得重复开发 `5/6`" in text
     assert "不得把受控模拟改名为真实联通" in text
+
+
+def run_manifest_check(*extra_args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            str(MANIFEST_SCRIPT),
+            "--manifest",
+            str(BLOCKER_MANIFEST),
+            "--freeze-pack",
+            str(FREEZE_PACK),
+            "--landing-plan",
+            str(LANDING_PLAN),
+            *extra_args,
+        ],
+        cwd=REPO_ROOT,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+
+
+def test_blocker_manifest_matches_freeze_pack_and_landing_plan() -> None:
+    result = run_manifest_check()
+
+    assert result.returncode == 0
+    assert "SRM9 blocker manifest valid" in result.stdout
+
+
+def test_blocker_manifest_detects_status_drift(tmp_path: Path) -> None:
+    drifted_manifest = tmp_path / "srm9-blocker-manifest.json"
+    data = json.loads(BLOCKER_MANIFEST.read_text(encoding="utf-8"))
+    data["waves"]["W1"]["freezePackageStatus"] = "FROZEN"
+    drifted_manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(MANIFEST_SCRIPT),
+            "--manifest",
+            str(drifted_manifest),
+            "--freeze-pack",
+            str(FREEZE_PACK),
+            "--landing-plan",
+            str(LANDING_PLAN),
+        ],
+        cwd=REPO_ROOT,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert "W1 status mismatch" in result.stderr

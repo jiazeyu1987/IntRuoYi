@@ -9,9 +9,11 @@ It is based on the W0 freeze package and does not claim any missing external dep
 ## Evidence Reviewed
 
 - `docs/dependencies/dependency-inventory.md`
+- `docs/dependencies/srm9-blocker-manifest.json`
 - `docs/srm/srm9-w0-freeze-pack.md`
 - `docs/srm/srm9-landing-plan.md`
 - `script/srm/check_srm_w0_freeze_gate.py`
+- `script/srm/check_srm_blocker_manifest.py`
 - `script/tests/test_srm_w0_freeze_gate.py`
 - `D:\ProjectPackage\Int\IntRuoyi\doc\tasks\20260621-srm9-worktree-delivery\verification-report.md`
 - `D:\ProjectPackage\Int\IntRuoyi\docs\integrations\kingdee-erp-official-docs.md`
@@ -80,6 +82,7 @@ It is based on the W0 freeze package and does not claim any missing external dep
 | Blocker Type | Evidence Required Before Status Change |
 | --- | --- |
 | Development blocker | Signed-off rule, API contract, field mapping, or state chart |
+| Manifest blocker | `srm9-blocker-manifest.json` updated and `check_srm_blocker_manifest.py` passes |
 | Test blocker | Owned sample ledger and successful preflight against approved environment |
 | Staging blocker | Approved environment, credential handling, callback, logging, and rollback plan |
 | Launch blocker | RED/GREEN/REGRESSION, real E2E evidence, merged-result verification, and admin readonly result |
