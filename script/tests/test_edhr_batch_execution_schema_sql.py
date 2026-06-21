@@ -55,6 +55,7 @@ def test_edhr_batch_execution_schema_declares_task_signature_archive_contracts()
         "`route_process_id` bigint NOT NULL",
         "`route_process_sort` int NOT NULL",
         "`batch_record_report_id` varchar(64) DEFAULT NULL",
+        "`batch_record_sort` int NOT NULL DEFAULT 1",
         "`execution_id` bigint DEFAULT NULL",
         "`required_flag` bit(1) NOT NULL DEFAULT b'1'",
         "`blocker_code` varchar(64) DEFAULT NULL",
@@ -63,8 +64,8 @@ def test_edhr_batch_execution_schema_declares_task_signature_archive_contracts()
         assert column in text
 
     assert (
-        "UNIQUE KEY `uk_mes_pro_edhr_batch_task_process` "
-        "(`tenant_id`, `batch_execution_id`, `route_process_id`, `deleted`)"
+        "UNIQUE KEY `uk_mes_pro_edhr_batch_task_process_report` "
+        "(`tenant_id`, `batch_execution_id`, `route_process_id`, `batch_record_sort`, `deleted`)"
     ) in text
     assert "KEY `idx_mes_pro_edhr_batch_task_execution` (`tenant_id`, `execution_id`)" in text
 
