@@ -1,3 +1,8 @@
+DELETE FROM "srm_payment_execution_event";
+DELETE FROM "srm_payment_execution";
+DELETE FROM "srm_reconciliation";
+DELETE FROM "srm_outsource_execution_event";
+DELETE FROM "srm_outsource_execution";
 DELETE FROM "srm_procurement_contract_attachment";
 DELETE FROM "srm_procurement_contract_signing";
 DELETE FROM "srm_procurement_contract_payment";
