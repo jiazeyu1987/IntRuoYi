@@ -120,63 +120,63 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_print_event` (
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900272, 'eDHR标签管理', 'mes:pro-edhr-label:query', 2, 10, 900220, '/mes/pro/feedback/edhr-label', 'ep:price-tag', 'mes/pro/edhr-label-print/LabelPrintQueuePage', 'MesProFeedbackEdhrLabelPrint', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900272 OR (`permission` = 'mes:pro-edhr-label:query' AND `type` = 2));
+SELECT 900320, 'eDHR标签管理', 'mes:pro-edhr-label:query', 2, 10, 900220, '/mes/pro/feedback/edhr-label', 'ep:price-tag', 'mes/pro/edhr-label-print/LabelPrintQueuePage', 'MesProFeedbackEdhrLabelPrint', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900320 OR (`permission` = 'mes:pro-edhr-label:query' AND `type` = 2));
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900273, 'eDHR标签模板查询', 'mes:pro-edhr-label-template:query', 3, 1, 900272, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900321, 'eDHR标签模板查询', 'mes:pro-edhr-label-template:query', 3, 1, 900320, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-label-template:query');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900274, 'eDHR标签模板创建', 'mes:pro-edhr-label-template:create', 3, 2, 900272, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900322, 'eDHR标签模板创建', 'mes:pro-edhr-label-template:create', 3, 2, 900320, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-label-template:create');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900275, 'eDHR标签模板启用', 'mes:pro-edhr-label-template:activate', 3, 3, 900272, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900323, 'eDHR标签模板启用', 'mes:pro-edhr-label-template:activate', 3, 3, 900320, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-label-template:activate');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900276, 'eDHR标签查询', 'mes:pro-edhr-label:query', 3, 4, 900272, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900324, 'eDHR标签查询', 'mes:pro-edhr-label:query', 3, 4, 900320, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-label:query' AND `type` = 3);
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900277, 'eDHR标签预览', 'mes:pro-edhr-label:preview', 3, 5, 900272, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900325, 'eDHR标签预览', 'mes:pro-edhr-label:preview', 3, 5, 900320, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-label:preview');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900278, 'eDHR打印任务', 'mes:pro-edhr-print-task:query', 2, 11, 900220, '/mes/pro/feedback/edhr-print-task', 'ep:printer', 'mes/pro/edhr-label-print/LabelPrintQueuePage', 'MesProFeedbackEdhrPrintTask', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900278 OR (`permission` = 'mes:pro-edhr-print-task:query' AND `type` = 2));
+SELECT 900326, 'eDHR打印任务', 'mes:pro-edhr-print-task:query', 2, 11, 900220, '/mes/pro/feedback/edhr-print-task', 'ep:printer', 'mes/pro/edhr-label-print/LabelPrintQueuePage', 'MesProFeedbackEdhrPrintTask', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900326 OR (`permission` = 'mes:pro-edhr-print-task:query' AND `type` = 2));
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900279, 'eDHR打印任务查询', 'mes:pro-edhr-print-task:query', 3, 1, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900327, 'eDHR打印任务查询', 'mes:pro-edhr-print-task:query', 3, 1, 900326, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-task:query' AND `type` = 3);
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900280, 'eDHR创建打印任务', 'mes:pro-edhr-print-task:create', 3, 2, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900328, 'eDHR创建打印任务', 'mes:pro-edhr-print-task:create', 3, 2, 900326, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-task:create');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900281, 'eDHR标记打印失败', 'mes:pro-edhr-print-task:mark-failed', 3, 3, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900329, 'eDHR标记打印失败', 'mes:pro-edhr-print-task:mark-failed', 3, 3, 900326, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-task:mark-failed');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900282, 'eDHR确认打印成功', 'mes:pro-edhr-print-task:confirm', 3, 4, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+SELECT 900330, 'eDHR确认打印成功', 'mes:pro-edhr-print-task:confirm', 3, 4, 900326, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-task:confirm');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900283, 'eDHR打印事件查询', 'mes:pro-edhr-print-task:query', 3, 5, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900283);
+SELECT 900331, 'eDHR打印事件查询', 'mes:pro-edhr-print-task:query', 3, 5, 900326, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-label-print-menu', NOW(), 'edhr-label-print-menu', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900331);
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_label_print_menus;
 DELIMITER $$
@@ -196,7 +196,7 @@ BEGIN
       SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR label print menus';
   END IF;
 
-  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900272, 900273, 900274, 900275, 900276, 900277, 900278, 900279, 900280, 900281, 900282, 900283)) <> 12 THEN
+  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900320, 900321, 900322, 900323, 900324, 900325, 900326, 900327, 900328, 900329, 900330, 900331)) <> 12 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR label print system_menu rows; cannot merge tenant package menu_ids';
   END IF;
@@ -213,7 +213,7 @@ BEGIN
   CREATE TEMPORARY TABLE `tmp_mes_edhr_label_print_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
-  WHERE `id` IN (900272, 900273, 900274, 900275, 900276, 900277, 900278, 900279, 900280, 900281, 900282, 900283)
+  WHERE `id` IN (900320, 900321, 900322, 900323, 900324, 900325, 900326, 900327, 900328, 900329, 900330, 900331)
     AND `deleted` = b'0';
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_label_print_package_menu_ids`;

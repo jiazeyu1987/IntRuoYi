@@ -3,11 +3,17 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260618_mes_edhr_label_print_queue.sql"
+FORM_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260618_mes_edhr_form_instance.sql"
 
 
 def read_sql() -> str:
     assert SQL_PATH.exists(), "CR-T3-02 label and print queue schema SQL must be delivered"
     return SQL_PATH.read_text(encoding="utf-8")
+
+
+def read_form_sql() -> str:
+    assert FORM_SQL_PATH.exists(), "eDHR form schema SQL must be delivered"
+    return FORM_SQL_PATH.read_text(encoding="utf-8")
 
 
 def test_label_print_schema_declares_label_template_instance_print_tables() -> None:
@@ -100,18 +106,18 @@ def test_label_print_schema_declares_menu_permissions_and_fail_fast_merge() -> N
         assert permission in text
 
     for menu_id in [
-        "900272",
-        "900273",
-        "900274",
-        "900275",
-        "900276",
-        "900277",
-        "900278",
-        "900279",
-        "900280",
-        "900281",
-        "900282",
-        "900283",
+        "900320",
+        "900321",
+        "900322",
+        "900323",
+        "900324",
+        "900325",
+        "900326",
+        "900327",
+        "900328",
+        "900329",
+        "900330",
+        "900331",
     ]:
         assert menu_id in text
 
@@ -124,6 +130,18 @@ def test_label_print_schema_declares_menu_permissions_and_fail_fast_merge() -> N
     assert "JSON_VALID(`package`.`menu_ids`)" in text
     assert "system_role_menu" in text
     assert "tenant_admin" in text
+
+
+def test_label_print_schema_uses_menu_ids_distinct_from_existing_edhr_ranges() -> None:
+    text = read_sql()
+    form_text = read_form_sql()
+
+    for menu_id in ["900272", "900273", "900274", "900275", "900276", "900277", "900278", "900279"]:
+        assert menu_id in form_text
+        assert menu_id not in text
+
+    for menu_id in ["900280", "900281", "900282", "900283"]:
+        assert menu_id not in text
 
 
 def test_label_print_schema_forbids_silent_success_or_destructive_shortcuts() -> None:
