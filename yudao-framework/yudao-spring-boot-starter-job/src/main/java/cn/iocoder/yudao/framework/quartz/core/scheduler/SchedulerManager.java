@@ -26,6 +26,10 @@ public class SchedulerManager {
         this.scheduler = scheduler;
     }
 
+    public boolean isEnabled() {
+        return scheduler != null;
+    }
+
     /**
      * 添加 Job 到 Quartz 中
      *
