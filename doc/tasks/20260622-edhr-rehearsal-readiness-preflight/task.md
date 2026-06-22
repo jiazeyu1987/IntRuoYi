@@ -4,8 +4,6 @@
 
 新增 eDHR rehearsal readiness / preflight 后端能力，让系统在真实演练前集中暴露菜单权限、电子签名授权、BPM 发起资格、工艺路线批记录配置、权限范围、模板规则等前置缺口，减少依赖人工查库和临时补数据。
 
-同时收紧智能排产 apply 前置门禁：排产应用前必须复用工单预检结果，批记录路线缺少批次号、默认批记录或绑定无效时直接阻塞，不生成任务或静默发布。
-
 ## 经验门禁
 
 - `D:\ProjectPackage\Int\IntRuoyi\docs\experience-index.md`
@@ -25,9 +23,6 @@
 - `BDD: 演练角色前置完整时预检通过 -> Given 执行人、审批人、归档员具备菜单权限、签名授权、BPM 发起资格和路线批记录配置 / When 调用 eDHR 演练预检 / Then 返回 overallStatus=PASS 且无 BLOCKER。`
 - `BDD: 缺少关键前置时预检阻塞 -> Given 任一角色缺少菜单、签名授权、BPM startUserIds 或路线权限范围 / When 调用 eDHR 演练预检 / Then 返回 overallStatus=BLOCKED 且逐项说明 blocker code、责任角色和修复建议。`
 - `BDD: 只读预检不自动修复数据 -> Given 预检发现缺口 / When 服务返回结果 / Then 不写入角色、菜单、BPM、签名或路线配置数据。`
-- `BDD: 排产应用前预检发现批记录路线缺口必须阻塞 -> Given 排产工单启用了工艺批记录路线但缺少批次号、默认批记录或绑定无效 / When 应用自动排产 / Then 系统必须抛出明确阻塞错误且不写入任务。`
-- `BDD: 最晚开工约束导致零任务时必须阻塞发布 -> Given 最晚开工约束排除了全部计划 / When 应用自动排产 / Then 系统必须抛出零任务阻塞错误且不发布空排程。`
-
 ## 里程碑
 
 1. 建立任务包、接口证据和 RED 测试。`DONE`
@@ -38,7 +33,6 @@
 ## 预期验证
 
 - `mvn -pl yudao-module-mes -Dtest=MesProEdhrRehearsalReadinessServiceTest,MesProEdhrBatchExecutionControllerTest test`
-- `mvn -pl yudao-module-mes -Dtest=MesProScheduleOrderPreflightServiceTest,MesProAutoScheduleAlgorithmContractTest,MesProAutoScheduleContractTest,MesProAutoScheduleServiceImplTest,MesProEdhrRehearsalReadinessServiceTest,MesProEdhrBatchExecutionControllerTest test`
 - `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260622-edhr-rehearsal-readiness-preflight\backend-api-evidence.md`
 
 ## 当前状态
@@ -46,8 +40,6 @@
 `COMPLETED`
 
 已新增只读预检入口 `GET /mes/pro/edhr-batch-execution/rehearsal-readiness`，可返回 `PASS` 或 `BLOCKED`，并用稳定 item code 暴露本轮演练踩过的关键前置缺口。
-
-排产应用前已接入工单预检，新增批记录路线阻塞项与最晚开工零任务阻塞项，目标回归验证 46 个测试通过。
 
 ## Cleanup Keep
 

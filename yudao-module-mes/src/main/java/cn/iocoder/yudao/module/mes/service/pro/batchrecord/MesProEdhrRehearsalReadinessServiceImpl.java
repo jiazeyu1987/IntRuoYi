@@ -1,15 +1,21 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitionInfoDO;
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleMenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
@@ -45,6 +51,10 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
+    @Resource
+    private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @Resource
     private DccElectronicSignatureAuthorizationService signatureAuthorizationService;
     @Resource
@@ -129,13 +139,21 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                     "发布并启用 mes-edhr-approval-v1 流程定义。");
             return;
         }
-        BpmProcessDefinitionInfoDO definitionInfo = bpmProcessDefinitionService.getProcessDefinitionInfo(definition.getId());
-        if (definitionInfo == null) {
+        List<BpmProcessDefinitionInfoDO> definitionInfos =
+                bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of(definition.getId()));
+        if (CollUtil.isEmpty(definitionInfos)) {
             addBlocker(result, "BPM_DEFINITION_INFO_MISSING", "executor", executorUserId,
                     "eDHR BPM 流程定义缺少扩展信息。",
                     "补齐 bpm_process_definition_info，并确认没有重复定义信息。");
             return;
         }
+        if (definitionInfos.size() != 1) {
+            addBlocker(result, "BPM_DEFINITION_INFO_MISMATCH", "executor", executorUserId,
+                    "eDHR BPM 流程定义扩展信息数量异常：" + definitionInfos.size(),
+                    "清理重复的 bpm_process_definition_info 记录后再预检。");
+            return;
+        }
+        BpmProcessDefinitionInfoDO definitionInfo = definitionInfos.get(0);
         if (!bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, executorUserId)) {
             addBlocker(result, "BPM_START_USER_DENIED", "executor", executorUserId,
                     "执行人不在 eDHR BPM 可发起范围内。",
@@ -162,6 +180,9 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                 hasMissingScope = true;
                 break;
             }
+            if (!checkTemplateReadiness(result, record)) {
+                return;
+            }
         }
         if (hasMissingScope) {
             addBlocker(result, "PERMISSION_SCOPE_MISSING", "route", routeId,
@@ -170,6 +191,40 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             return;
         }
         addPass(result, "ROUTE_BATCH_RECORD_READY", "route", routeId, "工艺路线批记录配置和权限范围已存在。");
+    }
+
+    private boolean checkTemplateReadiness(MesProEdhrRehearsalReadinessResult result,
+                                           MesProRouteUseProcessBatchRecordDO record) {
+        String reportId = record.getBatchRecordReportId();
+        if (StrUtil.isBlank(reportId)) {
+            addBlocker(result, "TEMPLATE_REPORT_MISSING", "template", record.getId(),
+                    "工艺路线批记录未绑定报表。",
+                    "为该批记录补齐 batchRecordReportId 后再预检。");
+            return false;
+        }
+        MesProBatchRecordReportDO report = reportMapper.selectByReportId(reportId);
+        if (report == null) {
+            addBlocker(result, "TEMPLATE_REPORT_MISSING", "template", record.getId(),
+                    "找不到批记录报表元数据：" + reportId,
+                    "先完成报表生成或恢复报表元数据。");
+            return false;
+        }
+        String reportJson = jimuReportGateway.getReportJson(reportId);
+        if (StrUtil.isBlank(reportJson)) {
+            addBlocker(result, "TEMPLATE_JSON_MISSING", "template", record.getId(),
+                    "批记录报表 JSON 为空：" + reportId,
+                    "恢复报表 JSON 后再预检。");
+            return false;
+        }
+        JSONObject root = JSON.parseObject(reportJson);
+        int unreviewedFillableCellCount = MesProBatchRecordCellRuleSupport.countUnreviewedFillableCells(root);
+        if (unreviewedFillableCellCount > 0) {
+            addBlocker(result, "TEMPLATE_CELL_RULE_UNREVIEWED", "template", record.getId(),
+                    "批记录报表存在未确认填写规则单元格：" + reportId + "，数量=" + unreviewedFillableCellCount,
+                    "先完成该报表的填写规则确认，再运行真实演练。");
+            return false;
+        }
+        return true;
     }
 
     private boolean hasBlocker(MesProEdhrRehearsalReadinessResult result) {
