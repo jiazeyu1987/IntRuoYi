@@ -80,6 +80,28 @@ def test_release_transaction_lifecycle_permissions_are_explicit() -> None:
         assert fragment in sql
 
 
+def test_release_transaction_lifecycle_uses_dedicated_menu_ids_not_traveler_slots() -> None:
+    sql = read_sql()
+
+    for fragment in [
+        "SELECT 900353, 'eDHR放行驳回'",
+        "SELECT 900354, 'eDHR放行撤回'",
+        "SELECT 900355, 'eDHR放行事务事件查询'",
+        "WHERE `id` IN (900263, 900264, 900353, 900354, 900355)",
+        "ON `menu`.`id` IN (900263, 900264, 900353, 900354, 900355)",
+    ]:
+        assert fragment in sql
+
+    for forbidden in [
+        "SELECT 900266, 'eDHR放行驳回'",
+        "SELECT 900267, 'eDHR放行撤回'",
+        "SELECT 900268, 'eDHR放行事务事件查询'",
+        "WHERE `id` IN (900263, 900264, 900266, 900267, 900268)",
+        "ON `menu`.`id` IN (900263, 900264, 900266, 900267, 900268)",
+    ]:
+        assert forbidden not in sql
+
+
 def test_release_transaction_lifecycle_sql_has_no_hidden_shortcuts() -> None:
     sql = read_sql().upper()
 
