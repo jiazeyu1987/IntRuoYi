@@ -83,6 +83,8 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileProductVisibilityService productVisibilityService;
     @Mock
+    private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
+    @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
     private FileMapper fileMapper;
@@ -109,6 +111,8 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", properties);
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewTokenService", tokenService);
         lenient().when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(true);
+        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
+                .thenReturn(true);
     }
 
     @AfterEach
@@ -160,7 +164,8 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     @Test
     void readOnlyOfficePreviewFile_accessDeniedWritesOfficeReadDeniedAuditBeforeStorageRead() throws Exception {
         stubReadableOfficeFile();
-        when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(false);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
+                .thenReturn(false);
         String token = contextToken(TENANT_ID, USER_ID, FILE_ID, VERSION_NO, ACCESS_EVENT_ID, PURPOSE,
                 900L, "VT-20260528-0001", "VN-20260528-0001", 60L);
 
@@ -308,7 +313,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     }
 
     private void stubReadableOfficeFile() {
-        lenient().when(controlledFileMapper.selectById(FILE_ID)).thenReturn(DccControlledFileDO.builder()
+        DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(FILE_ID)
                 .categoryId(10L)
                 .directoryId(20L)
@@ -316,11 +321,9 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
                 .fileNumber("DCC-QP-991")
                 .versionNo(VERSION_NO)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
-                .build());
-        lenient().when(permissionSupport.hasCategoryPermission(10L, USER_ID, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
-        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(USER_ID, DccAccessTypeEnum.PREVIEW))
-                .thenReturn(Set.of(20L));
+                .build();
+        lenient().when(controlledFileMapper.selectById(FILE_ID)).thenReturn(file);
+        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(USER_ID, file)).thenReturn(true);
         lenient().when(accessEventMapper.selectById(ACCESS_EVENT_ID)).thenReturn(accessEvent());
         lenient().when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace());
         lenient().when(fileMapper.selectById(PUBLISHED_FILE_ID)).thenReturn(FileDO.builder()

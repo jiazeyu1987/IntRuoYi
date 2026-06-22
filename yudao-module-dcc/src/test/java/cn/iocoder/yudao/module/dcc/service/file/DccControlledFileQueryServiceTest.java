@@ -110,6 +110,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
@@ -170,6 +171,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileProductVisibilityService productVisibilityService;
     @Mock
+    private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
+    @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
     private FileMapper fileMapper;
@@ -207,6 +210,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(20L));
         lenient().when(productVisibilityService.canViewFile(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(true);
+        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(true);
         lenient().when(previewAccessService.prepareAccess(any(DccPreviewAccessRequest.class)))
                 .thenReturn(previewAccessResult());
@@ -1094,7 +1099,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFile_deniedWhenDirectoryCanQueryFalseEvenWithCategoryView() {
+    void getControlledFile_deniedWhenUserIsOutsideReviewMatrixEvenWithLegacyViewPermission() {
         when(controlledFileMapper.selectById(950L)).thenReturn(DccControlledFileDO.builder()
                 .id(950L)
                 .categoryId(10L)
@@ -1107,10 +1112,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
-                .thenReturn(Set.of(21L));
-        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(false);
         lenient().when(fileMapper.selectById(510L)).thenReturn(FileDO.builder()
                 .id(510L)
                 .name("directory-denied-detail.pdf")
@@ -1122,7 +1125,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void readPreviewFile_activeFileDeniedWhenDirectoryCanPreviewFalseEvenWithCategoryView() throws Exception {
+    void readPreviewFile_activeFileDeniedWhenUserIsOutsideReviewMatrixEvenWithLegacyViewPermission() throws Exception {
         when(controlledFileMapper.selectById(951L)).thenReturn(DccControlledFileDO.builder()
                 .id(951L)
                 .categoryId(10L)
@@ -1133,10 +1136,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
-        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW))
-                .thenReturn(Set.of(21L));
-        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(false);
         lenient().when(fileMapper.selectById(511L)).thenReturn(FileDO.builder()
                 .id(511L)
                 .configId(1L)
@@ -1203,7 +1204,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFile_setsCanPreviewAndCanDownloadFromDirectoryAccessRules() {
+    void getControlledFile_allowsDetailAndPreviewFromReviewMatrixButKeepsDownloadDeniedByDownloadRule() {
         when(controlledFileMapper.selectById(953L)).thenReturn(DccControlledFileDO.builder()
                 .id(953L)
                 .categoryId(10L)
@@ -1216,14 +1217,18 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY))
-                .thenReturn(Set.of(20L));
-        lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW))
-                .thenReturn(Set.of(21L));
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(true);
+        when(routeSnapshotMapper.selectListByControlledFileId(953L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1200L)
+                        .controlledFileId(953L)
+                        .stageNo(1)
+                        .stageCode("DOC_CONTROL_REVIEW")
+                        .resolvedUserIds("100")
+                        .build()));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(21L));
-        lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
         lenient().when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(true);
         when(fileMapper.selectById(513L)).thenReturn(FileDO.builder()
@@ -1235,7 +1240,112 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
         DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 953L);
 
-        assertFalse(Boolean.TRUE.equals(respVO.getCanPreview()));
+        assertTrue(Boolean.TRUE.equals(respVO.getCanPreview()));
+        assertFalse(Boolean.TRUE.equals(respVO.getCanDownload()));
+    }
+
+    @Test
+    void getControlledFilePage_allowsReviewMatrixParticipantWithoutLegacyViewOrDirectoryQuery() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(954L)
+                .masterId(740L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .title("Review matrix visible")
+                .fileNumber("SOP-954")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 22))
+                .build();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(file));
+        when(controlledFileMapper.selectListByMasterId(740L)).thenReturn(List.of(file));
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(99L, file)).thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(false);
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(List.of(954L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        verify(directoryAccessPermissionService, never()).getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY);
+    }
+
+    @Test
+    void readPreviewFile_activeFileAllowedForReviewMatrixParticipantWithoutLegacyPreviewDirectory() throws Exception {
+        when(controlledFileMapper.selectById(955L)).thenReturn(DccControlledFileDO.builder()
+                .id(955L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(515L)
+                .fileNumber("SOP-955")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build());
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(true);
+        when(accessEventMapper.selectOne(any())).thenReturn(accessEvent(955L, "1.0"));
+        when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace(955L, "1.0"));
+        when(fileMapper.selectById(515L)).thenReturn(FileDO.builder()
+                .id(515L)
+                .configId(1L)
+                .path("dcc/published/review-matrix-preview.pdf")
+                .name("review-matrix-preview.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/published/review-matrix-preview.pdf"))
+                .thenReturn("preview".getBytes());
+        when(watermarkService.build(99L, "preview", "review-matrix-preview.pdf"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
+
+        DccControlledFileBinary binary = queryService.readPreviewFile(99L, 955L,
+                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE,
+                auditContext(PREVIEW_REQUEST_ID));
+
+        assertArrayEquals("preview".getBytes(), binary.bytes());
+    }
+
+    @Test
+    void getControlledFile_pendingFileAllowsSnapshotParticipantEvenWhenCurrentReviewMatrixChanged() {
+        when(controlledFileMapper.selectById(956L)).thenReturn(DccControlledFileDO.builder()
+                .id(956L)
+                .masterId(741L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .originalFileId(516L)
+                .title("Pending snapshot visible")
+                .fileNumber("SOP-956")
+                .versionNo("2.0")
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 22))
+                .build());
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+                .thenReturn(false);
+        when(routeSnapshotMapper.selectListByControlledFileId(956L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1201L)
+                        .controlledFileId(956L)
+                        .stageNo(2)
+                        .stageCode("MATRIX_REVIEW")
+                        .resolvedUserIds("99,100")
+                        .build()));
+        when(fileMapper.selectById(516L)).thenReturn(FileDO.builder()
+                .id(516L)
+                .name("pending-snapshot.docx")
+                .type("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .build());
+
+        DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 956L);
+
+        assertTrue(Boolean.TRUE.equals(respVO.getCanPreview()));
         assertFalse(Boolean.TRUE.equals(respVO.getCanDownload()));
     }
 
@@ -1294,8 +1404,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         reqVO.setPageSize(10);
         reqVO.setDirectoryId(20L);
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(eq(99L), any())).thenReturn(Set.of(20L));
-        when(controlledFileMapper.selectWorkflowList(reqVO, Set.of(20L))).thenReturn(List.of(
+        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(
                 DccControlledFileDO.builder()
                         .id(900L)
                         .categoryId(10L)
@@ -1316,8 +1425,6 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .status(DccControlledFileStatusEnum.OBSOLETE.getStatus())
                         .effectiveDate(LocalDate.of(2025, 5, 1))
                         .build()));
-        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
                 .thenReturn(false);
 
@@ -1394,19 +1501,18 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFilePage_includeDescendantDirectories_forOrdinaryUserIntersectsAuthorizedSubtree() {
+    void getControlledFilePage_includeDescendantDirectories_forOrdinaryUserFiltersRequestedSubtreeByReviewMatrix() {
         DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
         reqVO.setPageNo(1);
         reqVO.setPageSize(10);
         reqVO.setDirectoryId(20L);
         reqVO.setIncludeDescendantDirectories(true);
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(eq(99L), any())).thenReturn(Set.of(21L));
         when(directoryMapper.selectEnabledList()).thenReturn(List.of(
                 directory(20L, null, "父目录"),
                 directory(21L, 20L, "授权目录"),
                 directory(22L, 20L, "未授权目录")));
-        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(21L))))
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L, 21L, 22L))))
                 .thenReturn(List.of(
                         DccControlledFileDO.builder()
                                 .id(920L)
@@ -1417,9 +1523,21 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                                 .versionNo("1.0")
                                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                                 .effectiveDate(LocalDate.of(2026, 5, 3))
+                                .build(),
+                        DccControlledFileDO.builder()
+                                .id(921L)
+                                .categoryId(10L)
+                                .directoryId(22L)
+                                .requesterId(12L)
+                                .title("未授权文件")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 4))
                                 .build()));
-        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), argThat(file -> Long.valueOf(920L).equals(file.getId()))))
                 .thenReturn(true);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), argThat(file -> Long.valueOf(921L).equals(file.getId()))))
+                .thenReturn(false);
 
         PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
 
@@ -1760,9 +1878,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .effectiveDate(LocalDate.of(2026, 6, 17))
                 .build();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
-        when(controlledFileMapper.selectBrowserSummaryPage(reqVO)).thenReturn(new PageResult<>(List.of(file), 1L));
-        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
+        when(controlledFileMapper.selectBrowserSummaryList(reqVO)).thenReturn(List.of(file));
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(true);
         when(controlledFileMapper.selectListByMasterId(730L)).thenReturn(List.of(file));
@@ -1808,8 +1924,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
-        when(controlledFileMapper.selectBrowserSummaryPage(reqVO)).thenReturn(new PageResult<>(List.of(file), 1L));
-        when(productVisibilityService.canViewFile(eq(99L), any(DccControlledFileDO.class))).thenReturn(false);
+        when(controlledFileMapper.selectBrowserSummaryList(reqVO)).thenReturn(List.of(file));
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class))).thenReturn(false);
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(false);
         when(controlledFileMapper.selectListByMasterId(731L)).thenReturn(List.of(file));

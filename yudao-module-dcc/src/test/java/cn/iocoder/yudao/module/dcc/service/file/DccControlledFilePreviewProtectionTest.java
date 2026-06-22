@@ -84,6 +84,8 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileProductVisibilityService productVisibilityService;
     @Mock
+    private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
+    @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
     private FileMapper fileMapper;
@@ -106,6 +108,8 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     @BeforeEach
     void setUpProductVisibilityDefault() {
         lenient().when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(true);
+        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
+                .thenReturn(true);
     }
 
     @AfterEach
@@ -281,7 +285,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     }
 
     private void stubReadableFile() {
-        when(controlledFileMapper.selectById(FILE_ID)).thenReturn(DccControlledFileDO.builder()
+        DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(FILE_ID)
                 .categoryId(10L)
                 .directoryId(20L)
@@ -289,11 +293,9 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
                 .fileNumber("DCC-QP-991")
                 .versionNo(VERSION_NO)
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
-                .build());
-        when(permissionSupport.hasCategoryPermission(10L, USER_ID, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
-        when(directoryAccessPermissionService.getAuthorizedDirectoryIds(USER_ID, DccAccessTypeEnum.PREVIEW))
-                .thenReturn(Set.of(20L));
+                .build();
+        when(controlledFileMapper.selectById(FILE_ID)).thenReturn(file);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(USER_ID, file)).thenReturn(true);
     }
 
     private void stubBinaryFile() {
