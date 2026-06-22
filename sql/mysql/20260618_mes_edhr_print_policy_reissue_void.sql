@@ -97,48 +97,48 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_print_export_audit` (
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900284, 'eDHR打印策略', 'mes:pro-edhr-print-policy:query', 2, 12, 900220, '/mes/pro/feedback/edhr-print-policy', 'ep:setting', 'mes/pro/edhr-label-print/LabelPrintQueuePage', 'MesProFeedbackEdhrPrintPolicy', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900284 OR (`permission` = 'mes:pro-edhr-print-policy:query' AND `type` = 2));
+SELECT 900338, 'eDHR打印策略', 'mes:pro-edhr-print-policy:query', 2, 12, 900220, '/mes/pro/feedback/edhr-print-policy', 'ep:setting', 'mes/pro/edhr-label-print/LabelPrintQueuePage', 'MesProFeedbackEdhrPrintPolicy', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900338 OR (`permission` = 'mes:pro-edhr-print-policy:query' AND `type` = 2));
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900285, 'eDHR打印策略查询', 'mes:pro-edhr-print-policy:query', 3, 1, 900284, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+SELECT 900339, 'eDHR打印策略查询', 'mes:pro-edhr-print-policy:query', 3, 1, 900338, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-policy:query' AND `type` = 3);
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900286, 'eDHR打印策略创建', 'mes:pro-edhr-print-policy:create', 3, 2, 900284, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+SELECT 900340, 'eDHR打印策略创建', 'mes:pro-edhr-print-policy:create', 3, 2, 900338, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-policy:create');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900287, 'eDHR打印策略启用', 'mes:pro-edhr-print-policy:activate', 3, 3, 900284, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+SELECT 900341, 'eDHR打印策略启用', 'mes:pro-edhr-print-policy:activate', 3, 3, 900338, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-policy:activate');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900288, 'eDHR补打申请', 'mes:pro-edhr-print-task:reprint', 3, 6, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+SELECT 900342, 'eDHR补打申请', 'mes:pro-edhr-print-task:reprint', 3, 6, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-task:reprint');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900289, 'eDHR作废历史副本', 'mes:pro-edhr-print-task:history-copy', 3, 7, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+SELECT 900343, 'eDHR作废历史副本', 'mes:pro-edhr-print-task:history-copy', 3, 7, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-task:history-copy');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900290, 'eDHR打印历史导出', 'mes:pro-edhr-print-task:export', 3, 8, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+SELECT 900344, 'eDHR打印历史导出', 'mes:pro-edhr-print-task:export', 3, 8, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-print-task:export');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900291, 'eDHR补打历史查询', 'mes:pro-edhr-print-task:query', 3, 9, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900291);
+SELECT 900345, 'eDHR补打历史查询', 'mes:pro-edhr-print-task:query', 3, 9, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900345);
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900292, 'eDHR导出审计查询', 'mes:pro-edhr-print-task:query', 3, 10, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900292);
+SELECT 900346, 'eDHR导出审计查询', 'mes:pro-edhr-print-task:query', 3, 10, 900278, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-print-policy-menu', NOW(), 'edhr-print-policy-menu', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900346);
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_print_policy_menus;
 DELIMITER $$
@@ -158,7 +158,7 @@ BEGIN
       SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR print policy menus';
   END IF;
 
-  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900284, 900285, 900286, 900287, 900288, 900289, 900290, 900291, 900292)) <> 9 THEN
+  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900338, 900339, 900340, 900341, 900342, 900343, 900344, 900345, 900346)) <> 9 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR print policy system_menu rows; cannot merge tenant package menu_ids';
   END IF;
@@ -175,7 +175,7 @@ BEGIN
   CREATE TEMPORARY TABLE `tmp_mes_edhr_print_policy_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
-  WHERE `id` IN (900284, 900285, 900286, 900287, 900288, 900289, 900290, 900291, 900292)
+  WHERE `id` IN (900338, 900339, 900340, 900341, 900342, 900343, 900344, 900345, 900346)
     AND `deleted` = b'0';
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_print_policy_package_menu_ids`;
