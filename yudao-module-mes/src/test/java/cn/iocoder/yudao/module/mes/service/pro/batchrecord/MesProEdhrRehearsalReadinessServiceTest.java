@@ -5,9 +5,12 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitio
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleMenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
@@ -21,6 +24,7 @@ import org.mockito.Mockito;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
 
 @Import(MesProEdhrRehearsalReadinessServiceImpl.class)
 class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
@@ -51,11 +56,15 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
+    @Resource
+    private MesProBatchRecordReportMapper reportMapper;
 
     @MockitoBean
     private DccElectronicSignatureAuthorizationService signatureAuthorizationService;
     @MockitoBean
     private BpmProcessDefinitionService bpmProcessDefinitionService;
+    @MockitoBean
+    private MesProBatchRecordJimuReportGateway jimuReportGateway;
 
     @Test
     void preflight_passesWhenAllRehearsalPrerequisitesArePresent() {
@@ -67,6 +76,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         seedMenu(ARCHIVER_ID, 7003L, 900250L, "eDHR归档", "mes:pro-batch-record-execution-archive:create");
         insertRouteRecord(8001L, 1001L);
         insertPermissionScope(1001L);
+        insertReport("RPT-1");
+        when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
         when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
                 .thenReturn(Map.of(EXECUTOR_ID, true, APPROVER_ID, true, ARCHIVER_ID, true));
         ProcessDefinition definition = Mockito.mock(ProcessDefinition.class);
@@ -75,6 +86,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         BpmProcessDefinitionInfoDO definitionInfo = new BpmProcessDefinitionInfoDO()
                 .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
                 .setStartUserIds(List.of(EXECUTOR_ID));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(definitionInfo));
         when(bpmProcessDefinitionService.getProcessDefinitionInfo("mes-edhr-approval-v1:1:definition"))
                 .thenReturn(definitionInfo);
         when(bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, EXECUTOR_ID)).thenReturn(true);
@@ -102,6 +115,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         BpmProcessDefinitionInfoDO definitionInfo = new BpmProcessDefinitionInfoDO()
                 .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
                 .setStartUserIds(List.of(999L));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(definitionInfo));
         when(bpmProcessDefinitionService.getProcessDefinitionInfo("mes-edhr-approval-v1:1:definition"))
                 .thenReturn(definitionInfo);
         when(bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, EXECUTOR_ID)).thenReturn(false);
@@ -122,6 +137,60 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         assertHasBlocker(result, "PERMISSION_SCOPE_MISSING", "route");
         assertEquals(0L, permissionScopeMapper.selectCount());
         verify(signatureAuthorizationService, never()).updateAuthorization(APPROVER_ID, true);
+    }
+
+    @Test
+    void preflight_reportsDuplicateBpmDefinitionInfoBeforeStartEligibilityAssumption() {
+        seedHappyPathMenusSignaturesAndTemplate();
+        ProcessDefinition definition = Mockito.mock(ProcessDefinition.class);
+        when(definition.getId()).thenReturn("mes-edhr-approval-v1:1:definition");
+        when(bpmProcessDefinitionService.getActiveProcessDefinition(BPM_PROCESS_KEY)).thenReturn(definition);
+        BpmProcessDefinitionInfoDO left = new BpmProcessDefinitionInfoDO()
+                .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
+                .setStartUserIds(List.of(EXECUTOR_ID));
+        BpmProcessDefinitionInfoDO right = new BpmProcessDefinitionInfoDO()
+                .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
+                .setStartUserIds(List.of(EXECUTOR_ID));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(left, right));
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "BPM_DEFINITION_INFO_MISMATCH", "executor");
+        verify(bpmProcessDefinitionService, never()).canUserStartProcessDefinition(left, EXECUTOR_ID);
+    }
+
+    @Test
+    void preflight_reportsUnreviewedTemplateCellRulesWithoutWritingReportJson() {
+        seedHappyPathMenusAndSignatures();
+        insertRouteRecord(8001L, 1001L);
+        insertPermissionScope(1001L);
+        insertReport("RPT-1");
+        when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(unreviewedReportJson());
+        ProcessDefinition definition = Mockito.mock(ProcessDefinition.class);
+        when(definition.getId()).thenReturn("mes-edhr-approval-v1:1:definition");
+        when(bpmProcessDefinitionService.getActiveProcessDefinition(BPM_PROCESS_KEY)).thenReturn(definition);
+        BpmProcessDefinitionInfoDO definitionInfo = new BpmProcessDefinitionInfoDO()
+                .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
+                .setStartUserIds(List.of(EXECUTOR_ID));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(definitionInfo));
+        when(bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, EXECUTOR_ID)).thenReturn(true);
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "TEMPLATE_CELL_RULE_UNREVIEWED", "template");
+        verify(jimuReportGateway, never()).updateReportJson(anyString(), anyString());
     }
 
     private void assertHasBlocker(MesProEdhrRehearsalReadinessResult result, String code, String roleKey) {
@@ -147,6 +216,25 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         roleMenuMapper.insert(new RoleMenuDO().setRoleId(roleId).setMenuId(menuId));
     }
 
+    private void seedHappyPathMenusSignaturesAndTemplate() {
+        seedHappyPathMenusAndSignatures();
+        insertRouteRecord(8001L, 1001L);
+        insertPermissionScope(1001L);
+        insertReport("RPT-1");
+        when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
+    }
+
+    private void seedHappyPathMenusAndSignatures() {
+        seedMenu(EXECUTOR_ID, 7001L, 900220L, "eDHR批记录", null);
+        seedMenu(EXECUTOR_ID, 7001L, 900230L, "eDHR工作任务", "mes:pro-edhr-work-task:query");
+        seedMenu(APPROVER_ID, 7002L, 900220L, "eDHR批记录", null);
+        seedMenu(APPROVER_ID, 7002L, 900240L, "eDHR审批", "mes:pro-batch-record-execution:approve");
+        seedMenu(ARCHIVER_ID, 7003L, 900220L, "eDHR批记录", null);
+        seedMenu(ARCHIVER_ID, 7003L, 900250L, "eDHR归档", "mes:pro-batch-record-execution-archive:create");
+        when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
+                .thenReturn(Map.of(EXECUTOR_ID, true, APPROVER_ID, true, ARCHIVER_ID, true));
+    }
+
     private void insertRouteRecord(Long id, Long permissionScopeId) {
         routeUseProcessBatchRecordMapper.insert(new MesProRouteUseProcessBatchRecordDO()
                 .setId(id)
@@ -167,5 +255,63 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
                 .setObjectId("RPT-1")
                 .setStatus("ENABLED")
                 .setVersion(1));
+    }
+
+    private void insertReport(String reportId) {
+        reportMapper.insert(new MesProBatchRecordReportDO()
+                .setId(9001L)
+                .setSampleKey("SAMPLE-1")
+                .setBatchRecordName("棘突球囊")
+                .setRouteKey("A")
+                .setSourceFileName("route-a.doc")
+                .setSourceFileSha256("sha256")
+                .setSourceTableIndex(1)
+                .setReportCategoryId("category-edhr-readiness")
+                .setLastImportTime(LocalDateTime.now())
+                .setReportId(reportId)
+                .setReportCode(reportId)
+                .setReportName("Route A Report"));
+    }
+
+    private String reviewedReportJson() {
+        return """
+                {
+                  "rows": {
+                    "0": {
+                      "cells": {
+                        "0": {
+                          "text": "",
+                          "fillForm": {"field": "ebr_r0_c0"},
+                          "edhrCellRule": {
+                            "rowIndex": 0,
+                            "columnIndex": 0,
+                            "valueType": "STRING",
+                            "componentFlag": "input-text",
+                            "required": true,
+                            "reviewed": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
+    }
+
+    private String unreviewedReportJson() {
+        return """
+                {
+                  "rows": {
+                    "0": {
+                      "cells": {
+                        "0": {
+                          "text": "",
+                          "fillForm": {"field": "ebr_r0_c0"}
+                        }
+                      }
+                    }
+                  }
+                }
+                """;
     }
 }
