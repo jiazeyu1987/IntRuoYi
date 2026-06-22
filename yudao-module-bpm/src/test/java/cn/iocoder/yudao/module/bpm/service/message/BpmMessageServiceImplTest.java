@@ -26,6 +26,7 @@ import static org.mockito.Mockito.when;
 class BpmMessageServiceImplTest extends BaseMockitoUnitTest {
 
     private static final String DCC_PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
+    private static final String EDHR_PROCESS_DEFINITION_KEY = "mes-edhr-approval-v1";
 
     @Mock
     private SmsSendApi smsSendApi;
@@ -109,6 +110,92 @@ class BpmMessageServiceImplTest extends BaseMockitoUnitTest {
         verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
         assertEquals(77L, notifyCaptor.getValue().getUserId());
         assertEquals("dcc_controlled_file_approved", notifyCaptor.getValue().getTemplateCode());
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenTaskAssigned_edhrProcess_usesNotifyInbox() {
+        BpmMessageSendWhenTaskCreatedReqDTO reqDTO = new BpmMessageSendWhenTaskCreatedReqDTO();
+        reqDTO.setProcessInstanceId("proc-edhr-1");
+        reqDTO.setProcessInstanceName("eDHR Approval V1");
+        reqDTO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(611L);
+        reqDTO.setStartUserNickname("human");
+        reqDTO.setTaskId("task-edhr-1");
+        reqDTO.setTaskName("eDHR审批");
+        reqDTO.setAssigneeUserId(916L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9101L);
+
+        messageService.sendMessageWhenTaskAssigned(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(916L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_EDHR_BPM_TASK_ASSIGNED", notifyCaptor.getValue().getTemplateCode());
+        assertEquals("eDHR Approval V1", notifyCaptor.getValue().getTemplateParams().get("processInstanceName"));
+        assertEquals("eDHR审批", notifyCaptor.getValue().getTemplateParams().get("taskName"));
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenProcessInstanceApprove_edhrProcess_usesNotifyInbox() {
+        BpmMessageSendWhenProcessInstanceApproveReqDTO reqDTO = new BpmMessageSendWhenProcessInstanceApproveReqDTO();
+        reqDTO.setProcessInstanceId("proc-edhr-2");
+        reqDTO.setProcessInstanceName("eDHR Approval V1");
+        reqDTO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(611L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9102L);
+
+        messageService.sendMessageWhenProcessInstanceApprove(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(611L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_EDHR_BPM_APPROVED", notifyCaptor.getValue().getTemplateCode());
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenProcessInstanceReject_edhrProcess_usesNotifyInbox() {
+        BpmMessageSendWhenProcessInstanceRejectReqDTO reqDTO = new BpmMessageSendWhenProcessInstanceRejectReqDTO();
+        reqDTO.setProcessInstanceId("proc-edhr-3");
+        reqDTO.setProcessInstanceName("eDHR Approval V1");
+        reqDTO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
+        reqDTO.setStartUserId(611L);
+        reqDTO.setReason("退回补充");
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9103L);
+
+        messageService.sendMessageWhenProcessInstanceReject(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(611L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_EDHR_BPM_REJECTED", notifyCaptor.getValue().getTemplateCode());
+        assertEquals("退回补充", notifyCaptor.getValue().getTemplateParams().get("reason"));
+        verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
+    }
+
+    @Test
+    void sendMessageWhenTaskTimeout_edhrProcess_usesNotifyInbox() {
+        BpmMessageSendWhenTaskTimeoutReqDTO reqDTO = new BpmMessageSendWhenTaskTimeoutReqDTO();
+        reqDTO.setProcessInstanceId("proc-edhr-4");
+        reqDTO.setProcessInstanceName("eDHR Approval V1");
+        reqDTO.setProcessDefinitionKey(EDHR_PROCESS_DEFINITION_KEY);
+        reqDTO.setTaskId("task-edhr-4");
+        reqDTO.setTaskName("eDHR审批");
+        reqDTO.setAssigneeUserId(916L);
+        when(notifyMessageSendApi.sendSingleMessageToAdmin(any(NotifySendSingleToUserReqDTO.class))).thenReturn(9104L);
+
+        messageService.sendMessageWhenTaskTimeout(reqDTO);
+
+        ArgumentCaptor<NotifySendSingleToUserReqDTO> notifyCaptor =
+                ArgumentCaptor.forClass(NotifySendSingleToUserReqDTO.class);
+        verify(notifyMessageSendApi).sendSingleMessageToAdmin(notifyCaptor.capture());
+        assertEquals(916L, notifyCaptor.getValue().getUserId());
+        assertEquals("MES_EDHR_BPM_TASK_TIMEOUT", notifyCaptor.getValue().getTemplateCode());
         verify(smsSendApi, never()).sendSingleSmsToAdmin(any(SmsSendSingleToUserReqDTO.class));
     }
 
