@@ -2,24 +2,32 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import org.junit.jupiter.api.Test;
@@ -33,6 +41,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,6 +70,12 @@ class MesProScheduleOrderPreflightServiceTest {
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
     private MesMdWorkstationMapper workstationMapper;
+    @Mock
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    @Mock
+    private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Mock
     private MesMdWorkstationMachineMapper workstationMachineMapper;
     @Mock
@@ -99,6 +114,7 @@ class MesProScheduleOrderPreflightServiceTest {
                 MesProScheduleOrderProcessDO.builder()
                         .scheduleOrderId(11L)
                         .processId(401L)
+                        .routeProcessId(4010L)
                         .enabled(Boolean.TRUE)
                         .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
                         .hourlyCapacityTotal(new BigDecimal("12.000000"))
@@ -128,6 +144,119 @@ class MesProScheduleOrderPreflightServiceTest {
         assertTrue(result.getIssues().stream()
                 .anyMatch(issue -> "WARN_ERP_SYNC_RECORD_MISSING".equals(issue.getReasonCode())
                         && "WARN".equals(issue.getSeverity())));
+    }
+
+    @Test
+    void preflight_shouldBlockMissingBatchCodeWhenBatchRouteEnabled() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(21L)
+                .code("SCH-BATCH")
+                .workOrderId(201L)
+                .erpWorkOrderCode("MO-BATCH")
+                .productId(301L)
+                .routeId(401L)
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
+                .autoSchedulable(Boolean.TRUE)
+                .build();
+
+        when(scheduleOrderMapper.selectListByIds(List.of(21L))).thenReturn(List.of(scheduleOrder));
+        when(workOrderMapper.selectListByIds(List.of(201L))).thenReturn(List.of(
+                MesProWorkOrderDO.builder().id(201L).code("MO-BATCH").batchCode(" ").build()));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(21L))).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .scheduleOrderId(21L)
+                        .processId(501L)
+                        .processName("第一工序")
+                        .routeProcessId(5101L)
+                        .enabled(Boolean.TRUE)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacityTotal(new BigDecimal("10.000000"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(401L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .id(7001L)
+                        .routeId(401L)
+                        .routeProcessId(5101L)
+                        .useType(MesProRouteUseTypeEnum.BATCH.getType())
+                        .enabled(Boolean.TRUE)
+                        .executionMode("SEQUENTIAL")
+                        .build()));
+        when(syncRecordMapper.selectByWorkOrderId(201L)).thenReturn(MesKingdeeProductionOrderSyncRecordDO.builder()
+                .id(901L)
+                .workOrderId(201L)
+                .build());
+
+        MesProScheduleOrderPreflightReqVO reqVO = new MesProScheduleOrderPreflightReqVO();
+        reqVO.setScopeType("SELECTED");
+        reqVO.setScheduleOrderIds(List.of(21L));
+
+        MesProScheduleOrderPreflightRespVO result = scheduleOrderService.preflight(reqVO);
+
+        assertEquals("BLOCKED", result.getResult());
+        assertEquals(1, result.getSummary().getBlockedCount());
+        assertTrue(result.getIssues().stream()
+                .anyMatch(issue -> "BLOCKED_BATCH_CODE_REQUIRED".equals(issue.getReasonCode())
+                        && "维护批次号".equals(issue.getAction().getActionLabel())
+                        && "MesProWorkOrder".equals(issue.getAction().getTargetRouteName())));
+    }
+
+    @Test
+    void preflight_shouldBlockInvalidBatchRouteConfigWhenDefaultReportMissing() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(22L)
+                .code("SCH-BATCH-CONFIG")
+                .workOrderId(202L)
+                .erpWorkOrderCode("MO-BATCH-CONFIG")
+                .productId(302L)
+                .routeId(402L)
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
+                .autoSchedulable(Boolean.TRUE)
+                .build();
+
+        when(scheduleOrderMapper.selectListByIds(List.of(22L))).thenReturn(List.of(scheduleOrder));
+        when(workOrderMapper.selectListByIds(List.of(202L))).thenReturn(List.of(
+                MesProWorkOrderDO.builder().id(202L).code("MO-BATCH-CONFIG").batchCode("BATCH-202").build()));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(22L))).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .scheduleOrderId(22L)
+                        .processId(502L)
+                        .processName("第二工序")
+                        .routeProcessId(5201L)
+                        .enabled(Boolean.TRUE)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacityTotal(new BigDecimal("10.000000"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .build()));
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(402L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .id(7002L)
+                        .routeId(402L)
+                        .routeProcessId(5201L)
+                        .useType(MesProRouteUseTypeEnum.BATCH.getType())
+                        .enabled(Boolean.TRUE)
+                        .executionMode("SEQUENTIAL")
+                        .build()));
+        when(routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(),
+                org.mockito.ArgumentMatchers.eq(MesProRouteUseTypeEnum.BATCH.getType())))
+                .thenReturn(List.of());
+        when(syncRecordMapper.selectByWorkOrderId(202L)).thenReturn(MesKingdeeProductionOrderSyncRecordDO.builder()
+                .id(902L)
+                .workOrderId(202L)
+                .build());
+
+        MesProScheduleOrderPreflightReqVO reqVO = new MesProScheduleOrderPreflightReqVO();
+        reqVO.setScopeType("SELECTED");
+        reqVO.setScheduleOrderIds(List.of(22L));
+
+        MesProScheduleOrderPreflightRespVO result = scheduleOrderService.preflight(reqVO);
+
+        assertEquals("BLOCKED", result.getResult());
+        assertEquals(1, result.getSummary().getBlockedCount());
+        assertTrue(result.getIssues().stream()
+                .anyMatch(issue -> "BLOCKED_BATCH_ROUTE_CONFIG_INVALID".equals(issue.getReasonCode())
+                        && "MesProEdhrBatchRoute".equals(issue.getAction().getTargetRouteName())
+                        && "维护批记录路线".equals(issue.getAction().getActionLabel())));
     }
 
 }
