@@ -45,10 +45,11 @@
 
 - `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_edhr_bpm_notify_to_inbox_sql.py -q`
 - `mvn -pl yudao-module-bpm -Dtest=BpmMessageServiceImplTest test`
+- `python -X utf8 D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\release\run-release-migration-policy-gate.py --sql-root D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\sql\mysql`
 
 ## 当前状态
 
-`COMPLETED_WAITING_MAIN`
+`COMPLETED`
 
 ## Current Status
 
@@ -60,4 +61,5 @@ eDHR BPM 通知已切换为站内信模板：
 - `MES_EDHR_BPM_REJECTED`
 - `MES_EDHR_BPM_TASK_TIMEOUT`
 
-对应实现位于 `yudao-module-bpm/src/main/java/.../BpmMessageServiceImpl.java`，验证已通过 SQL 契约测试和 `BpmMessageServiceImplTest`。主线程后续只需把该长期机制结果并入 `20260622-edhr-director-live-rehearsal` 的总收口即可。
+对应实现位于 `yudao-module-bpm/src/main/java/.../BpmMessageServiceImpl.java`，验证已通过 SQL 契约测试和 `BpmMessageServiceImplTest`，并已在主线修正 `release-migration` 依赖声明。
+当前 `release-migration` 头已改为门禁可识别的依赖 ID，且 SQL 契约测试会继续校验它不能带 `.sql` 后缀，避免并入主线后在发布级迁移策略门禁误报缺失依赖。

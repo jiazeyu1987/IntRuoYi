@@ -42,3 +42,17 @@ def test_edhr_bpm_notify_sql_is_fail_fast_without_sms_fallback() -> None:
     assert "system_sms" not in text.lower()
     assert "INSERT IGNORE" not in upper_text
     assert "ON DUPLICATE KEY UPDATE" not in upper_text
+
+
+def test_edhr_bpm_notify_sql_release_migration_depends_on_uses_ids() -> None:
+    header = read_sql().splitlines()[0]
+
+    assert "dependsOn=" in header
+    depends_on = header.split("dependsOn=", 1)[1].split(";", 1)[0]
+    dependency_ids = [item.strip() for item in depends_on.split(",")]
+
+    assert dependency_ids == [
+        "20260611_mes_edhr_work_task_flow",
+        "20260612_mes_edhr_final_archive_work_task",
+    ]
+    assert all(not item.endswith(".sql") for item in dependency_ids)
