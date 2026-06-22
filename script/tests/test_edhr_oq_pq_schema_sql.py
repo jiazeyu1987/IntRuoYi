@@ -168,6 +168,19 @@ def test_oq_pq_schema_uses_dedicated_menu_ids_and_normalizes_legacy_rows() -> No
         assert fragment in text
 
 
+def test_oq_pq_schema_cleans_legacy_rows_before_inserting_new_menu_ids() -> None:
+    text = read_sql()
+
+    delete_legacy_index = text.index("DELETE `legacy_menu` FROM `system_menu` AS `legacy_menu`")
+    page_insert_index = text.index("SELECT 900332, 'eDHR OQ/PQ执行台'")
+    query_insert_index = text.index("SELECT 900333, 'eDHR OQ/PQ查询'")
+    create_insert_index = text.index("SELECT 900334, 'eDHR OQ/PQ创建'")
+
+    assert delete_legacy_index < page_insert_index
+    assert delete_legacy_index < query_insert_index
+    assert delete_legacy_index < create_insert_index
+
+
 def test_oq_pq_schema_avoids_default_success_or_destructive_patterns() -> None:
     text = read_sql()
 
