@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -50,6 +52,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +98,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProRouteProcessService routeProcessService;
     @Mock
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
+    private MesProScheduleOrderService scheduleOrderService;
     @Mock
     private MesMdProductionLineService productionLineService;
     @Mock
@@ -272,6 +277,7 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(Collections.emptyList());
         lenient().when(workstationCapacityService.getCapacityMetrics(any(), any()))
                 .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+        lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
     }
 
     @Test
@@ -1154,6 +1160,13 @@ class MesProAutoScheduleServiceImplTest {
         rulesRespVO.setDateShiftModeByDate(new LinkedHashMap<>(dateShiftModeByDate));
         rulesRespVO.setSimulationCurrentDate(simulationCurrentDate);
         return rulesRespVO;
+    }
+
+    private MesProScheduleOrderPreflightRespVO passPreflightResp() {
+        MesProScheduleOrderPreflightRespVO respVO = new MesProScheduleOrderPreflightRespVO();
+        respVO.setResult("PASS");
+        respVO.setSummary(new MesProScheduleOrderPreflightSummaryRespVO());
+        return respVO;
     }
 
     private Map<Long, Map<Long, BigDecimal>> buildMaterialDemand(BigDecimal quantity) {

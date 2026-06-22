@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -46,6 +48,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachin
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,6 +102,8 @@ class MesProAutoScheduleContractTest {
     private MesProRouteProcessService routeProcessService;
     @Mock
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
+    private MesProScheduleOrderService scheduleOrderService;
     @Mock
     private MesMdProductionLineService productionLineService;
     @Mock
@@ -203,6 +208,14 @@ class MesProAutoScheduleContractTest {
                 .thenReturn(Map.of(30L, MesMdWorkstationCapacityMetrics.builder()
                         .configuredWorkerCount(1).currentWorkerCount(1).machineryStandardHourlyCapacity(BigDecimal.ZERO)
                         .todayCapacity(BigDecimal.ONE).build()));
+        lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
+    }
+
+    private MesProScheduleOrderPreflightRespVO passPreflightResp() {
+        MesProScheduleOrderPreflightRespVO respVO = new MesProScheduleOrderPreflightRespVO();
+        respVO.setResult("PASS");
+        respVO.setSummary(new MesProScheduleOrderPreflightSummaryRespVO());
+        return respVO;
     }
 
     @Test

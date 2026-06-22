@@ -2,10 +2,14 @@ package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarWorkOrderAnalysisRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttDataRespVO;
@@ -58,6 +62,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecut
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
@@ -101,6 +106,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String SCHEDULE_SOURCE_MANUAL = "MANUAL";
     private static final String RISK_STATUS_NONE = "NONE";
     private static final String RISK_STATUS_BLOCKED = "BLOCKED";
+    private static final String PREFLIGHT_RESULT_BLOCKED = "BLOCKED";
     private static final String DEPENDENCY_TYPE_FS = "0";
     private static final String CALENDAR_CONTEXT_TIME_ZONE = ZoneId.systemDefault().getId();
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
@@ -124,6 +130,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProRouteProcessService routeProcessService;
     @Resource
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Resource
+    private MesProScheduleOrderService scheduleOrderService;
     @Resource
     private MesMdProductionLineService productionLineService;
     @Resource
@@ -185,11 +193,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         validateApplyCalendarContextTokenProvided(reqVO);
         ScheduleComputation computation = computeSchedule(reqVO);
         validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
-        workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
         validateCalendarContextToken(reqVO, computation);
+        validateApplyPreflight(reqVO);
         if (hasBlockingIssues(computation.issues)) {
             throwBlockingIssue(reqVO.getCapacityMode(), computation.issues);
         }
+        validateLatestStartZeroTask(computation);
+        workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
 
         List<Long> existingScopeTaskIds = computation.scopeTasks.stream().map(MesProTaskDO::getId).toList();
         List<Long> deleteTaskIds = computation.replaceableScopeTasks.stream().map(MesProTaskDO::getId).toList();
@@ -2057,6 +2067,49 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         for (Long workOrderId : workOrderIds) {
             workOrderMapper.updateQuantityScheduled(workOrderId,
                     quantityScheduledByWorkOrder.getOrDefault(workOrderId, BigDecimal.ZERO));
+        }
+    }
+
+    private void validateApplyPreflight(MesProAutoSchedulePreviewReqVO reqVO) {
+        MesProScheduleOrderPreflightReqVO preflightReqVO = new MesProScheduleOrderPreflightReqVO();
+        preflightReqVO.setScopeType("SELECTED");
+        preflightReqVO.setScheduleOrderIds(new ArrayList<>(reqVO.getScheduleOrderIds()));
+        MesProScheduleOrderPreflightRespVO preflightResp = Objects.requireNonNull(
+                scheduleOrderService.preflight(preflightReqVO), "schedule preflight returned null");
+        if (PREFLIGHT_RESULT_BLOCKED.equals(preflightResp.getResult())
+                || (preflightResp.getSummary() != null
+                && ObjUtil.defaultIfNull(preflightResp.getSummary().getBlockedCount(), 0) > 0)) {
+            throw exception(PRO_AUTO_SCHEDULE_PREFLIGHT_BLOCKED, resolvePreflightBlockedMessage(preflightResp));
+        }
+    }
+
+    private String resolvePreflightBlockedMessage(MesProScheduleOrderPreflightRespVO preflightResp) {
+        return Optional.ofNullable(preflightResp.getIssues()).orElse(Collections.emptyList()).stream()
+                .filter(issue -> PREFLIGHT_RESULT_BLOCKED.equals(issue.getSeverity()))
+                .map(MesProScheduleOrderPreflightIssueRespVO::getMessage)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .collect(Collectors.collectingAndThen(Collectors.joining("；"),
+                        message -> StrUtil.blankToDefault(message, "存在阻断项")));
+    }
+
+    private void validateLatestStartZeroTask(ScheduleComputation computation) {
+        if (computation.latestStartRejectedPlans.isEmpty()) {
+            return;
+        }
+        boolean hasEffectiveTasks = computation.finalSteps.values().stream()
+                .flatMap(Collection::stream)
+                .findAny()
+                .isPresent();
+        if (computation.generatedTasks.isEmpty() && !hasEffectiveTasks) {
+            String scheduleOrderCodes = computation.scheduleOrders.stream()
+                    .filter(order -> computation.latestStartRejectedPlans.containsKey(order.getWorkOrderId()))
+                    .map(MesProScheduleOrderDO::getCode)
+                    .filter(StrUtil::isNotBlank)
+                    .distinct()
+                    .collect(Collectors.joining("、"));
+            throw exception(PRO_AUTO_SCHEDULE_LATEST_START_ZERO_TASK_BLOCKED,
+                    StrUtil.blankToDefault(scheduleOrderCodes, "当前排产范围"));
         }
     }
 

@@ -2,7 +2,10 @@ package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.task.vo.GanttDataRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
@@ -50,6 +53,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecut
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,8 +73,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_LATEST_START_ZERO_TASK_BLOCKED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_PREFLIGHT_BLOCKED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -94,6 +101,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesProRouteProductService routeProductService;
     @Mock private MesProRouteProcessService routeProcessService;
     @Mock private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock private MesProScheduleOrderService scheduleOrderService;
     @Mock private MesMdProductionLineService productionLineService;
     @Mock private MesMdWorkstationCapacityService workstationCapacityService;
     @Mock private MesMdWorkstationMachineService workstationMachineService;
@@ -185,6 +193,7 @@ class MesProAutoScheduleAlgorithmContractTest {
                 800L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(new BigDecimal("5")).build(),
                 801L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ONE).build()));
         lenient().when(autoCodeRecordService.generateAutoCode(any())).thenReturn("PT-AUTO");
+        lenient().when(scheduleOrderService.preflight(any())).thenReturn(passPreflightResp());
     }
 
     @Test
@@ -239,34 +248,31 @@ class MesProAutoScheduleAlgorithmContractTest {
                         && "WARNING".equals(issue.getSeverity())
                         && issue.getMessage().contains("晚于最晚开工")));
 
-        var response = autoScheduleService.apply(reqVO);
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(reqVO));
 
-        assertTrue(response.getApplied());
-        assertEquals(0, response.getCreatedTaskIds().size());
+        assertEquals(PRO_AUTO_SCHEDULE_LATEST_START_ZERO_TASK_BLOCKED.getCode(), ex.getCode());
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
         verify(taskScheduleExtMapper, never()).insert(any(MesProTaskScheduleExtDO.class));
         verify(edhrBatchExecutionService, never()).openOrCreateFromScheduleCompletion(any());
+        verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+        verify(scheduleIssueMapper, never()).insertBatch(any());
+    }
 
-        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
-        verify(scheduleOrderMapper, org.mockito.Mockito.atLeastOnce()).updateById(orderCaptor.capture());
-        MesProScheduleOrderDO urgentUpdate = orderCaptor.getAllValues().stream()
-                .filter(order -> Long.valueOf(501L).equals(order.getId()))
-                .findFirst().orElseThrow();
-        assertEquals(LocalDateTime.of(2026, 5, 16, 8, 0), urgentUpdate.getPlannedStartTime());
-        assertEquals(LocalDateTime.of(2026, 5, 16, 11, 0), urgentUpdate.getPlannedEndTime());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 13, 0), urgentUpdate.getLatestStartTime());
-        assertTrue(urgentUpdate.getDelayRiskFlag());
-        assertTrue(urgentUpdate.getStartRiskFlag());
+    @Test
+    void apply_shouldFailFastWhenBackendPreflightBlocked() {
+        MesProAutoSchedulePreviewReqVO reqVO = req();
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+        when(scheduleOrderService.preflight(any())).thenReturn(blockedPreflightResp("工艺批记录路线缺少默认批记录"));
 
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<MesProScheduleIssueDO>> issueCaptor =
-                (ArgumentCaptor<List<MesProScheduleIssueDO>>) (ArgumentCaptor<?>) ArgumentCaptor.forClass(List.class);
-        verify(scheduleIssueMapper).insertBatch(issueCaptor.capture());
-        assertTrue(issueCaptor.getValue().stream()
-                .anyMatch(issue -> "LATEST_START".equals(issue.getIssueType())
-                        && "WARNING".equals(issue.getSeverity())
-                        && Long.valueOf(1L).equals(issue.getWorkOrderId())
-                        && issue.getMessage().contains("晚于最晚开工")));
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(reqVO));
+
+        assertEquals(PRO_AUTO_SCHEDULE_PREFLIGHT_BLOCKED.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("工艺批记录路线缺少默认批记录"));
+        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
+        verify(taskScheduleExtMapper, never()).insert(any(MesProTaskScheduleExtDO.class));
+        verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+        verify(edhrBatchExecutionService, never()).openOrCreateFromScheduleCompletion(any());
     }
 
     @Test
@@ -472,6 +478,26 @@ class MesProAutoScheduleAlgorithmContractTest {
                 capacityPlan(900L, LocalDateTime.of(2026, 5, 19, 0, 0), 702L),
                 capacityPlan(900L, LocalDateTime.of(2026, 5, 20, 0, 0), 701L),
                 capacityPlan(900L, LocalDateTime.of(2026, 5, 20, 0, 0), 702L));
+    }
+
+    private MesProScheduleOrderPreflightRespVO passPreflightResp() {
+        MesProScheduleOrderPreflightRespVO respVO = new MesProScheduleOrderPreflightRespVO();
+        respVO.setResult("PASS");
+        respVO.setSummary(new MesProScheduleOrderPreflightSummaryRespVO());
+        return respVO;
+    }
+
+    private MesProScheduleOrderPreflightRespVO blockedPreflightResp(String message) {
+        MesProScheduleOrderPreflightRespVO respVO = new MesProScheduleOrderPreflightRespVO();
+        MesProScheduleOrderPreflightSummaryRespVO summary = new MesProScheduleOrderPreflightSummaryRespVO();
+        summary.setBlockedCount(1);
+        respVO.setResult("BLOCKED");
+        respVO.setSummary(summary);
+        var issue = new cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO();
+        issue.setSeverity("BLOCKED");
+        issue.setMessage(message);
+        respVO.setIssues(List.of(issue));
+        return respVO;
     }
 
     private MesProCapacityPlanDO capacityPlan(Long lineId, LocalDateTime date, Long shiftId) {

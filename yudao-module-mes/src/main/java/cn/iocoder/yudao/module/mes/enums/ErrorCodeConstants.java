@@ -173,6 +173,8 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED = new ErrorCode(1_040_250_012, "Schedule calendar context changed; regenerate preview before apply");
     ErrorCode PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER = new ErrorCode(1_040_250_013, "冻结工单不允许参与自动排产");
     ErrorCode PRO_AUTO_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED = new ErrorCode(1_040_250_014, "无限产能工序必须配置持续时间公式");
+    ErrorCode PRO_AUTO_SCHEDULE_PREFLIGHT_BLOCKED = new ErrorCode(1_040_250_015, "排产前检查未通过：{}");
+    ErrorCode PRO_AUTO_SCHEDULE_LATEST_START_ZERO_TASK_BLOCKED = new ErrorCode(1_040_250_016, "最晚开工约束导致未生成任何任务，禁止发布：{}");
 
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
