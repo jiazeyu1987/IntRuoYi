@@ -151,35 +151,6 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
-    void recognizeProjectCode_uniqueProjectNameInSourceFileNameSkipsCodexAndFileContentRead() throws Exception {
-        DccProjectCodeDO candidate = projectCode(700L, "PTCA球囊扩张导管", "PTCABC");
-        mockReadableFile(fileWithSource(),
-                sourceFile("INT∕RE∕7.5.1-09（E∕0）领料单-2022.01.12-13PTCA球囊扩张导管飞检整改新建，未正式启用，实际以系统为准.docx"),
-                null, List.of(candidate));
-        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
-        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
-
-        DccControlledFileProjectCodeRecognitionRespVO respVO =
-                recognitionService.recognizeProjectCode(99L, 900L);
-
-        assertEquals(700L, respVO.getDccProjectCodeId());
-        assertEquals("PTCA球囊扩张导管", respVO.getProjectName());
-        assertEquals("PTCABC", respVO.getProjectCode());
-        assertEquals("PROJECT_NAME", respVO.getMatchType());
-        assertEquals("PTCA球囊扩张导管", respVO.getMatchText());
-        verify(fileService, never()).getFileContent(28L, "qms/6.4-51.xls");
-        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
-
-        DccControlledFileDO updated = captureUpdatedFile();
-        assertEquals("PTCA球囊扩张导管", updated.getFileName());
-        assertEquals("PTCA球囊扩张导管", updated.getTitle());
-        assertEquals("PTCA球囊扩张导管", updated.getProductName());
-        assertEquals("PTCABC", updated.getProductCode());
-        assertEquals("PROJECT_NAME", updated.getProjectCodeRecognitionType());
-        assertEquals("PTCA球囊扩张导管", updated.getProjectCodeRecognitionText());
-    }
-
-    @Test
     void recognizeProjectCode_uniqueNonBlankProjectCodeMayResolveDuplicateProjectNames() throws Exception {
         DccProjectCodeDO first = projectCode(700L, "重复项目", "CODE-A");
         DccProjectCodeDO second = projectCode(701L, "重复项目", "CODE-B");

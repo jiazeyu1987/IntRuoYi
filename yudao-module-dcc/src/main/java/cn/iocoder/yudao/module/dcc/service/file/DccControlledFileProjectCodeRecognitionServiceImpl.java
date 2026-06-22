@@ -141,36 +141,22 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         if (normalizedSourceFileName == null) {
             return null;
         }
-        DccProjectCodeRecognitionResult projectCodeMatch = recognizeUniqueSourceFileNameMatch(
-                normalizedSourceFileName, candidates, DccProjectCodeRecognitionMatchType.PROJECT_CODE);
-        if (projectCodeMatch != null) {
-            return projectCodeMatch;
-        }
-        return recognizeUniqueSourceFileNameMatch(
-                normalizedSourceFileName, candidates, DccProjectCodeRecognitionMatchType.PROJECT_NAME);
-    }
-
-    private DccProjectCodeRecognitionResult recognizeUniqueSourceFileNameMatch(String sourceFileName,
-                                                                               List<DccProjectCodeDO> candidates,
-                                                                               DccProjectCodeRecognitionMatchType matchType) {
         List<DccProjectCodeDO> matchedCandidates = candidates.stream()
-                .filter(item -> {
-                    String matchValue = resolveSourceFileNameMatchValue(item, matchType);
-                    return matchValue != null && StrUtil.containsIgnoreCase(sourceFileName, matchValue);
-                })
+                .filter(item -> StrUtil.isNotBlank(item.getProjectCode()))
+                .filter(item -> StrUtil.containsIgnoreCase(normalizedSourceFileName, item.getProjectCode()))
                 .toList();
         if (CollUtil.isEmpty(matchedCandidates)) {
             return null;
         }
-        int longestMatchLength = matchedCandidates.stream()
-                .map(item -> StrUtil.length(resolveSourceFileNameMatchValue(item, matchType)))
+        int longestCodeLength = matchedCandidates.stream()
+                .map(item -> StrUtil.length(StrUtil.trim(item.getProjectCode())))
                 .max(Integer::compareTo)
                 .orElse(0);
-        if (longestMatchLength <= 0) {
+        if (longestCodeLength <= 0) {
             return null;
         }
         List<DccProjectCodeDO> longestMatchedCandidates = matchedCandidates.stream()
-                .filter(item -> StrUtil.length(resolveSourceFileNameMatchValue(item, matchType)) == longestMatchLength)
+                .filter(item -> StrUtil.length(StrUtil.trim(item.getProjectCode())) == longestCodeLength)
                 .toList();
         if (longestMatchedCandidates.size() != 1) {
             return null;
@@ -178,16 +164,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         DccProjectCodeDO matchedCandidate = longestMatchedCandidates.get(0);
         return new DccProjectCodeRecognitionResult(
                 matchedCandidate.getId(),
-                matchType,
-                resolveSourceFileNameMatchValue(matchedCandidate, matchType));
-    }
-
-    private String resolveSourceFileNameMatchValue(DccProjectCodeDO projectCode,
-                                                   DccProjectCodeRecognitionMatchType matchType) {
-        return switch (matchType) {
-            case PROJECT_NAME -> StrUtil.trimToNull(projectCode.getProjectName());
-            case PROJECT_CODE -> StrUtil.trimToNull(projectCode.getProjectCode());
-        };
+                DccProjectCodeRecognitionMatchType.PROJECT_CODE,
+                StrUtil.trim(matchedCandidate.getProjectCode()));
     }
 
     private DccProjectCodeDO validateRecognitionResult(DccProjectCodeRecognitionResult result,
