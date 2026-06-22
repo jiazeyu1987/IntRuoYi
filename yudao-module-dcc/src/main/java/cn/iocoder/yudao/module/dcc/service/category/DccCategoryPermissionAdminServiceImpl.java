@@ -14,13 +14,17 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 
 @Service
 @Validated
 public class DccCategoryPermissionAdminServiceImpl implements DccCategoryPermissionAdminService {
+
+    private static final Set<String> MATRIX_MANAGED_ACTIONS = Set.of("REVIEW", "APPROVE");
 
     @Resource
     private DccFileCategoryMapper categoryMapper;
@@ -42,6 +46,12 @@ public class DccCategoryPermissionAdminServiceImpl implements DccCategoryPermiss
     public List<DccFileCategoryPermissionRuleDO> replacePermissionRules(Long categoryId,
                                                                         List<DccCategoryPermissionRuleSaveReqVO> reqVOList) {
         validateCategoryExists(categoryId);
+        boolean containsMatrixManagedAction = reqVOList.stream()
+                .anyMatch(reqVO -> reqVO.getActionType() != null
+                        && MATRIX_MANAGED_ACTIONS.contains(reqVO.getActionType().trim().toUpperCase()));
+        if (containsMatrixManagedAction) {
+            throw exception(CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN);
+        }
         permissionRuleMapper.delete(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId);
         List<DccFileCategoryPermissionRuleDO> rules = CollectionUtils.convertList(reqVOList, reqVO -> {
             DccFileCategoryPermissionRuleDO rule = BeanUtils.toBean(reqVO, DccFileCategoryPermissionRuleDO.class);

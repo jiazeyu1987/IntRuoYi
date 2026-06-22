@@ -3,11 +3,14 @@ package cn.iocoder.yudao.module.dcc.service.category;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixRowRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccApprovalPositionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
@@ -23,6 +26,8 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import(DccCategoryApprovalMatrixAdminServiceImpl.class)
 class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
@@ -37,6 +42,8 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
     private DccCategoryApprovalRouteMapper routeMapper;
     @Resource
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
+    @Resource
+    private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
 
     @Test
     void saveApprovalMatrix_persistsDerivedFixedFourStages() {
@@ -130,6 +137,95 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("2026-05-16T08:00", respVO.getEffectiveTime().toString());
         assertEquals(List.of(qa.getId(), qms.getId()), respVO.getSignoffPositionIds());
         assertEquals(List.of(deptOwner.getId(), delegate.getId()), respVO.getApprovalPositionIds());
+    }
+
+    @Test
+    void listReviewMatrixRows_returnsConfiguredAndUnconfiguredCategories() {
+        DccFileCategoryDO configured = createCategory("INTAUTH-5", "作业指导书");
+        DccFileCategoryDO unconfigured = createCategory("INTAUTH-6", "检验记录");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC", "文控");
+        DccApprovalPositionDO qa = createPosition("POS-QA", "QA");
+        DccApprovalPositionDO qms = createPosition("POS-QMS", "QMS");
+        DccApprovalPositionDO owner = createPosition("POS-OWNER", "编制部门负责人");
+        DccApprovalPositionDO delegate = createPosition("POS-DELEGATE", "授权代表");
+        DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
+        reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 22, 9, 0));
+        reqVO.setRemark("matrix");
+        reqVO.setSignoffPositionIds(List.of(qa.getId(), qms.getId()));
+        reqVO.setApprovalPositionIds(List.of(owner.getId(), delegate.getId()));
+        matrixAdminService.saveApprovalMatrix(configured.getId(), reqVO);
+
+        List<DccCategoryReviewMatrixRowRespVO> rows = matrixAdminService.getReviewMatrixRows("INTAUTH", null, null,
+                null);
+
+        assertEquals(2, rows.size());
+        DccCategoryReviewMatrixRowRespVO configuredRow = rows.stream()
+                .filter(item -> configured.getId().equals(item.getCategoryId()))
+                .findFirst()
+                .orElseThrow();
+        DccCategoryReviewMatrixRowRespVO unconfiguredRow = rows.stream()
+                .filter(item -> unconfigured.getId().equals(item.getCategoryId()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(Boolean.TRUE.equals(configuredRow.getConfigured()));
+        assertEquals(List.of("QA", "QMS"), configuredRow.getSignoffPositionNames());
+        assertEquals(List.of("编制部门负责人", "授权代表"), configuredRow.getApprovalPositionNames());
+        assertEquals(1, configuredRow.getRouteVersionNo());
+        assertFalse(Boolean.TRUE.equals(unconfiguredRow.getConfigured()));
+        assertEquals(List.of(), unconfiguredRow.getSignoffPositionIds());
+        assertEquals(List.of(), unconfiguredRow.getApprovalPositionIds());
+    }
+
+    @Test
+    void deleteApprovalMatrix_deactivatesActiveRouteAndRemovesReviewApproveRules() {
+        DccFileCategoryDO category = createCategory("INTAUTH-7", "包装规范");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC", "文控");
+        DccApprovalPositionDO qa = createPosition("POS-QA", "QA");
+        DccApprovalPositionDO qms = createPosition("POS-QMS", "QMS");
+        DccApprovalPositionDO owner = createPosition("POS-OWNER", "编制部门负责人");
+        DccApprovalPositionDO delegate = createPosition("POS-DELEGATE", "授权代表");
+        DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
+        reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 22, 10, 0));
+        reqVO.setRemark("matrix");
+        reqVO.setSignoffPositionIds(List.of(qa.getId(), qms.getId()));
+        reqVO.setApprovalPositionIds(List.of(owner.getId(), delegate.getId()));
+        DccCategoryApprovalRouteDO route = matrixAdminService.saveApprovalMatrix(category.getId(), reqVO);
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .actionType("REVIEW")
+                .subjectType("USER")
+                .subjectId(101L)
+                .active(Boolean.TRUE)
+                .remark("legacy-review")
+                .build());
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .actionType("APPROVE")
+                .subjectType("USER")
+                .subjectId(102L)
+                .active(Boolean.TRUE)
+                .remark("legacy-approve")
+                .build());
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .actionType("VIEW")
+                .subjectType("USER")
+                .subjectId(103L)
+                .active(Boolean.TRUE)
+                .remark("keep-view")
+                .build());
+
+        matrixAdminService.deleteApprovalMatrix(category.getId());
+
+        DccCategoryApprovalRouteDO savedRoute = routeMapper.selectById(route.getId());
+        assertFalse(Boolean.TRUE.equals(savedRoute.getActive()));
+        assertEquals(1, permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, category.getId()).size());
+        assertEquals(List.of("VIEW"), permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, category.getId()).stream()
+                .map(DccFileCategoryPermissionRuleDO::getActionType)
+                .toList());
     }
 
     private DccFileCategoryDO createCategory(String code, String name) {

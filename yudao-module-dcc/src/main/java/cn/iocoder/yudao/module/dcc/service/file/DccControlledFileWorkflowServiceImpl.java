@@ -30,7 +30,6 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWit
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignatureActionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDistributionDO;
@@ -171,8 +170,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
     @Resource
-    private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
-    @Resource
     private FileMapper fileMapper;
     @Resource
     private FileService fileService;
@@ -186,8 +183,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
     private AdminUserApi adminUserApi;
     @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
-    @Resource
-    private PermissionApi permissionApi;
     @Resource
     private DccSignatureVerificationService signatureVerificationService;
     @Resource
@@ -1354,45 +1349,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (!parseResolvedUserIds(stageSnapshot).contains(userId)) {
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
-        validateStagePermission(file.getCategoryId(), userId, stageCode);
         return new ValidatedTaskActionContext(file, stageCode, task.getTaskDefinitionKey(), stageSnapshot);
-    }
-
-    private void validateStagePermission(Long categoryId, Long userId, DccControlledFileStageCodeEnum stageCode) {
-        AdminUserRespDTO user = adminUserApi.getUser(userId);
-        if (user == null) {
-            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
-        }
-        String actionType = toPermissionAction(stageCode).getCode();
-        boolean matched = permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId).stream()
-                .filter(rule -> Boolean.TRUE.equals(rule.getActive()))
-                .filter(rule -> StrUtil.equalsIgnoreCase(rule.getActionType(), actionType))
-                .anyMatch(rule -> matchesPermissionSubject(rule, userId, user));
-        if (!matched) {
-            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
-        }
-    }
-
-    private boolean matchesPermissionSubject(DccFileCategoryPermissionRuleDO rule, Long userId, AdminUserRespDTO user) {
-        String subjectType = rule.getSubjectType();
-        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.USER) && userId.equals(rule.getSubjectId())) {
-            return true;
-        }
-        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.DEPT)
-                && user.getDeptId() != null && user.getDeptId().equals(rule.getSubjectId())) {
-            return true;
-        }
-        if (matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.POSITION)
-                && user.getPostIds() != null && user.getPostIds().contains(rule.getSubjectId())) {
-            return true;
-        }
-        return matchesSubjectType(subjectType, DccAccessSubjectTypeEnum.ROLE)
-                && permissionApi.getUserRoleIdListByRoleIds(List.of(rule.getSubjectId())).contains(userId);
-    }
-
-    private boolean matchesSubjectType(String actual, DccAccessSubjectTypeEnum expected) {
-        return StrUtil.equals(actual, String.valueOf(expected.getType()))
-                || StrUtil.equalsIgnoreCase(actual, expected.name());
     }
 
     private String syncStatusAfterApprove(DccControlledFileDO file, DccControlledFileStageCodeEnum currentStageCode,
@@ -1576,13 +1533,6 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .map(String::trim)
                 .map(Long::valueOf)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
-    private DccFileCategoryPermissionActionEnum toPermissionAction(DccControlledFileStageCodeEnum stageCode) {
-        return switch (stageCode) {
-            case DOC_CONTROL_REVIEW, MATRIX_REVIEW -> DccFileCategoryPermissionActionEnum.REVIEW;
-            case MATRIX_APPROVAL, DOC_CONTROL_APPROVAL -> DccFileCategoryPermissionActionEnum.APPROVE;
-        };
     }
 
     private DccControlledFileRespVO toRespVO(DccControlledFileDO file) {

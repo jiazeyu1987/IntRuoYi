@@ -4,11 +4,14 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixRowRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccApprovalPositionDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
@@ -23,8 +26,12 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID;
@@ -65,6 +72,8 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
     private DccCategoryApprovalRouteMapper routeMapper;
     @Resource
     private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
+    @Resource
+    private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
 
     @Override
     public DccCategoryApprovalMatrixRespVO getApprovalMatrix(Long categoryId) {
@@ -92,6 +101,24 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
     }
 
     @Override
+    public List<DccCategoryReviewMatrixRowRespVO> getReviewMatrixRows(String code, String name, Boolean active,
+                                                                      Boolean configured) {
+        Map<Long, String> positionNameMap = positionMapper.selectList().stream()
+                .filter(item -> Boolean.TRUE.equals(item.getActive()))
+                .collect(Collectors.toMap(DccApprovalPositionDO::getId, DccApprovalPositionDO::getName,
+                        (left, right) -> left));
+        return categoryMapper.selectList().stream()
+                .filter(item -> matchesKeyword(item.getCode(), code))
+                .filter(item -> matchesKeyword(item.getName(), name))
+                .filter(item -> active == null || Objects.equals(item.getActive(), active))
+                .map(item -> buildReviewMatrixRow(item, positionNameMap))
+                .filter(item -> configured == null || Objects.equals(item.getConfigured(), configured))
+                .sorted(Comparator.comparing(DccCategoryReviewMatrixRowRespVO::getCode, Comparator.nullsLast(String::compareTo))
+                        .thenComparing(DccCategoryReviewMatrixRowRespVO::getCategoryId, Comparator.nullsLast(Long::compareTo)))
+                .toList();
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public DccCategoryApprovalRouteDO saveApprovalMatrix(Long categoryId, DccCategoryApprovalMatrixSaveReqVO reqVO) {
         validateCategoryExists(categoryId);
@@ -106,6 +133,7 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         DccApprovalPositionDO docControlPosition = resolveDocControlPosition();
         validatePositionsExist(signoffPositionIds);
         validatePositionsExist(approvalPositionIds);
+        removeMatrixManagedPermissionRules(categoryId);
 
         Integer maxVersion = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
                 .map(DccCategoryApprovalRouteDO::getVersionNo)
@@ -132,6 +160,53 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         insertDerivedNode(route.getId(), 3, approvalPositionIds);
         insertDerivedNode(route.getId(), 4, List.of(docControlPosition.getId()));
         return route;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteApprovalMatrix(Long categoryId) {
+        validateCategoryExists(categoryId);
+        routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
+                .filter(item -> Boolean.TRUE.equals(item.getActive()))
+                .forEach(item -> routeMapper.updateById(DccCategoryApprovalRouteDO.builder()
+                        .id(item.getId())
+                        .active(Boolean.FALSE)
+                        .build()));
+        removeMatrixManagedPermissionRules(categoryId);
+    }
+
+    private DccCategoryReviewMatrixRowRespVO buildReviewMatrixRow(DccFileCategoryDO category,
+                                                                  Map<Long, String> positionNameMap) {
+        DccCategoryApprovalRouteDO route = routeMapper.selectLatestActiveByCategoryId(category.getId());
+        DccCategoryReviewMatrixRowRespVO row = new DccCategoryReviewMatrixRowRespVO();
+        row.setCategoryId(category.getId());
+        row.setCode(category.getCode());
+        row.setName(category.getName());
+        row.setActive(category.getActive());
+        row.setConfigured(route != null);
+        row.setSignoffPositionIds(List.of());
+        row.setApprovalPositionIds(List.of());
+        row.setSignoffPositionNames(List.of());
+        row.setApprovalPositionNames(List.of());
+        if (route == null) {
+            return row;
+        }
+        List<DccCategoryApprovalRouteNodeDO> nodes = routeNodeMapper.selectListByRouteId(route.getId()).stream()
+                .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getStageOrder,
+                                Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccCategoryApprovalRouteNodeDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccCategoryApprovalRouteNodeDO::getStageNo))
+                .toList();
+        List<Long> signoffPositionIds = readCandidateSourceIds(findNode(nodes, 2));
+        List<Long> approvalPositionIds = readCandidateSourceIds(findNode(nodes, 3));
+        row.setRouteVersionNo(route.getVersionNo());
+        row.setEffectiveTime(route.getEffectiveTime());
+        row.setRemark(route.getRemark());
+        row.setSignoffPositionIds(signoffPositionIds);
+        row.setApprovalPositionIds(approvalPositionIds);
+        row.setSignoffPositionNames(resolvePositionNames(signoffPositionIds, positionNameMap));
+        row.setApprovalPositionNames(resolvePositionNames(approvalPositionIds, positionNameMap));
+        return row;
     }
 
     private void insertDerivedNode(Long routeId, Integer stageNo, List<Long> candidateSourceIds) {
@@ -178,8 +253,21 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         return new ArrayList<>(new LinkedHashSet<>(positionIds));
     }
 
+    private List<String> resolvePositionNames(List<Long> positionIds, Map<Long, String> positionNameMap) {
+        return positionIds.stream()
+                .map(id -> positionNameMap.getOrDefault(id, "岗位#" + id))
+                .toList();
+    }
+
     private String joinIds(List<Long> ids) {
         return ids.stream().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    private boolean matchesKeyword(String actual, String keyword) {
+        if (StrUtil.isBlank(keyword)) {
+            return true;
+        }
+        return StrUtil.containsIgnoreCase(StrUtil.blankToDefault(actual, ""), StrUtil.trim(keyword));
     }
 
     private void validatePositionsExist(List<Long> positionIds) {
@@ -206,6 +294,12 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
             throw exception(FILE_CATEGORY_NOT_EXISTS);
         }
         return category;
+    }
+
+    private void removeMatrixManagedPermissionRules(Long categoryId) {
+        permissionRuleMapper.delete(new LambdaQueryWrapperX<DccFileCategoryPermissionRuleDO>()
+                .eq(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId)
+                .in(DccFileCategoryPermissionRuleDO::getActionType, Set.of("REVIEW", "APPROVE")));
     }
 
     private record FixedStageDefinition(Integer stageNo, String stageCode, String stageName, Integer stageOrder,

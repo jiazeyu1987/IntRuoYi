@@ -885,10 +885,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 }
                 allowed = hasDirectoryManagementPermission
                         || productVisibilityService.canViewFile(userId, file)
-                        || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                        DccFileCategoryPermissionActionEnum.REVIEW)
-                        || permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                        DccFileCategoryPermissionActionEnum.APPROVE);
+                        || isRouteSnapshotParticipant(userId, file.getId());
                 return allowed && hasDirectoryAccess(userId, file, accessType, hasDirectoryManagementPermission);
             }
             return false;
@@ -973,6 +970,25 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 || DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus().equals(status)
                 || DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus().equals(status)
                 || DccControlledFileStatusEnum.PENDING_DOC_CONTROL_APPROVAL.getStatus().equals(status);
+    }
+
+    private boolean isRouteSnapshotParticipant(Long userId, Long controlledFileId) {
+        if (userId == null || controlledFileId == null) {
+            return false;
+        }
+        return routeSnapshotMapper.selectListByControlledFileId(controlledFileId).stream()
+                .anyMatch(snapshot -> parseResolvedUserIds(snapshot).contains(userId));
+    }
+
+    private Set<Long> parseResolvedUserIds(DccControlledFileRouteSnapshotDO snapshot) {
+        if (snapshot == null || StrUtil.isBlank(snapshot.getResolvedUserIds())) {
+            return Set.of();
+        }
+        return Arrays.stream(snapshot.getResolvedUserIds().split(","))
+                .filter(StrUtil::isNotBlank)
+                .map(String::trim)
+                .map(Long::valueOf)
+                .collect(Collectors.toSet());
     }
 
     private boolean canSeeObsolete(Long userId, DccControlledFileDO file) {

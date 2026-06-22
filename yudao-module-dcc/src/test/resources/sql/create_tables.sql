@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
   `action_type` VARCHAR(32) NOT NULL,
   `subject_type` VARCHAR(32) NOT NULL,
   `subject_id` BIGINT NOT NULL,
+  `scope_type` VARCHAR(32) NULL,
   `active` TINYINT NOT NULL DEFAULT 1,
   `remark` VARCHAR(255) NULL,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,

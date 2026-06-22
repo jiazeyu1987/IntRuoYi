@@ -10,6 +10,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryAppro
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixPageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixRowRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryImportRespVO;
@@ -66,6 +68,15 @@ public class DccFileCategoryController {
             respVO.setApprovalPositionIds(matrix.getApprovalPositionIds());
             return respVO;
         }));
+    }
+
+    @GetMapping("/review-matrix")
+    @Operation(summary = "获取审阅矩阵页签列表")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryReviewMatrixRowRespVO>> getReviewMatrixRows(
+            @Valid DccCategoryReviewMatrixPageReqVO reqVO) {
+        return success(approvalMatrixAdminService.getReviewMatrixRows(reqVO.getCode(), reqVO.getName(),
+                reqVO.getActive(), reqVO.getConfigured()));
     }
 
     @PostMapping("/import-intauth")
@@ -191,5 +202,13 @@ public class DccFileCategoryController {
     public CommonResult<Long> saveApprovalMatrix(@PathVariable("id") Long id,
                                                  @Valid @RequestBody DccCategoryApprovalMatrixSaveReqVO reqVO) {
         return success(approvalMatrixAdminService.saveApprovalMatrix(id, reqVO).getId());
+    }
+
+    @DeleteMapping("/{id}/matrix")
+    @Operation(summary = "删除类别审批矩阵")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<Boolean> deleteApprovalMatrix(@PathVariable("id") Long id) {
+        approvalMatrixAdminService.deleteApprovalMatrix(id);
+        return success(true);
     }
 }

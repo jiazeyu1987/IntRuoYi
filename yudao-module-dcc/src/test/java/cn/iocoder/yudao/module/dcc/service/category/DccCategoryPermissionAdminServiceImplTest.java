@@ -14,6 +14,7 @@ import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -68,6 +69,19 @@ class DccCategoryPermissionAdminServiceImplTest extends BaseDbUnitTest {
                         .map(DccFileCategoryPermissionRuleDO::getActionType)
                         .sorted()
                         .toList());
+    }
+
+    @Test
+    void replacePermissionRules_reviewOrApproveRejected() {
+        DccFileCategoryDO category = createCategory("SOP", Boolean.FALSE, Boolean.FALSE);
+        DccCategoryPermissionRuleSaveReqVO reqVO = new DccCategoryPermissionRuleSaveReqVO();
+        reqVO.setActionType("REVIEW");
+        reqVO.setSubjectType("USER");
+        reqVO.setSubjectId(100L);
+        reqVO.setActive(Boolean.TRUE);
+
+        assertServiceException(() -> permissionAdminService.replacePermissionRules(category.getId(), List.of(reqVO)),
+                CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN);
     }
 
     private DccFileCategoryDO createCategory(String code, Boolean distributionRequired, Boolean trainingRequired) {
