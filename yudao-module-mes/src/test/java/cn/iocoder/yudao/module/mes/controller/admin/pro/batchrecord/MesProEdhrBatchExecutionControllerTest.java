@@ -9,6 +9,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -26,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,6 +38,8 @@ class MesProEdhrBatchExecutionControllerTest {
 
     @Mock
     private MesProEdhrBatchExecutionService batchExecutionService;
+    @Mock
+    private MesProEdhrRehearsalReadinessService rehearsalReadinessService;
     @InjectMocks
     private MesProEdhrBatchExecutionController controller;
 
@@ -117,5 +123,25 @@ class MesProEdhrBatchExecutionControllerTest {
         EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker.class.getDeclaredMethod("getRowIndex");
         EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker.class.getDeclaredMethod("getColumnIndex");
         EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker.class.getDeclaredMethod("getActionType");
+    }
+
+    @Test
+    void rehearsalReadinessEndpoint_delegatesToReadinessService() throws Exception {
+        MesProEdhrRehearsalReadinessResult readiness = new MesProEdhrRehearsalReadinessResult()
+                .setOverallStatus(MesProEdhrRehearsalReadinessResult.STATUS_PASS);
+        when(rehearsalReadinessService.check(any())).thenReturn(readiness);
+
+        assertSame(readiness, controller.rehearsalReadiness(922045L, 611L, 916L, 1161L).getData());
+
+        Method method = MesProEdhrBatchExecutionController.class.getDeclaredMethod("rehearsalReadiness",
+                Long.class, Long.class, Long.class, Long.class);
+        assertArrayEquals(new String[]{"/rehearsal-readiness"}, method.getAnnotation(GetMapping.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-batch-execution:query')",
+                method.getAnnotation(PreAuthorize.class).value());
+        verify(rehearsalReadinessService).check(argThat(command ->
+                Long.valueOf(922045L).equals(command.getRouteId())
+                        && Long.valueOf(611L).equals(command.getExecutorUserId())
+                        && Long.valueOf(916L).equals(command.getApproverUserId())
+                        && Long.valueOf(1161L).equals(command.getArchiverUserId())));
     }
 }

@@ -1,0 +1,209 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitionInfoDO;
+import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
+import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleMenuDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMenuMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
+import jakarta.annotation.Resource;
+import org.flowable.engine.repository.ProcessDefinition;
+import org.springframework.stereotype.Service;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+@Service
+public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehearsalReadinessService {
+
+    private static final String BPM_PROCESS_KEY = "mes-edhr-approval-v1";
+    private static final Long EDHR_PARENT_MENU_ID = 900220L;
+    private static final String PERMISSION_EXECUTOR = "mes:pro-edhr-work-task:query";
+    private static final String PERMISSION_APPROVER = "mes:pro-batch-record-execution:approve";
+    private static final String PERMISSION_ARCHIVER = "mes:pro-batch-record-execution-archive:create";
+
+    @Resource
+    private MenuMapper menuMapper;
+    @Resource
+    private UserRoleMapper userRoleMapper;
+    @Resource
+    private RoleMenuMapper roleMenuMapper;
+    @Resource
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    @Resource
+    private MesProEdhrPermissionScopeMapper permissionScopeMapper;
+    @Resource
+    private DccElectronicSignatureAuthorizationService signatureAuthorizationService;
+    @Resource
+    private BpmProcessDefinitionService bpmProcessDefinitionService;
+
+    @Override
+    public MesProEdhrRehearsalReadinessResult check(MesProEdhrRehearsalReadinessCommand command) {
+        MesProEdhrRehearsalReadinessResult result = new MesProEdhrRehearsalReadinessResult();
+        checkRoleMenus(result, "executor", command.getExecutorUserId(), PERMISSION_EXECUTOR);
+        checkRoleMenus(result, "approver", command.getApproverUserId(), PERMISSION_APPROVER);
+        checkRoleMenus(result, "archiver", command.getArchiverUserId(), PERMISSION_ARCHIVER);
+        checkSignatureAuthorizations(result, command);
+        checkBpmStartEligibility(result, command.getExecutorUserId());
+        checkRouteBatchRecordConfig(result, command.getRouteId());
+        result.setOverallStatus(hasBlocker(result)
+                ? MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED
+                : MesProEdhrRehearsalReadinessResult.STATUS_PASS);
+        return result;
+    }
+
+    private void checkRoleMenus(MesProEdhrRehearsalReadinessResult result,
+                                String roleKey,
+                                Long userId,
+                                String requiredPermission) {
+        Set<Long> menuIds = getUserMenuIds(userId);
+        if (!menuIds.contains(EDHR_PARENT_MENU_ID)) {
+            addBlocker(result, "MENU_PARENT_MISSING", roleKey, userId,
+                    "用户缺少 eDHR 动态菜单父节点，页面可能进入 404。",
+                    "为该角色绑定 eDHR批记录 父菜单后刷新权限缓存。");
+        }
+        List<MenuDO> menus = menuMapper.selectListByPermission(requiredPermission);
+        boolean hasPermissionMenu = menus.stream().anyMatch(menu -> menuIds.contains(menu.getId()));
+        if (!hasPermissionMenu) {
+            addBlocker(result, "MENU_MISSING", roleKey, userId,
+                    "用户缺少演练角色所需的 eDHR 菜单权限：" + requiredPermission,
+                    "按角色模板补齐菜单权限，并确认登录后的 get-permission-info 返回该路由。");
+            return;
+        }
+        addPass(result, "MENU_READY", roleKey, userId, "用户具备演练角色所需菜单权限。");
+    }
+
+    private Set<Long> getUserMenuIds(Long userId) {
+        List<UserRoleDO> userRoles = userRoleMapper.selectListByUserId(userId);
+        if (CollUtil.isEmpty(userRoles)) {
+            return Set.of();
+        }
+        Set<Long> roleIds = new HashSet<>();
+        userRoles.forEach(row -> roleIds.add(row.getRoleId()));
+        return roleMenuMapper.selectListByRoleId(roleIds).stream()
+                .map(RoleMenuDO::getMenuId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    private void checkSignatureAuthorizations(MesProEdhrRehearsalReadinessResult result,
+                                              MesProEdhrRehearsalReadinessCommand command) {
+        List<Long> userIds = List.of(command.getExecutorUserId(), command.getApproverUserId(), command.getArchiverUserId());
+        Map<Long, Boolean> authorizationMap = signatureAuthorizationService.getAuthorizationMap(userIds);
+        checkSignatureAuthorization(result, authorizationMap, "executor", command.getExecutorUserId());
+        checkSignatureAuthorization(result, authorizationMap, "approver", command.getApproverUserId());
+        checkSignatureAuthorization(result, authorizationMap, "archiver", command.getArchiverUserId());
+    }
+
+    private void checkSignatureAuthorization(MesProEdhrRehearsalReadinessResult result,
+                                             Map<Long, Boolean> authorizationMap,
+                                             String roleKey,
+                                             Long userId) {
+        if (!Boolean.TRUE.equals(authorizationMap.get(userId))) {
+            addBlocker(result, "SIGNATURE_AUTH_MISSING", roleKey, userId,
+                    "用户未启用电子签名授权，提交、审批或归档签名会被阻断。",
+                    "在电子签名授权管理中启用该用户，并记录授权依据。");
+            return;
+        }
+        addPass(result, "SIGNATURE_AUTH_READY", roleKey, userId, "用户电子签名授权已启用。");
+    }
+
+    private void checkBpmStartEligibility(MesProEdhrRehearsalReadinessResult result, Long executorUserId) {
+        ProcessDefinition definition = bpmProcessDefinitionService.getActiveProcessDefinition(BPM_PROCESS_KEY);
+        if (definition == null || StrUtil.isBlank(definition.getId())) {
+            addBlocker(result, "BPM_DEFINITION_MISSING", "executor", executorUserId,
+                    "未找到 eDHR 审批流程的激活定义。",
+                    "发布并启用 mes-edhr-approval-v1 流程定义。");
+            return;
+        }
+        BpmProcessDefinitionInfoDO definitionInfo = bpmProcessDefinitionService.getProcessDefinitionInfo(definition.getId());
+        if (definitionInfo == null) {
+            addBlocker(result, "BPM_DEFINITION_INFO_MISSING", "executor", executorUserId,
+                    "eDHR BPM 流程定义缺少扩展信息。",
+                    "补齐 bpm_process_definition_info，并确认没有重复定义信息。");
+            return;
+        }
+        if (!bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, executorUserId)) {
+            addBlocker(result, "BPM_START_USER_DENIED", "executor", executorUserId,
+                    "执行人不在 eDHR BPM 可发起范围内。",
+                    "将执行人加入流程定义 startUserIds，或清空 startUserIds 表示全员可发起。");
+            return;
+        }
+        addPass(result, "BPM_START_READY", "executor", executorUserId, "执行人具备 eDHR BPM 发起资格。");
+    }
+
+    private void checkRouteBatchRecordConfig(MesProEdhrRehearsalReadinessResult result, Long routeId) {
+        List<MesProRouteUseProcessBatchRecordDO> records =
+                routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, MesProRouteUseTypeEnum.BATCH.getType());
+        if (CollUtil.isEmpty(records)) {
+            addBlocker(result, "ROUTE_BATCH_RECORD_MISSING", "route", routeId,
+                    "工艺路线未配置 eDHR 批记录表单。",
+                    "在工艺路线批记录配置中绑定可执行表单和任务规则。");
+            return;
+        }
+        boolean hasMissingScope = false;
+        for (MesProRouteUseProcessBatchRecordDO record : records) {
+            MesProEdhrPermissionScopeDO scope = record.getPermissionScopeId() == null
+                    ? null : permissionScopeMapper.selectById(record.getPermissionScopeId());
+            if (scope == null) {
+                hasMissingScope = true;
+                break;
+            }
+        }
+        if (hasMissingScope) {
+            addBlocker(result, "PERMISSION_SCOPE_MISSING", "route", routeId,
+                    "工艺路线批记录绑定缺少对象权限范围，打开表单时可能 Access Denied。",
+                    "为每个批记录表单绑定有效 permissionScopeId，并补齐 VIEW/FILL/SIGN 等规则。");
+            return;
+        }
+        addPass(result, "ROUTE_BATCH_RECORD_READY", "route", routeId, "工艺路线批记录配置和权限范围已存在。");
+    }
+
+    private boolean hasBlocker(MesProEdhrRehearsalReadinessResult result) {
+        return result.getItems().stream().anyMatch(item ->
+                MesProEdhrRehearsalReadinessResult.ITEM_STATUS_BLOCKER.equals(item.getStatus()));
+    }
+
+    private void addPass(MesProEdhrRehearsalReadinessResult result,
+                         String code,
+                         String roleKey,
+                         Long subjectId,
+                         String message) {
+        result.getItems().add(new MesProEdhrRehearsalReadinessResult.Item()
+                .setCode(code)
+                .setStatus(MesProEdhrRehearsalReadinessResult.ITEM_STATUS_PASS)
+                .setSeverity(MesProEdhrRehearsalReadinessResult.SEVERITY_INFO)
+                .setRoleKey(roleKey)
+                .setSubjectId(subjectId)
+                .setMessage(message));
+    }
+
+    private void addBlocker(MesProEdhrRehearsalReadinessResult result,
+                            String code,
+                            String roleKey,
+                            Long subjectId,
+                            String message,
+                            String suggestion) {
+        result.getItems().add(new MesProEdhrRehearsalReadinessResult.Item()
+                .setCode(code)
+                .setStatus(MesProEdhrRehearsalReadinessResult.ITEM_STATUS_BLOCKER)
+                .setSeverity(MesProEdhrRehearsalReadinessResult.SEVERITY_BLOCKER)
+                .setRoleKey(roleKey)
+                .setSubjectId(subjectId)
+                .setMessage(message)
+                .setSuggestion(suggestion));
+    }
+}
