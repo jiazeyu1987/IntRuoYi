@@ -119,32 +119,32 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900293, 'eDHR DHR模板完整性检查', 'mes:pro-edhr-dhr-template:check', 3, 3, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
+SELECT 900347, 'eDHR DHR模板完整性检查', 'mes:pro-edhr-dhr-template:check', 3, 3, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-dhr-template:check');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900294, 'eDHR DHR模板审核', 'mes:pro-edhr-dhr-template:approve', 3, 4, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
+SELECT 900348, 'eDHR DHR模板审核', 'mes:pro-edhr-dhr-template:approve', 3, 4, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-dhr-template:approve');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900295, 'eDHR DHR模板签核', 'mes:pro-edhr-dhr-template:signoff', 3, 5, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
+SELECT 900349, 'eDHR DHR模板签核', 'mes:pro-edhr-dhr-template:signoff', 3, 5, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-dhr-template:signoff');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900296, 'eDHR DHR模板生效', 'mes:pro-edhr-dhr-template:activate', 3, 6, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
+SELECT 900350, 'eDHR DHR模板生效', 'mes:pro-edhr-dhr-template:activate', 3, 6, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-dhr-template:activate');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900297, 'eDHR DHR模板停用', 'mes:pro-edhr-dhr-template:retire', 3, 7, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
+SELECT 900351, 'eDHR DHR模板停用', 'mes:pro-edhr-dhr-template:retire', 3, 7, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-dhr-template:retire');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900298, 'eDHR DHR模板作废', 'mes:pro-edhr-dhr-template:void', 3, 8, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
+SELECT 900352, 'eDHR DHR模板作废', 'mes:pro-edhr-dhr-template:void', 3, 8, 900290, '', '', '', '', 0, b'1', b'1', b'1', 'edhr-dhr-template-menu', NOW(), 'edhr-dhr-template-menu', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'mes:pro-edhr-dhr-template:void');
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_dhr_template_menus;
@@ -165,7 +165,7 @@ BEGIN
       SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR DHR template menus';
   END IF;
 
-  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900290, 900291, 900292, 900293, 900294, 900295, 900296, 900297, 900298)) <> 9 THEN
+  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900290, 900291, 900292, 900347, 900348, 900349, 900350, 900351, 900352)) <> 9 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR DHR template system_menu rows; cannot merge tenant package menu_ids';
   END IF;
@@ -182,7 +182,7 @@ BEGIN
   CREATE TEMPORARY TABLE `tmp_mes_edhr_dhr_template_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
-  WHERE `id` IN (900290, 900291, 900292, 900293, 900294, 900295, 900296, 900297, 900298)
+  WHERE `id` IN (900290, 900291, 900292, 900347, 900348, 900349, 900350, 900351, 900352)
     AND `deleted` = b'0';
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_dhr_template_package_menu_ids`;
