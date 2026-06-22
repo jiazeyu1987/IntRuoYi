@@ -16,6 +16,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessResult;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrSpecialNodeAttachment;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrSpecialNodeAttachmentPrepareUploadCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrSpecialNodeAttachmentPrepareUploadResult;
@@ -44,6 +47,8 @@ public class MesProEdhrBatchExecutionController {
 
     @Resource
     private MesProEdhrBatchExecutionService batchExecutionService;
+    @Resource
+    private MesProEdhrRehearsalReadinessService rehearsalReadinessService;
 
     @GetMapping("/page")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
@@ -109,6 +114,20 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
     public CommonResult<EdhrBatchExecutionReviewTimelineRespVO> reviewTimeline(@RequestParam("id") Long id) {
         return success(batchExecutionService.getReviewTimeline(id));
+    }
+
+    @GetMapping("/rehearsal-readiness")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
+    public CommonResult<MesProEdhrRehearsalReadinessResult> rehearsalReadiness(
+            @RequestParam("routeId") Long routeId,
+            @RequestParam("executorUserId") Long executorUserId,
+            @RequestParam("approverUserId") Long approverUserId,
+            @RequestParam("archiverUserId") Long archiverUserId) {
+        return success(rehearsalReadinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(routeId)
+                .setExecutorUserId(executorUserId)
+                .setApproverUserId(approverUserId)
+                .setArchiverUserId(archiverUserId)));
     }
 
     @PostMapping("/close")
