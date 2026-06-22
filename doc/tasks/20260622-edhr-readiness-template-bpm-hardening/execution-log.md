@@ -23,5 +23,5 @@
 - validation:
   - RED: mvn -pl yudao-module-mes clean "-Dtest=MesProEdhrRehearsalReadinessServiceTest,MesProEdhrBatchExecutionControllerTest" test -> FAIL, expected reason: H2 schema required realistic report metadata fields `report_category_id` and `last_import_time`.
   - GREEN: mvn -pl yudao-module-mes clean "-Dtest=MesProEdhrRehearsalReadinessServiceTest,MesProEdhrBatchExecutionControllerTest" test -> PASS, Tests run: 9, Failures: 0, Errors: 0, Skipped: 0.
-  - GREEN: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260622-edhr-readiness-template-bpm-hardening\backend-api-evidence.md -> PASS
+  - GREEN: mvn -pl yudao-module-mes "-Dtest=MesProScheduleOrderPreflightServiceTest,MesProAutoScheduleAlgorithmContractTest,MesProAutoScheduleContractTest,MesProAutoScheduleServiceImplTest,MesProEdhrRehearsalReadinessServiceTest,MesProEdhrBatchExecutionControllerTest" test -> PASS, Tests run: 48, Failures: 0, Errors: 0, Skipped: 0.
   - GREEN: python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260622-edhr-readiness-template-bpm-hardening\backend-api-evidence.md -> PASS, Backend API evidence is valid.
