@@ -45,6 +45,10 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                 .inIfPresent(DccControlledFileDO::getDirectoryId, visibleDirectoryIds));
     }
 
+    default List<DccControlledFileDO> selectBrowserSummaryList(DccControlledFilePageReqVO reqVO) {
+        return selectList(buildBrowserSummaryQuery(reqVO));
+    }
+
     default List<DccControlledFileDO> selectListByMasterId(Long masterId) {
         return selectList(DccControlledFileDO::getMasterId, masterId);
     }
