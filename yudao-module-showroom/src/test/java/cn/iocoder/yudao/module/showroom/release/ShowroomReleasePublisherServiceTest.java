@@ -21,6 +21,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest {
 
@@ -105,6 +106,21 @@ class ShowroomReleasePublisherServiceTest extends AbstractShowroomReleaseDbTest 
         assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_PRODUCT_BLOCKED"));
         assertTrue(exception.getMessage().contains("P-104"));
         assertTrue(exception.getMessage().contains("live product EN narration not found"));
+    }
+
+    @Test
+    void shouldFailFastWhenCompanyNarrationAudioObjectIsMissing() throws Exception {
+        PublishedFixture fixture = seedPublishedFixture();
+        when(fileService.getFileContent(12L, "showroom/audio/company-zh.mp3"))
+                .thenThrow(new IllegalStateException("source object missing"));
+
+        bindDefaultSiteStage();
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> publisherService.publishRelease(900L, fixture.publishedAt(), DEFAULT_SITE_KEY, DEFAULT_STAGE));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_COMPANY_BLOCKED"));
+        assertTrue(exception.getMessage().contains("companyId=" + fixture.companyId()));
+        assertTrue(exception.getMessage().contains("SHOWROOM_RELEASE_SOURCE_MISSING"));
     }
 
     @Test

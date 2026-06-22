@@ -62,19 +62,27 @@ public class ShowroomReleaseAssembler {
     public ShowroomReleaseSourceSnapshot resolveSourceSnapshot() {
         ShowroomCompanyRevision companyRevision = contentService.requireCurrentCompanyRevision();
         ShowroomCompanySnapshot companySnapshot = contentService.getCompany(companyRevision.companyId());
-        String companyCoverImage = requireText(companyRevision.fields().get("cover_image"),
-                "SHOWROOM_REQUIRED_FIELD_MISSING: company cover_image is required");
-        ResolvedBinarySource companyHomeImage = fileReader.readByAdminUrl(
-                ShowroomReleaseConstants.OWNER_COMPANY_ASSET_ID,
-                ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
-                companyCoverImage);
-        ShowroomReleaseSourceSnapshot.ResolvedNarrationPair companyNarrations = resolveNarrationPair(
-                ShowroomNarrationTargetType.COMPANY,
-                companyRevision.companyId(),
-                companyRevision.revisionId(),
-                ShowroomReleaseConstants.OWNER_COMPANY_AUDIO_ZH_ASSET_ID,
-                ShowroomReleaseConstants.OWNER_COMPANY_AUDIO_EN_ASSET_ID,
-                "company");
+        ResolvedBinarySource companyHomeImage;
+        ShowroomReleaseSourceSnapshot.ResolvedNarrationPair companyNarrations;
+        try {
+            String companyCoverImage = requireText(companyRevision.fields().get("cover_image"),
+                    "SHOWROOM_REQUIRED_FIELD_MISSING: company cover_image is required");
+            companyHomeImage = fileReader.readByAdminUrl(
+                    ShowroomReleaseConstants.OWNER_COMPANY_ASSET_ID,
+                    ShowroomReleaseConstants.ASSET_TYPE_IMAGE,
+                    companyCoverImage);
+            companyNarrations = resolveNarrationPair(
+                    ShowroomNarrationTargetType.COMPANY,
+                    companyRevision.companyId(),
+                    companyRevision.revisionId(),
+                    ShowroomReleaseConstants.OWNER_COMPANY_AUDIO_ZH_ASSET_ID,
+                    ShowroomReleaseConstants.OWNER_COMPANY_AUDIO_EN_ASSET_ID,
+                    "company");
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException("SHOWROOM_RELEASE_COMPANY_BLOCKED: companyId="
+                    + companyRevision.companyId() + " revisionId=" + companyRevision.revisionId()
+                    + " reason=" + summarizeFailureReason(exception), exception);
+        }
 
         List<Long> previewAssetVersionIds = new ArrayList<>();
         List<Long> narrationVersionIds = new ArrayList<>();
