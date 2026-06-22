@@ -108,3 +108,28 @@ def test_dhr_template_schema_forbids_destructive_or_silent_shortcuts() -> None:
         "`SIGNOFF_STATUS` VARCHAR(32) NOT NULL DEFAULT 'SIGNED'",
     ]:
         assert fragment not in text
+
+
+def test_dhr_template_schema_uses_dedicated_button_menu_ids_and_avoids_unified_change_range() -> None:
+    text = read_sql()
+
+    for menu_id in [
+        "900347",
+        "900348",
+        "900349",
+        "900350",
+        "900351",
+        "900352",
+    ]:
+        assert menu_id in text
+
+    for conflicting_id in [
+        "900293",
+        "900294",
+        "900295",
+        "900296",
+        "900297",
+        "900298",
+        "900299",
+    ]:
+        assert conflicting_id not in text
