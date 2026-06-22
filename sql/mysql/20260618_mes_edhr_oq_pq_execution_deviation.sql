@@ -127,6 +127,38 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_validation_deviation` (
   KEY `idx_mes_pro_edhr_validation_deviation_package` (`tenant_id`, `package_id`, `deviation_status`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='eDHR OQ/PQ偏差整改复测';
 
+DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_oq_pq_legacy_menu_map`;
+CREATE TEMPORARY TABLE `tmp_mes_edhr_oq_pq_legacy_menu_map` (
+  `old_menu_id` bigint NOT NULL,
+  `new_menu_id` bigint NOT NULL,
+  PRIMARY KEY (`old_menu_id`)
+) ENGINE=Memory;
+
+INSERT INTO `tmp_mes_edhr_oq_pq_legacy_menu_map` (`old_menu_id`, `new_menu_id`)
+SELECT `menu`.`id`,
+       CASE
+         WHEN `menu`.`path` = '/mes/pro/feedback/edhr-oq-pq' THEN 900332
+         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:query' THEN 900333
+         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:create' THEN 900334
+         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:execute' THEN 900335
+         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:retest' THEN 900336
+         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:close' THEN 900337
+       END AS `new_menu_id`
+FROM `system_menu` AS `menu`
+WHERE `menu`.`deleted` = b'0'
+  AND (
+    (`menu`.`id` = 900290 AND `menu`.`path` = '/mes/pro/feedback/edhr-oq-pq')
+    OR (`menu`.`id` = 900291 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:query')
+    OR (`menu`.`id` = 900292 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:create')
+    OR (`menu`.`id` = 900293 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:execute')
+    OR (`menu`.`id` = 900294 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:retest')
+    OR (`menu`.`id` = 900295 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:close')
+  );
+
+DELETE `legacy_menu` FROM `system_menu` AS `legacy_menu`
+JOIN `tmp_mes_edhr_oq_pq_legacy_menu_map` AS `legacy_map`
+  ON `legacy_map`.`old_menu_id` = `legacy_menu`.`id`;
+
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 900332, 'eDHR OQ/PQ执行台', '', 2, 290, 900220, '/mes/pro/feedback/edhr-oq-pq', 'ep:operation', 'mes/pro/edhr-oq-pq/OqPqPage', 'MesProEdhrOqPq', 0, b'1', b'0', b'1', 'system', NOW(), 'system', NOW(), b'0'
@@ -210,38 +242,6 @@ WHERE (`id` = 900333 AND `permission` = 'mes:pro-edhr-oq-pq:query')
    OR (`id` = 900335 AND `permission` = 'mes:pro-edhr-oq-pq:execute')
    OR (`id` = 900336 AND `permission` = 'mes:pro-edhr-oq-pq:retest')
    OR (`id` = 900337 AND `permission` = 'mes:pro-edhr-oq-pq:close');
-
-DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_oq_pq_legacy_menu_map`;
-CREATE TEMPORARY TABLE `tmp_mes_edhr_oq_pq_legacy_menu_map` (
-  `old_menu_id` bigint NOT NULL,
-  `new_menu_id` bigint NOT NULL,
-  PRIMARY KEY (`old_menu_id`)
-) ENGINE=Memory;
-
-INSERT INTO `tmp_mes_edhr_oq_pq_legacy_menu_map` (`old_menu_id`, `new_menu_id`)
-SELECT `menu`.`id`,
-       CASE
-         WHEN `menu`.`path` = '/mes/pro/feedback/edhr-oq-pq' THEN 900332
-         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:query' THEN 900333
-         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:create' THEN 900334
-         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:execute' THEN 900335
-         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:retest' THEN 900336
-         WHEN `menu`.`permission` = 'mes:pro-edhr-oq-pq:close' THEN 900337
-       END AS `new_menu_id`
-FROM `system_menu` AS `menu`
-WHERE `menu`.`deleted` = b'0'
-  AND (
-    (`menu`.`id` = 900290 AND `menu`.`path` = '/mes/pro/feedback/edhr-oq-pq')
-    OR (`menu`.`id` = 900291 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:query')
-    OR (`menu`.`id` = 900292 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:create')
-    OR (`menu`.`id` = 900293 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:execute')
-    OR (`menu`.`id` = 900294 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:retest')
-    OR (`menu`.`id` = 900295 AND `menu`.`permission` = 'mes:pro-edhr-oq-pq:close')
-  );
-
-DELETE `legacy_menu` FROM `system_menu` AS `legacy_menu`
-JOIN `tmp_mes_edhr_oq_pq_legacy_menu_map` AS `legacy_map`
-  ON `legacy_map`.`old_menu_id` = `legacy_menu`.`id`;
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_oq_pq_test_tenant_menus;
 
