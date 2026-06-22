@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260611_mes_edhr_work_task_flow.sql,20260612_mes_edhr_final_archive_work_task.sql; type=data; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260611_mes_edhr_work_task_flow,20260612_mes_edhr_final_archive_work_task; type=data; riskLevel=medium
 -- eDHR BPM 审批通知改为站内信，避免审批主链路硬依赖用户移动联系方式。
 -- Fail fast: 只补正式站内信模板，不增加短信兜底，不自动补用户资料。
 
