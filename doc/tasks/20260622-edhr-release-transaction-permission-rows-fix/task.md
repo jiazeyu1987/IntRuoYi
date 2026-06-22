@@ -44,6 +44,7 @@
 
 - `BDD: legacy submit/approve 菜单 permission 漂移不能让 lifecycle 在正式服失败 -> Given 正式库中 900263/900264 旧菜单 id 可能已存在但 permission 与当前发布契约不一致 / When 执行 20260618_mes_edhr_release_precheck_engine.sql 与 20260618_mes_edhr_release_transaction_lifecycle.sql / Then SQL 必须先把 900263/900264 纠正到 submit/approve 正式权限，再继续 lifecycle 的 permission 合并门禁。`
 - `BDD: 修复后真实页面 promote-prod 不得再因 release transaction permission 缺失中断 -> Given 维护仓真实页面 prod(v12) 已证明当前失败点是 release_transaction_lifecycle SQL / When 修复后的 SQL 重新进入 clean 发布包并参与真实页面发布 / Then 正式服发布链路不得再在该 SQL 阶段因 Missing eDHR release transaction permission rows 失败。`
+- `BDD: 放行事务按钮不得复用 traveler 菜单号段 -> Given traveler SQL 已把 900266/900267/900268 固定为 eDHR流转单菜单 / When 执行 release transaction lifecycle SQL / Then reject、withdraw、event-query 必须切到独立号段并同步更新 package/menu 与 role_menu 合并逻辑。`
 
 ## 里程碑
 
@@ -55,12 +56,13 @@
 
 ## 预期验证
 
-- `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_edhr_release_precheck_schema_sql.py -q` 先 RED 后 GREEN
-- `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_edhr_release_transaction_schema_sql.py -q` 通过
-- `python -X utf8 D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\release\run-release-migration-policy-gate.py --sql-root D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\sql\mysql` 通过
-- `python -X utf8 C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260622-edhr-release-transaction-permission-rows-fix\bug-regression-evidence.md` 通过
+- `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyiWorktrees\ruoyi-vue-pro-mainmerge-release-clean\script\tests\test_edhr_release_precheck_schema_sql.py -q` 通过
+- `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyiWorktrees\ruoyi-vue-pro-mainmerge-release-clean\script\tests\test_edhr_release_transaction_schema_sql.py -q` 先 RED 后 GREEN
+- `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyiWorktrees\ruoyi-vue-pro-mainmerge-release-clean\script\tests\test_edhr_traveler_schema_sql.py -q` 通过
+- `python -X utf8 D:\ProjectPackage\Int\IntRuoyiWorktrees\ruoyi-vue-pro-mainmerge-release-clean\script\release\run-release-migration-policy-gate.py --sql-root D:\ProjectPackage\Int\IntRuoyiWorktrees\ruoyi-vue-pro-mainmerge-release-clean\sql\mysql` 通过
+- `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyiWorktrees\ruoyi-vue-pro-mainmerge-release-clean\doc\tasks\20260622-edhr-release-transaction-permission-rows-fix\bug-regression-evidence.md` 通过
 - 维护仓主任务明确记录“release transaction 修复改变发布包输入，必须用新的 releaseTag 从真实页面重走测试服/正式服/备份服”
 
 ## 当前状态
 
-COMPLETED_WAITING_MAIN：维护仓真实页面 `上线正式服(v12)` 暴露的 release transaction permission 行缺失根因已在业务仓收口。当前只读证据已证明 `20260618_mes_edhr_release_precheck_engine.sql` 会在 legacy `900263/900264` 已存在但 permission 漂移时跳过纠偏；正式修复已在该 SQL 中补齐 submit/approve 两条 `UPDATE system_menu` 规范化语句，并通过 `python -X utf8 -m pytest script\tests\test_edhr_release_precheck_schema_sql.py -q`、`python -X utf8 -m pytest script\tests\test_edhr_release_transaction_schema_sql.py -q`、`python -X utf8 script\release\run-release-migration-policy-gate.py --sql-root sql\mysql` 与 `python -X utf8 C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence ...20260622-edhr-release-transaction-permission-rows-fix\bug-regression-evidence.md`。下一步必须回维护仓改用新的 `releaseTag`，从真实页面重新执行 `build-release -> deploy-test -> mark-tested -> prod -> backup`。
+COMPLETED_WAITING_MAIN：维护仓真实页面 `上线正式服(v14)` 暴露的 release transaction 第二阶段根因已在 clean release backend worktree 收口。当前只读证据已证明正式库 `900266/900267/900268` 仍被 traveler 菜单占用，而旧 lifecycle SQL 仍错误复用这组三号段；正式修复已把 `reject / withdraw / event-query` 切换到独立的 `900353/900354/900355`，并同步更新 `system_menu` 校验、package menu merge 与 `system_role_menu` 合并逻辑。验证已通过 `python -X utf8 -m pytest ...test_edhr_release_transaction_schema_sql.py -q`、`python -X utf8 -m pytest ...test_edhr_traveler_schema_sql.py -q`、`python -X utf8 -m pytest ...test_edhr_release_precheck_schema_sql.py -q`、`python -X utf8 ...run-release-migration-policy-gate.py --sql-root ...` 与 `validate_bug_regression.py --evidence ...bug-regression-evidence.md`。下一步必须回维护仓改用新的 `releaseTag`，从真实页面重新执行 `build-release -> deploy-test -> mark-tested -> prod -> backup`。
