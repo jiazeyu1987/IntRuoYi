@@ -147,7 +147,7 @@ public class DccProjectCodeCodexCliClientImpl implements DccProjectCodeRecogniti
                 候选文件：dcc-project-code-candidates.json
 
                 要求：
-                1. 只能根据源文件内容判断，禁止从文件名猜测。
+                1. 优先根据源文件内容判断；如果内容不足，但源文件名中存在可验证的项目编码或项目名称，也可以结合源文件名判断。
                 2. 只能返回候选文件中已经存在的 id，禁止自由生成产品名称或编码。
                 3. 如果通过项目名称识别，matchType 必须为 PROJECT_NAME，matchText 必须等于候选 projectName。
                 4. 如果通过项目代码识别，matchType 必须为 PROJECT_CODE，matchText 必须等于候选 projectCode。

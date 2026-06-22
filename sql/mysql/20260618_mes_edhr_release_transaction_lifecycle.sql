@@ -179,24 +179,24 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_release_transaction_event` (
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900266, 'eDHR放行驳回', 'mes:pro-edhr-release:reject', 3, 6, 900260,
+SELECT 900353, 'eDHR放行驳回', 'mes:pro-edhr-release:reject', 3, 6, 900260,
        '', '', '', '', 0, b'1', b'1', b'1', 'edhr-release', NOW(), 'edhr-release', NOW(), b'0'
 WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900260 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900266 OR `permission` = 'mes:pro-edhr-release:reject');
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900353 OR `permission` = 'mes:pro-edhr-release:reject');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900267, 'eDHR放行撤回', 'mes:pro-edhr-release:withdraw', 3, 7, 900260,
+SELECT 900354, 'eDHR放行撤回', 'mes:pro-edhr-release:withdraw', 3, 7, 900260,
        '', '', '', '', 0, b'1', b'1', b'1', 'edhr-release', NOW(), 'edhr-release', NOW(), b'0'
 WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900260 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900267 OR `permission` = 'mes:pro-edhr-release:withdraw');
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900354 OR `permission` = 'mes:pro-edhr-release:withdraw');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900268, 'eDHR放行事务事件查询', 'mes:pro-edhr-release:event-query', 3, 8, 900260,
+SELECT 900355, 'eDHR放行事务事件查询', 'mes:pro-edhr-release:event-query', 3, 8, 900260,
        '', '', '', '', 0, b'1', b'1', b'1', 'edhr-release', NOW(), 'edhr-release', NOW(), b'0'
 WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900260 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900268 OR `permission` = 'mes:pro-edhr-release:event-query');
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900355 OR `permission` = 'mes:pro-edhr-release:event-query');
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_release_transaction_menus;
 DELIMITER $$
@@ -211,7 +211,7 @@ BEGIN
       SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR release transaction menus';
   END IF;
 
-  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900263, 900264, 900266, 900267, 900268)) <> 5 THEN
+  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900263, 900264, 900353, 900354, 900355)) <> 5 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR release transaction system_menu rows; cannot merge tenant package menu_ids';
   END IF;
@@ -241,7 +241,7 @@ BEGIN
   CREATE TEMPORARY TABLE `tmp_mes_edhr_release_transaction_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
-  WHERE `id` IN (900263, 900264, 900266, 900267, 900268)
+  WHERE `id` IN (900263, 900264, 900353, 900354, 900355)
     AND `deleted` = b'0';
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_release_transaction_package_menu_ids`;
@@ -318,7 +318,7 @@ BEGIN
   JOIN `tmp_mes_edhr_release_transaction_target_packages` AS `target_package`
     ON `target_package`.`package_id` = `tenant`.`package_id`
   JOIN `system_menu` AS `menu`
-    ON `menu`.`id` IN (900263, 900264, 900266, 900267, 900268)
+    ON `menu`.`id` IN (900263, 900264, 900353, 900354, 900355)
    AND `menu`.`deleted` = b'0'
   WHERE `role`.`deleted` = b'0'
     AND `role`.`code` = 'tenant_admin'

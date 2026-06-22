@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -9,7 +10,9 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DccProjectCodeCodexCliClientImplTest {
 
@@ -48,6 +51,21 @@ class DccProjectCodeCodexCliClientImplTest {
         assertServiceException(() -> client.recognizeProjectCode(command()),
                 CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
                 "Codex CLI returned non-JSON project-code payload");
+    }
+
+    @Test
+    void buildPrompt_prefersContentButAllowsSourceFileNameForProjectCodeEvidence() throws Exception {
+        DccProjectCodeRecognitionProperties properties = new DccProjectCodeRecognitionProperties();
+        DccProjectCodeCodexCliClientImpl client = new DccProjectCodeCodexCliClientImpl(properties);
+        Method method = DccProjectCodeCodexCliClientImpl.class.getDeclaredMethod(
+                "buildPrompt", DccProjectCodeRecognitionCommand.class, String.class);
+        method.setAccessible(true);
+
+        String prompt = (String) method.invoke(client, command(), "RE-VER-CR-43.pdf");
+
+        assertTrue(prompt.contains("优先根据源文件内容判断"));
+        assertTrue(prompt.contains("也可以结合源文件名判断"));
+        assertFalse(prompt.contains("禁止从文件名猜测"));
     }
 
     private DccProjectCodeRecognitionCommand command() {

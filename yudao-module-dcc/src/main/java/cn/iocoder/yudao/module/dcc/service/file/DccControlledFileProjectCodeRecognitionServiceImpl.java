@@ -5,8 +5,10 @@ import cn.hutool.core.util.ArrayUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -39,6 +41,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     @Resource
     private DccControlledFileMapper controlledFileMapper;
     @Resource
+    private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Resource
     private DccProjectCodeMapper projectCodeMapper;
     @Resource
     private FileService fileService;
@@ -57,20 +61,23 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
         FileDO sourceFile = requireSourceFile(controlledFile);
-        byte[] sourceContent = readSourceContent(sourceFile);
         List<DccProjectCodeDO> candidates = projectCodeMapper.selectEnabledList();
         if (CollUtil.isEmpty(candidates)) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE);
         }
-
-        DccProjectCodeRecognitionResult recognitionResult = codexCliClient.recognizeProjectCode(
-                new DccProjectCodeRecognitionCommand(
-                        controlledFile.getId(),
-                        sourceFile.getId(),
-                        sourceFile.getName(),
-                        sourceFile.getType(),
-                        sourceContent,
-                        candidates.stream().map(this::toCandidate).toList()));
+        DccProjectCodeRecognitionResult recognitionResult =
+                recognizeProjectCodeFromSourceFileName(sourceFile.getName(), candidates);
+        if (recognitionResult == null) {
+            byte[] sourceContent = readSourceContent(sourceFile);
+            recognitionResult = codexCliClient.recognizeProjectCode(
+                    new DccProjectCodeRecognitionCommand(
+                            controlledFile.getId(),
+                            sourceFile.getId(),
+                            sourceFile.getName(),
+                            sourceFile.getType(),
+                            sourceContent,
+                            candidates.stream().map(this::toCandidate).toList()));
+        }
         if (recognitionResult == null || recognitionResult.projectCodeId() == null
                 || recognitionResult.matchType() == null) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY);
@@ -79,12 +86,25 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         DccProjectCodeDO matchedProjectCode = validateRecognitionResult(recognitionResult, candidates);
         String matchType = recognitionResult.matchType().name();
         String matchText = StrUtil.trim(recognitionResult.matchText());
+        String projectName = normalizeRequiredProjectName(matchedProjectCode);
+        String projectCode = StrUtil.nullToEmpty(matchedProjectCode.getProjectCode());
+        Long masterId = controlledFile.getMasterId();
 
+        int masterUpdatedRows = controlledFileMasterMapper.updateById(DccControlledFileMasterDO.builder()
+                .id(masterId)
+                .fileName(projectName)
+                .build());
+        if (masterUpdatedRows != 1) {
+            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
+                    "database master update affected " + masterUpdatedRows + " rows");
+        }
         int updatedRows = controlledFileMapper.updateById(DccControlledFileDO.builder()
                 .id(controlledFile.getId())
                 .dccProjectCodeId(matchedProjectCode.getId())
-                .productName(matchedProjectCode.getProjectName())
-                .productCode(StrUtil.nullToEmpty(matchedProjectCode.getProjectCode()))
+                .fileName(projectName)
+                .title(projectName)
+                .productName(projectName)
+                .productCode(projectCode)
                 .projectCodeRecognitionType(matchType)
                 .projectCodeRecognitionText(matchText)
                 .projectCodeRecognizedBy(userId)
@@ -100,7 +120,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         respVO.setControlledFileId(controlledFile.getId());
         respVO.setDccProjectCodeId(matchedProjectCode.getId());
         respVO.setProjectName(matchedProjectCode.getProjectName());
-        respVO.setProjectCode(StrUtil.nullToEmpty(matchedProjectCode.getProjectCode()));
+        respVO.setProjectCode(projectCode);
         respVO.setMatchType(matchType);
         respVO.setMatchText(matchText);
         return respVO;
@@ -113,6 +133,61 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 StrUtil.nullToEmpty(projectCode.getProjectCode()),
                 projectCode.getCategory(),
                 projectCode.getPriority());
+    }
+
+    private DccProjectCodeRecognitionResult recognizeProjectCodeFromSourceFileName(String sourceFileName,
+                                                                                   List<DccProjectCodeDO> candidates) {
+        String normalizedSourceFileName = StrUtil.trimToNull(sourceFileName);
+        if (normalizedSourceFileName == null) {
+            return null;
+        }
+        DccProjectCodeRecognitionResult projectCodeMatch = recognizeUniqueSourceFileNameMatch(
+                normalizedSourceFileName, candidates, DccProjectCodeRecognitionMatchType.PROJECT_CODE);
+        if (projectCodeMatch != null) {
+            return projectCodeMatch;
+        }
+        return recognizeUniqueSourceFileNameMatch(
+                normalizedSourceFileName, candidates, DccProjectCodeRecognitionMatchType.PROJECT_NAME);
+    }
+
+    private DccProjectCodeRecognitionResult recognizeUniqueSourceFileNameMatch(String sourceFileName,
+                                                                               List<DccProjectCodeDO> candidates,
+                                                                               DccProjectCodeRecognitionMatchType matchType) {
+        List<DccProjectCodeDO> matchedCandidates = candidates.stream()
+                .filter(item -> {
+                    String matchValue = resolveSourceFileNameMatchValue(item, matchType);
+                    return matchValue != null && StrUtil.containsIgnoreCase(sourceFileName, matchValue);
+                })
+                .toList();
+        if (CollUtil.isEmpty(matchedCandidates)) {
+            return null;
+        }
+        int longestMatchLength = matchedCandidates.stream()
+                .map(item -> StrUtil.length(resolveSourceFileNameMatchValue(item, matchType)))
+                .max(Integer::compareTo)
+                .orElse(0);
+        if (longestMatchLength <= 0) {
+            return null;
+        }
+        List<DccProjectCodeDO> longestMatchedCandidates = matchedCandidates.stream()
+                .filter(item -> StrUtil.length(resolveSourceFileNameMatchValue(item, matchType)) == longestMatchLength)
+                .toList();
+        if (longestMatchedCandidates.size() != 1) {
+            return null;
+        }
+        DccProjectCodeDO matchedCandidate = longestMatchedCandidates.get(0);
+        return new DccProjectCodeRecognitionResult(
+                matchedCandidate.getId(),
+                matchType,
+                resolveSourceFileNameMatchValue(matchedCandidate, matchType));
+    }
+
+    private String resolveSourceFileNameMatchValue(DccProjectCodeDO projectCode,
+                                                   DccProjectCodeRecognitionMatchType matchType) {
+        return switch (matchType) {
+            case PROJECT_NAME -> StrUtil.trimToNull(projectCode.getProjectName());
+            case PROJECT_CODE -> StrUtil.trimToNull(projectCode.getProjectCode());
+        };
     }
 
     private DccProjectCodeDO validateRecognitionResult(DccProjectCodeRecognitionResult result,
@@ -163,6 +238,14 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     "projectCode=" + projectCode);
         }
         return matched;
+    }
+
+    private String normalizeRequiredProjectName(DccProjectCodeDO projectCode) {
+        String projectName = StrUtil.trimToNull(projectCode.getProjectName());
+        if (projectName == null) {
+            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
+        }
+        return projectName;
     }
 
     private void validateDocControlRole(Long userId) {
