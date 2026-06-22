@@ -120,15 +120,15 @@ def test_print_policy_schema_declares_menu_permissions_and_fail_fast_merge() -> 
         assert permission in text
 
     for menu_id in [
-        "900284",
-        "900285",
-        "900286",
-        "900287",
-        "900288",
-        "900289",
-        "900290",
-        "900291",
-        "900292",
+        "900338",
+        "900339",
+        "900340",
+        "900341",
+        "900342",
+        "900343",
+        "900344",
+        "900345",
+        "900346",
     ]:
         assert menu_id in text
 
@@ -156,3 +156,33 @@ def test_print_policy_schema_forbids_fake_print_success_or_destructive_shortcuts
     ]
     for fragment in forbidden_fragments:
         assert fragment not in text
+
+
+def test_print_policy_schema_uses_dedicated_menu_ids_and_avoids_existing_ranges() -> None:
+    text = read_sql()
+
+    for menu_id in [
+        "900338",
+        "900339",
+        "900340",
+        "900341",
+        "900342",
+        "900343",
+        "900344",
+        "900345",
+        "900346",
+    ]:
+        assert menu_id in text
+
+    for conflicting_id in [
+        "900284",
+        "900285",
+        "900286",
+        "900287",
+        "900288",
+        "900289",
+        "900290",
+        "900291",
+        "900292",
+    ]:
+        assert conflicting_id not in text
