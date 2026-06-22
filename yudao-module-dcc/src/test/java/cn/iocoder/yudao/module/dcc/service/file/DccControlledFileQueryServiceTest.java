@@ -580,6 +580,67 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void readPreviewFile_pendingRevisionSnapshotParticipantReadsOriginalBinaryWithoutCategoryReviewApprovePermission() throws Exception {
+        when(fileMapper.selectById(602L)).thenReturn(FileDO.builder()
+                .id(602L)
+                .configId(1L)
+                .path("dcc/original/pending-snapshot.pdf")
+                .name("pending-snapshot.pdf")
+                .type("application/pdf")
+                .build());
+        when(fileService.getFileContent(1L, "dcc/original/pending-snapshot.pdf"))
+                .thenReturn("pending-snapshot".getBytes());
+        when(watermarkService.build(99L, "preview", "pending-snapshot.pdf"))
+                .thenReturn(DccControlledPreviewWatermarkRespVO.builder()
+                        .label("受控预览")
+                        .text("受控预览 | pending-snapshot.pdf")
+                        .actorName("Quality User")
+                        .actorAccount("quality.user")
+                        .timestamp("2026-06-22 11:30:00")
+                        .purpose("preview")
+                        .overlay(DccControlledPreviewWatermarkOverlayRespVO.builder()
+                                .textColor("#6b7280")
+                                .opacity(0.18D)
+                                .rotationDeg(-24)
+                                .gapX(260)
+                                .gapY(180)
+                                .fontSize(18)
+                                .build())
+                        .build());
+        when(controlledFileMapper.selectById(906L)).thenReturn(DccControlledFileDO.builder()
+                .id(906L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .originalFileId(602L)
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
+                .build());
+        when(routeSnapshotMapper.selectListByControlledFileId(906L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder()
+                        .id(1002L)
+                        .controlledFileId(906L)
+                        .stageNo(2)
+                        .stageCode("MATRIX_REVIEW")
+                        .resolvedUserIds("99,100")
+                        .build()));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.REVIEW))
+                .thenReturn(false);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.APPROVE))
+                .thenReturn(false);
+        when(accessEventMapper.selectOne(any())).thenReturn(accessEvent(906L, "1.0"));
+        when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace(906L, "1.0"));
+
+        DccControlledFileBinary binary = queryService.readPreviewFile(99L, 906L,
+                VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE,
+                auditContext(PREVIEW_REQUEST_ID));
+
+        assertEquals("pending-snapshot.pdf", binary.fileName());
+        assertArrayEquals("pending-snapshot".getBytes(), binary.bytes());
+        assertEquals("preview", binary.watermark().getPurpose());
+    }
+
+    @Test
     void readDownloadFile_supersededRevisionDenied() {
         when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()
                 .id(901L)
