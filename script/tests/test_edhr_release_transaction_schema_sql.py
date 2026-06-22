@@ -60,6 +60,10 @@ def test_release_transaction_lifecycle_permissions_are_explicit() -> None:
     sql = read_sql()
 
     for fragment in [
+        "SELECT 900353, 'eDHR放行驳回'",
+        "SELECT 900354, 'eDHR放行撤回'",
+        "SELECT 900355, 'eDHR放行事务事件查询'",
+        "id` IN (900263, 900264, 900353, 900354, 900355)",
         "mes:pro-edhr-release:submit",
         "mes:pro-edhr-release:approve",
         "mes:pro-edhr-release:reject",

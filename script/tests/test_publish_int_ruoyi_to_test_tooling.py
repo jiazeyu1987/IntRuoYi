@@ -505,6 +505,16 @@ def test_frontend_only_manifest_does_not_require_database_sql_package() -> None:
     assert "requiresRequiredDataPrecheck = [bool]$publishBackend" in manifest_body
 
 
+def test_publish_required_sql_contract_includes_showroom_canvas_dependency_before_award_schema() -> None:
+    text = read_publish_script()
+    roots_body = _extract_powershell_function(text, "Get-ReleaseDatabaseSqlRoots")
+
+    assert "20260606_showroom_hall_product_canvas_layout.sql" in roots_body
+    assert roots_body.index("20260606_showroom_hall_product_canvas_layout.sql") < roots_body.index(
+        "20260613_showroom_award_and_hall_item_schema.sql"
+    )
+
+
 def test_publish_script_resolves_paired_frontend_worktree_before_failing() -> None:
     text = read_publish_script()
     path_resolution_block = text[text.index("$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path") : text.index("$defaultWebsiteRepo = 'D:\\ProjectPackage\\Website'")]
@@ -683,6 +693,7 @@ def test_publish_script_packages_and_applies_all_versioned_release_sql_for_all_d
     assert "function Get-ReleaseDatabaseSqlRoots" in text
     assert "RelativePath = 'sql/mysql'" in text
     assert "RelativePath = 'sql/showroom'" in text
+    assert "20260606_showroom_hall_product_canvas_layout.sql" in text
     assert "20260605_showroom_product_revision_attachment_schema.sql" in text
     assert "20260613_showroom_award_and_hall_item_schema.sql" in text
     assert "20260615_showroom_hall_canvas_background.sql" in text
@@ -887,6 +898,23 @@ def test_publish_runtime_requires_dcc_viewer_token_onlyoffice_and_download_encry
     assert "--yudao.dcc.preview.onlyoffice.public-file-base-url=${DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL}" in compose
     assert "--yudao.dcc.download.encryption.base64-key=${DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY}" in compose
     assert "OnlyOffice" in status
+
+
+def test_publish_runtime_preserves_dcc_project_code_codex_configuration() -> None:
+    text = read_publish_script()
+    compose = (DEPLOY_ROOT / "int-ruoyi-test" / "docker-compose.yml").read_text(encoding="utf-8")
+
+    assert "[string]$DccProjectCodeCodexCliCommand = $env:DCC_PROJECT_CODE_CODEX_CLI_COMMAND" in text
+    assert "[string]$DccProjectCodeCodexHome = $env:DCC_PROJECT_CODE_CODEX_HOME" in text
+    assert "DCC_PROJECT_CODE_CODEX_CLI_COMMAND=$DccProjectCodeCodexCliCommand" in text
+    assert "DCC_PROJECT_CODE_CODEX_HOME=$DccProjectCodeCodexHome" in text
+    assert "/opt/intruoyi/runtime/tools/codex" in text
+    assert "/opt/intruoyi/runtime/backend-codex-home" in text
+    assert "DCC_PROJECT_CODE_CODEX_HOME: ${DCC_PROJECT_CODE_CODEX_HOME}" in compose
+    assert "CODEX_HOME: ${DCC_PROJECT_CODE_CODEX_HOME}" in compose
+    assert "--yudao.dcc.project-code-recognition.codex-cli-command=${DCC_PROJECT_CODE_CODEX_CLI_COMMAND}" in compose
+    assert "- /opt/intruoyi/runtime/tools/codex:/opt/intruoyi/runtime/tools/codex:ro" in compose
+    assert "- /opt/intruoyi/runtime/backend-codex-home:/opt/intruoyi/runtime/backend-codex-home" in compose
 
 
 def test_release_package_embeds_runtime_env_for_all_targets() -> None:
@@ -1270,6 +1298,9 @@ def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> N
     assert "condition: service_healthy" in compose
     assert "--yudao.dcc.viewer-token.hmac-secret=${DCC_VIEWER_TOKEN_HMAC_SECRET}" in compose
     assert "--yudao.dcc.download.encryption.artifact-directory=${DCC_DOWNLOAD_ENCRYPTION_ARTIFACT_DIRECTORY}" in compose
+    assert "--yudao.dcc.project-code-recognition.codex-cli-command=${DCC_PROJECT_CODE_CODEX_CLI_COMMAND}" in compose
+    assert "DCC_PROJECT_CODE_CODEX_HOME: ${DCC_PROJECT_CODE_CODEX_HOME}" in compose
+    assert "CODEX_HOME: ${DCC_PROJECT_CODE_CODEX_HOME}" in compose
 
 
 def test_publish_compose_keeps_test_login_captcha_consistent_with_frontend_build() -> None:
