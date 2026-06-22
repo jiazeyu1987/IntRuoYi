@@ -109,6 +109,46 @@ SELECT 900264, 'eDHR放行审批', 'mes:pro-edhr-release:approve', 3, 4, 900260,
 WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900260 AND `deleted` = b'0')
   AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900264 OR `permission` = 'mes:pro-edhr-release:approve');
 
+UPDATE `system_menu`
+SET `name` = 'eDHR放行提交',
+    `permission` = 'mes:pro-edhr-release:submit',
+    `type` = 3,
+    `sort` = 3,
+    `parent_id` = 900260,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = 'edhr-release',
+    `update_time` = NOW(),
+    `deleted` = b'0'
+WHERE `id` = 900263
+  AND `deleted` = b'0';
+
+UPDATE `system_menu`
+SET `name` = 'eDHR放行审批',
+    `permission` = 'mes:pro-edhr-release:approve',
+    `type` = 3,
+    `sort` = 4,
+    `parent_id` = 900260,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = 'edhr-release',
+    `update_time` = NOW(),
+    `deleted` = b'0'
+WHERE `id` = 900264
+  AND `deleted` = b'0';
+
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 900265, 'eDHR放行干预', 'mes:pro-edhr-release:intervene', 3, 5, 900260,

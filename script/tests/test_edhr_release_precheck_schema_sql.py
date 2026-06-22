@@ -98,6 +98,21 @@ def test_edhr_release_precheck_menu_permissions_and_tenant_package_gate_are_decl
     assert "tenant_admin" in text
 
 
+def test_edhr_release_precheck_normalizes_legacy_submit_and_approve_permissions() -> None:
+    text = read_sql()
+
+    for fragment in [
+        "UPDATE `system_menu`",
+        "SET `name` = 'eDHR放行提交'",
+        "`permission` = 'mes:pro-edhr-release:submit'",
+        "WHERE `id` = 900263",
+        "SET `name` = 'eDHR放行审批'",
+        "`permission` = 'mes:pro-edhr-release:approve'",
+        "WHERE `id` = 900264",
+    ]:
+        assert fragment in text
+
+
 def test_edhr_release_schema_avoids_destructive_or_silent_overwrite_patterns() -> None:
     text = read_sql().upper()
 
