@@ -110,6 +110,15 @@ public class ShowroomWorkflowFacade {
         return workflowService.getApprovalDetail(changeRequestId);
     }
 
+    public ShowroomApprovalDetail getApprovalForParticipant(Long changeRequestId, Long participantUserId) {
+        requireNonNull(participantUserId, "SHOWROOM_APPROVAL_ACCESS_DENIED: 当前登录用户不存在，无法查看审批");
+        ShowroomChangeRequest changeRequest = workflowService.getChangeRequest(changeRequestId);
+        if (!isApprovalParticipant(changeRequest, participantUserId)) {
+            throw new IllegalStateException("SHOWROOM_APPROVAL_ACCESS_DENIED: 当前用户不是该审批单参与人，无法查看审批");
+        }
+        return workflowService.getApprovalDetail(changeRequestId);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public ShowroomChangeRequest supervisorApprove(Long changeRequestId, Long reviewerUserId,
                                                    String password, String comment) {
@@ -242,6 +251,12 @@ public class ShowroomWorkflowFacade {
             return Objects.equals(changeRequest.gaoxinUserId(), reviewerUserId);
         }
         return false;
+    }
+
+    private static boolean isApprovalParticipant(ShowroomChangeRequest changeRequest, Long participantUserId) {
+        return Objects.equals(changeRequest.submittedBy(), participantUserId)
+                || Objects.equals(changeRequest.supervisorUserId(), participantUserId)
+                || Objects.equals(changeRequest.gaoxinUserId(), participantUserId);
     }
 
     private static String jsonValue(String value) {

@@ -12,6 +12,11 @@ import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryCon
 import java.util.List;
 import java.util.Set;
 
+/**
+ * New approval modules must implement this provider.
+ * Do not create a private approval center.
+ * The unified platform keeps detailRoute as the module formal page routing boundary.
+ */
 public interface ApprovalTaskProvider {
 
     ApprovalModuleCode getModuleCode();
