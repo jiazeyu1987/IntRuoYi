@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccApprovalPrintTemplateMapper
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
-import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -75,7 +74,7 @@ public class DccApprovalPrintTemplateServiceImpl implements DccApprovalPrintTemp
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
     @Resource
-    private DccControlledFileCategoryPermissionSupport permissionSupport;
+    private DccControlledFileQueryService queryService;
     @Resource
     private FileMapper fileMapper;
     @Resource
@@ -140,16 +139,10 @@ public class DccApprovalPrintTemplateServiceImpl implements DccApprovalPrintTemp
     }
 
     private DccControlledFileDO requireAccessibleControlledFile(Long userId, Long controlledFileId) {
+        queryService.getControlledFile(userId, controlledFileId);
         DccControlledFileDO file = controlledFileMapper.selectById(controlledFileId);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
-        }
-        if (userId != null && userId.equals(file.getRequesterId())) {
-            return file;
-        }
-        if (!permissionSupport.hasCategoryPermission(file.getCategoryId(), userId,
-                DccFileCategoryPermissionActionEnum.VIEW)) {
-            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
         return file;
     }

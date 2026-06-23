@@ -82,8 +82,6 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
-    private DccControlledFileProductVisibilityService productVisibilityService;
-    @Mock
     private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
     @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
@@ -106,8 +104,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     private DccControlledFileQueryServiceImpl queryService;
 
     @BeforeEach
-    void setUpProductVisibilityDefault() {
-        lenient().when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(true);
+    void setUpReviewMatrixAccessDefault() {
         lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
                 .thenReturn(true);
     }

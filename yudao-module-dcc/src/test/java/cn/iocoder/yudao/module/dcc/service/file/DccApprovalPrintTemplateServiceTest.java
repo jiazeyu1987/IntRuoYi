@@ -11,7 +11,6 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
-import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -35,6 +34,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_PRIN
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.APPROVAL_PRINT_TEMPLATE_PLACEHOLDER_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,7 +54,7 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileSignatureMapper signatureMapper;
     @Mock
-    private DccControlledFileCategoryPermissionSupport permissionSupport;
+    private DccControlledFileQueryService queryService;
     @Mock
     private FileMapper fileMapper;
     @Mock
@@ -130,6 +130,7 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
     @Test
     void exportApprovalWord_activeTemplate_rendersControlledFileAndApprovalData() throws Exception {
         when(templateMapper.selectActive()).thenReturn(activeTemplate());
+        when(queryService.getControlledFile(99L, 901L)).thenReturn(new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO());
         when(fileMapper.selectById(501L)).thenReturn(templateFile());
         when(fileService.getFileContent(1L, "dcc/templates/approval.docx")).thenReturn(validTemplateDocx());
         when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()
@@ -146,8 +147,6 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
                 .submittedTime(LocalDateTime.of(2026, 5, 27, 9, 0))
                 .effectiveDate(LocalDate.of(2026, 6, 1))
                 .build());
-        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
         when(routeSnapshotMapper.selectListByControlledFileId(901L)).thenReturn(List.of(
                 DccControlledFileRouteSnapshotDO.builder()
                         .stageNo(1)
@@ -181,6 +180,7 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
     @Test
     void getApprovalPrintHtml_activeTemplate_returnsEscapedHtmlWithControlledFileAndApprovalData() throws Exception {
         when(templateMapper.selectActive()).thenReturn(activeTemplate());
+        when(queryService.getControlledFile(99L, 901L)).thenReturn(new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO());
         when(fileMapper.selectById(501L)).thenReturn(templateFile());
         when(fileService.getFileContent(1L, "dcc/templates/approval.docx")).thenReturn(validTemplateDocx());
         when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()
@@ -194,8 +194,6 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
                 .processInstanceId("pi-901")
                 .status(DccControlledFileStatusEnum.PENDING_MATRIX_APPROVAL.getStatus())
                 .build());
-        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(true);
         when(routeSnapshotMapper.selectListByControlledFileId(901L)).thenReturn(List.of(
                 DccControlledFileRouteSnapshotDO.builder()
                         .stageNo(1)
@@ -229,6 +227,7 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
     @Test
     void exportApprovalWord_requesterCanExportWithoutCategoryViewPermission() throws Exception {
         when(templateMapper.selectActive()).thenReturn(activeTemplate());
+        when(queryService.getControlledFile(99L, 901L)).thenReturn(new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO());
         when(fileMapper.selectById(501L)).thenReturn(templateFile());
         when(fileService.getFileContent(1L, "dcc/templates/approval.docx")).thenReturn(validTemplateDocx());
         when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()
@@ -251,14 +250,7 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void exportApprovalWord_noCategoryPermission_throwsAccessDenied() {
-        when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()
-                .id(901L)
-                .categoryId(10L)
-                .requesterId(88L)
-                .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
-                .build());
-        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
-                .thenReturn(false);
+        when(queryService.getControlledFile(99L, 901L)).thenThrow(exception(CONTROLLED_FILE_ACCESS_DENIED));
 
         assertServiceException(() -> templateService.exportApprovalWord(99L, 901L),
                 CONTROLLED_FILE_ACCESS_DENIED);
@@ -266,7 +258,7 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void exportApprovalWord_crossTenantFilteredFile_throwsNotExists() {
-        when(controlledFileMapper.selectById(901L)).thenReturn(null);
+        when(queryService.getControlledFile(99L, 901L)).thenThrow(exception(CONTROLLED_FILE_NOT_EXISTS));
 
         assertServiceException(() -> templateService.exportApprovalWord(99L, 901L),
                 CONTROLLED_FILE_NOT_EXISTS);
@@ -275,6 +267,7 @@ class DccApprovalPrintTemplateServiceTest extends BaseMockitoUnitTest {
     @Test
     void rendererPreservesNonXmlZipEntries() throws Exception {
         when(templateMapper.selectActive()).thenReturn(activeTemplate());
+        when(queryService.getControlledFile(99L, 901L)).thenReturn(new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO());
         when(fileMapper.selectById(501L)).thenReturn(templateFile());
         when(fileService.getFileContent(1L, "dcc/templates/approval.docx")).thenReturn(validTemplateDocx());
         when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder()

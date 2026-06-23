@@ -81,8 +81,6 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
-    private DccControlledFileProductVisibilityService productVisibilityService;
-    @Mock
     private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
     @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
@@ -110,7 +108,6 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(tokenService, "properties", properties);
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", properties);
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewTokenService", tokenService);
-        lenient().when(productVisibilityService.canViewFile(any(), any(DccControlledFileDO.class))).thenReturn(true);
         lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
                 .thenReturn(true);
     }
