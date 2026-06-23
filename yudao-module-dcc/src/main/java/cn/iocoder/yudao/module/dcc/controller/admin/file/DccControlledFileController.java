@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccApprovalPrintHtmlRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileAccessExplanationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
@@ -322,6 +323,14 @@ public class DccControlledFileController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccControlledFileRespVO> getControlledFile(@PathVariable("id") Long id) {
         return success(queryService.getControlledFile(getLoginUserId(), id));
+    }
+
+    @GetMapping("/{id:\\d+}/access-explanation")
+    @Operation(summary = "Explain why current user can or cannot access one controlled file")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<DccControlledFileAccessExplanationRespVO> explainControlledFileAccess(
+            @PathVariable("id") Long id) {
+        return success(queryService.explainControlledFileAccess(getLoginUserId(), id));
     }
 
     @PutMapping("/{id:\\d+}/metadata")

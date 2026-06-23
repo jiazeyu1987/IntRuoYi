@@ -10,8 +10,10 @@ import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryAppro
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixEffectivePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixRowRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixUserLookupRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryTrainingRuleSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryImportRespVO;
@@ -194,6 +196,23 @@ public class DccFileCategoryController {
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<DccCategoryApprovalMatrixRespVO> getApprovalMatrix(@PathVariable("id") Long id) {
         return success(approvalMatrixAdminService.getApprovalMatrix(id));
+    }
+
+    @PostMapping("/{id}/matrix/effective-preview")
+    @Operation(summary = "预览类别审批矩阵最终生效查看权限")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccCategoryReviewMatrixEffectivePreviewRespVO> previewApprovalMatrix(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody DccCategoryApprovalMatrixSaveReqVO reqVO) {
+        return success(approvalMatrixAdminService.previewApprovalMatrix(id, reqVO));
+    }
+
+    @GetMapping("/review-matrix/user-lookup")
+    @Operation(summary = "按用户反查当前文件类型查看能力")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryReviewMatrixUserLookupRespVO>> getReviewMatrixUserLookup(
+            @RequestParam("userId") Long userId) {
+        return success(approvalMatrixAdminService.getUserReviewMatrixAccess(userId));
     }
 
     @PutMapping("/{id}/matrix")

@@ -96,4 +96,54 @@ class DccControlledFileReviewMatrixAccessServiceTest extends BaseMockitoUnitTest
         assertTrue(accessService.canAccessCurrentReviewMatrix(201L, file));
         assertFalse(accessService.canAccessCurrentReviewMatrix(999L, file));
     }
+
+    @Test
+    void resolveCurrentReviewMatrixAccessDetails_explainsSubjectsAndEmptyPositions() {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .categoryId(20L)
+                .requesterId(99L)
+                .build();
+        when(routeMapper.selectLatestActiveByCategoryId(20L)).thenReturn(DccCategoryApprovalRouteDO.builder()
+                .id(200L)
+                .categoryId(20L)
+                .versionNo(4)
+                .active(Boolean.TRUE)
+                .build());
+        when(routeNodeMapper.selectListByRouteId(200L)).thenReturn(List.of(
+                DccCategoryApprovalRouteNodeDO.builder()
+                        .id(301L)
+                        .routeId(200L)
+                        .stageNo(2)
+                        .stageName("审核会签")
+                        .candidateSourceType("POSITION")
+                        .candidateSourceId(71L)
+                        .candidateSourceIds("71,72")
+                        .build()));
+        when(positionRuntimeResolver.isUploaderDerivedPosition(71L)).thenReturn(false);
+        when(positionRuntimeResolver.isUploaderDerivedPosition(72L)).thenReturn(false);
+        when(positionAssignmentMapper.selectActiveListByPositionId(71L)).thenReturn(List.of(
+                DccPositionAssignmentDO.builder()
+                        .id(501L)
+                        .positionId(71L)
+                        .assignmentType("USER")
+                        .userId(401L)
+                        .active(Boolean.TRUE)
+                        .build()));
+        when(positionAssignmentMapper.selectActiveListByPositionId(72L)).thenReturn(List.of());
+        when(adminUserApi.getUserList(List.of(401L))).thenReturn(List.of(new AdminUserRespDTO()
+                .setId(401L)
+                .setNickname("会签用户")));
+
+        DccControlledFileReviewMatrixAccessService.ReviewMatrixAccessResolution result =
+                accessService.resolveCurrentReviewMatrixAccessDetails(file);
+
+        assertEquals(1, result.subjects().size());
+        assertEquals(401L, result.subjects().get(0).userId());
+        assertEquals("会签用户", result.subjects().get(0).userName());
+        assertEquals(2, result.subjects().get(0).stageNo());
+        assertEquals(71L, result.subjects().get(0).positionId());
+        assertEquals("CURRENT_REVIEW_MATRIX", result.subjects().get(0).source());
+        assertTrue(result.risks().stream().anyMatch(risk ->
+                "POSITION_EMPTY".equals(risk.code()) && risk.message().contains("72")));
+    }
 }

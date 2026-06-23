@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileAccessExplanationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadNameOptionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientStatusRespVO;
@@ -287,6 +288,18 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
         return toRespVO(userId, file, true);
+    }
+
+    @Override
+    public DccControlledFileAccessExplanationRespVO explainControlledFileAccess(Long userId, Long id) {
+        DccControlledFileDO file = controlledFileMapper.selectById(id);
+        if (file == null) {
+            throw exception(CONTROLLED_FILE_NOT_EXISTS);
+        }
+        boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
+        return buildAccessExplanation(userId, file, hasDirectoryManagementPermission,
+                canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW, hasDirectoryManagementPermission),
+                decideDownloadBinary(userId, file, hasDirectoryManagementPermission));
     }
 
     @Override
@@ -1157,8 +1170,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setFinalizationError(file.getFinalizationError());
         respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW,
                 hasDirectoryManagementPermission));
-        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD,
-                hasDirectoryManagementPermission));
+        DccDownloadPolicyDecision downloadDecision = decideDownloadBinary(userId, file, hasDirectoryManagementPermission);
+        respVO.setCanDownload(downloadDecision.allowed());
+        respVO.setAccessExplanation(buildAccessExplanation(userId, file, hasDirectoryManagementPermission,
+                respVO.getCanPreview(), downloadDecision));
         respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
@@ -1220,8 +1235,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setSupersededByFileId(file.getSupersededByFileId());
         respVO.setCanPreview(canReadBinary(userId, file, DccAccessTypeEnum.PREVIEW,
                 hasDirectoryManagementPermission));
-        respVO.setCanDownload(canReadBinary(userId, file, DccAccessTypeEnum.DOWNLOAD,
-                hasDirectoryManagementPermission));
+        DccDownloadPolicyDecision downloadDecision = decideDownloadBinary(userId, file, hasDirectoryManagementPermission);
+        respVO.setCanDownload(downloadDecision.allowed());
+        respVO.setAccessExplanation(buildAccessExplanation(userId, file, hasDirectoryManagementPermission,
+                respVO.getCanPreview(), downloadDecision));
         respVO.setSystemRecordDownloadOpen(Boolean.FALSE);
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
@@ -1252,6 +1269,83 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setConclusionComment(review.getConclusionComment());
         respVO.setClosedTime(review.getClosedTime());
         return respVO;
+    }
+
+    private DccControlledFileAccessExplanationRespVO buildAccessExplanation(Long userId, DccControlledFileDO file,
+                                                                            boolean hasDirectoryManagementPermission,
+                                                                            Boolean canPreview,
+                                                                            DccDownloadPolicyDecision downloadDecision) {
+        DccControlledFileAccessExplanationRespVO respVO = new DccControlledFileAccessExplanationRespVO();
+        AccessReason detailReason = resolveDetailAccessReason(userId, file, hasDirectoryManagementPermission);
+        respVO.setDetailSource(detailReason.source());
+        respVO.setDetailReason(detailReason.reason());
+        respVO.setDetailDeniedReason(detailReason.allowed() ? null : detailReason.reason());
+        if (Boolean.TRUE.equals(canPreview)) {
+            if ((DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
+                    || DccControlledFileStatusEnum.SUPERSEDED.getStatus().equals(file.getStatus()))
+                    && file.getPublishedFileId() != null) {
+                AccessReason previewReason = resolvePublishedPreviewAccessReason(userId, file,
+                        hasDirectoryManagementPermission);
+                respVO.setPublishedPreviewSource(previewReason.source());
+                respVO.setPublishedPreviewReason(previewReason.reason());
+            } else if (isPendingPreviewStatus(file.getStatus()) && file.getOriginalFileId() != null) {
+                AccessReason pendingReason = resolvePendingPreviewAccessReason(userId, file,
+                        hasDirectoryManagementPermission);
+                respVO.setPendingPreviewSource(pendingReason.source());
+                respVO.setPendingPreviewReason(pendingReason.reason());
+            }
+        }
+        respVO.setDownloadSource("DOWNLOAD_POLICY");
+        if (downloadDecision != null && downloadDecision.allowed()) {
+            respVO.setDownloadReason("下载权限由独立下载策略服务放行");
+        } else if (downloadDecision != null) {
+            respVO.setDownloadDeniedReason(downloadDecision.reason());
+        }
+        return respVO;
+    }
+
+    private AccessReason resolveDetailAccessReason(Long userId, DccControlledFileDO file,
+                                                   boolean hasDirectoryManagementPermission) {
+        if (userId != null && userId.equals(file.getRequesterId())) {
+            return new AccessReason(true, "REQUESTER_SELF", "申请人自查");
+        }
+        if (hasDirectoryManagementPermission) {
+            return new AccessReason(true, "DIRECTORY_ADMIN", "目录管理员");
+        }
+        if (isPendingPreviewStatus(file.getStatus())) {
+            boolean participant = isRouteSnapshotParticipant(userId, file.getId());
+            return new AccessReason(participant, participant ? "ROUTE_SNAPSHOT" : "DENIED",
+                    participant ? "route snapshot 参与人" : "不在当前文件 route snapshot 参与人内");
+        }
+        boolean matrixParticipant = reviewMatrixAccessService.canAccessCurrentReviewMatrix(userId, file);
+        return new AccessReason(matrixParticipant, matrixParticipant ? "CURRENT_REVIEW_MATRIX" : "DENIED",
+                matrixParticipant ? "当前审阅矩阵参与人" : "不在当前类别生效审阅矩阵参与人内");
+    }
+
+    private AccessReason resolvePublishedPreviewAccessReason(Long userId, DccControlledFileDO file,
+                                                             boolean hasDirectoryManagementPermission) {
+        if (userId != null && userId.equals(file.getRequesterId())) {
+            return new AccessReason(true, "REQUESTER_SELF", "申请人自查");
+        }
+        if (hasDirectoryManagementPermission) {
+            return new AccessReason(true, "DIRECTORY_ADMIN", "目录管理员");
+        }
+        boolean matrixParticipant = reviewMatrixAccessService.canAccessCurrentReviewMatrix(userId, file);
+        return new AccessReason(matrixParticipant, matrixParticipant ? "CURRENT_REVIEW_MATRIX" : "DENIED",
+                matrixParticipant ? "当前审阅矩阵参与人" : "不在当前类别生效审阅矩阵参与人内");
+    }
+
+    private AccessReason resolvePendingPreviewAccessReason(Long userId, DccControlledFileDO file,
+                                                           boolean hasDirectoryManagementPermission) {
+        if (userId != null && userId.equals(file.getRequesterId())) {
+            return new AccessReason(true, "REQUESTER_SELF", "申请人自查");
+        }
+        if (hasDirectoryManagementPermission) {
+            return new AccessReason(true, "DIRECTORY_ADMIN", "目录管理员");
+        }
+        boolean participant = isRouteSnapshotParticipant(userId, file.getId());
+        return new AccessReason(participant, participant ? "ROUTE_SNAPSHOT" : "DENIED",
+                participant ? "route snapshot 参与人" : "不在当前文件 route snapshot 参与人内");
     }
 
     private String resolveCurrentActiveVersionNo(DccControlledFileDO file, List<DccControlledFileDO> chainFiles) {
@@ -1720,6 +1814,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         public int compare(java.time.LocalDateTime left, java.time.LocalDateTime right) {
             return left.compareTo(right);
         }
+    }
+
+    private record AccessReason(boolean allowed, String source, String reason) {
     }
 
 }

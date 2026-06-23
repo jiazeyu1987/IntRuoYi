@@ -182,6 +182,8 @@ public interface ErrorCodeConstants {
     ErrorCode CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID = new ErrorCode(1_080_000_043, "Category approval matrix requires exactly two approval positions");
     ErrorCode CATEGORY_APPROVAL_MATRIX_DOC_CONTROL_POSITION_MISSING = new ErrorCode(1_080_000_044, "Category approval matrix requires the fixed DCC position 文控");
     ErrorCode CATEGORY_APPROVAL_MATRIX_POSITION_INACTIVE_OR_MISSING = new ErrorCode(1_080_000_045, "Category approval matrix references an inactive or missing DCC position");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_EFFECTIVE_ACCESS_BLOCKED = new ErrorCode(1_080_000_138,
+            "Category approval matrix effective access preview is blocked: {}");
     ErrorCode CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN = new ErrorCode(1_080_000_137,
             "Review and approve permission rules must be maintained in DCC review matrix");
     ErrorCode CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED = new ErrorCode(1_080_000_046, "Current user is not authorized for DCC electronic signature");
