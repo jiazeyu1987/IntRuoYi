@@ -224,41 +224,24 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFileBrowserPage(Long userId, DccControlledFilePageReqVO reqVO) {
-        if (shouldFilterKeywordAfterLatestAggregation(reqVO)) {
-            return getControlledFileBrowserSearchPage(userId, reqVO);
-        }
-        Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
-        boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
-        List<DccControlledFileDO> candidates;
-        if (requestedDirectoryIds != null) {
-            if (requestedDirectoryIds.isEmpty()) {
-                return PageResult.empty(0L);
-            }
-            candidates = controlledFileMapper.selectBrowserSummaryList(buildPageReqWithoutDirectory(reqVO)).stream()
-                    .filter(file -> requestedDirectoryIds.contains(file.getDirectoryId()))
-                    .toList();
-        } else {
-            candidates = controlledFileMapper.selectBrowserSummaryList(reqVO);
-        }
-        List<DccControlledFileDO> visibleFiles = candidates.stream()
-                .filter(file -> canAccessQuery(userId, file, reqVO, hasDirectoryManagementPermission))
-                .toList();
+        List<DccControlledFileDO> visibleFiles = listControlledFileBrowserCandidates(userId, reqVO);
         long total = visibleFiles.size();
         List<DccControlledFileRespVO> visibleRows = sliceRows(reqVO, visibleFiles).stream()
-                .map(file -> toBrowserRespVO(userId, file, hasDirectoryManagementPermission))
+                .map(file -> toBrowserRespVO(userId, file,
+                        directoryAccessPermissionService.hasDirectoryManagementPermission(userId)))
                 .toList();
         return new PageResult<>(visibleRows, total);
     }
 
-    private PageResult<DccControlledFileRespVO> getControlledFileBrowserSearchPage(Long userId,
-                                                                                   DccControlledFilePageReqVO reqVO) {
+    @Override
+    public List<DccControlledFileDO> listControlledFileBrowserCandidates(Long userId, DccControlledFilePageReqVO reqVO) {
         Set<Long> requestedDirectoryIds = resolveRequestedDirectoryIds(reqVO);
         DccControlledFilePageReqVO candidateReqVO = buildCandidateReqForWorkflowSearch(reqVO);
         boolean hasDirectoryManagementPermission = directoryAccessPermissionService.hasDirectoryManagementPermission(userId);
         List<DccControlledFileDO> candidates;
         if (requestedDirectoryIds != null) {
             if (requestedDirectoryIds.isEmpty()) {
-                return PageResult.empty(0L);
+                return List.of();
             }
             candidates = controlledFileMapper.selectWorkflowList(buildPageReqWithoutDirectory(candidateReqVO), requestedDirectoryIds);
         } else {
@@ -269,11 +252,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .toList();
         visibleFiles = aggregateLatestVisibleFiles(visibleFiles);
         visibleFiles = filterByKeyword(visibleFiles, reqVO.getKeyword());
-        long total = visibleFiles.size();
-        List<DccControlledFileRespVO> visibleRows = sliceRows(reqVO, visibleFiles).stream()
-                .map(file -> toBrowserRespVO(userId, file, hasDirectoryManagementPermission))
-                .toList();
-        return new PageResult<>(visibleRows, total);
+        return visibleFiles;
     }
 
     @Override

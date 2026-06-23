@@ -1,0 +1,42 @@
+package cn.iocoder.yudao.module.dcc.job;
+
+import cn.iocoder.yudao.framework.tenant.core.service.TenantFrameworkService;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBatchRecognitionService;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+@Slf4j
+public class DccControlledFileBatchRecognitionTaskScheduler {
+
+    @Resource
+    private TenantFrameworkService tenantFrameworkService;
+
+    @Resource
+    private DccControlledFileBatchRecognitionService batchRecognitionService;
+
+    @PostConstruct
+    public void recoverInterruptedTasksOnStartup() {
+        for (Long tenantId : tenantFrameworkService.getTenantIds()) {
+            TenantUtils.execute(tenantId, batchRecognitionService::recoverInterruptedTasksOnStartup);
+        }
+    }
+
+    @Scheduled(cron = "0/30 * * * * ?")
+    public void schedule() {
+        for (Long tenantId : tenantFrameworkService.getTenantIds()) {
+            TenantUtils.execute(tenantId, () -> {
+                try {
+                    batchRecognitionService.processWaitingTasks();
+                } catch (RuntimeException exception) {
+                    log.error("[schedule][tenantId({}) DCC batch recognition task execution failed]",
+                            tenantId, exception);
+                }
+            });
+        }
+    }
+}

@@ -493,6 +493,30 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldSupportDccBatchRecognitionTask() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260623_dcc_browser_batch_recognition_task.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC batch recognition migration must exist");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "DCC batch recognition task");
+        assertTrue(migrationSchema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task`"),
+                "DCC batch recognition migration must create the task table");
+        assertSchemaHasColumns(migrationSchema, "dcc_controlled_file_batch_recognition_task",
+                List.of("operator_user_id", "scope_type", "candidate_ids_json", "status",
+                        "total_count", "processed_count", "success_count", "failed_count",
+                        "skipped_existing_count", "remaining_count"));
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_batch_recognition_task",
+                List.of("operator_user_id", "scope_type", "candidate_ids_json", "status",
+                        "total_count", "processed_count", "success_count", "failed_count",
+                        "skipped_existing_count", "remaining_count"));
+    }
+
+    @Test
     void mysqlSchemaShouldSupportLocalFolderResumableChunkUpload() throws Exception {
         Path projectDir = findProjectDir();
         Path migrationFile = projectDir.resolve("sql/mysql/20260615_dcc_local_folder_chunk_upload.sql");

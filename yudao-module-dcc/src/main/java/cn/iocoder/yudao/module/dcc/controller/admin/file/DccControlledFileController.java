@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccApprovalPrintHtml
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileAccessExplanationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledPreviewWatermarkRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileApproveTaskReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionCreateReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionTaskRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
@@ -50,6 +52,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateS
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBatchRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProjectCodeRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileUploadService;
@@ -119,6 +122,8 @@ public class DccControlledFileController {
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Resource
     private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
+    @Resource
+    private DccControlledFileBatchRecognitionService batchRecognitionService;
     @Resource
     private DccControlledFileObsoleteService obsoleteService;
     @Resource
@@ -331,6 +336,22 @@ public class DccControlledFileController {
     public CommonResult<DccControlledFileAccessExplanationRespVO> explainControlledFileAccess(
             @PathVariable("id") Long id) {
         return success(queryService.explainControlledFileAccess(getLoginUserId(), id));
+    }
+
+    @PostMapping("/batch-recognition/tasks")
+    @Operation(summary = "Create one controlled file batch recognition task")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileBatchRecognitionTaskRespVO> createBatchRecognitionTask(
+            @Valid @RequestBody DccControlledFileBatchRecognitionCreateReqVO reqVO) {
+        return success(batchRecognitionService.createTask(getLoginUserId(), reqVO));
+    }
+
+    @GetMapping("/batch-recognition/tasks/{taskId}")
+    @Operation(summary = "Get one controlled file batch recognition task")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileBatchRecognitionTaskRespVO> getBatchRecognitionTask(
+            @PathVariable("taskId") Long taskId) {
+        return success(batchRecognitionService.getTask(getLoginUserId(), taskId));
     }
 
     @PutMapping("/{id:\\d+}/metadata")

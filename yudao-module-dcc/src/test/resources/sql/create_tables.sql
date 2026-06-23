@@ -1073,3 +1073,36 @@ CREATE TABLE IF NOT EXISTS `dcc_project_code_import_row` (
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 );
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `operator_user_id` bigint NOT NULL,
+  `scope_type` varchar(16) NOT NULL COMMENT 'CURRENT or GLOBAL',
+  `directory_id` bigint DEFAULT NULL,
+  `directory_path_snapshot` varchar(512) DEFAULT NULL,
+  `keyword` varchar(255) DEFAULT NULL,
+  `status_filter` varchar(32) DEFAULT NULL,
+  `category_id` bigint DEFAULT NULL,
+  `overwrite_existing` bit(1) NOT NULL DEFAULT b'0',
+  `sync_file_name_title` bit(1) NOT NULL DEFAULT b'1',
+  `candidate_ids_json` longtext NOT NULL,
+  `status` varchar(16) NOT NULL,
+  `total_count` bigint NOT NULL DEFAULT 0,
+  `processed_count` bigint NOT NULL DEFAULT 0,
+  `success_count` bigint NOT NULL DEFAULT 0,
+  `failed_count` bigint NOT NULL DEFAULT 0,
+  `skipped_existing_count` bigint NOT NULL DEFAULT 0,
+  `remaining_count` bigint NOT NULL DEFAULT 0,
+  `last_failure_message` varchar(512) DEFAULT NULL,
+  `started_at` datetime DEFAULT NULL,
+  `completed_at` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_dcc_batch_recognition_task_status` (`status`, `id`),
+  KEY `idx_dcc_batch_recognition_task_operator` (`operator_user_id`, `create_time`)
+);
