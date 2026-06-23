@@ -869,9 +869,15 @@ class MesProAutoScheduleServiceImplTest {
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        MesProTaskScheduleExtDO autoExt = MesProTaskScheduleExtDO.builder()
+                .taskId(40L)
+                .scheduleSource("AUTO")
+                .build();
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(autoExt));
         MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
         reqVO.setPreserveManualLockedTasks(false);
         MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        assertEquals(0, preview.getProtectedTasks().size());
         reqVO.setCalendarContextToken(preview.getCalendarContextToken());
 
         var response = autoScheduleService.replanApply(reqVO);
