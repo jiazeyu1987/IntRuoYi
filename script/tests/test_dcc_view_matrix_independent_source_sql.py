@@ -10,6 +10,15 @@ def read_sql() -> str:
     return MIGRATION.read_text(encoding="utf-8")
 
 
+def test_view_matrix_rule_migration_declares_release_contract():
+    sql = read_sql()
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260513_dcc_base_schema; type=schema; riskLevel=medium\n"
+    )
+
+
 def test_view_matrix_rule_table_migration_is_idempotent_and_non_destructive():
     sql = read_sql()
 
