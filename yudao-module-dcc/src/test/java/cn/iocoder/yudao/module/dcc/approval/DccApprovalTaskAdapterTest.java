@@ -9,9 +9,13 @@ import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqV
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import org.flowable.engine.history.HistoricProcessInstance;
 import org.flowable.engine.runtime.ProcessInstance;
 import org.flowable.task.api.Task;
+import org.flowable.task.api.history.HistoricTaskInstance;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -26,8 +30,10 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -40,6 +46,8 @@ class DccApprovalTaskAdapterTest {
     private BpmProcessInstanceService processInstanceService;
     @Mock
     private DccControlledFileWorkflowService workflowService;
+    @Mock
+    private DccControlledFileMapper controlledFileMapper;
     @InjectMocks
     private DccApprovalTaskAdapter adapter;
 
@@ -81,6 +89,7 @@ class DccApprovalTaskAdapterTest {
         assertEquals("DCC-SOP-001", summary.getBusinessTitle());
         assertEquals("SOP-001", summary.getBusinessCode());
         assertEquals("PENDING_DOC_CONTROL_REVIEW", summary.getBusinessStatus());
+        assertEquals(Boolean.FALSE, summary.getBusinessDeleted());
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/dcc/controlled-file/detail/6001", summary.getDetailRoute());
 
@@ -105,5 +114,54 @@ class DccApprovalTaskAdapterTest {
                         ApprovalModuleCode.DCC, null, 1, 10)));
 
         assertEquals("APPROVAL_BUSINESS_KEY_REQUIRED: DCC BPM task missing controlled file business key", ex.getMessage());
+    }
+
+    @Test
+    void pageDoneUsesDeletedControlledFileSnapshotForHistoricalSummary() {
+        HistoricTaskInstance task = mock(HistoricTaskInstance.class);
+        when(task.getId()).thenReturn("historic-task-1");
+        when(task.getName()).thenReturn("文控审核");
+        when(task.getTaskDefinitionKey()).thenReturn("DOC_CONTROL_REVIEW");
+        when(task.getProcessInstanceId()).thenReturn("historic-pi-1");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(task.getEndTime()).thenReturn(new Date(1782180300000L));
+        when(bpmTaskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        HistoricProcessInstance processInstance = mock(HistoricProcessInstance.class);
+        when(processInstance.getBusinessKey()).thenReturn("6002");
+        when(processInstance.getStartUserId()).thenReturn("501");
+        when(processInstanceService.getHistoricProcessInstanceMap(java.util.Set.of("historic-pi-1")))
+                .thenReturn(Map.of("historic-pi-1", processInstance));
+
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(6002L)
+                .title("撤回后的历史文件")
+                .fileNumber("DCC-6002")
+                .status("WITHDRAWN")
+                .processInstanceId("historic-pi-1")
+                .build();
+        file.setDeleted(Boolean.TRUE);
+        when(controlledFileMapper.selectByIdIncludingDeleted(6002L)).thenReturn(file);
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.DONE, ApprovalModuleCode.DCC, null, 1, 10));
+
+        assertEquals(1L, page.getTotal());
+        ApprovalTaskSummary summary = page.getList().get(0);
+        assertEquals("DCC:DCC_CONTROLLED_FILE_TASK:historic-task-1", summary.getId());
+        assertEquals("6002", summary.getBusinessKey());
+        assertEquals("撤回后的历史文件", summary.getBusinessTitle());
+        assertEquals("DCC-6002", summary.getBusinessCode());
+        assertEquals("WITHDRAWN", summary.getBusinessStatus());
+        assertEquals(Boolean.TRUE, summary.getBusinessDeleted());
+        assertEquals(Boolean.TRUE, summary.getRequiresSignature());
+        assertEquals("/dcc/controlled-file/detail/6002", summary.getDetailRoute());
+
+        ArgumentCaptor<BpmTaskPageReqVO> captor = ArgumentCaptor.forClass(BpmTaskPageReqVO.class);
+        verify(bpmTaskService).getTaskDonePage(eq(100L), captor.capture());
+        assertEquals("dcc-controlled-file-approval", captor.getValue().getProcessDefinitionKey());
+        verify(controlledFileMapper).selectByIdIncludingDeleted(6002L);
+        verify(workflowService, never()).getControlledFile(anyLong());
     }
 }

@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqV
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
 import org.flowable.engine.history.HistoricProcessInstance;
 import org.flowable.engine.runtime.ProcessInstance;
@@ -49,13 +51,16 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     private final BpmTaskService bpmTaskService;
     private final BpmProcessInstanceService processInstanceService;
     private final DccControlledFileWorkflowService workflowService;
+    private final DccControlledFileMapper controlledFileMapper;
 
     public DccApprovalTaskAdapter(BpmTaskService bpmTaskService,
                                   BpmProcessInstanceService processInstanceService,
-                                  DccControlledFileWorkflowService workflowService) {
+                                  DccControlledFileWorkflowService workflowService,
+                                  DccControlledFileMapper controlledFileMapper) {
         this.bpmTaskService = bpmTaskService;
         this.processInstanceService = processInstanceService;
         this.workflowService = workflowService;
+        this.controlledFileMapper = controlledFileMapper;
     }
 
     @Override
@@ -146,6 +151,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .businessTitle(file.getTitle())
                 .businessCode(file.getFileNumber())
                 .businessStatus(file.getStatus())
+                .businessDeleted(Boolean.FALSE)
                 .currentNodeCode(task.getTaskDefinitionKey())
                 .currentNodeName(task.getName())
                 .initiatorUserId(parseLong(processInstance.getStartUserId()))
@@ -160,7 +166,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private ApprovalTaskSummary toSummary(HistoricTaskInstance task, HistoricProcessInstance processInstance) {
         String businessKey = requireBusinessKey(processInstance.getBusinessKey());
-        DccControlledFileRespVO file = requireControlledFile(businessKey);
+        DccControlledFileDO file = requireControlledFileSnapshot(businessKey);
         return ApprovalTaskSummary.builder()
                 .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.DCC)
@@ -170,6 +176,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .businessTitle(file.getTitle())
                 .businessCode(file.getFileNumber())
                 .businessStatus(file.getStatus())
+                .businessDeleted(Boolean.TRUE.equals(file.getDeleted()))
                 .currentNodeCode(task.getTaskDefinitionKey())
                 .currentNodeName(task.getName())
                 .initiatorUserId(parseLong(processInstance.getStartUserId()))
@@ -215,6 +222,16 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         DccControlledFileRespVO file = workflowService.getControlledFile(fileId);
         if (file == null) {
             throw new IllegalStateException("APPROVAL_BUSINESS_OBJECT_REQUIRED: DCC controlled file not found "
+                    + businessKey);
+        }
+        return file;
+    }
+
+    private DccControlledFileDO requireControlledFileSnapshot(String businessKey) {
+        Long fileId = parseBusinessKey(businessKey);
+        DccControlledFileDO file = controlledFileMapper.selectByIdIncludingDeleted(fileId);
+        if (file == null) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_OBJECT_REQUIRED: DCC controlled file summary snapshot not found "
                     + businessKey);
         }
         return file;
