@@ -2,7 +2,12 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
@@ -96,6 +101,46 @@ class MesProScheduleOrderServiceImplTest {
     private MesDvMachineryProcessMapper machineryProcessMapper;
     @Mock
     private MesProProcessMapper processMapper;
+
+    @Test
+    void getAdmissionDiff_shouldFilterComputedAdmissionStatusBeforePagination() {
+        MesProWorkOrderDO alreadyAdmitted = workOrder(100L, "MO-100", 20L);
+        MesProWorkOrderDO missingRoute = workOrder(101L, "MO-101", 21L);
+        MesProWorkOrderDO readyToAdmit = workOrder(102L, "MO-102", 22L);
+        MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(2);
+        reqVO.setAdmissionStatus("READY_TO_ADMIT");
+
+        when(workOrderMapper.selectPage(any(MesProWorkOrderPageReqVO.class))).thenAnswer(invocation -> {
+            MesProWorkOrderPageReqVO workOrderPageReqVO = invocation.getArgument(0);
+            if (PageParam.PAGE_SIZE_NONE.equals(workOrderPageReqVO.getPageSize())) {
+                return new PageResult<>(List.of(alreadyAdmitted, missingRoute, readyToAdmit), 3L);
+            }
+            return new PageResult<>(List.of(alreadyAdmitted, missingRoute), 3L);
+        });
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any()))
+                .thenReturn(List.of(MesProScheduleOrderDO.builder().id(900L).workOrderId(100L).build()));
+        when(routeProductMapper.selectByItemId(21L)).thenReturn(null);
+        when(routeProductMapper.selectByItemId(22L))
+                .thenReturn(MesProRouteProductDO.builder().routeId(30L).itemId(22L).build());
+        when(routeMapper.selectById(30L))
+                .thenReturn(MesProRouteDO.builder().id(30L).status(CommonStatusEnum.ENABLE.getStatus()).build());
+        when(routeVersionMapper.selectActiveByRouteId(30L))
+                .thenReturn(MesProRouteVersionDO.builder().id(700L).routeId(30L).versionNo("V1").active(true).build());
+        when(routeProcessMapper.selectListByRouteId(30L))
+                .thenReturn(List.of(MesProRouteProcessDO.builder().id(300L).routeId(30L).processId(40L).sort(1).build()));
+
+        MesProScheduleOrderAdmissionDiffPageRespVO result = scheduleOrderService.getAdmissionDiff(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(1, result.getList().size());
+        assertEquals(102L, result.getList().get(0).getWorkOrderId());
+        assertEquals("READY_TO_ADMIT", result.getList().get(0).getAdmissionStatus());
+        assertEquals(1, result.getSummary().getReadyCount());
+        assertEquals(0, result.getSummary().getAlreadyAdmittedCount());
+        assertEquals(0, result.getSummary().getBlockedCount());
+    }
 
     @Test
     void updatePriority_shouldPersistPriorityOnExistingScheduleOrder() {
@@ -357,6 +402,17 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(new BigDecimal("1.500000"), infiniteSnapshot.getInfiniteDurationQuantityFactor());
         assertEquals(new BigDecimal("12.000000"), infiniteSnapshot.getInfiniteDurationBaseMinutes());
         assertEquals(Boolean.FALSE, infiniteSnapshot.getNightShiftEnabled());
+    }
+
+    private MesProWorkOrderDO workOrder(Long id, String code, Long productId) {
+        return MesProWorkOrderDO.builder()
+                .id(id)
+                .code(code)
+                .productId(productId)
+                .quantity(BigDecimal.TEN)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(Boolean.FALSE)
+                .build();
     }
 
 }
