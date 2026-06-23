@@ -170,8 +170,12 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         if (scheduleOrderProcess == null || ObjUtil.notEqual(scheduleOrderProcess.getScheduleOrderId(), scheduleOrder.getId())) {
             throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS);
         }
+        BigDecimal feedbackQuantity = reqVO.getFeedbackQuantity();
+        if (feedbackQuantity == null || feedbackQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(PRO_FEEDBACK_QUANTITY_MUST_POSITIVE);
+        }
         if (scheduleOrderProcess.getRemainingQuantity() == null
-                || scheduleOrderProcess.getRemainingQuantity().compareTo(payload.getFeedbackQuantity()) < 0) {
+                || scheduleOrderProcess.getRemainingQuantity().compareTo(feedbackQuantity) < 0) {
             throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH);
         }
         MesProTaskDO task = resolveTargetTask(scheduleOrderProcess.getId());
@@ -193,7 +197,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         req.setTaskId(task.getId());
         req.setItemId(task.getItemId());
         req.setScheduledQuantity(task.getQuantity());
-        req.setFeedbackQuantity(payload.getFeedbackQuantity());
+        req.setFeedbackQuantity(feedbackQuantity);
         req.setFeedbackUserId(feedbackUserId);
         req.setFeedbackTime(payload.getFeedbackTime());
         req.setApproveUserId(approveUserId);
@@ -201,9 +205,9 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         if (checkFlag) {
             req.setQualifiedQuantity(BigDecimal.ZERO);
             req.setUnqualifiedQuantity(BigDecimal.ZERO);
-            req.setUncheckQuantity(payload.getFeedbackQuantity());
+            req.setUncheckQuantity(feedbackQuantity);
         } else {
-            req.setQualifiedQuantity(payload.getFeedbackQuantity());
+            req.setQualifiedQuantity(feedbackQuantity);
             req.setUnqualifiedQuantity(BigDecimal.ZERO);
             req.setUncheckQuantity(BigDecimal.ZERO);
         }
@@ -218,7 +222,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .scheduleOrderProcessId(scheduleOrderProcess.getId())
                 .build());
         feedbackService.submitFeedback(feedbackId);
-        scheduleOrderProcessMapper.increaseReportedAndDecreaseRemaining(scheduleOrderProcess.getId(), payload.getFeedbackQuantity());
+        scheduleOrderProcessMapper.increaseReportedAndDecreaseRemaining(scheduleOrderProcess.getId(), feedbackQuantity);
         MesProScheduleOrderProcessDO refreshedProcess = scheduleOrderProcessMapper.selectById(scheduleOrderProcess.getId());
         if (refreshedProcess == null || refreshedProcess.getRemainingQuantity() == null
                 || refreshedProcess.getRemainingQuantity().compareTo(BigDecimal.ZERO) < 0) {
