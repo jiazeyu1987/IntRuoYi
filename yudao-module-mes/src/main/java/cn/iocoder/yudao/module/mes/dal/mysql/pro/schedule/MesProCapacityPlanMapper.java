@@ -25,4 +25,19 @@ public interface MesProCapacityPlanMapper extends BaseMapperX<MesProCapacityPlan
                 .orderByAsc(MesProCapacityPlanDO::getShiftId));
     }
 
+    default List<MesProCapacityPlanDO> selectListByLineIdsAndDateRange(Collection<Long> lineIds,
+                                                                       LocalDateTime startDate,
+                                                                       LocalDateTime endExclusive) {
+        if (lineIds == null || lineIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProCapacityPlanDO>()
+                .in(MesProCapacityPlanDO::getLineId, lineIds)
+                .ge(MesProCapacityPlanDO::getCalendarDate, startDate)
+                .lt(MesProCapacityPlanDO::getCalendarDate, endExclusive)
+                .orderByAsc(MesProCapacityPlanDO::getCalendarDate)
+                .orderByAsc(MesProCapacityPlanDO::getLineId)
+                .orderByAsc(MesProCapacityPlanDO::getShiftId));
+    }
+
 }

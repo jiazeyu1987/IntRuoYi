@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DatePattern;
 import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
@@ -26,6 +27,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdProductionLineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
@@ -55,6 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -93,6 +96,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesProWorkOrderBomService workOrderBomService;
     @Resource
     private MesMdWorkstationMapper workstationMapper;
+    @Resource
+    private MesMdProductionLineMapper productionLineMapper;
     @Resource
     private MesWmMaterialStockMapper materialStockMapper;
     @Resource
@@ -160,6 +165,90 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProScheduleCalendarCapacityGenerateRespVO generateCapacityPlans(MesProScheduleCalendarCapacityGenerateReqVO reqVO) {
+        LocalDate startDate = parseDate(reqVO.getStartDate());
+        LocalDate endDate = startDate.plusDays(reqVO.getDays() - 1L);
+        LocalDateTime startDateTime = startDate.atStartOfDay();
+        LocalDateTime endExclusive = endDate.plusDays(1).atStartOfDay();
+
+        MesProScheduleCalendarRuleDO rule = getOrCreateRule();
+        Map<String, String> ruleMap = parseDateShiftModeByDate(rule.getDateShiftModeByDateJson());
+        Set<String> holidayDateSet = holidayService.getHolidayList(startDateTime, endExclusive).stream()
+                .filter(holiday -> ObjUtil.equal(holiday.getType(), MesCalHolidayTypeEnum.HOLIDAY.getType()))
+                .map(holiday -> holiday.getDay().toLocalDate().toString())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        List<MesMdProductionLineDO> lines = loadCapacityGenerationLines(reqVO);
+        Set<Long> lineIds = lines.stream()
+                .map(MesMdProductionLineDO::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId = loadPlanShifts(lines);
+        Set<String> existingCapacityKeys = capacityPlanMapper
+                .selectListByLineIdsAndDateRange(lineIds, startDateTime, endExclusive)
+                .stream()
+                .filter(capacity -> capacity.getCalendarDate() != null)
+                .map(capacity -> buildLineDateShiftKey(
+                        capacity.getLineId(), capacity.getCalendarDate().toLocalDate(), capacity.getShiftId()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        int generatedCount = 0;
+        int skippedExistingCount = 0;
+        int skippedRestCount = 0;
+        int skippedNoShiftCount = 0;
+        for (MesMdProductionLineDO line : lines) {
+            List<MesCalPlanShiftDO> shifts = shiftsByPlanId.getOrDefault(line.getCalendarPlanId(), Collections.emptyList());
+            for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
+                String dateShiftMode = resolveDateShiftMode(date, rule, ruleMap, holidayDateSet);
+                if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(dateShiftMode)) {
+                    skippedRestCount++;
+                    continue;
+                }
+                List<MesCalPlanShiftDO> availableShifts = shifts.stream()
+                        .filter(shift -> MesProScheduleCalendarRuleSupport.isShiftAvailable(dateShiftMode, shift))
+                        .toList();
+                if (availableShifts.isEmpty()) {
+                    skippedNoShiftCount++;
+                    continue;
+                }
+                for (MesCalPlanShiftDO shift : availableShifts) {
+                    String capacityKey = buildLineDateShiftKey(line.getId(), date, shift.getId());
+                    if (existingCapacityKeys.contains(capacityKey)) {
+                        skippedExistingCount++;
+                        continue;
+                    }
+                    Integer capacityMinutes = calculateShiftCapacityMinutes(date, shift);
+                    if (capacityMinutes == null || capacityMinutes <= 0) {
+                        skippedNoShiftCount++;
+                        continue;
+                    }
+                    MesProCapacityPlanDO capacityPlan = MesProCapacityPlanDO.builder()
+                            .lineId(line.getId())
+                            .calendarDate(date.atStartOfDay())
+                            .shiftId(shift.getId())
+                            .capacityMinutes(capacityMinutes)
+                            .enabled(Boolean.TRUE)
+                            .remark("按排程日历规则生成")
+                            .build();
+                    capacityPlanMapper.insert(capacityPlan);
+                    existingCapacityKeys.add(capacityKey);
+                    generatedCount++;
+                }
+            }
+        }
+
+        return MesProScheduleCalendarCapacityGenerateRespVO.builder()
+                .startDate(startDate.toString())
+                .endDate(endDate.toString())
+                .lineCount(lines.size())
+                .generatedCount(generatedCount)
+                .skippedExistingCount(skippedExistingCount)
+                .skippedRestCount(skippedRestCount)
+                .skippedNoShiftCount(skippedNoShiftCount)
+                .build();
+    }
+
+    @Override
     public MesProScheduleCalendarMonthRespVO getMonth(String monthText) {
         YearMonth month = parseMonth(monthText);
         CalendarContext context = buildContext(month.atDay(1), month.atEndOfMonth());
@@ -201,12 +290,14 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         List<TaskCalendarRow> rows = context.tasksByDate.getOrDefault(dateText, Collections.emptyList());
         List<DailyMaterialSummaryRow> dailyMaterialRows = context.materialRowsByDate.getOrDefault(dateText, Collections.emptyList());
 
-        Map<Long, List<TaskCalendarRow>> rowsByWorkshop = rows.stream()
-                .collect(Collectors.groupingBy(TaskCalendarRow::getWorkshopId, LinkedHashMap::new, Collectors.toList()));
+        Map<Optional<Long>, List<TaskCalendarRow>> rowsByWorkshop = rows.stream()
+                .collect(Collectors.groupingBy(row -> Optional.ofNullable(row.getWorkshopId()), LinkedHashMap::new, Collectors.toList()));
 
         List<MesProScheduleCalendarDayDetailRespVO.WorkshopDetailItem> workshops = new ArrayList<>();
-        for (Map.Entry<Long, List<TaskCalendarRow>> workshopEntry : rowsByWorkshop.entrySet()) {
-            MesMdWorkshopDO workshop = context.workshopMap.get(workshopEntry.getKey());
+        for (Map.Entry<Optional<Long>, List<TaskCalendarRow>> workshopEntry : rowsByWorkshop.entrySet()) {
+            Long workshopId = workshopEntry.getKey().orElse(null);
+            MesMdWorkshopDO workshop = workshopId != null ? context.workshopMap.get(workshopId) : null;
+            TaskCalendarRow workshopSource = workshopEntry.getValue().get(0);
             Map<Optional<Long>, List<TaskCalendarRow>> rowsByLine = workshopEntry.getValue().stream()
                     .collect(Collectors.groupingBy(row -> Optional.ofNullable(row.getLineId()), LinkedHashMap::new, Collectors.toList()));
 
@@ -214,6 +305,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             for (Map.Entry<Optional<Long>, List<TaskCalendarRow>> lineEntry : rowsByLine.entrySet()) {
                 Long lineId = lineEntry.getKey().orElse(null);
                 MesMdProductionLineDO line = lineId != null ? context.lineMap.get(lineId) : null;
+                TaskCalendarRow lineSource = lineEntry.getValue().get(0);
                 List<MesProScheduleCalendarDayDetailRespVO.TaskDetailItem> tasks = lineEntry.getValue().stream()
                         .map(row -> MesProScheduleCalendarDayDetailRespVO.TaskDetailItem.builder()
                                 .taskId(row.taskId)
@@ -237,7 +329,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 lines.add(MesProScheduleCalendarDayDetailRespVO.LineDetailItem.builder()
                         .lineId(lineId)
                         .lineCode(line != null ? line.getCode() : "")
-                        .lineName(line != null ? line.getName() : "未绑定产线")
+                        .lineName(line != null ? line.getName() : lineSource.lineName)
                         .taskCount(tasks.size())
                         .orderCount((int) lineEntry.getValue().stream().map(TaskCalendarRow::getWorkOrderId).distinct().count())
                         .tasks(tasks)
@@ -245,9 +337,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             }
 
             workshops.add(MesProScheduleCalendarDayDetailRespVO.WorkshopDetailItem.builder()
-                    .workshopId(workshopEntry.getKey())
+                    .workshopId(workshopId)
                     .workshopCode(workshop != null ? workshop.getCode() : "")
-                    .workshopName(workshop != null ? workshop.getName() : "")
+                    .workshopName(workshop != null ? workshop.getName() : workshopSource.workshopName)
                     .taskCount(workshopEntry.getValue().size())
                     .orderCount((int) workshopEntry.getValue().stream().map(TaskCalendarRow::getWorkOrderId).distinct().count())
                     .busyLineCount((int) lines.stream().filter(line -> line.getTaskCount() > 0).count())
@@ -474,9 +566,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
         Set<Long> workstationIds = visibleTasks.stream().map(MesProTaskDO::getWorkstationId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesMdWorkstationDO> workstationMap = workstationMapper.selectByIds(workstationIds).stream()
+        Map<Long, MesMdWorkstationDO> workstationMap = workstationIds.isEmpty()
+                ? Collections.emptyMap()
+                : workstationMapper.selectByIds(workstationIds).stream()
                 .collect(Collectors.toMap(MesMdWorkstationDO::getId, Function.identity()));
-        validateIdsFound(workstationIds, workstationMap, MD_WORKSTATION_NOT_EXISTS);
 
         for (MesMdWorkstationDO workstation : workstationMap.values()) {
             if (workstation.getWorkshopId() == null) {
@@ -498,7 +591,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
         Set<Long> workshopIds = workstationMap.values().stream().map(MesMdWorkstationDO::getWorkshopId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesMdWorkshopDO> workshopMap = workshopService.getWorkshopMap(workshopIds);
+        Map<Long, MesMdWorkshopDO> workshopMap = workshopIds.isEmpty()
+                ? Collections.emptyMap()
+                : workshopService.getWorkshopMap(workshopIds);
         validateIdsFound(workshopIds, workshopMap, MD_WORKSHOP_NOT_EXISTS);
 
         Set<Long> processIds = visibleTasks.stream().map(MesProTaskDO::getProcessId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
@@ -572,6 +667,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         MesMdWorkstationDO workstation = workstationMap.get(task.getWorkstationId());
         MesMdProductionLineDO line = workstation != null ? lineMap.get(workstation.getProductionLineId()) : null;
         MesMdWorkshopDO workshop = workstation != null ? workshopMap.get(workstation.getWorkshopId()) : null;
+        boolean workstationMissing = task.getWorkstationId() != null && workstation == null;
         MesProProcessDO process = processMap.get(task.getProcessId());
         MesProRouteDO route = routeMap.get(task.getRouteId());
         MesMdItemDO item = itemMap.get(task.getItemId());
@@ -587,10 +683,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .routeName(route != null ? route.getName() : "")
                 .workshopId(workshop != null ? workshop.getId() : null)
                 .workshopCode(workshop != null ? workshop.getCode() : "")
-                .workshopName(workshop != null ? workshop.getName() : "")
+                .workshopName(workshop != null ? workshop.getName() : (workstationMissing ? "工作站不存在" : "未绑定车间"))
                 .lineId(line != null ? line.getId() : null)
                 .lineCode(line != null ? line.getCode() : "")
-                .lineName(line != null ? line.getName() : "")
+                .lineName(line != null ? line.getName() : (workstationMissing ? "工作站不存在" : "未绑定产线"))
                 .processName(process != null ? process.getName() : "")
                 .itemCode(item != null ? item.getCode() : "")
                 .itemName(item != null ? item.getName() : "")
@@ -750,6 +846,50 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private LocalDateTime buildShiftDateTime(LocalDate date, String hhmm) {
         LocalTime time = LocalTime.parse(hhmm != null && hhmm.length() == 5 ? hhmm : "00:00");
         return LocalDateTime.of(date, time);
+    }
+
+    private List<MesMdProductionLineDO> loadCapacityGenerationLines(MesProScheduleCalendarCapacityGenerateReqVO reqVO) {
+        if (CollUtil.isNotEmpty(reqVO.getLineIds())) {
+            Set<Long> lineIds = new LinkedHashSet<>(reqVO.getLineIds());
+            Map<Long, MesMdProductionLineDO> lineMap = productionLineMapper.selectListByIds(lineIds).stream()
+                    .collect(Collectors.toMap(MesMdProductionLineDO::getId, Function.identity()));
+            validateIdsFound(lineIds, lineMap, MD_PRODUCTION_LINE_NOT_EXISTS);
+            return lineMap.values().stream()
+                    .sorted(Comparator.comparing(MesMdProductionLineDO::getId))
+                    .toList();
+        }
+        return productionLineMapper.selectListByStatus(CommonStatusEnum.ENABLE.getStatus()).stream()
+                .filter(line -> line.getCalendarPlanId() != null)
+                .sorted(Comparator.comparing(MesMdProductionLineDO::getId))
+                .toList();
+    }
+
+    private Map<Long, List<MesCalPlanShiftDO>> loadPlanShifts(List<MesMdProductionLineDO> lines) {
+        Set<Long> planIds = lines.stream()
+                .map(MesMdProductionLineDO::getCalendarPlanId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId = new LinkedHashMap<>();
+        for (Long planId : planIds) {
+            shiftsByPlanId.put(planId, planShiftService.getPlanShiftListByPlanId(planId).stream()
+                    .filter(shift -> shift.getId() != null)
+                    .sorted(Comparator
+                            .comparing(MesCalPlanShiftDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                            .thenComparing(shift -> ObjUtil.defaultIfNull(shift.getStartTime(), "00:00"))
+                            .thenComparing(MesCalPlanShiftDO::getId))
+                    .toList());
+        }
+        return shiftsByPlanId;
+    }
+
+    private Integer calculateShiftCapacityMinutes(LocalDate date, MesCalPlanShiftDO shift) {
+        LocalDateTime shiftStart = buildShiftDateTime(date, shift.getStartTime());
+        LocalDateTime shiftEnd = buildShiftDateTime(date, shift.getEndTime());
+        if (!shiftEnd.isAfter(shiftStart)) {
+            shiftEnd = shiftEnd.plusDays(1);
+        }
+        long minutes = Duration.between(shiftStart, shiftEnd).toMinutes();
+        return minutes > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) minutes;
     }
 
     private String formatDateTime(LocalDateTime value) {
@@ -980,6 +1120,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
     private String buildLineDateKey(Long lineId, LocalDate date) {
         return lineId + "@" + date;
+    }
+
+    private String buildLineDateShiftKey(Long lineId, LocalDate date, Long shiftId) {
+        return lineId + "@" + date + "@" + shiftId;
     }
 
     private void validateIdsFound(Set<Long> expectedIds, Map<Long, ?> actualMap, cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode) {

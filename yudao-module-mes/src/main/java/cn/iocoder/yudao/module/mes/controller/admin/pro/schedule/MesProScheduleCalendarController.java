@@ -59,6 +59,14 @@ public class MesProScheduleCalendarController {
         return success(scheduleCalendarService.resetSimulation());
     }
 
+    @PostMapping("/capacity/generate")
+    @Operation(summary = "按排程规则生成日期班次产能")
+    @PreAuthorize("@ss.hasPermission('mes:pro-task:create')")
+    public CommonResult<MesProScheduleCalendarCapacityGenerateRespVO> generateCapacityPlans(
+            @Valid @RequestBody MesProScheduleCalendarCapacityGenerateReqVO reqVO) {
+        return success(scheduleCalendarService.generateCapacityPlans(reqVO));
+    }
+
     @GetMapping("/month")
     @Operation(summary = "获取排程日历月份视图")
     @PreAuthorize("@ss.hasPermission('mes:pro-task:query')")

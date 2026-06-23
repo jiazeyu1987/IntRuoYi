@@ -15,6 +15,8 @@ public interface MesProScheduleCalendarService {
 
     MesProScheduleCalendarRulesRespVO resetSimulation();
 
+    MesProScheduleCalendarCapacityGenerateRespVO generateCapacityPlans(@Valid MesProScheduleCalendarCapacityGenerateReqVO reqVO);
+
     MesProScheduleCalendarMonthRespVO getMonth(String monthText);
 
     MesProScheduleCalendarDayDetailRespVO getDayDetail(String dateText);
