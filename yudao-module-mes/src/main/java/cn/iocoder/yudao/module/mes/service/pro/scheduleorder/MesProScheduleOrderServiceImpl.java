@@ -308,6 +308,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
         Map<Long, MesProWorkOrderDO> workOrderMap = buildWorkOrderMap(scheduleOrders);
+        Map<Long, MesMdItemDO> productMap = buildProductMap(scheduleOrders);
         List<MesProScheduleOrderProcessDO> processes =
                 scheduleOrderProcessMapper.selectListByScheduleOrderIds(scheduleOrderIds);
         Map<Long, List<MesProScheduleOrderProcessDO>> processesByOrderId = processes.stream()
@@ -335,6 +336,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 summary.setPassCount(summary.getPassCount() + 1);
             }
         }
+        enrichPreflightIssueProductIdentity(issues, productMap);
 
         MesProScheduleOrderPreflightRespVO result = new MesProScheduleOrderPreflightRespVO();
         result.setCheckedAt(LocalDateTime.now());
@@ -361,6 +363,57 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return workOrderMapper.selectListByIds(workOrderIds).stream()
                 .collect(Collectors.toMap(MesProWorkOrderDO::getId, item -> item, (left, right) -> left,
                         LinkedHashMap::new));
+    }
+
+    private Map<Long, MesMdItemDO> buildProductMap(List<MesProScheduleOrderDO> scheduleOrders) {
+        List<Long> productIds = scheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getProductId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (CollUtil.isEmpty(productIds)) {
+            return Collections.emptyMap();
+        }
+        return itemMapper.selectListByIds(productIds).stream()
+                .collect(Collectors.toMap(MesMdItemDO::getId, item -> item, (left, right) -> left,
+                        LinkedHashMap::new));
+    }
+
+    private void enrichPreflightIssueProductIdentity(List<MesProScheduleOrderPreflightIssueRespVO> issues,
+                                                     Map<Long, MesMdItemDO> productMap) {
+        for (MesProScheduleOrderPreflightIssueRespVO issue : issues) {
+            if (issue.getProductId() == null) {
+                continue;
+            }
+            MesMdItemDO product = productMap.get(issue.getProductId());
+            if (product != null) {
+                issue.setProductCode(product.getCode());
+                issue.setProductName(product.getName());
+            }
+            if ("BLOCKED_MISSING_ROUTE".equals(issue.getReasonCode())) {
+                issue.setMessage(buildMissingRouteMessage(issue));
+            }
+        }
+    }
+
+    private String buildMissingRouteMessage(MesProScheduleOrderPreflightIssueRespVO issue) {
+        String productIdentity = buildProductIdentity(issue);
+        String scheduleOrderIdentity = StrUtil.blankToDefault(issue.getScheduleOrderCode(),
+                issue.getScheduleOrderId() == null ? "未知排产工单" : String.valueOf(issue.getScheduleOrderId()));
+        return productIdentity + " 缺少可用工艺路线，排产工单 " + scheduleOrderIdentity + " 不能进入排产应用";
+    }
+
+    private String buildProductIdentity(MesProScheduleOrderPreflightIssueRespVO issue) {
+        if (StrUtil.isNotBlank(issue.getProductName()) && StrUtil.isNotBlank(issue.getProductCode())) {
+            return "产品 " + issue.getProductName() + "（" + issue.getProductCode() + "）";
+        }
+        if (StrUtil.isNotBlank(issue.getProductName())) {
+            return "产品 " + issue.getProductName();
+        }
+        if (StrUtil.isNotBlank(issue.getProductCode())) {
+            return "产品 " + issue.getProductCode();
+        }
+        return issue.getProductId() == null ? "产品" : "产品ID " + issue.getProductId();
     }
 
     private MesProWorkOrderPageReqVO buildWorkOrderPageReqVO(MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
