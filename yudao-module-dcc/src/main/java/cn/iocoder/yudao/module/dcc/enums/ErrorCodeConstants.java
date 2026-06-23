@@ -118,6 +118,8 @@ public interface ErrorCodeConstants {
             "Controlled file directory deletion blocked because referenced upload file is missing");
     ErrorCode FILE_DIRECTORY_DELETE_INFRA_FILE_REFERENCED = new ErrorCode(1_080_000_107,
             "Controlled file directory deletion blocked because upload file is referenced outside the target subtree");
+    ErrorCode CATEGORY_VIEW_MATRIX_EFFECTIVE_ACCESS_BLOCKED = new ErrorCode(1_080_000_108,
+            "DCC view matrix effective access is blocked: {}");
     ErrorCode DCC_UPLOAD_SIZE_POLICY_MISSING = new ErrorCode(1_080_000_108, "DCC upload size policy is missing or invalid");
     ErrorCode DCC_UPLOAD_SIZE_EXCEEDED = new ErrorCode(1_080_000_109, "DCC upload size exceeds policy limit: fileSize={}, maxBytes={}");
     ErrorCode DCC_UPLOAD_SIZE_POLICY_INVALID = new ErrorCode(1_080_000_110, "DCC upload size policy is invalid: {}");

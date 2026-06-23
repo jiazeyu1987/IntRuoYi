@@ -5,4 +5,6 @@ import org.springframework.web.multipart.MultipartFile;
 public interface ThirdPartyFeedbackImportService {
 
     ThirdPartyFeedbackImportResult importWorkbook(MultipartFile file);
+
+    ThirdPartyFeedbackImportResult simulateImportWorkbook();
 }

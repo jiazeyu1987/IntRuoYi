@@ -7,9 +7,14 @@ import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDistr
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixImportRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryViewMatrixEffectivePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryPermissionRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryViewMatrixPageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryViewMatrixRowRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryViewMatrixSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryViewMatrixUserLookupRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixEffectivePreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryReviewMatrixRowRespVO;
@@ -22,6 +27,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategoryS
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryDistributionRuleAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryApprovalMatrixAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryApprovalMatrixSeedService;
+import cn.iocoder.yudao.module.dcc.service.category.DccCategoryViewMatrixAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryPermissionAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryTrainingRuleAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccFileCategoryAdminService;
@@ -55,6 +61,8 @@ public class DccFileCategoryController {
     @Resource
     private DccCategoryApprovalMatrixAdminService approvalMatrixAdminService;
     @Resource
+    private DccCategoryViewMatrixAdminService viewMatrixAdminService;
+    @Resource
     private DccCategoryApprovalMatrixSeedService approvalMatrixSeedService;
 
     @GetMapping
@@ -78,6 +86,15 @@ public class DccFileCategoryController {
     public CommonResult<List<DccCategoryReviewMatrixRowRespVO>> getReviewMatrixRows(
             @Valid DccCategoryReviewMatrixPageReqVO reqVO) {
         return success(approvalMatrixAdminService.getReviewMatrixRows(reqVO.getCode(), reqVO.getName(),
+                reqVO.getActive(), reqVO.getConfigured()));
+    }
+
+    @GetMapping("/view-matrix")
+    @Operation(summary = "获取查看矩阵页签列表")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryViewMatrixRowRespVO>> getViewMatrixRows(
+            @Valid DccCategoryViewMatrixPageReqVO reqVO) {
+        return success(viewMatrixAdminService.getViewMatrixRows(reqVO.getCode(), reqVO.getName(),
                 reqVO.getActive(), reqVO.getConfigured()));
     }
 
@@ -207,12 +224,37 @@ public class DccFileCategoryController {
         return success(approvalMatrixAdminService.previewApprovalMatrix(id, reqVO));
     }
 
+    @PostMapping("/{id}/view-matrix/effective-preview")
+    @Operation(summary = "预览类别查看矩阵最终生效权限")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccCategoryViewMatrixEffectivePreviewRespVO> previewViewMatrix(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody DccCategoryViewMatrixSaveReqVO reqVO) {
+        return success(viewMatrixAdminService.previewViewMatrix(id, reqVO));
+    }
+
     @GetMapping("/review-matrix/user-lookup")
     @Operation(summary = "按用户反查当前文件类型查看能力")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryReviewMatrixUserLookupRespVO>> getReviewMatrixUserLookup(
             @RequestParam("userId") Long userId) {
         return success(approvalMatrixAdminService.getUserReviewMatrixAccess(userId));
+    }
+
+    @GetMapping("/view-matrix/user-lookup")
+    @Operation(summary = "按用户反查当前文件类型查看能力")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryViewMatrixUserLookupRespVO>> getViewMatrixUserLookup(
+            @RequestParam("userId") Long userId) {
+        return success(viewMatrixAdminService.getUserViewMatrixAccess(userId));
+    }
+
+    @PutMapping("/{id}/view-matrix")
+    @Operation(summary = "保存类别查看矩阵")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<List<DccCategoryViewMatrixRowRespVO.Rule>> saveViewMatrix(@PathVariable("id") Long id,
+                                                                                  @Valid @RequestBody DccCategoryViewMatrixSaveReqVO reqVO) {
+        return success(viewMatrixAdminService.saveViewMatrix(id, reqVO));
     }
 
     @PutMapping("/{id}/matrix")

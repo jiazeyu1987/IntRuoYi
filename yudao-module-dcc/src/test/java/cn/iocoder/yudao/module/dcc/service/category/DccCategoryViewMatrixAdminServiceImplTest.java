@@ -1,0 +1,138 @@
+package cn.iocoder.yudao.module.dcc.service.category;
+
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryViewMatrixSaveReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryViewMatrixRuleDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryViewMatrixRuleMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileCategoryPermissionSupport;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.util.List;
+
+import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CATEGORY_VIEW_MATRIX_EFFECTIVE_ACCESS_BLOCKED;
+import static cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService.SOURCE_CURRENT_VIEW_MATRIX;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
+
+@Import({
+        DccCategoryViewMatrixAdminServiceImpl.class,
+        DccControlledFileViewMatrixAccessService.class,
+        DccControlledFileCategoryPermissionSupport.class
+})
+class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
+
+    @Resource
+    private DccCategoryViewMatrixAdminServiceImpl viewMatrixAdminService;
+    @Resource
+    private DccFileCategoryMapper categoryMapper;
+    @Resource
+    private DccCategoryViewMatrixRuleMapper ruleMapper;
+
+    @MockitoBean
+    private AdminUserApi adminUserApi;
+    @MockitoBean
+    private PermissionApi permissionApi;
+    @MockitoBean
+    private DeptApi deptApi;
+    @MockitoBean
+    private DccDirectoryAccessPermissionService directoryAccessPermissionService;
+
+    @Test
+    void savePreviewRowsAndUserLookup_resolveCurrentViewMatrixSource() {
+        DccFileCategoryDO category = createCategory("VIEW-MATRIX-1", "文件查阅矩阵测试");
+        when(adminUserApi.getUser(201L)).thenReturn(new AdminUserRespDTO().setId(201L).setNickname("赵杰"));
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(201L)).thenReturn(false);
+
+        DccCategoryViewMatrixSaveReqVO reqVO = saveReq(rule("A", "文控", "●", "USER", 201L));
+
+        var preview = viewMatrixAdminService.previewViewMatrix(category.getId(), reqVO);
+        assertFalse(Boolean.TRUE.equals(preview.getBlocking()));
+        assertEquals(List.of(201L), preview.getViewSubjects().stream().map(item -> item.getUserId()).toList());
+
+        var savedRules = viewMatrixAdminService.saveViewMatrix(category.getId(), reqVO);
+        assertEquals(1, savedRules.size());
+        assertEquals(1, ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).size());
+
+        var rows = viewMatrixAdminService.getViewMatrixRows("VIEW-MATRIX-1", null, true, true);
+        assertEquals(1, rows.size());
+        assertTrue(Boolean.TRUE.equals(rows.get(0).getConfigured()));
+        assertEquals("当前查看矩阵参与人可浏览、查看详情和预览已发布受控副本",
+                rows.get(0).getViewRuleSummary());
+        assertEquals(List.of("赵杰"),
+                rows.get(0).getViewSubjects().stream().map(item -> item.getUserName()).toList());
+
+        var lookupRows = viewMatrixAdminService.getUserViewMatrixAccess(201L);
+        assertEquals(1, lookupRows.size());
+        assertEquals("YES", lookupRows.get(0).getBrowseStatus());
+        assertEquals(SOURCE_CURRENT_VIEW_MATRIX, lookupRows.get(0).getBrowseSource());
+        assertEquals(SOURCE_CURRENT_VIEW_MATRIX, lookupRows.get(0).getDetailSource());
+        assertEquals(SOURCE_CURRENT_VIEW_MATRIX, lookupRows.get(0).getPublishedPreviewSource());
+        assertEquals("ROUTE_SNAPSHOT", lookupRows.get(0).getPendingPreviewSource());
+        assertEquals("DOWNLOAD_POLICY", lookupRows.get(0).getDownloadSource());
+    }
+
+    @Test
+    void saveViewMatrix_blocksManagerScopeWithoutExplicitUserAndDoesNotPersistRules() {
+        DccFileCategoryDO category = createCategory("VIEW-MATRIX-2", "主管范围阻塞测试");
+        DccCategoryViewMatrixSaveReqVO reqVO = saveReq(rule("B", "QA 主管及以上", "▲", "DEPT", 300L));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> viewMatrixAdminService.saveViewMatrix(category.getId(), reqVO));
+
+        assertEquals(CATEGORY_VIEW_MATRIX_EFFECTIVE_ACCESS_BLOCKED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("没有明确主管及以上解析规则"));
+        assertTrue(ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).isEmpty());
+    }
+
+    private DccFileCategoryDO createCategory(String code, String name) {
+        DccFileCategoryDO category = DccFileCategoryDO.builder()
+                .id(randomLongId())
+                .code(code)
+                .name(name)
+                .active(Boolean.TRUE)
+                .sort(1)
+                .source("LOCAL")
+                .description(name)
+                .distributionRequired(Boolean.FALSE)
+                .trainingRequired(Boolean.FALSE)
+                .build();
+        categoryMapper.insert(category);
+        return category;
+    }
+
+    private DccCategoryViewMatrixSaveReqVO saveReq(DccCategoryViewMatrixSaveReqVO.Rule... rules) {
+        DccCategoryViewMatrixSaveReqVO reqVO = new DccCategoryViewMatrixSaveReqVO();
+        reqVO.setRules(List.of(rules));
+        return reqVO;
+    }
+
+    private DccCategoryViewMatrixSaveReqVO.Rule rule(String column, String label, String marker,
+                                                    String subjectType, Long subjectId) {
+        DccCategoryViewMatrixSaveReqVO.Rule rule = new DccCategoryViewMatrixSaveReqVO.Rule();
+        rule.setExcelFileName("电子文控系统推进计划及需求表.xlsx");
+        rule.setExcelRowNo(12);
+        rule.setExcelColumnLetter(column);
+        rule.setSubjectLabel(label);
+        rule.setMarker(marker);
+        rule.setSubjectType(subjectType);
+        rule.setSubjectId(subjectId);
+        rule.setActive(Boolean.TRUE);
+        return rule;
+    }
+}

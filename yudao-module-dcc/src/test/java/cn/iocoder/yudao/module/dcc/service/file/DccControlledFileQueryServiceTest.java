@@ -169,7 +169,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
-    private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
+    private DccControlledFileViewMatrixAccessService viewMatrixAccessService;
     @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
@@ -207,7 +207,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(Set.of(20L));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(20L));
-        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+        lenient().when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(true);
         lenient().when(previewAccessService.prepareAccess(any(DccPreviewAccessRequest.class)))
                 .thenReturn(previewAccessResult());
@@ -1095,7 +1095,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFile_deniedWhenUserIsOutsideReviewMatrixEvenWithLegacyViewPermission() {
+    void getControlledFile_deniedWhenUserIsOutsideViewMatrixEvenWithLegacyViewPermission() {
         when(controlledFileMapper.selectById(950L)).thenReturn(DccControlledFileDO.builder()
                 .id(950L)
                 .categoryId(10L)
@@ -1108,7 +1108,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(false);
         lenient().when(fileMapper.selectById(510L)).thenReturn(FileDO.builder()
                 .id(510L)
@@ -1121,7 +1121,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void readPreviewFile_activeFileDeniedWhenUserIsOutsideReviewMatrixEvenWithLegacyViewPermission() throws Exception {
+    void readPreviewFile_activeFileDeniedWhenUserIsOutsideViewMatrixEvenWithLegacyViewPermission() throws Exception {
         when(controlledFileMapper.selectById(951L)).thenReturn(DccControlledFileDO.builder()
                 .id(951L)
                 .categoryId(10L)
@@ -1132,7 +1132,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(false);
         lenient().when(fileMapper.selectById(511L)).thenReturn(FileDO.builder()
                 .id(511L)
@@ -1200,7 +1200,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFile_allowsDetailAndPreviewFromReviewMatrixButKeepsDownloadDeniedByDownloadRule() {
+    void getControlledFile_allowsDetailAndPreviewFromViewMatrixButKeepsDownloadDeniedByDownloadRule() {
         when(controlledFileMapper.selectById(953L)).thenReturn(DccControlledFileDO.builder()
                 .id(953L)
                 .categoryId(10L)
@@ -1213,7 +1213,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(true);
         when(routeSnapshotMapper.selectListByControlledFileId(953L)).thenReturn(List.of(
                 DccControlledFileRouteSnapshotDO.builder()
@@ -1241,7 +1241,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFilePage_allowsReviewMatrixParticipantWithoutLegacyViewOrDirectoryQuery() {
+    void getControlledFilePage_allowsViewMatrixParticipantWithoutLegacyViewOrDirectoryQuery() {
         DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
         reqVO.setPageNo(1);
         reqVO.setPageSize(10);
@@ -1261,7 +1261,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
         when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(file));
         when(controlledFileMapper.selectListByMasterId(740L)).thenReturn(List.of(file));
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(99L, file)).thenReturn(true);
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(99L, file)).thenReturn(true);
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(false);
 
@@ -1273,7 +1273,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFile_explainsCurrentReviewMatrixAccessAndSeparateDownloadDecision() {
+    void getControlledFile_explainsCurrentViewMatrixAccessAndSeparateDownloadDecision() {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(957L)
                 .masterId(742L)
@@ -1289,7 +1289,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(957L)).thenReturn(file);
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(99L, file)).thenReturn(true);
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(99L, file)).thenReturn(true);
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(false);
         when(fileMapper.selectById(517L)).thenReturn(FileDO.builder()
@@ -1301,9 +1301,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
         DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 957L);
 
-        assertEquals("CURRENT_REVIEW_MATRIX", respVO.getAccessExplanation().getDetailSource());
-        assertEquals("当前审阅矩阵参与人", respVO.getAccessExplanation().getDetailReason());
-        assertEquals("CURRENT_REVIEW_MATRIX", respVO.getAccessExplanation().getPublishedPreviewSource());
+        assertEquals("CURRENT_VIEW_MATRIX", respVO.getAccessExplanation().getDetailSource());
+        assertEquals("当前查看矩阵参与人", respVO.getAccessExplanation().getDetailReason());
+        assertEquals("CURRENT_VIEW_MATRIX", respVO.getAccessExplanation().getPublishedPreviewSource());
         assertEquals("DOWNLOAD_POLICY", respVO.getAccessExplanation().getDownloadSource());
         assertEquals("CATEGORY_DOWNLOAD_DENIED", respVO.getAccessExplanation().getDownloadDeniedReason());
         assertTrue(Boolean.TRUE.equals(respVO.getCanPreview()));
@@ -1311,7 +1311,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void explainControlledFileAccess_returnsDeniedReasonWhenUserOutsideCurrentReviewMatrix() {
+    void explainControlledFileAccess_returnsDeniedReasonWhenUserOutsideCurrentViewMatrix() {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(958L)
                 .categoryId(10L)
@@ -1325,17 +1325,17 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .build();
         when(controlledFileMapper.selectById(958L)).thenReturn(file);
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(99L, file)).thenReturn(false);
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(99L, file)).thenReturn(false);
 
         var explanation = queryService.explainControlledFileAccess(99L, 958L);
 
         assertEquals("DENIED", explanation.getDetailSource());
-        assertEquals("不在当前类别生效审阅矩阵参与人内", explanation.getDetailDeniedReason());
+        assertEquals("不在当前文件类型查看矩阵解析主体内", explanation.getDetailDeniedReason());
         assertEquals("DOWNLOAD_POLICY", explanation.getDownloadSource());
     }
 
     @Test
-    void readPreviewFile_activeFileAllowedForReviewMatrixParticipantWithoutLegacyPreviewDirectory() throws Exception {
+    void readPreviewFile_activeFileAllowedForViewMatrixParticipantWithoutLegacyPreviewDirectory() throws Exception {
         when(controlledFileMapper.selectById(955L)).thenReturn(DccControlledFileDO.builder()
                 .id(955L)
                 .categoryId(10L)
@@ -1346,7 +1346,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build());
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(true);
         when(accessEventMapper.selectOne(any())).thenReturn(accessEvent(955L, "1.0"));
         when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace(955L, "1.0"));
@@ -1370,7 +1370,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFile_pendingFileAllowsSnapshotParticipantEvenWhenCurrentReviewMatrixChanged() {
+    void getControlledFile_pendingFileAllowsSnapshotParticipantEvenWhenCurrentViewMatrixChanged() {
         when(controlledFileMapper.selectById(956L)).thenReturn(DccControlledFileDO.builder()
                 .id(956L)
                 .masterId(741L)
@@ -1385,7 +1385,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .effectiveDate(LocalDate.of(2026, 6, 22))
                 .build());
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(false);
         when(routeSnapshotMapper.selectListByControlledFileId(956L)).thenReturn(List.of(
                 DccControlledFileRouteSnapshotDO.builder()
@@ -1559,7 +1559,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void getControlledFilePage_includeDescendantDirectories_forOrdinaryUserFiltersRequestedSubtreeByReviewMatrix() {
+    void getControlledFilePage_includeDescendantDirectories_forOrdinaryUserFiltersRequestedSubtreeByViewMatrix() {
         DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
         reqVO.setPageNo(1);
         reqVO.setPageSize(10);
@@ -1592,9 +1592,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                                 .effectiveDate(LocalDate.of(2026, 5, 4))
                                 .build()));
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), argThat(file -> Long.valueOf(920L).equals(file.getId()))))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), argThat(file -> Long.valueOf(920L).equals(file.getId()))))
                 .thenReturn(true);
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), argThat(file -> Long.valueOf(921L).equals(file.getId()))))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), argThat(file -> Long.valueOf(921L).equals(file.getId()))))
                 .thenReturn(false);
 
         PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
@@ -1983,7 +1983,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .build();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
         when(controlledFileMapper.selectBrowserSummaryList(reqVO)).thenReturn(List.of(file));
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class))).thenReturn(false);
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class))).thenReturn(false);
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(false);
         when(controlledFileMapper.selectListByMasterId(731L)).thenReturn(List.of(file));
