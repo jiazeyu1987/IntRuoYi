@@ -37,6 +37,8 @@ public class ApprovalTaskSummary {
 
     private String businessStatus;
 
+    private Boolean businessDeleted;
+
     private String currentNodeCode;
 
     private String currentNodeName;
