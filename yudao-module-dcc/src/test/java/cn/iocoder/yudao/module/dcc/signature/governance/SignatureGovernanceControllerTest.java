@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.signature.governance;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.governance.SignatureGovernanceController;
 import cn.iocoder.yudao.module.dcc.signature.core.SignatureGovernanceModuleCode;
@@ -11,6 +12,14 @@ import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvR
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvReleaseGateStatus;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvService;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvServiceImpl;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalAuthorizationOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalBlocker;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalMetrics;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalModuleOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalRouteOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalService;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalSummary;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyBlocker;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyBlockerCode;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
@@ -30,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -49,6 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -62,6 +73,8 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     private SignatureGovernanceCsvService csvService;
     @Mock
     private SignatureGovernancePolicyService policyService;
+    @Mock
+    private SignatureGovernancePortalService portalService;
     @InjectMocks
     private SignatureGovernanceController controller;
 
@@ -285,6 +298,67 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void portalOverview_usesLoginUserAndReturnsUnifiedElectronicSignatureCards() {
+        SignatureGovernancePortalOverview overview = new SignatureGovernancePortalOverview(
+                "READY",
+                true,
+                SignatureGovernancePortalAuthorizationOverview.of("ENABLED", true, List.of()),
+                new SignatureGovernancePortalSummary(2L, 2L, 0L, 12L, 21L),
+                List.of(
+                        new SignatureGovernancePortalModuleOverview(
+                                SignatureGovernanceModuleCode.DCC,
+                                "DCC 电子签名",
+                                "DCC 受控文件签名、审批待办与授权管理",
+                                "READY",
+                                true,
+                                SignatureGovernancePortalAuthorizationOverview.of("ENABLED", true, List.of()),
+                                readyOverview(SignatureGovernanceModuleCode.DCC),
+                                SignatureGovernancePortalMetrics.of(7L, 12L),
+                                SignatureGovernancePortalRouteOverview.of("签名管理",
+                                        "/dcc/controlled-file/signatures",
+                                        "审批待办",
+                                        "/dcc/controlled-file/approval-tasks"),
+                                List.of()),
+                        new SignatureGovernancePortalModuleOverview(
+                                SignatureGovernanceModuleCode.EDHR,
+                                "eDHR 电子签名",
+                                "eDHR 批记录签名、审核工作任务与授权管理",
+                                "READY",
+                                true,
+                                SignatureGovernancePortalAuthorizationOverview.of("ENABLED", true, List.of()),
+                                readyOverview(SignatureGovernanceModuleCode.EDHR),
+                                SignatureGovernancePortalMetrics.of(5L, 9L),
+                                SignatureGovernancePortalRouteOverview.of("签名记录",
+                                        "/mes/pro/feedback/edhr-signatures",
+                                        "工作任务",
+                                        "/mes/pro/feedback/edhr-work-task"),
+                                List.of())),
+                List.of(SignatureGovernancePortalBlocker.of("SIGNATURE_AUTH_UNAUTHORIZED",
+                        "当前用户未开通电子签名授权",
+                        "所有需要电子签名的模块都会被阻断")));
+        when(portalService.getOverview(101L)).thenReturn(overview);
+
+        CommonResult<SignatureGovernanceController.PortalOverviewRespVO> result;
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
+            result = controller.getPortalOverview();
+        }
+
+        assertEquals("READY", result.getData().getStatus());
+        assertTrue(result.getData().getReady());
+        assertEquals("ENABLED", result.getData().getAuthorization().getStatus());
+        assertEquals(2L, result.getData().getSummary().getModuleTotal());
+        assertEquals(12L, result.getData().getSummary().getPendingTotal());
+        assertEquals("DCC", result.getData().getModules().get(0).getModuleCode());
+        assertEquals("/dcc/controlled-file/signatures",
+                result.getData().getModules().get(0).getRoutes().getPrimaryPath());
+        assertEquals("/mes/pro/feedback/edhr-work-task",
+                result.getData().getModules().get(1).getRoutes().getSecondaryPath());
+        assertEquals("SIGNATURE_AUTH_UNAUTHORIZED", result.getData().getBlockers().get(0).getCode());
+        verify(portalService).getOverview(101L);
+    }
+
+    @Test
     void endpointsExposeGovernanceRoutesAndPermissions() {
         assertEndpoint(PostMapping.class, "/signature-governance/retention/precheck",
                 "signature-governance:retention:query");
@@ -299,6 +373,8 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
         assertEndpoint(PostMapping.class, "/signature-governance/csv/packages/{releaseId}/release-gate",
                 "signature-governance:csv-package:manage");
         assertEndpoint(GetMapping.class, "/signature-governance/policies/current",
+                "signature-governance:policy:query");
+        assertEndpoint(GetMapping.class, "/signature-governance/portal/overview",
                 "signature-governance:policy:query");
     }
 
