@@ -276,6 +276,49 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
+    void getMonth_shouldLoadTaskWhenWorkstationHasNoProductionLine() {
+        stubRuleAndSimulation();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-NO-LINE")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 16, 0))
+                .build();
+        task.setUpdateTime(LocalDateTime.of(2026, 5, 13, 9, 0));
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(task));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
+                MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(null).build()));
+        when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
+                MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L,
+                MesProProcessDO.builder().id(400L).name("Cut").build()));
+        MesMdItemDO productItem = new MesMdItemDO();
+        productItem.setId(500L);
+        productItem.setCode("ITEM-01");
+        productItem.setName("Item 01");
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("MANUAL").locked(false).riskStatus("LINE_MISSING").build()));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        var resp = service.getMonth("2026-05");
+
+        var day = resp.getDays().stream().filter(item -> "2026-05-13".equals(item.getDate())).findFirst().orElseThrow();
+        assertEquals(1, day.getTotalTaskCount());
+        assertEquals(1, day.getDayShiftTaskCount());
+        verify(capacityPlanMapper, never()).selectListByLineIdsAndDate(anyCollection(), any());
+    }
+
+    @Test
     void getDayDetail_shouldAggregateWorkshopLineAndDailyMaterialSummary() {
         stubRuleAndSimulation();
         MesProTaskDO task = MesProTaskDO.builder()
@@ -334,6 +377,51 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals(0, new BigDecimal("5").compareTo(resp.getMaterialShortageSummary().getItems().get(0).getScheduledUsageQty()));
         assertEquals(0, new BigDecimal("3").compareTo(resp.getMaterialShortageSummary().getItems().get(0).getRemainingAvailableQty()));
         assertEquals(1, resp.getMaterialShortageSummary().getItems().get(0).getAffectedWorkOrderCount());
+    }
+
+    @Test
+    void getDayDetail_shouldShowUnboundLineGroupWhenWorkstationHasNoProductionLine() {
+        stubRuleAndSimulation();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-NO-LINE")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 16, 0))
+                .build();
+        task.setUpdateTime(LocalDateTime.of(2026, 5, 13, 9, 0));
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(task));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
+                MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(null).build()));
+        when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
+                MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L,
+                MesProProcessDO.builder().id(400L).name("Cut").build()));
+        MesMdItemDO productItem = new MesMdItemDO();
+        productItem.setId(500L);
+        productItem.setCode("ITEM-01");
+        productItem.setName("Item 01");
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("MANUAL").locked(false).riskStatus("LINE_MISSING").build()));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        var resp = service.getDayDetail("2026-05-13");
+
+        assertEquals(1, resp.getWorkshops().size());
+        assertEquals("Workshop 01", resp.getWorkshops().get(0).getWorkshopName());
+        assertEquals(1, resp.getWorkshops().get(0).getLines().size());
+        assertNull(resp.getWorkshops().get(0).getLines().get(0).getLineId());
+        assertEquals("未绑定产线", resp.getWorkshops().get(0).getLines().get(0).getLineName());
+        assertEquals(1, resp.getWorkshops().get(0).getLines().get(0).getTasks().size());
     }
 
     @Test

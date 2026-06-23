@@ -739,12 +739,40 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     if (!currentWorkOrderUsesItem) {
                         continue;
                     }
+                    String message = buildMaterialShortageMessage(computation, entry.getKey(), shortage);
                     computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_MATERIAL, workOrder.getId(), null, null, entry.getKey(),
-                            "物料库存不足")
+                            message)
                             .withQty(entry.getValue(), available, shortage));
                 }
             }
         }
+    }
+
+    private String buildMaterialShortageMessage(ScheduleComputation computation, Long materialId, BigDecimal shortage) {
+        MesMdItemDO item = computation.itemMap.get(materialId);
+        if (item == null) {
+            throw new IllegalStateException("缺料物料主数据不存在，materialId=" + materialId);
+        }
+        return "物料缺料：" + buildMaterialLabel(item) + "，缺少 " + formatQuantity(shortage);
+    }
+
+    private String buildMaterialLabel(MesMdItemDO item) {
+        boolean hasCode = StrUtil.isNotBlank(item.getCode());
+        boolean hasName = StrUtil.isNotBlank(item.getName());
+        if (!hasCode && !hasName) {
+            throw new IllegalStateException("缺料物料缺少编码和名称，materialId=" + item.getId());
+        }
+        if (hasCode && hasName) {
+            return item.getName() + "（" + item.getCode() + "）";
+        }
+        return hasName ? item.getName() : item.getCode();
+    }
+
+    private String formatQuantity(BigDecimal quantity) {
+        if (quantity == null) {
+            throw new IllegalStateException("缺料数量不能为空");
+        }
+        return quantity.stripTrailingZeros().toPlainString();
     }
 
     private void scheduleTasks(ScheduleComputation computation) {
