@@ -32,7 +32,6 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
             ApprovalTaskViewType.CC
     );
     private static final Set<ApprovalTaskCapability> CAPABILITIES = Set.of(
-            ApprovalTaskCapability.TIMELINE,
             ApprovalTaskCapability.NOTIFICATION,
             ApprovalTaskCapability.AUDIT
     );
@@ -84,6 +83,11 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: BPM does not support "
                     + context.getViewType());
         };
+    }
+
+    @Override
+    public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+        throw new IllegalArgumentException("APPROVAL_TIMELINE_UNSUPPORTED: BPM does not support timeline in phase2");
     }
 
     private PageResult<ApprovalTaskSummary> pageMyInitiated(ApprovalTaskQueryContext context) {

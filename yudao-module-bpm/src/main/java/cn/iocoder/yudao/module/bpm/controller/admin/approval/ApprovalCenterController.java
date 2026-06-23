@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalCenterService;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalProviderDescriptor;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -43,5 +44,12 @@ public class ApprovalCenterController {
     @PreAuthorize("@ss.hasPermission('bpm:task:query')")
     public CommonResult<PageResult<ApprovalTaskSummary>> getTaskPage(@Valid ApprovalTaskPageReqVO reqVO) {
         return success(approvalCenterService.getTaskPage(getLoginUserId(), reqVO.toQuery()));
+    }
+
+    @GetMapping("/tasks/timeline")
+    @Operation(summary = "获取统一审批中心任务轨迹")
+    @PreAuthorize("@ss.hasPermission('bpm:task:query')")
+    public CommonResult<List<ApprovalTaskTimelineEntry>> getTaskTimeline(@Valid ApprovalTaskTimelineReqVO reqVO) {
+        return success(approvalCenterService.listTaskTimeline(getLoginUserId(), reqVO.toQuery()));
     }
 }

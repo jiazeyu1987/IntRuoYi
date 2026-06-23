@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.bpm.approval.service;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
@@ -52,6 +53,28 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         return pageRows(rows, safeQuery.getPageNo(), safeQuery.getPageSize());
     }
 
+    @Override
+    public List<ApprovalTaskTimelineEntry> listTaskTimeline(Long loginUserId, ApprovalTaskTimelineQuery query) {
+        Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
+        Objects.requireNonNull(query, "APPROVAL_TIMELINE_QUERY_REQUIRED");
+        Objects.requireNonNull(query.getModuleCode(), "APPROVAL_MODULE_REQUIRED");
+        requireText(query.getSourceTaskType(), "APPROVAL_SOURCE_TASK_TYPE_REQUIRED");
+        ApprovalTaskProvider provider = providerRegistry.requireProvider(query.getModuleCode());
+        if (!Objects.requireNonNull(provider.getCapabilities(), "APPROVAL_ADAPTER_CAPABILITIES_REQUIRED")
+                .contains(ApprovalTaskCapability.TIMELINE)) {
+            throw new IllegalArgumentException("APPROVAL_TIMELINE_UNSUPPORTED: "
+                    + query.getModuleCode() + " does not support timeline");
+        }
+        List<ApprovalTaskTimelineEntry> entries = provider.listTimeline(ApprovalTaskTimelineQueryContext.of(
+                loginUserId, query.getModuleCode(), query.getSourceTaskType(), query.getSourceTaskId(),
+                query.getBusinessKey(), query.getProcessInstanceId()));
+        Objects.requireNonNull(entries, "APPROVAL_ADAPTER_TIMELINE_REQUIRED: " + query.getModuleCode());
+        if (entries.isEmpty()) {
+            throw new IllegalStateException("APPROVAL_ADAPTER_TIMELINE_EMPTY: " + query.getModuleCode());
+        }
+        return entries;
+    }
+
     private static ApprovalTaskQueryContext toContext(Long loginUserId, ApprovalTaskProvider provider,
                                                       ApprovalTaskQuery query) {
         return ApprovalTaskQueryContext.of(loginUserId, query.getViewType(), provider.getModuleCode(),
@@ -63,6 +86,13 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
             throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: "
                     + provider.getModuleCode() + " does not support " + viewType);
         }
+    }
+
+    private static String requireText(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new NullPointerException(message);
+        }
+        return value;
     }
 
     private static PageResult<ApprovalTaskSummary> requirePage(PageResult<ApprovalTaskSummary> page) {

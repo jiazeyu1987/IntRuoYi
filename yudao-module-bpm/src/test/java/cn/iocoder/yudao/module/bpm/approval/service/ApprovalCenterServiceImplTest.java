@@ -114,6 +114,11 @@ class ApprovalCenterServiceImplTest {
                 assertEquals(ApprovalTaskViewType.TODO, context.getViewType());
                 return new PageResult<>(rows, (long) rows.size());
             }
+
+            @Override
+            public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+                return List.of();
+            }
         };
     }
 

@@ -53,6 +53,20 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
         return selectPage(reqVO, wrapper);
     }
 
+    default List<MesProEdhrWorkTaskDO> selectTimelineListByExecutionId(Long executionId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
+                .orderByAsc(MesProEdhrWorkTaskDO::getCreateTime)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+    }
+
+    default List<MesProEdhrWorkTaskDO> selectTimelineListByBatchExecutionId(Long batchExecutionId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eq(MesProEdhrWorkTaskDO::getBatchExecutionId, batchExecutionId)
+                .orderByAsc(MesProEdhrWorkTaskDO::getCreateTime)
+                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+    }
+
     default List<MesProEdhrWorkTaskDO> selectDueActiveTasks(LocalDateTime now, int limit) {
         return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)

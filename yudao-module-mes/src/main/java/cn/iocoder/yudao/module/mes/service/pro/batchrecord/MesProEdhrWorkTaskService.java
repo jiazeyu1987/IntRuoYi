@@ -58,6 +58,8 @@ public interface MesProEdhrWorkTaskService {
 
     PageResult<MesProEdhrWorkTaskRespVO> getCandidateSignatureTodoPage(MesProEdhrWorkTaskPageReqVO reqVO);
 
+    List<MesProEdhrWorkTaskDO> getApprovalTimelineTasks(Long workTaskId, Long executionId);
+
     void cancelPendingReviewTasks(Long executionId, Long excludingWorkTaskId, String reason);
 
     void cancelActiveTasksByBatch(Long batchExecutionId, String reason);
