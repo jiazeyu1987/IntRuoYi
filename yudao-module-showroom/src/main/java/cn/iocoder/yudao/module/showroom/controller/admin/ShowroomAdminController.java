@@ -642,8 +642,8 @@ public class ShowroomAdminController {
 
     @GetMapping("/approval/get")
     public CommonResult<ShowroomApprovalDetail> getApproval(@RequestParam("id") Long id) {
-        Long reviewerUserId = requireOperatorUserId();
-        return success(workflowFacade.getApprovalForReviewer(id, reviewerUserId));
+        Long participantUserId = requireOperatorUserId();
+        return success(workflowFacade.getApprovalForParticipant(id, participantUserId));
     }
 
     @PostMapping("/approval/supervisor-approve")

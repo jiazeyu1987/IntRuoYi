@@ -2482,6 +2482,35 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void approvalDetailShouldAllowUnifiedCenterParticipantsToOpenOfficialPage() {
+        seedPublicityApproverRole(300L);
+        mockShowroomRoleChecks();
+
+        var liveRevision = publishBaselineProduct();
+        var draftRevision = contentService.saveProductDraft(new ShowroomProductDraft(
+                liveRevision.productId(), "YT-UC-001", "统一中心跳转产品", "Unified Center Product",
+                Map.of("target_market", "统一中心跳转市场")));
+        var submitted = withLoginUser(300L, () -> adminController.submitProduct(new ShowroomAdminController.SubmitReqVO(
+                draftRevision.productId(), draftRevision.revisionId(), List.of("target_market"),
+                "product", 300L, 8L, 200L, null))).getCheckedData();
+
+        ShowroomApprovalDetail initiatorDetail = withLoginUser(300L,
+                () -> adminController.getApproval(submitted.changeRequestId())).getCheckedData();
+        assertEquals(submitted.changeRequestId(), initiatorDetail.changeRequest().changeRequestId());
+
+        withLoginUser(200L, () -> adminController.supervisorApprove(new ShowroomAdminController.ApprovalActionReqVO(
+                submitted.changeRequestId(), 200L, "111111", "主管签名通过")));
+
+        ShowroomApprovalDetail supervisorDoneDetail = withLoginUser(200L,
+                () -> adminController.getApproval(submitted.changeRequestId())).getCheckedData();
+        assertEquals("PENDING_GAOXIN_APPROVAL", supervisorDoneDetail.changeRequest().status());
+
+        IllegalStateException denied = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(999L, () -> adminController.getApproval(submitted.changeRequestId())));
+        assertTrue(denied.getMessage().contains("SHOWROOM_APPROVAL_ACCESS_DENIED"));
+    }
+
+    @Test
     void supervisorPendingApprovalProductShouldStayVisibleEvenIfLaterWholeAssignmentExists() {
         seedAssignmentActors(true);
         seedNotifyTemplate();

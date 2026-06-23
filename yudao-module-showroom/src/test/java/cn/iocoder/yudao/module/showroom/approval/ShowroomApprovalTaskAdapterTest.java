@@ -6,6 +6,11 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalSignatureRecord;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalTargetPreview;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequestItem;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -15,10 +20,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -63,7 +69,57 @@ class ShowroomApprovalTaskAdapterTest {
     }
 
     @Test
-    void getCapabilitiesDoesNotAdvertiseTimelineUntilShowroomApprovalChainMigrates() {
-        assertFalse(adapter.getCapabilities().contains(ApprovalTaskCapability.TIMELINE));
+    void getCapabilitiesAdvertiseTimelineAfterShowroomUnifiedPlatformAdapterLands() {
+        assertTrue(adapter.getCapabilities().contains(ApprovalTaskCapability.TIMELINE));
+    }
+
+    @Test
+    void listTimelineMapsRealShowroomWorkflowAndSignatureRecordsToUnifiedTimeline() {
+        Instant submittedAt = Instant.parse("2026-06-23T10:00:00Z");
+        Instant supervisorSignedAt = Instant.parse("2026-06-23T10:30:00Z");
+        ShowroomChangeRequest request = new ShowroomChangeRequest(9001L, "PRODUCT", 7001L,
+                8001L, "showroom", "CONTENT_UPDATE", "MANUAL", "PENDING_GAOXIN_APPROVAL",
+                "pi-showroom-9001", 501L, 60L, submittedAt, 100L, 60L, supervisorSignedAt,
+                200L, null, null, null,
+                List.of(new ShowroomChangeRequestItem("name_cn", "{\"value\":\"旧名称\"}",
+                        "{\"value\":\"新名称\"}")));
+        ShowroomApprovalSignatureRecord supervisorSignature = new ShowroomApprovalSignatureRecord(
+                3001L, 9001L, "SUPERVISOR", "APPROVE", 100L, "PASSWORD",
+                Boolean.TRUE, "主管确认通过", supervisorSignedAt);
+        ShowroomApprovalDetail detail = new ShowroomApprovalDetail(request, request.items(),
+                new ShowroomApprovalTargetPreview("PRODUCT", 7001L, 7000L, 8001L, Map.of(), Map.of()),
+                List.of(), List.of(supervisorSignature));
+        when(workflowFacade.getApproval(9001L)).thenReturn(detail);
+
+        List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
+                200L, ApprovalModuleCode.SHOWROOM, "SHOWROOM_CHANGE_REQUEST", "9001", "9001",
+                "pi-showroom-9001"));
+
+        assertEquals(3, timeline.size());
+        ApprovalTaskTimelineEntry submitted = timeline.get(0);
+        assertEquals(ApprovalModuleCode.SHOWROOM, submitted.getModuleCode());
+        assertEquals("SHOWROOM_CHANGE_REQUEST", submitted.getSourceTaskType());
+        assertEquals("9001", submitted.getSourceTaskId());
+        assertEquals("SUBMITTED", submitted.getAction());
+        assertEquals("提交审批", submitted.getActionLabel());
+        assertEquals(501L, submitted.getActorUserId());
+        assertEquals("SHOWROOM_CHANGE_REQUEST", submitted.getEvidenceType());
+        assertEquals("showroom_change_request:9001", submitted.getDomainReferenceId());
+
+        ApprovalTaskTimelineEntry supervisor = timeline.get(1);
+        assertEquals("SUPERVISOR", supervisor.getNodeCode());
+        assertEquals("主管通过", supervisor.getActionLabel());
+        assertEquals(100L, supervisor.getActorUserId());
+        assertEquals("主管确认通过", supervisor.getComment());
+        assertEquals("SHOWROOM_SIGNATURE", supervisor.getEvidenceType());
+        assertEquals("showroom_change_request_signature:3001", supervisor.getDomainReferenceId());
+
+        ApprovalTaskTimelineEntry publicityPending = timeline.get(2);
+        assertEquals("PUBLICITY", publicityPending.getNodeCode());
+        assertEquals("企宣审批", publicityPending.getNodeName());
+        assertEquals("PENDING", publicityPending.getStatus());
+        assertEquals(200L, publicityPending.getActorUserId());
+
+        verify(workflowFacade).getApproval(9001L);
     }
 }

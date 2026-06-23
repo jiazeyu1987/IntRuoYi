@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalDetail;
+import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomApprovalSignatureRecord;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
 import org.springframework.stereotype.Component;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +36,7 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
             ApprovalTaskViewType.SIGNATURE_PENDING
     );
     private static final Set<ApprovalTaskCapability> CAPABILITIES = Set.of(
+            ApprovalTaskCapability.TIMELINE,
             ApprovalTaskCapability.NOTIFICATION,
             ApprovalTaskCapability.AUDIT,
             ApprovalTaskCapability.SIGNATURE_AUTHORIZATION,
@@ -62,7 +66,7 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
 
     @Override
     public String getProviderVersion() {
-        return "phase1";
+        return "phase3";
     }
 
     @Override
@@ -97,7 +101,17 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
 
     @Override
     public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
-        throw new IllegalArgumentException("APPROVAL_TIMELINE_UNSUPPORTED: SHOWROOM does not support timeline in phase2");
+        Long changeRequestId = resolveChangeRequestId(context);
+        ShowroomApprovalDetail detail = workflowFacade.getApproval(changeRequestId);
+        ShowroomChangeRequest request = detail.changeRequest();
+        if (!isAccessible(request, context.getLoginUserId())) {
+            throw new IllegalStateException("SHOWROOM_APPROVAL_ACCESS_DENIED: 当前用户无权查看该审批轨迹");
+        }
+        List<ApprovalTaskTimelineEntry> entries = new ArrayList<>();
+        entries.add(buildSubmissionEntry(request));
+        addSupervisorTimeline(entries, request, detail.signatureRecords());
+        addPublicityTimeline(entries, request, detail.signatureRecords());
+        return entries;
     }
 
     private ApprovalTaskSummary toSummary(ShowroomChangeRequest request) {
@@ -143,6 +157,163 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
         return String.valueOf(request.changeRequestId()).contains(value)
                 || String.valueOf(request.status()).contains(value)
                 || String.valueOf(request.targetType()).contains(value);
+    }
+
+    private static boolean isAccessible(ShowroomChangeRequest request, Long loginUserId) {
+        if (loginUserId == null) {
+            return false;
+        }
+        return Objects.equals(request.submittedBy(), loginUserId)
+                || Objects.equals(request.supervisorUserId(), loginUserId)
+                || Objects.equals(request.gaoxinUserId(), loginUserId);
+    }
+
+    private static Long resolveChangeRequestId(ApprovalTaskTimelineQueryContext context) {
+        if (context.getSourceTaskId() != null && !context.getSourceTaskId().isBlank()) {
+            return Long.valueOf(context.getSourceTaskId().trim());
+        }
+        if (context.getBusinessKey() != null && !context.getBusinessKey().isBlank()) {
+            return Long.valueOf(context.getBusinessKey().trim());
+        }
+        throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: change request id is required");
+    }
+
+    private static void addSupervisorTimeline(List<ApprovalTaskTimelineEntry> entries, ShowroomChangeRequest request,
+                                              List<ShowroomApprovalSignatureRecord> signatures) {
+        if (request.supervisorUserId() == null) {
+            return;
+        }
+        ShowroomApprovalSignatureRecord signature = findSignature(signatures, "SUPERVISOR");
+        if (request.supervisorActionAt() == null && "PENDING_SUPERVISOR_REVIEW".equals(request.status())) {
+            entries.add(buildPendingEntry(request, "SUPERVISOR", "主管审核", request.supervisorUserId(),
+                    toLocalDateTime(request.submittedAt()), "SHOWROOM_PENDING"));
+            return;
+        }
+        String action = resolveSupervisorAction(request.status(), signature);
+        entries.add(buildDecisionEntry(request, "SUPERVISOR", "主管审核", request.supervisorUserId(),
+                toLocalDateTime(request.supervisorActionAt()), signature, action, "SHOWROOM_SIGNATURE"));
+    }
+
+    private static void addPublicityTimeline(List<ApprovalTaskTimelineEntry> entries, ShowroomChangeRequest request,
+                                             List<ShowroomApprovalSignatureRecord> signatures) {
+        if (request.gaoxinUserId() == null) {
+            return;
+        }
+        ShowroomApprovalSignatureRecord signature = findSignature(signatures, "PUBLICITY");
+        if (request.gaoxinActionAt() == null && "PENDING_GAOXIN_APPROVAL".equals(request.status())) {
+            entries.add(buildPendingEntry(request, "PUBLICITY", "企宣审批", request.gaoxinUserId(),
+                    toLocalDateTime(request.supervisorActionAt()), "SHOWROOM_PENDING"));
+            return;
+        }
+        String action = resolvePublicityAction(request.status(), signature);
+        entries.add(buildDecisionEntry(request, "PUBLICITY", "企宣审批", request.gaoxinUserId(),
+                toLocalDateTime(request.gaoxinActionAt()), signature, action, "SHOWROOM_SIGNATURE"));
+    }
+
+    private static ShowroomApprovalSignatureRecord findSignature(List<ShowroomApprovalSignatureRecord> signatures,
+                                                                 String approvalStage) {
+        return signatures.stream()
+                .filter(signature -> approvalStage.equals(signature.approvalStage()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static String resolveSupervisorAction(String status, ShowroomApprovalSignatureRecord signature) {
+        if (signature != null) {
+            return "REJECT".equalsIgnoreCase(signature.actionType()) ? "REJECTED" : "APPROVED";
+        }
+        if ("REJECTED".equals(status)) {
+            return "REJECTED";
+        }
+        return "APPROVED";
+    }
+
+    private static String resolvePublicityAction(String status, ShowroomApprovalSignatureRecord signature) {
+        if ("PUBLISHED".equals(status)) {
+            return "PUBLISHED";
+        }
+        if (signature != null) {
+            return "REJECT".equalsIgnoreCase(signature.actionType()) ? "REJECTED" : "APPROVED";
+        }
+        if ("REJECTED".equals(status)) {
+            return "REJECTED";
+        }
+        return "APPROVED";
+    }
+
+    private static ApprovalTaskTimelineEntry buildSubmissionEntry(ShowroomChangeRequest request) {
+        return ApprovalTaskTimelineEntry.builder()
+                .id("SHOWROOM:" + request.changeRequestId() + ":SUBMITTED")
+                .moduleCode(ApprovalModuleCode.SHOWROOM)
+                .sourceTaskType(SOURCE_TASK_TYPE)
+                .sourceTaskId(String.valueOf(request.changeRequestId()))
+                .businessKey(String.valueOf(request.changeRequestId()))
+                .nodeCode("SUBMITTED")
+                .nodeName("提交审批")
+                .action("SUBMITTED")
+                .actionLabel("提交审批")
+                .actorUserId(request.submittedBy())
+                .actedAt(toLocalDateTime(request.submittedAt()))
+                .status("PENDING")
+                .evidenceType("SHOWROOM_CHANGE_REQUEST")
+                .domainReferenceId("showroom_change_request:" + request.changeRequestId())
+                .build();
+    }
+
+    private static ApprovalTaskTimelineEntry buildPendingEntry(ShowroomChangeRequest request, String nodeCode,
+                                                               String nodeName, Long actorUserId,
+                                                               LocalDateTime actedAt, String evidenceType) {
+        return ApprovalTaskTimelineEntry.builder()
+                .id("SHOWROOM:" + request.changeRequestId() + ':' + nodeCode + ":PENDING")
+                .moduleCode(ApprovalModuleCode.SHOWROOM)
+                .sourceTaskType(SOURCE_TASK_TYPE)
+                .sourceTaskId(String.valueOf(request.changeRequestId()))
+                .businessKey(String.valueOf(request.changeRequestId()))
+                .nodeCode(nodeCode)
+                .nodeName(nodeName)
+                .action("PENDING")
+                .actionLabel("待处理")
+                .actorUserId(actorUserId)
+                .actedAt(actedAt)
+                .status("PENDING")
+                .evidenceType(evidenceType)
+                .domainReferenceId("showroom_change_request:" + request.changeRequestId())
+                .build();
+    }
+
+    private static ApprovalTaskTimelineEntry buildDecisionEntry(ShowroomChangeRequest request, String nodeCode,
+                                                                String nodeName, Long actorUserId,
+                                                                LocalDateTime actedAt,
+                                                                ShowroomApprovalSignatureRecord signature,
+                                                                String action, String evidenceType) {
+        LocalDateTime resolvedActedAt = signature == null ? actedAt : toLocalDateTime(signature.signedAt());
+        return ApprovalTaskTimelineEntry.builder()
+                .id("SHOWROOM:" + request.changeRequestId() + ':' + nodeCode + ':' + action)
+                .moduleCode(ApprovalModuleCode.SHOWROOM)
+                .sourceTaskType(SOURCE_TASK_TYPE)
+                .sourceTaskId(String.valueOf(request.changeRequestId()))
+                .businessKey(String.valueOf(request.changeRequestId()))
+                .nodeCode(nodeCode)
+                .nodeName(nodeName)
+                .action(action)
+                .actionLabel(resolveActionLabel(action))
+                .actorUserId(signature == null ? actorUserId : signature.actorId())
+                .actedAt(resolvedActedAt)
+                .comment(signature == null ? null : signature.comment())
+                .status(action)
+                .evidenceType(evidenceType)
+                .domainReferenceId("showroom_change_request_signature:" + (signature == null ? request.changeRequestId() : signature.id()))
+                .build();
+    }
+
+    private static String resolveActionLabel(String action) {
+        return switch (action) {
+            case "APPROVED" -> "主管通过";
+            case "REJECTED" -> "主管驳回";
+            case "PUBLISHED" -> "已发布";
+            case "SUBMITTED" -> "提交审批";
+            default -> action;
+        };
     }
 
     private static Long resolveAssigneeUserId(ShowroomChangeRequest request) {
