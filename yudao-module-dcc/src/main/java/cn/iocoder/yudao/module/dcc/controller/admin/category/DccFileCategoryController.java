@@ -130,7 +130,7 @@ public class DccFileCategoryController {
         return success(categoryAdminService.createCategory(reqVO));
     }
 
-    @PutMapping("/{id}")
+    @PutMapping("/{id:\\d+}")
     @Operation(summary = "更新文件类别")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<Boolean> updateCategory(@PathVariable("id") Long id,
@@ -140,7 +140,7 @@ public class DccFileCategoryController {
         return success(true);
     }
 
-    @DeleteMapping("/{id}")
+    @DeleteMapping("/{id:\\d+}")
     @Operation(summary = "删除文件类别")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<Boolean> deleteCategory(@PathVariable("id") Long id) {
@@ -148,7 +148,7 @@ public class DccFileCategoryController {
         return success(true);
     }
 
-    @PutMapping("/{id}/directory-binding")
+    @PutMapping("/{id:\\d+}/directory-binding")
     @Operation(summary = "更新类别目录绑定")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<Boolean> bindDirectory(@PathVariable("id") Long id,
@@ -157,7 +157,7 @@ public class DccFileCategoryController {
         return success(true);
     }
 
-    @GetMapping("/{id}/permission-rules")
+    @GetMapping("/{id:\\d+}/permission-rules")
     @Operation(summary = "获取类别权限规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryPermissionRuleRespVO>> getPermissionRules(@PathVariable("id") Long id) {
@@ -165,7 +165,7 @@ public class DccFileCategoryController {
                 item -> BeanUtils.toBean(item, DccCategoryPermissionRuleRespVO.class)));
     }
 
-    @PutMapping("/{id}/permission-rules")
+    @PutMapping("/{id:\\d+}/permission-rules")
     @Operation(summary = "替换类别权限规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryPermissionRuleRespVO>> replacePermissionRules(@PathVariable("id") Long id,
@@ -174,7 +174,7 @@ public class DccFileCategoryController {
                 item -> BeanUtils.toBean(item, DccCategoryPermissionRuleRespVO.class)));
     }
 
-    @GetMapping("/{id}/distribution-rules")
+    @GetMapping("/{id:\\d+}/distribution-rules")
     @Operation(summary = "获取类别分发规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryDistributionRuleRespVO>> getDistributionRules(@PathVariable("id") Long id) {
@@ -182,7 +182,7 @@ public class DccFileCategoryController {
                 item -> BeanUtils.toBean(item, DccCategoryDistributionRuleRespVO.class)));
     }
 
-    @PutMapping("/{id}/distribution-rules")
+    @PutMapping("/{id:\\d+}/distribution-rules")
     @Operation(summary = "替换类别分发规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryDistributionRuleRespVO>> replaceDistributionRules(@PathVariable("id") Long id,
@@ -191,7 +191,7 @@ public class DccFileCategoryController {
                 item -> BeanUtils.toBean(item, DccCategoryDistributionRuleRespVO.class)));
     }
 
-    @GetMapping("/{id}/training-rules")
+    @GetMapping("/{id:\\d+}/training-rules")
     @Operation(summary = "获取类别培训规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryTrainingRuleRespVO>> getTrainingRules(@PathVariable("id") Long id) {
@@ -199,7 +199,7 @@ public class DccFileCategoryController {
                 item -> BeanUtils.toBean(item, DccCategoryTrainingRuleRespVO.class)));
     }
 
-    @PutMapping("/{id}/training-rules")
+    @PutMapping("/{id:\\d+}/training-rules")
     @Operation(summary = "替换类别培训规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryTrainingRuleRespVO>> replaceTrainingRules(@PathVariable("id") Long id,
@@ -208,14 +208,14 @@ public class DccFileCategoryController {
                 item -> BeanUtils.toBean(item, DccCategoryTrainingRuleRespVO.class)));
     }
 
-    @GetMapping("/{id}/matrix")
+    @GetMapping("/{id:\\d+}/matrix")
     @Operation(summary = "获取类别审批矩阵")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<DccCategoryApprovalMatrixRespVO> getApprovalMatrix(@PathVariable("id") Long id) {
         return success(approvalMatrixAdminService.getApprovalMatrix(id));
     }
 
-    @PostMapping("/{id}/matrix/effective-preview")
+    @PostMapping("/{id:\\d+}/matrix/effective-preview")
     @Operation(summary = "预览类别审批矩阵最终生效查看权限")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<DccCategoryReviewMatrixEffectivePreviewRespVO> previewApprovalMatrix(
@@ -224,7 +224,7 @@ public class DccFileCategoryController {
         return success(approvalMatrixAdminService.previewApprovalMatrix(id, reqVO));
     }
 
-    @PostMapping("/{id}/view-matrix/effective-preview")
+    @PostMapping("/{id:\\d+}/view-matrix/effective-preview")
     @Operation(summary = "预览类别查看矩阵最终生效权限")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<DccCategoryViewMatrixEffectivePreviewRespVO> previewViewMatrix(
@@ -249,7 +249,7 @@ public class DccFileCategoryController {
         return success(viewMatrixAdminService.getUserViewMatrixAccess(userId));
     }
 
-    @PutMapping("/{id}/view-matrix")
+    @PutMapping("/{id:\\d+}/view-matrix")
     @Operation(summary = "保存类别查看矩阵")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<List<DccCategoryViewMatrixRowRespVO.Rule>> saveViewMatrix(@PathVariable("id") Long id,
@@ -257,7 +257,7 @@ public class DccFileCategoryController {
         return success(viewMatrixAdminService.saveViewMatrix(id, reqVO));
     }
 
-    @PutMapping("/{id}/matrix")
+    @PutMapping("/{id:\\d+}/matrix")
     @Operation(summary = "保存类别审批矩阵")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<Long> saveApprovalMatrix(@PathVariable("id") Long id,
@@ -265,7 +265,7 @@ public class DccFileCategoryController {
         return success(approvalMatrixAdminService.saveApprovalMatrix(id, reqVO).getId());
     }
 
-    @DeleteMapping("/{id}/matrix")
+    @DeleteMapping("/{id:\\d+}/matrix")
     @Operation(summary = "删除类别审批矩阵")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<Boolean> deleteApprovalMatrix(@PathVariable("id") Long id) {
