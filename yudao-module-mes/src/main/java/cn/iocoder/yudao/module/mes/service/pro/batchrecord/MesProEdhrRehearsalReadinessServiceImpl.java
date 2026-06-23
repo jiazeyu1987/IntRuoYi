@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitionInfoDO;
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
@@ -16,9 +17,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatc
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleMenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
+import cn.iocoder.yudao.module.system.dal.mysql.notify.NotifyTemplateMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
@@ -26,6 +29,7 @@ import jakarta.annotation.Resource;
 import org.flowable.engine.repository.ProcessDefinition;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +44,11 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private static final String PERMISSION_EXECUTOR = "mes:pro-edhr-work-task:query";
     private static final String PERMISSION_APPROVER = "mes:pro-batch-record-execution:approve";
     private static final String PERMISSION_ARCHIVER = "mes:pro-batch-record-execution-archive:create";
+    private static final List<String> BPM_NOTIFY_TEMPLATE_CODES = List.of(
+            "MES_EDHR_BPM_TASK_ASSIGNED",
+            "MES_EDHR_BPM_APPROVED",
+            "MES_EDHR_BPM_REJECTED",
+            "MES_EDHR_BPM_TASK_TIMEOUT");
 
     @Resource
     private MenuMapper menuMapper;
@@ -59,6 +68,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private DccElectronicSignatureAuthorizationService signatureAuthorizationService;
     @Resource
     private BpmProcessDefinitionService bpmProcessDefinitionService;
+    @Resource
+    private NotifyTemplateMapper notifyTemplateMapper;
 
     @Override
     public MesProEdhrRehearsalReadinessResult check(MesProEdhrRehearsalReadinessCommand command) {
@@ -68,6 +79,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         checkRoleMenus(result, "archiver", command.getArchiverUserId(), PERMISSION_ARCHIVER);
         checkSignatureAuthorizations(result, command);
         checkBpmStartEligibility(result, command.getExecutorUserId());
+        checkBpmNotifyTemplates(result);
         checkRouteBatchRecordConfig(result, command.getRouteId());
         result.setOverallStatus(hasBlocker(result)
                 ? MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED
@@ -161,6 +173,35 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             return;
         }
         addPass(result, "BPM_START_READY", "executor", executorUserId, "执行人具备 eDHR BPM 发起资格。");
+    }
+
+    private void checkBpmNotifyTemplates(MesProEdhrRehearsalReadinessResult result) {
+        List<String> missingCodes = new ArrayList<>();
+        List<String> disabledCodes = new ArrayList<>();
+        for (String templateCode : BPM_NOTIFY_TEMPLATE_CODES) {
+            NotifyTemplateDO template = notifyTemplateMapper.selectByCode(templateCode);
+            if (template == null) {
+                missingCodes.add(templateCode);
+                continue;
+            }
+            if (!Objects.equals(template.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
+                disabledCodes.add(templateCode);
+            }
+        }
+        if (CollUtil.isNotEmpty(missingCodes)) {
+            addBlocker(result, "BPM_NOTIFY_TEMPLATE_MISSING", "bpm", 0L,
+                    "eDHR BPM 站内信模板缺失：" + String.join("、", missingCodes),
+                    "执行正式种子脚本 ruoyi-vue-pro/sql/mysql/20260622_mes_edhr_bpm_notify_to_inbox.sql，或通过站内信模板正式页面补齐后再演练。");
+            return;
+        }
+        if (CollUtil.isNotEmpty(disabledCodes)) {
+            addBlocker(result, "BPM_NOTIFY_TEMPLATE_DISABLED", "bpm", 0L,
+                    "eDHR BPM 站内信模板被禁用：" + String.join("、", disabledCodes),
+                    "在站内信模板正式页面启用上述模板，确保审批通过、驳回、待办和超时通知不会阻断 BPM。");
+            return;
+        }
+        addPass(result, "BPM_NOTIFY_TEMPLATE_READY", "bpm", 0L,
+                "eDHR BPM 站内信模板已配置并启用。");
     }
 
     private void checkRouteBatchRecordConfig(MesProEdhrRehearsalReadinessResult result, Long routeId) {
