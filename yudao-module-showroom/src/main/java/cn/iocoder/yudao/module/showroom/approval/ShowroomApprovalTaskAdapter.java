@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomChangeRequest;
 import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomWorkflowFacade;
@@ -31,7 +33,6 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
             ApprovalTaskViewType.SIGNATURE_PENDING
     );
     private static final Set<ApprovalTaskCapability> CAPABILITIES = Set.of(
-            ApprovalTaskCapability.TIMELINE,
             ApprovalTaskCapability.NOTIFICATION,
             ApprovalTaskCapability.AUDIT,
             ApprovalTaskCapability.SIGNATURE_AUTHORIZATION,
@@ -92,6 +93,11 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
                 .map(this::toSummary)
                 .toList();
         return pageRows(summaries, context.getPageNo(), context.getPageSize());
+    }
+
+    @Override
+    public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+        throw new IllegalArgumentException("APPROVAL_TIMELINE_UNSUPPORTED: SHOWROOM does not support timeline in phase2");
     }
 
     private ApprovalTaskSummary toSummary(ShowroomChangeRequest request) {

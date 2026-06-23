@@ -9,4 +9,6 @@ public interface ApprovalCenterService {
     List<ApprovalProviderDescriptor> listProviders();
 
     PageResult<ApprovalTaskSummary> getTaskPage(Long loginUserId, ApprovalTaskQuery query);
+
+    List<ApprovalTaskTimelineEntry> listTaskTimeline(Long loginUserId, ApprovalTaskTimelineQuery query);
 }

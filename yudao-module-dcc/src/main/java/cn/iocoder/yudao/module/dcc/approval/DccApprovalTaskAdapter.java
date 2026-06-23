@@ -6,8 +6,11 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskRespVO;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
@@ -103,6 +106,22 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         };
     }
 
+    @Override
+    public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+        requireSourceTaskType(context.getSourceTaskType());
+        String processInstanceId = requireText(context.getProcessInstanceId(),
+                "APPROVAL_PROCESS_INSTANCE_REQUIRED: DCC timeline requires process instance id");
+        HistoricProcessInstance processInstance = requireHistoricProcessInstance(
+                processInstanceService.getHistoricProcessInstanceMap(Set.of(processInstanceId)), processInstanceId);
+        String businessKey = resolveTimelineBusinessKey(context.getBusinessKey(), processInstance);
+        requireControlledFileSnapshot(businessKey);
+        List<HistoricTaskInstance> tasks = requireTimelineTasks(processInstanceId);
+        assertTimelineAccess(context, processInstance, tasks);
+        return tasks.stream()
+                .map(task -> toTimelineEntry(task, businessKey))
+                .toList();
+    }
+
     private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
         BpmTaskPageReqVO reqVO = toBpmTaskPageReqVO(context);
         PageResult<Task> page = bpmTaskService.getTaskTodoPage(context.getLoginUserId(), reqVO);
@@ -190,6 +209,70 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .build();
     }
 
+    private ApprovalTaskTimelineEntry toTimelineEntry(HistoricTaskInstance task, String businessKey) {
+        boolean completed = task.getEndTime() != null;
+        return ApprovalTaskTimelineEntry.builder()
+                .id(task.getId())
+                .moduleCode(ApprovalModuleCode.DCC)
+                .sourceTaskType(SOURCE_TASK_TYPE)
+                .sourceTaskId(task.getId())
+                .businessKey(businessKey)
+                .nodeCode(task.getTaskDefinitionKey())
+                .nodeName(task.getName())
+                .action(completed ? "APPROVED" : "CURRENT")
+                .actionLabel(completed ? "审批通过" : "处理中")
+                .actorUserId(parseLong(task.getAssignee()))
+                .actedAt(toLocalDateTime(completed ? task.getEndTime() : task.getCreateTime()))
+                .status(completed ? "DONE" : "RUNNING")
+                .evidenceType("FLOWABLE_HISTORY")
+                .domainReferenceId(task.getId())
+                .build();
+    }
+
+    private void requireSourceTaskType(String sourceTaskType) {
+        if (!SOURCE_TASK_TYPE.equals(sourceTaskType)) {
+            throw new IllegalArgumentException("APPROVAL_SOURCE_TASK_TYPE_UNSUPPORTED: DCC does not support "
+                    + sourceTaskType);
+        }
+    }
+
+    private String resolveTimelineBusinessKey(String requestedBusinessKey, HistoricProcessInstance processInstance) {
+        String actualBusinessKey = requireBusinessKey(processInstance.getBusinessKey());
+        if (requestedBusinessKey == null || requestedBusinessKey.isBlank()) {
+            return actualBusinessKey;
+        }
+        if (!requestedBusinessKey.equals(actualBusinessKey)) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_KEY_MISMATCH: DCC timeline business key "
+                    + requestedBusinessKey + " does not match process " + actualBusinessKey);
+        }
+        return requestedBusinessKey;
+    }
+
+    private List<HistoricTaskInstance> requireTimelineTasks(String processInstanceId) {
+        List<HistoricTaskInstance> tasks = bpmTaskService.getTaskListByProcessInstanceId(processInstanceId, true);
+        Objects.requireNonNull(tasks, "APPROVAL_TIMELINE_SOURCE_REQUIRED: DCC BPM historic task list is required");
+        if (tasks.isEmpty()) {
+            throw new IllegalStateException("APPROVAL_TIMELINE_SOURCE_REQUIRED: DCC BPM process has no historic tasks "
+                    + processInstanceId);
+        }
+        return tasks;
+    }
+
+    private void assertTimelineAccess(ApprovalTaskTimelineQueryContext context,
+                                      HistoricProcessInstance processInstance,
+                                      List<HistoricTaskInstance> tasks) {
+        boolean handledByLoginUser = tasks.stream()
+                .anyMatch(task -> Objects.equals(context.getLoginUserId(), parseLong(task.getAssignee())));
+        boolean initiatedByLoginUser = Objects.equals(context.getLoginUserId(),
+                parseLong(processInstance.getStartUserId()));
+        BpmTaskRespVO todoTask = context.getSourceTaskId() == null || context.getSourceTaskId().isBlank()
+                ? null : bpmTaskService.getTodoTask(context.getLoginUserId(), context.getSourceTaskId(),
+                context.getProcessInstanceId());
+        if (!handledByLoginUser && !initiatedByLoginUser && todoTask == null) {
+            throw new IllegalStateException("APPROVAL_TIMELINE_ACCESS_DENIED: DCC timeline is not visible to login user");
+        }
+    }
+
     private static ProcessInstance requireProcessInstance(Map<String, ProcessInstance> processInstanceMap,
                                                           String processInstanceId) {
         ProcessInstance processInstance = processInstanceMap.get(processInstanceId);
@@ -251,6 +334,13 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
             return null;
         }
         return Long.valueOf(value);
+    }
+
+    private static String requireText(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException(message);
+        }
+        return value;
     }
 
     private static LocalDateTime toLocalDateTime(Date date) {

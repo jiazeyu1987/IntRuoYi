@@ -112,6 +112,26 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public List<MesProEdhrWorkTaskDO> getApprovalTimelineTasks(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO sourceTask = requireTimelineSourceTask(workTaskId);
+        ensureTimelineAccess(sourceTask);
+        Long timelineExecutionId = executionId != null ? executionId : sourceTask.getExecutionId();
+        List<MesProEdhrWorkTaskDO> tasks;
+        if (timelineExecutionId != null) {
+            tasks = workTaskMapper.selectTimelineListByExecutionId(timelineExecutionId);
+        } else if (sourceTask.getBatchExecutionId() != null) {
+            tasks = workTaskMapper.selectTimelineListByBatchExecutionId(sourceTask.getBatchExecutionId());
+        } else {
+            tasks = List.of(sourceTask);
+        }
+        Objects.requireNonNull(tasks, "APPROVAL_TIMELINE_SOURCE_REQUIRED: EDHR work task timeline list is required");
+        if (tasks.isEmpty()) {
+            throw new IllegalStateException("APPROVAL_TIMELINE_SOURCE_REQUIRED: EDHR work task timeline is empty");
+        }
+        return tasks;
+    }
+
+    @Override
     public MesProEdhrWorkTaskStatsRespVO getStats() {
         Long userId = requireLoginUserId();
         return new MesProEdhrWorkTaskStatsRespVO()
@@ -223,6 +243,39 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (!Objects.equals(workTask.getTaskType(), expectedTaskType)) {
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
+    }
+
+    private MesProEdhrWorkTaskDO requireTimelineSourceTask(Long workTaskId) {
+        if (workTaskId == null) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_KEY_REQUIRED: eDHR work task id is required");
+        }
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        if (workTask == null) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_OBJECT_REQUIRED: eDHR work task not found " + workTaskId);
+        }
+        return workTask;
+    }
+
+    private void ensureTimelineAccess(MesProEdhrWorkTaskDO sourceTask) {
+        Long loginUserId = requireLoginUserId();
+        if (Objects.equals(sourceTask.getAssigneeUserId(), loginUserId)) {
+            return;
+        }
+        if (Objects.equals(sourceTask.getSourceUserId(), loginUserId)) {
+            return;
+        }
+        if (hasCandidateUser(sourceTask.getCandidateUserSnapshot(), loginUserId)) {
+            return;
+        }
+        throw new IllegalStateException("APPROVAL_TIMELINE_ACCESS_DENIED: EDHR timeline is not visible to login user");
+    }
+
+    private static boolean hasCandidateUser(String snapshot, Long loginUserId) {
+        if (snapshot == null || snapshot.isBlank() || loginUserId == null) {
+            return false;
+        }
+        String token = "," + loginUserId + ",";
+        return ("," + snapshot + ",").contains(token);
     }
 
     @Override

@@ -6,7 +6,10 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 
+import java.util.List;
 import java.util.Set;
 
 public interface ApprovalTaskProvider {
@@ -24,4 +27,6 @@ public interface ApprovalTaskProvider {
     Set<ApprovalTaskCapability> getCapabilities();
 
     PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context);
+
+    List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context);
 }

@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalProviderDescriptor;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -95,6 +97,11 @@ class ApprovalTaskProviderRegistryTest {
             @Override
             public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
                 return PageResult.empty();
+            }
+
+            @Override
+            public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+                return List.of();
             }
         };
     }

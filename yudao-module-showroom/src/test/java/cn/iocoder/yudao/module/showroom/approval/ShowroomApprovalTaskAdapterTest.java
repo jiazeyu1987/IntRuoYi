@@ -18,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -59,5 +60,10 @@ class ShowroomApprovalTaskAdapterTest {
         assertTrue(summary.getCapabilities().contains(ApprovalTaskCapability.EVIDENCE_LEDGER));
 
         verify(workflowFacade).listPendingApprovalsForReviewer(100L);
+    }
+
+    @Test
+    void getCapabilitiesDoesNotAdvertiseTimelineUntilShowroomApprovalChainMigrates() {
+        assertFalse(adapter.getCapabilities().contains(ApprovalTaskCapability.TIMELINE));
     }
 }
