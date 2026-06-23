@@ -134,7 +134,7 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
     }
 
     default MesProEdhrWorkTaskDO selectActiveReviewByExecutionAndBpmTaskId(Long executionId, String bpmTaskId) {
-        return selectOne(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+        return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
                 .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
                 .eq(MesProEdhrWorkTaskDO::getBpmTaskId, bpmTaskId)
@@ -142,7 +142,10 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                         MesProEdhrWorkTaskStatus.TODO,
                         MesProEdhrWorkTaskStatus.DOING,
                         MesProEdhrWorkTaskStatus.OVERDUE)
-                .orderByAsc(MesProEdhrWorkTaskDO::getId));
+                .orderByAsc(MesProEdhrWorkTaskDO::getId))
+                .stream()
+                .findFirst()
+                .orElse(null);
     }
 
     default List<MesProEdhrWorkTaskDO> selectActiveCandidatePeers(Long executionId, String signatureCellKey,
