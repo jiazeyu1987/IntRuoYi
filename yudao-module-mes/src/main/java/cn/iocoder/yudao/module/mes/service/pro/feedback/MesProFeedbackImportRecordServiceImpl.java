@@ -234,12 +234,6 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .scheduleOrderProcessId(scheduleOrderProcess.getId())
                 .build());
         feedbackService.submitFeedback(feedbackId);
-        scheduleOrderProcessMapper.increaseReportedAndDecreaseRemaining(scheduleOrderProcess.getId(), feedbackQuantity);
-        MesProScheduleOrderProcessDO refreshedProcess = scheduleOrderProcessMapper.selectById(scheduleOrderProcess.getId());
-        if (refreshedProcess == null || refreshedProcess.getRemainingQuantity() == null
-                || refreshedProcess.getRemainingQuantity().compareTo(BigDecimal.ZERO) < 0) {
-            throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH);
-        }
         importRecordMapper.updateById(MesProFeedbackImportRecordDO.builder()
                 .id(importRecord.getId())
                 .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)

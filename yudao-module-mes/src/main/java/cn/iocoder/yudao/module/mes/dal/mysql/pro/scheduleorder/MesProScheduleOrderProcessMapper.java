@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.math.BigDecimal;
@@ -43,14 +42,6 @@ public interface MesProScheduleOrderProcessMapper extends BaseMapperX<MesProSche
                 .gt(MesProScheduleOrderProcessDO::getRemainingQuantity, BigDecimal.ZERO)
                 .orderByAsc(MesProScheduleOrderProcessDO::getSort)
                 .orderByDesc(MesProScheduleOrderProcessDO::getId));
-    }
-
-    default void increaseReportedAndDecreaseRemaining(Long id, BigDecimal deltaQuantity) {
-        update(null, new LambdaUpdateWrapper<MesProScheduleOrderProcessDO>()
-                .eq(MesProScheduleOrderProcessDO::getId, id)
-                .ge(MesProScheduleOrderProcessDO::getRemainingQuantity, deltaQuantity)
-                .setSql("reported_quantity = IFNULL(reported_quantity, 0) + " + deltaQuantity
-                        + ", remaining_quantity = IFNULL(remaining_quantity, 0) - " + deltaQuantity));
     }
 
     default List<MesProScheduleOrderProcessDO> selectListByRouteVersionId(Long routeVersionId) {
