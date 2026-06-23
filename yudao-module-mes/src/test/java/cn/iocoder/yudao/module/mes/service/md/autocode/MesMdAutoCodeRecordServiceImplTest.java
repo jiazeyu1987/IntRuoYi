@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.autocode.MesMdAutoCodeRecordMapp
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodePartTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.strategy.MesMdAutoCodeContext;
 import cn.iocoder.yudao.module.mes.service.md.autocode.strategy.MesMdAutoCodePartStrategy;
+import cn.iocoder.yudao.module.mes.dal.redis.md.autocode.MesMdAutoCodeRedisDAO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,9 +16,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -64,6 +69,28 @@ public class MesMdAutoCodeRecordServiceImplTest {
         ReflectUtil.setFieldValue(recordService, "strategyList", strategyList);
         // 手动调用 init 方法初始化策略 map
         recordService.init();
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void testRedisIncrement_resyncsStaleCounterWithDatabaseFloor() {
+        StringRedisTemplate stringRedisTemplate = mock(StringRedisTemplate.class);
+        MesMdAutoCodeRedisDAO redisDAO = new MesMdAutoCodeRedisDAO();
+        ReflectUtil.setFieldValue(redisDAO, "stringRedisTemplate", stringRedisTemplate);
+
+        when(stringRedisTemplate.execute(any(RedisScript.class), eq(List.of("mes:md:auto_code:992071")),
+                eq("709"), eq("1"), eq("0"))).thenReturn(709L);
+
+        Supplier<Long> databaseFloor = () -> 709L;
+        Long result = redisDAO.increment("992071", null, databaseFloor, 1);
+
+        assertEquals(709L, result);
+        ArgumentCaptor<RedisScript<Long>> scriptCaptor = ArgumentCaptor.forClass(RedisScript.class);
+        verify(stringRedisTemplate).execute(scriptCaptor.capture(), eq(List.of("mes:md:auto_code:992071")),
+                eq("709"), eq("1"), eq("0"));
+        assertTrue(scriptCaptor.getValue().getScriptAsString().contains("currentNumber < floor"));
+        assertTrue(scriptCaptor.getValue().getScriptAsString().contains("INCRBY"));
+        verify(stringRedisTemplate, never()).opsForValue();
     }
 
     @Test
