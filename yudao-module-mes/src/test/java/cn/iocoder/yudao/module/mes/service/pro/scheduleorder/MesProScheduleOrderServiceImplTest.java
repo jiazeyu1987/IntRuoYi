@@ -3,6 +3,10 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
@@ -13,8 +17,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
@@ -30,8 +36,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
@@ -74,6 +82,10 @@ class MesProScheduleOrderServiceImplTest {
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
     private MesProWorkOrderMapper workOrderMapper;
+    @Mock
+    private MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
+    @Mock
+    private MesMdItemMapper itemMapper;
     @Mock
     private MesProRouteProductMapper routeProductMapper;
     @Mock
@@ -119,6 +131,55 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(PRO_SCHEDULE_ORDER_PRIORITY_INVALID.getCode(), exception.getCode());
         verify(scheduleOrderMapper, never()).selectById(900L);
         verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
+    void preflight_shouldExposeProductIdentityWhenScheduleOrderMissingRoute() {
+        Long scheduleOrderId = 901L;
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(scheduleOrderId)
+                .code("SCH-MO-001")
+                .workOrderId(100L)
+                .erpWorkOrderCode("MO-001")
+                .productId(20L)
+                .autoSchedulable(Boolean.TRUE)
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.MISSING.getStatus())
+                .build();
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(100L)
+                .code("MO-001")
+                .productId(20L)
+                .build();
+        MesMdItemDO product = MesMdItemDO.builder()
+                .id(20L)
+                .code("ITEM-001")
+                .name("产品A")
+                .build();
+        MesProScheduleOrderPreflightReqVO reqVO = new MesProScheduleOrderPreflightReqVO();
+        reqVO.setScheduleOrderIds(List.of(scheduleOrderId));
+
+        when(scheduleOrderMapper.selectListByIds(List.of(scheduleOrderId))).thenReturn(List.of(scheduleOrder));
+        when(workOrderMapper.selectListByIds(List.of(100L))).thenReturn(List.of(workOrder));
+        when(itemMapper.selectListByIds(List.of(20L))).thenReturn(List.of(product));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(scheduleOrderId))).thenReturn(List.of());
+        when(syncRecordMapper.selectByWorkOrderId(100L)).thenReturn(MesKingdeeProductionOrderSyncRecordDO.builder()
+                .id(500L)
+                .workOrderId(100L)
+                .build());
+
+        MesProScheduleOrderPreflightRespVO result = scheduleOrderService.preflight(reqVO);
+
+        assertEquals("BLOCKED", result.getResult());
+        assertEquals(1, result.getIssues().size());
+        MesProScheduleOrderPreflightIssueRespVO issue = result.getIssues().get(0);
+        assertEquals("BLOCKED_MISSING_ROUTE", issue.getReasonCode());
+        assertEquals(20L, issue.getProductId());
+        assertEquals("ITEM-001", issue.getProductCode());
+        assertEquals("产品A", issue.getProductName());
+        assertEquals("SCH-MO-001", issue.getScheduleOrderCode());
+        assertTrue(issue.getMessage().contains("产品A"));
+        assertTrue(issue.getMessage().contains("ITEM-001"));
+        assertTrue(issue.getMessage().contains("缺少可用工艺路线"));
     }
 
     @Test
