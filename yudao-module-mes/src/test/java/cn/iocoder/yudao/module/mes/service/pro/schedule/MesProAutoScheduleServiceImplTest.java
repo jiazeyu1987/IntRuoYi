@@ -7,7 +7,6 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSc
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarRulesRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanDO;
@@ -27,7 +26,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
@@ -63,7 +61,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -136,8 +138,6 @@ class MesProAutoScheduleServiceImplTest {
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
     private MesProFeedbackMapper feedbackMapper;
-    @Mock
-    private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
     @Mock
     private MesProEdhrBatchExecutionService edhrBatchExecutionService;
 
@@ -245,7 +245,7 @@ class MesProAutoScheduleServiceImplTest {
                 .sort(1)
                 .build();
 
-        when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder));
         lenient().when(workOrderService.getWorkOrderMap(any())).thenReturn(Map.of(workOrder.getId(), workOrder));
         lenient().when(routeProductService.getRouteProductByItemId(100L)).thenReturn(routeProduct);
         lenient().when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess));
@@ -263,7 +263,6 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(processService.getProcessMap(any())).thenReturn(Map.of());
         lenient().when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
         lenient().when(feedbackMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
-        lenient().when(batchRecordExecutionMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
         lenient().when(scheduleOrderMapper.selectByIds(any())).thenReturn(Collections.emptyList());
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(any())).thenReturn(List.of(scheduleOrder));
         lenient().when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder));
@@ -847,7 +846,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void replanApply_shouldPreserveEdhrExecutionTask() {
+    void replanApply_shouldNotPreserveScheduleTaskOnlyBecauseEdhrExecutionExists() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         MesProTaskDO edhrTask = MesProTaskDO.builder()
                 .id(40L)
@@ -863,13 +862,6 @@ class MesProAutoScheduleServiceImplTest {
                 .status(0)
                 .build();
         storedTasks.add(edhrTask);
-        MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
-                .id(401L)
-                .workOrderId(1L)
-                .taskId(40L)
-                .routeProcessId(3L)
-                .status(1)
-                .build();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -877,18 +869,29 @@ class MesProAutoScheduleServiceImplTest {
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
         when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
-        when(batchRecordExecutionMapper.selectListByTaskIds(any())).thenReturn(List.of(execution));
         MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setPreserveManualLockedTasks(false);
         MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
         reqVO.setCalendarContextToken(preview.getCalendarContextToken());
 
         var response = autoScheduleService.replanApply(reqVO);
 
         assertTrue(response.getApplied());
-        assertEquals(0, response.getDeletedTaskIds().size());
-        assertEquals(1, response.getPreservedTaskIds().size());
-        assertEquals(40L, response.getPreservedTaskIds().get(0));
-        verify(taskMapper, never()).deleteById(eq(40L));
+        assertEquals(1, response.getDeletedTaskIds().size());
+        assertEquals(40L, response.getDeletedTaskIds().get(0));
+        assertEquals(0, response.getPreservedTaskIds().size());
+        verify(taskMapper).deleteById(eq(40L));
+    }
+
+    @Test
+    void autoScheduleService_shouldNotDependOnBatchRecordExecutionTable() throws IOException {
+        String source = Files.readString(Path.of("src/main/java/cn/iocoder/yudao/module/mes/service/pro/schedule/MesProAutoScheduleServiceImpl.java"),
+                StandardCharsets.UTF_8);
+
+        assertFalse(source.contains("MesProBatchRecordExecutionMapper"));
+        assertFalse(source.contains("batchRecordExecutionMapper"));
+        assertFalse(source.contains("batchExecutionByTaskId"));
+        assertFalse(source.contains("return \"EDHR\""));
     }
 
     @Test

@@ -21,7 +21,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -32,7 +31,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
@@ -171,8 +169,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
-    @Resource
-    private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
     @Resource
     private MesProEdhrBatchExecutionService edhrBatchExecutionService;
 
@@ -604,9 +600,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .filter(feedback -> feedback.getTaskId() != null)
                 .filter(feedback -> ObjUtil.notEqual(feedback.getStatus(), MesProFeedbackStatusEnum.PREPARE.getStatus()))
                 .collect(Collectors.groupingBy(MesProFeedbackDO::getTaskId, LinkedHashMap::new, Collectors.toList()));
-        computation.batchExecutionByTaskId = batchRecordExecutionMapper.selectListByTaskIds(scopeTaskIds).stream()
-                .filter(execution -> execution.getTaskId() != null)
-                .collect(Collectors.groupingBy(MesProBatchRecordExecutionDO::getTaskId, LinkedHashMap::new, Collectors.toList()));
         Map<String, List<MesProTaskDO>> tasksByWorkOrderProcess = computation.scopeTasks.stream()
                 .collect(Collectors.groupingBy(task -> taskKey(task.getWorkOrderId(), task.getProcessId()),
                         LinkedHashMap::new, Collectors.toList()));
@@ -697,9 +690,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         if (CollUtil.isNotEmpty(computation.feedbackByTaskId.get(task.getId()))) {
             return "FEEDBACK";
-        }
-        if (CollUtil.isNotEmpty(computation.batchExecutionByTaskId.get(task.getId()))) {
-            return "EDHR";
         }
         if (ext != null && Boolean.TRUE.equals(ext.getLocked())) {
             return "LOCKED";
@@ -2429,7 +2419,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private List<MesProTaskDO> scopeTasks = new ArrayList<>();
         private Map<Long, MesProTaskScheduleExtDO> taskExtMap = new LinkedHashMap<>();
         private Map<Long, List<MesProFeedbackDO>> feedbackByTaskId = new LinkedHashMap<>();
-        private Map<Long, List<MesProBatchRecordExecutionDO>> batchExecutionByTaskId = new LinkedHashMap<>();
         private List<MesProTaskDO> preservedTasks = new ArrayList<>();
         private List<MesProTaskDO> replaceableScopeTasks = new ArrayList<>();
         private Set<Long> preservedTaskIds = new LinkedHashSet<>();
