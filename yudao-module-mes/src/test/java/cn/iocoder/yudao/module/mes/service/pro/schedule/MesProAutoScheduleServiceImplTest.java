@@ -336,6 +336,36 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldExposeMaterialNameAndShortageQuantityInShortageMessage() {
+        MesWmMaterialStockDO shortageStock = MesWmMaterialStockDO.builder()
+                .id(83L)
+                .itemId(200L)
+                .quantity(new BigDecimal("0.5"))
+                .frozen(Boolean.FALSE)
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(shortageStock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(1, preview.getSummary().getShortageCount());
+        assertEquals("MATERIAL", preview.getIssues().get(0).getIssueType());
+        assertEquals("ITEM-BOM", preview.getIssues().get(0).getMaterialCode());
+        assertEquals("物料B", preview.getIssues().get(0).getMaterialName());
+        assertEquals(0, new BigDecimal("0.5").compareTo(preview.getIssues().get(0).getShortageQty()));
+        String message = preview.getIssues().get(0).getMessage();
+        assertFalse(message.contains("物料库存不足"));
+        assertTrue(message.contains("ITEM-BOM"));
+        assertTrue(message.contains("物料B"));
+        assertTrue(message.contains("0.5"));
+    }
+
+    @Test
     void preview_shouldWarnWhenMaterialDemandMissingButKeepGeneratedTasks() {
         when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(any()))
                 .thenReturn(Map.of(1L, Collections.emptyMap()));
@@ -355,6 +385,25 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals("MATERIAL_DEMAND", preview.getIssues().get(0).getIssueType());
         assertEquals("WARNING", preview.getIssues().get(0).getSeverity());
         assertEquals("工单缺少物料需求", preview.getIssues().get(0).getMessage());
+    }
+
+    @Test
+    void preview_shouldBlockWhenCandidateWorkstationHasNoProductionLine() {
+        workstation.setProductionLineId(null);
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Collections.emptyMap());
+        when(planService.getPlanMap(any())).thenReturn(Collections.emptyMap());
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        assertEquals(1, preview.getSummary().getBlockingIssueCount());
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+        assertEquals("LINE", preview.getIssues().get(0).getIssueType());
+        assertEquals("工序缺少可用工作站或产线绑定", preview.getIssues().get(0).getMessage());
+        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
     }
 
     @Test

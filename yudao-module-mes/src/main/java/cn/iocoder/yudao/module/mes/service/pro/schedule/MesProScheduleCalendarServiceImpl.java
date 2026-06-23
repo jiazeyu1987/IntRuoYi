@@ -207,12 +207,13 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         List<MesProScheduleCalendarDayDetailRespVO.WorkshopDetailItem> workshops = new ArrayList<>();
         for (Map.Entry<Long, List<TaskCalendarRow>> workshopEntry : rowsByWorkshop.entrySet()) {
             MesMdWorkshopDO workshop = context.workshopMap.get(workshopEntry.getKey());
-            Map<Long, List<TaskCalendarRow>> rowsByLine = workshopEntry.getValue().stream()
-                    .collect(Collectors.groupingBy(TaskCalendarRow::getLineId, LinkedHashMap::new, Collectors.toList()));
+            Map<Optional<Long>, List<TaskCalendarRow>> rowsByLine = workshopEntry.getValue().stream()
+                    .collect(Collectors.groupingBy(row -> Optional.ofNullable(row.getLineId()), LinkedHashMap::new, Collectors.toList()));
 
             List<MesProScheduleCalendarDayDetailRespVO.LineDetailItem> lines = new ArrayList<>();
-            for (Map.Entry<Long, List<TaskCalendarRow>> lineEntry : rowsByLine.entrySet()) {
-                MesMdProductionLineDO line = context.lineMap.get(lineEntry.getKey());
+            for (Map.Entry<Optional<Long>, List<TaskCalendarRow>> lineEntry : rowsByLine.entrySet()) {
+                Long lineId = lineEntry.getKey().orElse(null);
+                MesMdProductionLineDO line = lineId != null ? context.lineMap.get(lineId) : null;
                 List<MesProScheduleCalendarDayDetailRespVO.TaskDetailItem> tasks = lineEntry.getValue().stream()
                         .map(row -> MesProScheduleCalendarDayDetailRespVO.TaskDetailItem.builder()
                                 .taskId(row.taskId)
@@ -234,9 +235,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                 .build())
                         .toList();
                 lines.add(MesProScheduleCalendarDayDetailRespVO.LineDetailItem.builder()
-                        .lineId(lineEntry.getKey())
+                        .lineId(lineId)
                         .lineCode(line != null ? line.getCode() : "")
-                        .lineName(line != null ? line.getName() : "")
+                        .lineName(line != null ? line.getName() : "未绑定产线")
                         .taskCount(tasks.size())
                         .orderCount((int) lineEntry.getValue().stream().map(TaskCalendarRow::getWorkOrderId).distinct().count())
                         .tasks(tasks)
@@ -478,9 +479,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         validateIdsFound(workstationIds, workstationMap, MD_WORKSTATION_NOT_EXISTS);
 
         for (MesMdWorkstationDO workstation : workstationMap.values()) {
-            if (workstation.getProductionLineId() == null) {
-                throw exception(PRO_AUTO_SCHEDULE_PRODUCTION_LINE_REQUIRED);
-            }
             if (workstation.getWorkshopId() == null) {
                 throw exception(MD_WORKSHOP_NOT_EXISTS);
             }
@@ -488,7 +486,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
         Set<Long> lineIds = workstationMap.values().stream().map(MesMdWorkstationDO::getProductionLineId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(lineIds);
+        Map<Long, MesMdProductionLineDO> lineMap = lineIds.isEmpty()
+                ? Collections.emptyMap()
+                : productionLineService.getProductionLineMap(lineIds);
         validateIdsFound(lineIds, lineMap, MD_PRODUCTION_LINE_NOT_EXISTS);
         for (MesMdProductionLineDO line : lineMap.values()) {
             if (line.getCalendarPlanId() == null) {
@@ -861,13 +861,19 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         if (taskRows.isEmpty()) {
             return;
         }
-        Set<Long> lineIds = taskRows.stream().map(TaskCalendarRow::getLineId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        List<TaskCalendarRow> rowsWithLine = taskRows.stream()
+                .filter(row -> row.getLineId() != null)
+                .toList();
+        if (rowsWithLine.isEmpty()) {
+            return;
+        }
+        Set<Long> lineIds = rowsWithLine.stream().map(TaskCalendarRow::getLineId).collect(Collectors.toCollection(LinkedHashSet::new));
         List<MesProCapacityPlanDO> capacities = capacityPlanMapper.selectListByLineIdsAndDate(lineIds, startDateTime);
         Set<String> availableKeys = capacities.stream()
                 .filter(capacity -> capacity.getCalendarDate() != null && capacity.getCalendarDate().isBefore(endDateTime))
                 .map(capacity -> buildLineDateKey(capacity.getLineId(), capacity.getCalendarDate().toLocalDate()))
                 .collect(Collectors.toSet());
-        for (TaskCalendarRow row : taskRows) {
+        for (TaskCalendarRow row : rowsWithLine) {
             LocalDate cursor = row.startTime.toLocalDate();
             LocalDate occupancyEnd = resolveTaskEndDate(row);
             while (!cursor.isAfter(occupancyEnd)) {
