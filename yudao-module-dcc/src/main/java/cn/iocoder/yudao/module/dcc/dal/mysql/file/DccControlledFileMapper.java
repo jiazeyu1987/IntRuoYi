@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.Collection;
 import java.util.List;
@@ -16,6 +18,30 @@ import java.util.List;
  */
 @Mapper
 public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO> {
+
+    @Select("""
+            SELECT id,
+                   tenant_id,
+                   title,
+                   file_number,
+                   status,
+                   process_instance_id,
+                   process_definition_key,
+                   requester_id,
+                   submitted_time,
+                   approved_time,
+                   rejected_time,
+                   stamped_time,
+                   create_time,
+                   update_time,
+                   creator,
+                   updater,
+                   deleted
+            FROM dcc_controlled_file
+            WHERE id = #{id}
+            LIMIT 1
+            """)
+    DccControlledFileDO selectByIdIncludingDeleted(@Param("id") Long id);
 
     default PageResult<DccControlledFileDO> selectWorkflowPage(DccControlledFilePageReqVO reqVO) {
         return selectPage(reqVO, buildWorkflowQuery(reqVO));

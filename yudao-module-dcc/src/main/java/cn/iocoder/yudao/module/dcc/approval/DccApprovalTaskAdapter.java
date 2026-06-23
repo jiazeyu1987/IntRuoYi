@@ -1,0 +1,267 @@
+package cn.iocoder.yudao.module.dcc.approval;
+
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
+import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
+import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileWorkflowService;
+import org.flowable.engine.history.HistoricProcessInstance;
+import org.flowable.engine.runtime.ProcessInstance;
+import org.flowable.task.api.Task;
+import org.flowable.task.api.history.HistoricTaskInstance;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Collection;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Component
+public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
+
+    private static final String PROCESS_DEFINITION_KEY = "dcc-controlled-file-approval";
+    private static final String SOURCE_TASK_TYPE = "DCC_CONTROLLED_FILE_TASK";
+    private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
+            ApprovalTaskViewType.TODO,
+            ApprovalTaskViewType.DONE,
+            ApprovalTaskViewType.SIGNATURE_PENDING
+    );
+    private static final Set<ApprovalTaskCapability> CAPABILITIES = Set.of(
+            ApprovalTaskCapability.TIMELINE,
+            ApprovalTaskCapability.NOTIFICATION,
+            ApprovalTaskCapability.AUDIT,
+            ApprovalTaskCapability.SIGNATURE_AUTHORIZATION,
+            ApprovalTaskCapability.EVIDENCE_LEDGER
+    );
+
+    private final BpmTaskService bpmTaskService;
+    private final BpmProcessInstanceService processInstanceService;
+    private final DccControlledFileWorkflowService workflowService;
+    private final DccControlledFileMapper controlledFileMapper;
+
+    public DccApprovalTaskAdapter(BpmTaskService bpmTaskService,
+                                  BpmProcessInstanceService processInstanceService,
+                                  DccControlledFileWorkflowService workflowService,
+                                  DccControlledFileMapper controlledFileMapper) {
+        this.bpmTaskService = bpmTaskService;
+        this.processInstanceService = processInstanceService;
+        this.workflowService = workflowService;
+        this.controlledFileMapper = controlledFileMapper;
+    }
+
+    @Override
+    public ApprovalModuleCode getModuleCode() {
+        return ApprovalModuleCode.DCC;
+    }
+
+    @Override
+    public String getModuleName() {
+        return "DCC 文控审批";
+    }
+
+    @Override
+    public String getProviderCode() {
+        return "dcc-controlled-file-approval";
+    }
+
+    @Override
+    public String getProviderVersion() {
+        return "phase1";
+    }
+
+    @Override
+    public Set<ApprovalTaskViewType> getSupportedViewTypes() {
+        return SUPPORTED_VIEWS;
+    }
+
+    @Override
+    public Set<ApprovalTaskCapability> getCapabilities() {
+        return CAPABILITIES;
+    }
+
+    @Override
+    public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
+        return switch (context.getViewType()) {
+            case TODO, SIGNATURE_PENDING -> pageTodo(context);
+            case DONE -> pageDone(context);
+            default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: DCC does not support "
+                    + context.getViewType());
+        };
+    }
+
+    private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
+        BpmTaskPageReqVO reqVO = toBpmTaskPageReqVO(context);
+        PageResult<Task> page = bpmTaskService.getTaskTodoPage(context.getLoginUserId(), reqVO);
+        Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: DCC");
+        Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: DCC");
+        Map<String, ProcessInstance> processInstanceMap = processInstanceService.getProcessInstanceMap(
+                toProcessInstanceIds(page.getList(), Task::getProcessInstanceId));
+        List<ApprovalTaskSummary> summaries = page.getList().stream()
+                .map(task -> toSummary(task, requireProcessInstance(processInstanceMap, task.getProcessInstanceId())))
+                .toList();
+        return new PageResult<>(summaries, page.getTotal());
+    }
+
+    private PageResult<ApprovalTaskSummary> pageDone(ApprovalTaskQueryContext context) {
+        BpmTaskPageReqVO reqVO = toBpmTaskPageReqVO(context);
+        PageResult<HistoricTaskInstance> page = bpmTaskService.getTaskDonePage(context.getLoginUserId(), reqVO);
+        Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: DCC");
+        Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: DCC");
+        Map<String, HistoricProcessInstance> processInstanceMap = processInstanceService.getHistoricProcessInstanceMap(
+                toProcessInstanceIds(page.getList(), HistoricTaskInstance::getProcessInstanceId));
+        List<ApprovalTaskSummary> summaries = page.getList().stream()
+                .map(task -> toSummary(task, requireHistoricProcessInstance(processInstanceMap,
+                        task.getProcessInstanceId())))
+                .toList();
+        return new PageResult<>(summaries, page.getTotal());
+    }
+
+    private BpmTaskPageReqVO toBpmTaskPageReqVO(ApprovalTaskQueryContext context) {
+        BpmTaskPageReqVO reqVO = new BpmTaskPageReqVO();
+        reqVO.setPageNo(context.getPageNo() == null ? 1 : context.getPageNo());
+        reqVO.setPageSize(context.getPageSize() == null ? 10 : context.getPageSize());
+        reqVO.setProcessDefinitionKey(PROCESS_DEFINITION_KEY);
+        reqVO.setName(context.getKeyword());
+        return reqVO;
+    }
+
+    private ApprovalTaskSummary toSummary(Task task, ProcessInstance processInstance) {
+        String businessKey = requireBusinessKey(processInstance.getBusinessKey());
+        DccControlledFileRespVO file = requireControlledFile(businessKey);
+        return ApprovalTaskSummary.builder()
+                .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
+                .moduleCode(ApprovalModuleCode.DCC)
+                .sourceTaskType(SOURCE_TASK_TYPE)
+                .sourceTaskId(task.getId())
+                .businessKey(businessKey)
+                .businessTitle(file.getTitle())
+                .businessCode(file.getFileNumber())
+                .businessStatus(file.getStatus())
+                .businessDeleted(Boolean.FALSE)
+                .currentNodeCode(task.getTaskDefinitionKey())
+                .currentNodeName(task.getName())
+                .initiatorUserId(parseLong(processInstance.getStartUserId()))
+                .processInstanceId(task.getProcessInstanceId())
+                .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
+                .requiresSignature(Boolean.TRUE)
+                .detailRoute("/dcc/controlled-file/detail/" + businessKey)
+                .availableActions(Set.of("PROCESS_IN_MODULE"))
+                .capabilities(CAPABILITIES)
+                .build();
+    }
+
+    private ApprovalTaskSummary toSummary(HistoricTaskInstance task, HistoricProcessInstance processInstance) {
+        String businessKey = requireBusinessKey(processInstance.getBusinessKey());
+        DccControlledFileDO file = requireControlledFileSnapshot(businessKey);
+        return ApprovalTaskSummary.builder()
+                .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
+                .moduleCode(ApprovalModuleCode.DCC)
+                .sourceTaskType(SOURCE_TASK_TYPE)
+                .sourceTaskId(task.getId())
+                .businessKey(businessKey)
+                .businessTitle(file.getTitle())
+                .businessCode(file.getFileNumber())
+                .businessStatus(file.getStatus())
+                .businessDeleted(Boolean.TRUE.equals(file.getDeleted()))
+                .currentNodeCode(task.getTaskDefinitionKey())
+                .currentNodeName(task.getName())
+                .initiatorUserId(parseLong(processInstance.getStartUserId()))
+                .processInstanceId(task.getProcessInstanceId())
+                .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
+                .taskCompletedAt(toLocalDateTime(task.getEndTime()))
+                .requiresSignature(Boolean.TRUE)
+                .detailRoute("/dcc/controlled-file/detail/" + businessKey)
+                .availableActions(Set.of("PROCESS_IN_MODULE"))
+                .capabilities(CAPABILITIES)
+                .build();
+    }
+
+    private static ProcessInstance requireProcessInstance(Map<String, ProcessInstance> processInstanceMap,
+                                                          String processInstanceId) {
+        ProcessInstance processInstance = processInstanceMap.get(processInstanceId);
+        if (processInstance == null) {
+            throw new IllegalStateException("APPROVAL_PROCESS_INSTANCE_REQUIRED: DCC BPM task missing process instance "
+                    + processInstanceId);
+        }
+        return processInstance;
+    }
+
+    private static HistoricProcessInstance requireHistoricProcessInstance(
+            Map<String, HistoricProcessInstance> processInstanceMap, String processInstanceId) {
+        HistoricProcessInstance processInstance = processInstanceMap.get(processInstanceId);
+        if (processInstance == null) {
+            throw new IllegalStateException("APPROVAL_PROCESS_INSTANCE_REQUIRED: DCC BPM task missing historic process instance "
+                    + processInstanceId);
+        }
+        return processInstance;
+    }
+
+    private static String requireBusinessKey(String businessKey) {
+        if (businessKey == null || businessKey.isBlank()) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_KEY_REQUIRED: DCC BPM task missing controlled file business key");
+        }
+        return businessKey;
+    }
+
+    private DccControlledFileRespVO requireControlledFile(String businessKey) {
+        Long fileId = parseBusinessKey(businessKey);
+        DccControlledFileRespVO file = workflowService.getControlledFile(fileId);
+        if (file == null) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_OBJECT_REQUIRED: DCC controlled file not found "
+                    + businessKey);
+        }
+        return file;
+    }
+
+    private DccControlledFileDO requireControlledFileSnapshot(String businessKey) {
+        Long fileId = parseBusinessKey(businessKey);
+        DccControlledFileDO file = controlledFileMapper.selectByIdIncludingDeleted(fileId);
+        if (file == null) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_OBJECT_REQUIRED: DCC controlled file summary snapshot not found "
+                    + businessKey);
+        }
+        return file;
+    }
+
+    private static Long parseBusinessKey(String businessKey) {
+        try {
+            return Long.valueOf(businessKey);
+        } catch (NumberFormatException ex) {
+            throw new IllegalStateException("APPROVAL_BUSINESS_KEY_INVALID: DCC controlled file business key must be numeric "
+                    + businessKey, ex);
+        }
+    }
+
+    private static Long parseLong(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return Long.valueOf(value);
+    }
+
+    private static LocalDateTime toLocalDateTime(Date date) {
+        return date == null ? null : LocalDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault());
+    }
+
+    private static <T> Set<String> toProcessInstanceIds(Collection<T> rows,
+                                                        java.util.function.Function<T, String> mapper) {
+        return rows.stream()
+                .map(mapper)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+}

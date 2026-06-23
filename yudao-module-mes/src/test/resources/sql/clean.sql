@@ -1,6 +1,7 @@
 DELETE FROM "system_role_menu";
 DELETE FROM "system_user_role";
 DELETE FROM "system_menu";
+DELETE FROM "system_notify_template";
 DELETE FROM "mes_pro_batch_record_execution_field_audit_item";
 DELETE FROM "mes_pro_batch_record_execution_attachment";
 DELETE FROM "mes_pro_batch_record_execution_field_audit_batch";

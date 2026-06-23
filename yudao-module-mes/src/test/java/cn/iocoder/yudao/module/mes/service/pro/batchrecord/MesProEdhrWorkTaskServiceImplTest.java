@@ -274,6 +274,24 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void selectActiveReviewByExecutionAndBpmTaskId_returnsFirstActiveSignatureCellWhenOneBpmTaskHasMultipleCells() {
+        MesProEdhrWorkTaskDO first = insertCandidateReviewTask(8025L, 9125L, "R5C18",
+                916L, "916", "review-multi-cell-first")
+                .setBpmTaskId("bpm-task-8025");
+        workTaskMapper.updateById(first);
+        MesProEdhrWorkTaskDO second = insertCandidateReviewTask(8025L, 9125L, "R19C18",
+                916L, "916", "review-multi-cell-second")
+                .setBpmTaskId("bpm-task-8025");
+        workTaskMapper.updateById(second);
+
+        MesProEdhrWorkTaskDO selected =
+                workTaskMapper.selectActiveReviewByExecutionAndBpmTaskId(8025L, "bpm-task-8025");
+
+        assertEquals(first.getId(), selected.getId());
+        assertEquals("R5C18", selected.getSignatureCellKey());
+    }
+
+    @Test
     void createNextFillAfterReview_parallelPeerWaitingDoesNotCreateNextFill() {
         insertBatch(batchForInitialFill(3030L, 4130L));
         MesProEdhrBatchExecutionTaskDO currentTask = batchTask(3030L, 9130L, 5130L,

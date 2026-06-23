@@ -47,7 +47,7 @@
 
 ## 当前状态
 
-已完成。后端统一门户服务、DCC/eDHR adapter、`GET /signature-governance/portal/overview` 与前端统一页签静态联调契约均已验证；本次继续补齐 `signature.governance.policy.modules` 权威策略源配置并新增配置回归测试后，sign2 独立前后端真实数据 E2E 已返回 `READY/PASS`。旧的 `POLICY_SOURCE_MISSING` 阻塞已被正式配置修复，没有引入 fallback、降级或 mock 数据。
+已完成。后端统一门户服务、DCC/eDHR adapter、`GET /signature-governance/portal/overview` 与前端统一页签静态联调契约均已验证；本次继续补齐 `signature.governance.policy.modules` 权威策略源配置并新增配置回归测试后，sign2 独立前后端真实数据 E2E 已返回 `READY/PASS`，并在干净融合到 `int_main` 后再次复验通过。旧的 `POLICY_SOURCE_MISSING` 阻塞已被正式配置修复，没有引入 fallback、降级或 mock 数据。
 
 ## Cleanup Keep
 

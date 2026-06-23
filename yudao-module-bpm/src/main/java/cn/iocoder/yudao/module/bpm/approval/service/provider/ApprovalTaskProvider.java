@@ -1,0 +1,27 @@
+package cn.iocoder.yudao.module.bpm.approval.service.provider;
+
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+
+import java.util.Set;
+
+public interface ApprovalTaskProvider {
+
+    ApprovalModuleCode getModuleCode();
+
+    String getModuleName();
+
+    String getProviderCode();
+
+    String getProviderVersion();
+
+    Set<ApprovalTaskViewType> getSupportedViewTypes();
+
+    Set<ApprovalTaskCapability> getCapabilities();
+
+    PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context);
+}

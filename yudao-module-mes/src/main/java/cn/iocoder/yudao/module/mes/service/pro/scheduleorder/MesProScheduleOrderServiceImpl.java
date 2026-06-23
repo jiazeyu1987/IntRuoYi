@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
@@ -258,6 +259,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     public MesProScheduleOrderAdmissionDiffPageRespVO getAdmissionDiff(
             MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
         MesProWorkOrderPageReqVO workOrderPageReqVO = buildWorkOrderPageReqVO(pageReqVO);
+        boolean computedFilter = hasComputedAdmissionFilter(pageReqVO);
+        if (computedFilter) {
+            workOrderPageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
+        }
         if (StrUtil.isNotBlank(pageReqVO.getProductCode())) {
             MesMdItemDO item = itemMapper.selectByCode(pageReqVO.getProductCode());
             if (item == null) {
@@ -282,10 +287,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .map(workOrder -> buildAdmissionDiffRow(workOrder, scheduleOrderMap.get(workOrder.getId())))
                 .filter(row -> matchesAdmissionDiffFilter(row, pageReqVO))
                 .toList();
+        List<MesProScheduleOrderAdmissionDiffRespVO> pageRows = computedFilter
+                ? paginateAdmissionDiffRows(rows, pageReqVO)
+                : rows;
         MesProScheduleOrderAdmissionDiffPageRespVO result = new MesProScheduleOrderAdmissionDiffPageRespVO();
-        result.setList(rows);
-        result.setTotal(hasComputedAdmissionFilter(pageReqVO) ? (long) rows.size() : workOrderPage.getTotal());
-        result.setSummary(buildAdmissionDiffSummary(rows));
+        result.setList(pageRows);
+        result.setTotal(computedFilter ? (long) rows.size() : workOrderPage.getTotal());
+        result.setSummary(buildAdmissionDiffSummary(computedFilter ? rows : pageRows));
         return result;
     }
 
@@ -518,6 +526,18 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     private boolean hasComputedAdmissionFilter(MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
         return StrUtil.isNotBlank(pageReqVO.getAdmissionStatus()) || StrUtil.isNotBlank(pageReqVO.getReasonCode());
+    }
+
+    private List<MesProScheduleOrderAdmissionDiffRespVO> paginateAdmissionDiffRows(
+            List<MesProScheduleOrderAdmissionDiffRespVO> rows, MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
+        if (PageParam.PAGE_SIZE_NONE.equals(pageReqVO.getPageSize())) {
+            return rows;
+        }
+        int pageNo = Math.max(Objects.requireNonNullElse(pageReqVO.getPageNo(), 1), 1);
+        int pageSize = Objects.requireNonNullElse(pageReqVO.getPageSize(), 10);
+        int fromIndex = Math.min((pageNo - 1) * pageSize, rows.size());
+        int toIndex = Math.min(fromIndex + pageSize, rows.size());
+        return rows.subList(fromIndex, toIndex);
     }
 
     private MesProScheduleOrderAdmissionDiffSummaryRespVO buildAdmissionDiffSummary(
