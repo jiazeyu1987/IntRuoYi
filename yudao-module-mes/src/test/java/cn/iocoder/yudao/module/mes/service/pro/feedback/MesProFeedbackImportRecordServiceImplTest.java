@@ -39,8 +39,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH;
@@ -198,13 +200,41 @@ class MesProFeedbackImportRecordServiceImplTest {
         reqVO.setId(18L);
         reqVO.setFeedbackId(118L);
         reqVO.setAttributionStatus("ATTRIBUTED");
+        LocalDateTime attributedAt = LocalDateTime.of(2026, 6, 10, 9, 35);
+        importRecord.setAttributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED);
+        importRecord.setFeedbackId(118L);
+        importRecord.setUpdateTime(attributedAt);
         when(importRecordMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(importRecord), 1L));
 
         var result = service.getImportRecordPage(reqVO);
 
         assertEquals(1L, result.getTotal());
         assertEquals(1, result.getList().size());
+        assertEquals(attributedAt, result.getList().get(0).getAttributionTime());
         verify(importRecordMapper).selectPage(reqVO);
+    }
+
+    @Test
+    void getImportRecordMapByFeedbackIds_shouldKeepSourceRowForApprovalReview() {
+        MesProFeedbackImportRecordDO attributedRecord = MesProFeedbackImportRecordDO.builder()
+                .id(19L)
+                .feedbackId(719L)
+                .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
+                .sourceFileName("A4导入.xlsx")
+                .sheetName("Sheet1")
+                .rowNo(12)
+                .sourcePayloadJson(JsonUtils.toJsonString(payload))
+                .build();
+        LocalDateTime attributedAt = LocalDateTime.of(2026, 6, 10, 10, 20);
+        attributedRecord.setUpdateTime(attributedAt);
+        when(importRecordMapper.selectListByFeedbackIds(List.of(719L))).thenReturn(List.of(attributedRecord));
+
+        Map<Long, MesProFeedbackImportRecordDO> result = service.getImportRecordMapByFeedbackIds(List.of(719L));
+
+        assertEquals(1, result.size());
+        assertEquals("Sheet1", result.get(719L).getSheetName());
+        assertEquals(12, result.get(719L).getRowNo());
+        assertEquals(attributedAt, result.get(719L).getUpdateTime());
     }
 
     @Test

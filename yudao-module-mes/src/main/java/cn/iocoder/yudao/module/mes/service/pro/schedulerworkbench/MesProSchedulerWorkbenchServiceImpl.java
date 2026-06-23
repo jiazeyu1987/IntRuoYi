@@ -28,6 +28,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setTodayPlannedCapacity(nvl(schedulerWorkbenchMapper.selectTodayPlannedCapacity(beginTime, endTime)));
         summary.setTodayFeedbackCount(nvl(schedulerWorkbenchMapper.selectTodayFeedbackCount(beginTime, endTime)));
         summary.setTodayFeedbackQuantity(nvl(schedulerWorkbenchMapper.selectTodayFeedbackQuantity(beginTime, endTime)));
+        summary.setPendingApprovalFeedbackCount(nvl(schedulerWorkbenchMapper.selectPendingApprovalFeedbackCount()));
         summary.setReportedDeviationQuantity(nvl(schedulerWorkbenchMapper.selectReportedDeviationQuantity(beginTime, endTime)));
         summary.setReportedDeviationText(buildDeviationText(summary.getReportedDeviationQuantity()));
         summary.setTodayAvailableCapacity(nvl(schedulerWorkbenchMapper.selectTodayAvailableCapacity(beginTime, endTime)));
@@ -39,6 +40,8 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
                 + summary.getMaterialShortageCount());
         summary.setNightlyReplanText("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。");
         summary.setTodayActionSuggestion(buildActionSuggestion(summary));
+        summary.setCurrentScheduleScopeText("本次/选中工单状态以排产预览和发布前检查为准；工作台摘要不把全局治理项判定为本次发布阻断。");
+        summary.setGlobalRiskScopeText(buildGlobalRiskScopeText(summary));
         summary.setSteps(buildSteps(summary));
         summary.setBottlenecks(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime));
         return summary;
@@ -56,7 +59,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
 
     private String buildActionSuggestion(MesProSchedulerWorkbenchSummaryRespVO summary) {
         if (summary.getBlockingIssueCount() == null || summary.getBlockingIssueCount() == 0) {
-            return "今天暂无阻塞项，按操作顺序确认排程和报工即可。";
+            return "今天暂无全局治理风险，按操作顺序确认排程和报工即可。";
         }
         return String.format("全局队列仍有资源未配置 %d 项、维修设备 %d 台、今日物料短缺 %d 项；本次排产是否阻断以预览/发布前检查结果为准。",
                 summary.getResourceUnconfiguredCount(),
@@ -64,16 +67,23 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
                 summary.getMaterialShortageCount());
     }
 
+    private String buildGlobalRiskScopeText(MesProSchedulerWorkbenchSummaryRespVO summary) {
+        return String.format("全局队列治理风险：资源未配置 %d 项、维修设备 %d 台、今日物料短缺 %d 项；用于治理排队，不等同于本次发布阻断。",
+                summary.getResourceUnconfiguredCount(),
+                summary.getRepairingMachineryCount(),
+                summary.getMaterialShortageCount());
+    }
+
     private List<MesProSchedulerWorkbenchSummaryRespVO.Step> buildSteps(MesProSchedulerWorkbenchSummaryRespVO summary) {
         return List.of(
-                step(1, "生产订单", "查看 ERP 同步来的生产订单", "/mes/pro/work-order", "待排工单", summary.getPendingScheduleOrderCount()),
-                step(2, "排产工单池", "确认承诺交期和排产优先级", "/mes/pro/schedule-order", "待排工单", summary.getPendingScheduleOrderCount()),
+                step(1, "生产订单", "查看 ERP 同步来的生产订单", "/mes/pro/work-order", "待确认生产订单", summary.getPendingScheduleOrderCount()),
+                step(2, "排产工单池", "确认承诺交期和排产优先级", "/mes/pro/schedule-order", "待排产工单", summary.getPendingScheduleOrderCount()),
                 step(3, "工艺路线与资源", "核对路线、设备和人工产能", "/mes/pro/schedule-route", "资源未配置", summary.getResourceUnconfiguredCount()),
                 step(4, "今日资源调整", "处理维修、设备和人员临时变化", "/mes/pro/schedule-route", "维修设备", summary.getRepairingMachineryCount()),
                 step(5, "生成排程日历", "预览并发布当天排程", "/mes/pro/schedule-calendar", "今日任务", summary.getTodayScheduledTaskCount()),
                 step(6, "生产任务", "查看任务甘特和锁定原因", "/mes/pro/task", "今日任务", summary.getTodayScheduledTaskCount()),
                 step(7, "生产报工", "导入报工并完成待归属", "/mes/pro/feedback", "报工数量", summary.getTodayFeedbackQuantity()),
-                step(8, "偏差复盘", "查看报工与计划偏差和瓶颈原因", "/mes/pro/feedback?tab=feedback&status=2", "阻塞项", summary.getBlockingIssueCount())
+                step(8, "偏差复盘", "查看待审批报工、报工与计划偏差和瓶颈原因", "/mes/pro/feedback?tab=feedback&status=2", "待审批报工", summary.getPendingApprovalFeedbackCount())
         );
     }
 

@@ -41,6 +41,13 @@
           AND feedback_time &lt; #{endTime}
     </select>
 
+    <select id="selectPendingApprovalFeedbackCount" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM mes_pro_feedback
+        WHERE deleted = 0
+          AND status = ${@cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum@APPROVING.status}
+    </select>
+
     <select id="selectReportedDeviationQuantity" resultType="java.math.BigDecimal">
         SELECT IFNULL(SUM(feedback.feedback_quantity), 0) - IFNULL(SUM(task.quantity), 0)
         FROM mes_pro_task task
@@ -99,6 +106,8 @@
 
     <select id="selectBottlenecks" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$Bottleneck">
         SELECT process_snapshot.id AS scheduleOrderProcessId,
+               schedule_order.route_id AS routeId,
+               process_snapshot.route_process_id AS routeProcessId,
                schedule_order.code AS scheduleOrderCode,
                schedule_order.erp_work_order_code AS workOrderCode,
                process.code AS processCode,

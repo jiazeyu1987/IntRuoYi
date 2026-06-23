@@ -5,8 +5,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportCandidateRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public interface MesProFeedbackImportRecordService {
 
@@ -15,4 +18,6 @@ public interface MesProFeedbackImportRecordService {
     List<MesProFeedbackImportCandidateRespVO> getAttributionCandidates(Long importRecordId);
 
     Long attributeImportRecord(MesProFeedbackImportAttributeReqVO reqVO);
+
+    Map<Long, MesProFeedbackImportRecordDO> getImportRecordMapByFeedbackIds(Collection<Long> feedbackIds);
 }

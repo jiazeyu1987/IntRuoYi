@@ -30,6 +30,7 @@ public class MesProFeedbackImportRecordRespVO {
     private Long scheduleOrderId;
     private Long scheduleOrderProcessId;
     private Long feedbackId;
+    private LocalDateTime attributionTime;
     private Integer candidateCount;
     private String remark;
 }

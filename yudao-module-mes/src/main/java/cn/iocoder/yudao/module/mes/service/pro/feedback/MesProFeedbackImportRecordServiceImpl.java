@@ -96,6 +96,18 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     }
 
     @Override
+    public Map<Long, MesProFeedbackImportRecordDO> getImportRecordMapByFeedbackIds(Collection<Long> feedbackIds) {
+        if (CollUtil.isEmpty(feedbackIds)) {
+            return Map.of();
+        }
+        return importRecordMapper.selectListByFeedbackIds(feedbackIds).stream()
+                .filter(record -> record.getFeedbackId() != null)
+                .collect(LinkedHashMap::new,
+                        (map, record) -> map.putIfAbsent(record.getFeedbackId(), record),
+                        Map::putAll);
+    }
+
+    @Override
     public List<MesProFeedbackImportCandidateRespVO> getAttributionCandidates(Long importRecordId) {
         MesProFeedbackImportRecordDO importRecord = validateImportRecordExists(importRecordId);
         ThirdPartyFeedbackImportPayload payload = parsePayload(importRecord);
@@ -353,6 +365,9 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         MesProFeedbackImportRecordRespVO respVO = BeanUtils.toBean(importRecord, MesProFeedbackImportRecordRespVO.class);
         if (respVO.getFeedbackId() != null && respVO.getFeedbackId() <= 0) {
             respVO.setFeedbackId(null);
+        }
+        if (StrUtil.equals(respVO.getAttributionStatus(), ATTRIBUTION_STATUS_ATTRIBUTED)) {
+            respVO.setAttributionTime(importRecord.getUpdateTime());
         }
         ThirdPartyFeedbackImportPayload payload = parsePayload(importRecord);
         respVO.setWorkOrderCode(payload.getWorkOrderCode());
