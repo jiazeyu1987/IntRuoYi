@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.feedback;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
@@ -46,6 +47,7 @@ import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeed
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_QUANTITY_MUST_POSITIVE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -257,11 +259,15 @@ class MesProFeedbackImportRecordServiceImplTest {
         Long feedbackId = service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
                 .setImportRecordId(1L)
                 .setScheduleOrderId(10L)
-                .setScheduleOrderProcessId(20L));
+                .setScheduleOrderProcessId(20L)
+                .setFeedbackQuantity(new BigDecimal("8")));
 
         assertEquals(700L, feedbackId);
+        ArgumentCaptor<MesProFeedbackSaveReqVO> feedbackReqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
+        verify(feedbackService).createFeedback(feedbackReqCaptor.capture());
+        assertEquals(new BigDecimal("8"), feedbackReqCaptor.getValue().getFeedbackQuantity());
         verify(feedbackService).submitFeedback(700L);
-        verify(scheduleOrderProcessMapper).increaseReportedAndDecreaseRemaining(20L, new BigDecimal("12"));
+        verify(scheduleOrderProcessMapper).increaseReportedAndDecreaseRemaining(20L, new BigDecimal("8"));
         ArgumentCaptor<MesProFeedbackDO> feedbackUpdateCaptor = ArgumentCaptor.forClass(MesProFeedbackDO.class);
         verify(feedbackMapper).updateById(feedbackUpdateCaptor.capture());
         assertEquals(10L, feedbackUpdateCaptor.getValue().getScheduleOrderId());
@@ -295,7 +301,8 @@ class MesProFeedbackImportRecordServiceImplTest {
         Long feedbackId = service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
                 .setImportRecordId(1L)
                 .setScheduleOrderId(10L)
-                .setScheduleOrderProcessId(20L));
+                .setScheduleOrderProcessId(20L)
+                .setFeedbackQuantity(new BigDecimal("12")));
 
         assertEquals(700L, feedbackId);
         verify(adminUserMapper).selectByUsername("messmokesupervisor");
@@ -321,9 +328,23 @@ class MesProFeedbackImportRecordServiceImplTest {
                 ));
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.attributeImportRecord(
-                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L).setScheduleOrderProcessId(20L)));
+                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L)
+                        .setScheduleOrderProcessId(20L).setFeedbackQuantity(new BigDecimal("12"))));
 
         assertEquals(PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE.getCode(), ex.getCode());
+    }
+
+    @Test
+    void attributeImportRecord_shouldFailWhenSubmittedQuantityNotPositive() {
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.attributeImportRecord(
+                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L)
+                        .setScheduleOrderProcessId(20L).setFeedbackQuantity(BigDecimal.ZERO)));
+
+        assertEquals(PRO_FEEDBACK_QUANTITY_MUST_POSITIVE.getCode(), ex.getCode());
     }
 
     @Test
@@ -334,7 +355,8 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ServiceException ex = assertThrows(ServiceException.class, () -> service.attributeImportRecord(
-                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L).setScheduleOrderProcessId(20L)));
+                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L)
+                        .setScheduleOrderProcessId(20L).setFeedbackQuantity(new BigDecimal("6"))));
 
         assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH.getCode(), ex.getCode());
     }

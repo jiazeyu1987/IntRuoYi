@@ -38,6 +38,7 @@ DELETE FROM `dcc_approval_position`;
 DELETE FROM `dcc_category_directory_binding`;
 DELETE FROM `dcc_file_category_training_rule`;
 DELETE FROM `dcc_file_category_distribution_rule`;
+DELETE FROM `dcc_category_view_matrix_rule`;
 DELETE FROM `dcc_file_category_permission_rule`;
 DELETE FROM `dcc_directory_access_rule`;
 DELETE FROM `dcc_file_category`;

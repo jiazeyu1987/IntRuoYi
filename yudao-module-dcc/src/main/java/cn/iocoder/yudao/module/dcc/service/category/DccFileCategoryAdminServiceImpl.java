@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDirectoryBindingSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategorySaveReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryViewMatrixRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryTrainingRuleDO;
@@ -12,6 +13,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryDirectoryBindingMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryViewMatrixRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryDistributionRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper;
@@ -54,6 +56,8 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     @Resource
     private DccFileCategoryPermissionRuleMapper permissionRuleMapper;
     @Resource
+    private DccCategoryViewMatrixRuleMapper viewMatrixRuleMapper;
+    @Resource
     private DccFileCategoryDistributionRuleMapper distributionRuleMapper;
     @Resource
     private DccFileCategoryTrainingRuleMapper trainingRuleMapper;
@@ -93,6 +97,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         validateCategoryDeletable(id);
         bindingMapper.deleteAllByCategoryIdForce(id);
         permissionRuleMapper.delete(DccFileCategoryPermissionRuleDO::getCategoryId, id);
+        viewMatrixRuleMapper.delete(DccCategoryViewMatrixRuleDO::getCategoryId, id);
         distributionRuleMapper.deleteByCategoryIdHard(id);
         trainingRuleMapper.delete(DccFileCategoryTrainingRuleDO::getCategoryId, id);
         List<Long> routeIds = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, id).stream()
