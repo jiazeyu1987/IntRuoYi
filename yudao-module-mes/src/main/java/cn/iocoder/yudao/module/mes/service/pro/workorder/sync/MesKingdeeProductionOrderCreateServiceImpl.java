@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.core.util.IdUtil;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
@@ -23,9 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_CREATE_ERP_ALREADY_LINKED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_CREATE_ERP_DATA_MISSING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_CREATE_ERP_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_CREATE_ERP_STATUS_INVALID;
@@ -47,28 +49,21 @@ public class MesKingdeeProductionOrderCreateServiceImpl implements MesKingdeePro
     public MesKingdeeProductionOrderCreateResult createAndSubmitProductionOrder(Long workOrderId) {
         MesProWorkOrderDO workOrder = workOrderService.validateWorkOrderExists(workOrderId);
         validateWorkOrderEligible(workOrder);
-        if (syncRecordMapper.selectByWorkOrderId(workOrderId) != null) {
-            throw exception(PRO_WORK_ORDER_CREATE_ERP_ALREADY_LINKED);
-        }
-
         MesMdItemDO product = validateProduct(workOrder);
         MesMdUnitMeasureDO unitMeasure = validateUnitMeasure(product);
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductionOrderCreateConfig();
+        String testBillNo = generateTestBillNo(workOrder);
+        BigDecimal testQuantity = generateTestQuantity();
 
         ErpKingdeeProductionOrder existingOrder =
-                productionOrderClient.getProductionOrderByBillNo(kingdeeProperties, workOrder.getCode());
+                productionOrderClient.getProductionOrderByBillNo(kingdeeProperties, testBillNo);
         if (existingOrder != null) {
-            throw exception(PRO_WORK_ORDER_CREATE_ERP_DUPLICATE, workOrder.getCode());
+            throw exception(PRO_WORK_ORDER_CREATE_ERP_DUPLICATE, testBillNo);
         }
 
         ErpKingdeeProductionOrderCreateResult erpResult = productionOrderClient.createAndSubmitProductionOrder(
-                kingdeeProperties, buildCreateRequest(kingdeeProperties, workOrder, product, unitMeasure));
-        syncRecordMapper.insert(new MesKingdeeProductionOrderSyncRecordDO()
-                .setSourceFid(erpResult.getErpFid())
-                .setSourceBillNo(erpResult.getErpBillNo())
-                .setSourceMaterialNumber(product.getCode())
-                .setWorkOrderId(workOrderId));
+                kingdeeProperties, buildCreateRequest(kingdeeProperties, workOrder, product, unitMeasure, testBillNo, testQuantity));
         return MesKingdeeProductionOrderCreateResult.builder()
                 .workOrderId(workOrderId)
                 .erpFid(erpResult.getErpFid())
@@ -127,16 +122,27 @@ public class MesKingdeeProductionOrderCreateServiceImpl implements MesKingdeePro
         return unitMeasure;
     }
 
+    String generateTestBillNo(MesProWorkOrderDO workOrder) {
+        String suffix = IdUtil.fastSimpleUUID().substring(0, 12).toUpperCase(Locale.ROOT);
+        return "TESTERP" + suffix;
+    }
+
+    BigDecimal generateTestQuantity() {
+        return BigDecimal.valueOf(ThreadLocalRandom.current().nextInt(10, 1001));
+    }
+
     private ErpKingdeeProductionOrderCreateRequest buildCreateRequest(ErpKingdeeProperties kingdeeProperties,
                                                                       MesProWorkOrderDO workOrder,
                                                                       MesMdItemDO product,
-                                                                      MesMdUnitMeasureDO unitMeasure) {
+                                                                      MesMdUnitMeasureDO unitMeasure,
+                                                                      String billNo,
+                                                                      BigDecimal quantity) {
         return ErpKingdeeProductionOrderCreateRequest.builder()
-                .billNo(workOrder.getCode())
+                .billNo(billNo)
                 .templateBillNo(kingdeeProperties.getProductionOrder().getTemplateBillNo())
                 .materialNumber(product.getCode())
                 .unitNumber(unitMeasure.getCode())
-                .quantity(workOrder.getQuantity())
+                .quantity(quantity)
                 .plannedStartDate(workOrder.getRequestDate())
                 .plannedFinishDate(workOrder.getRequestDate())
                 .sourceBillNo(workOrder.getOrderSourceCode())

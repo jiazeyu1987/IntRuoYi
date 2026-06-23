@@ -188,7 +188,7 @@ public class MesProWorkOrderController {
     }
 
     @PostMapping("/{id}/create-kingdee-production-order")
-    @Operation(summary = "为指定生产工单创建金蝶生产订单")
+    @Operation(summary = "为指定生产工单创建测试金蝶生产订单")
     @Parameter(name = "id", description = "工单编号", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-work-order:create-erp')")
     public CommonResult<MesKingdeeProductionOrderCreateRespVO> createKingdeeProductionOrder(
