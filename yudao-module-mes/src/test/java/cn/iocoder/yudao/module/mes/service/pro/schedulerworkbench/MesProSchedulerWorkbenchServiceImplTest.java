@@ -68,7 +68,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(7L, summary.getBlockingIssueCount());
         assertEquals(4L, summary.getMaterialShortageCount());
         assertEquals("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。", summary.getNightlyReplanText());
-        assertEquals("优先处理资源未配置 2 项、维修设备 1 台、物料短缺 4 项。", summary.getTodayActionSuggestion());
+        assertEquals("全局队列仍有资源未配置 2 项、维修设备 1 台、今日物料短缺 4 项；本次排产是否阻断以预览/发布前检查结果为准。",
+                summary.getTodayActionSuggestion());
         assertEquals(8, summary.getSteps().size());
         assertEquals("生产订单", summary.getSteps().get(0).getName());
         assertEquals("/mes/pro/work-order", summary.getSteps().get(0).getPrimaryPath());
