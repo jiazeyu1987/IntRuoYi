@@ -109,6 +109,13 @@ public class MesProFeedbackController {
         return success(thirdPartyFeedbackImportService.importWorkbook(file));
     }
 
+    @PostMapping("/simulate-import-third-party-xlsx")
+    @Operation(summary = "模拟导入第三方生产报工 Excel")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
+    public CommonResult<ThirdPartyFeedbackImportResult> simulateThirdPartyXlsxImport() {
+        return success(thirdPartyFeedbackImportService.simulateImportWorkbook());
+    }
+
     @GetMapping("/import-record/page")
     @Operation(summary = "分页查询第三方报工待归属记录")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")

@@ -422,6 +422,12 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FEEDBACK_IMPORT_APPROVER_NOT_EXISTS = new ErrorCode(1_040_506_025, "第三方报工导入 {} 第 {} 行工段长不存在：{}");
     ErrorCode PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE = new ErrorCode(1_040_506_026, "第三方报工导入 {} 第 {} 行工段长匹配到多名用户：{}");
     ErrorCode PRO_FEEDBACK_IMPORT_ROW_DUPLICATE = new ErrorCode(1_040_506_027, "第三方报工导入 {} 第 {} 行已导入，不能重复导入同一文件");
+    ErrorCode PRO_FEEDBACK_SIMULATE_SOURCE_NOT_EXISTS = new ErrorCode(1_040_506_028,
+            "当前没有可模拟报工的排产工序（需要启用、剩余数量大于 0，且工单、物料、工序、活动任务齐备）");
+    ErrorCode PRO_FEEDBACK_SIMULATE_CURRENT_USER_NOT_EXISTS = new ErrorCode(1_040_506_029,
+            "当前登录用户不存在或缺少用户名，不能模拟报工");
+    ErrorCode PRO_FEEDBACK_SIMULATE_WORKBOOK_BUILD_FAILED = new ErrorCode(1_040_506_030,
+            "模拟报工导入文件生成失败：{}");
 
     // ========== MES 生产管理-生产流转卡（1-040-507-000） ==========
     ErrorCode PRO_CARD_NOT_EXISTS = new ErrorCode(1_040_507_000, "生产流转卡不存在");
