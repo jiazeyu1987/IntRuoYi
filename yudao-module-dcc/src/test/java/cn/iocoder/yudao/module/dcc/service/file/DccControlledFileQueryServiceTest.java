@@ -1277,6 +1277,68 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFile_explainsCurrentReviewMatrixAccessAndSeparateDownloadDecision() {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(957L)
+                .masterId(742L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(517L)
+                .title("Review matrix explained")
+                .fileNumber("SOP-957")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .effectiveDate(LocalDate.of(2026, 6, 22))
+                .build();
+        when(controlledFileMapper.selectById(957L)).thenReturn(file);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(99L, file)).thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(false);
+        when(fileMapper.selectById(517L)).thenReturn(FileDO.builder()
+                .id(517L)
+                .name("review-matrix-explained.pdf")
+                .type("application/pdf")
+                .build());
+        stubEmptyDetailRelations(957L);
+
+        DccControlledFileRespVO respVO = queryService.getControlledFile(99L, 957L);
+
+        assertEquals("CURRENT_REVIEW_MATRIX", respVO.getAccessExplanation().getDetailSource());
+        assertEquals("当前审阅矩阵参与人", respVO.getAccessExplanation().getDetailReason());
+        assertEquals("CURRENT_REVIEW_MATRIX", respVO.getAccessExplanation().getPublishedPreviewSource());
+        assertEquals("DOWNLOAD_POLICY", respVO.getAccessExplanation().getDownloadSource());
+        assertEquals("CATEGORY_DOWNLOAD_DENIED", respVO.getAccessExplanation().getDownloadDeniedReason());
+        assertTrue(Boolean.TRUE.equals(respVO.getCanPreview()));
+        assertFalse(Boolean.TRUE.equals(respVO.getCanDownload()));
+    }
+
+    @Test
+    void explainControlledFileAccess_returnsDeniedReasonWhenUserOutsideCurrentReviewMatrix() {
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(958L)
+                .categoryId(10L)
+                .directoryId(20L)
+                .requesterId(88L)
+                .publishedFileId(518L)
+                .title("Denied explained")
+                .fileNumber("SOP-958")
+                .versionNo("1.0")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .build();
+        when(controlledFileMapper.selectById(958L)).thenReturn(file);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
+        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(99L, file)).thenReturn(false);
+
+        var explanation = queryService.explainControlledFileAccess(99L, 958L);
+
+        assertEquals("DENIED", explanation.getDetailSource());
+        assertEquals("不在当前类别生效审阅矩阵参与人内", explanation.getDetailDeniedReason());
+        assertEquals("DOWNLOAD_POLICY", explanation.getDownloadSource());
+    }
+
+    @Test
     void readPreviewFile_activeFileAllowedForReviewMatrixParticipantWithoutLegacyPreviewDirectory() throws Exception {
         when(controlledFileMapper.selectById(955L)).thenReturn(DccControlledFileDO.builder()
                 .id(955L)
