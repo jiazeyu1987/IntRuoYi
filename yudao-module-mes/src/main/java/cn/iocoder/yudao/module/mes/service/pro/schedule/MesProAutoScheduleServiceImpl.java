@@ -102,6 +102,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_LATEST_START = "LATEST_START";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
     private static final String ISSUE_SEVERITY_WARNING = "WARNING";
+    private static final int MAX_SHIFT_CAPACITY_ISSUES = 12;
     private static final String SCHEDULE_SOURCE_AUTO = "AUTO";
     private static final String SCHEDULE_SOURCE_MANUAL = "MANUAL";
     private static final String RISK_STATUS_NONE = "NONE";
@@ -849,12 +850,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         CandidateLinePlan selected = null;
-        ScheduleIssueDraft firstFailure = null;
+        List<ScheduleIssueDraft> firstFailure = null;
         for (Long lineId : candidateLineIds) {
             CandidateLinePlan candidate = simulateLineCandidate(computation, workOrder, routeProduct, routeProcesses, lineId);
-            if (candidate.failureIssue != null) {
+            if (CollUtil.isNotEmpty(candidate.failureIssues)) {
                 if (firstFailure == null) {
-                    firstFailure = candidate.failureIssue;
+                    firstFailure = candidate.failureIssues;
                 }
                 continue;
             }
@@ -865,7 +866,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
         }
         if (selected == null && firstFailure != null) {
-            computation.issues.add(firstFailure);
+            computation.issues.addAll(firstFailure);
         }
         return selected;
     }
@@ -1012,6 +1013,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     ? allocateInfiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct, routeProcess, pool, lineId, line.getName(), scheduleOrderProcess)
                     : allocateFiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct, routeProcess, pool, lineId, line.getName(), scheduleOrderProcess);
             if (CollUtil.isEmpty(processPlans)) {
+                List<ScheduleIssueDraft> missingShiftIssues = buildMissingShiftCapacityIssues(
+                        computation, workOrder, routeProcess, scheduleOrderProcess, lineId, availableFrom, requiredMinutes);
+                if (CollUtil.isNotEmpty(missingShiftIssues)) {
+                    return CandidateLinePlan.failed(missingShiftIssues);
+                }
                 return CandidateLinePlan.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(), routeProcess.getProcessId(), null, null,
                         "产线可用班次产能不足"));
             }
@@ -1067,6 +1073,121 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         window.shift, nightShiftEnabled))
                 .filter(window -> nightShiftEnabled || !isNightShift(window.shift))
                 .toList();
+    }
+
+    private List<ScheduleIssueDraft> buildMissingShiftCapacityIssues(ScheduleComputation computation,
+                                                                     MesProWorkOrderDO workOrder,
+                                                                     MesProRouteProcessDO routeProcess,
+                                                                     MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                                     Long lineId,
+                                                                     LocalDateTime availableFrom,
+                                                                     int requiredMinutes) {
+        MesMdProductionLineDO line = computation.lineMap.get(lineId);
+        if (line == null || line.getCalendarPlanId() == null) {
+            return Collections.emptyList();
+        }
+        MesCalPlanDO plan = computation.planMap.get(line.getCalendarPlanId());
+        List<MesCalPlanShiftDO> shifts = computation.shiftListByPlanId
+                .getOrDefault(line.getCalendarPlanId(), Collections.emptyList()).stream()
+                .sorted(Comparator
+                        .comparing((MesCalPlanShiftDO shift) -> ObjUtil.defaultIfNull(shift.getSort(), Integer.MAX_VALUE))
+                        .thenComparing(shift -> StrUtil.blankToDefault(shift.getStartTime(), "00:00")))
+                .toList();
+        if (CollUtil.isEmpty(shifts)) {
+            return Collections.emptyList();
+        }
+        Map<String, ShiftWindow> windowMap = computation.shiftWindowsByLineId.getOrDefault(lineId, Collections.emptyList())
+                .stream()
+                .collect(Collectors.toMap(window -> buildShiftCapacityKey(window.calendarDate, window.shiftId),
+                        window -> window, (left, right) -> left, LinkedHashMap::new));
+        LocalDate endDate = resolveMissingShiftIssueEndDate(plan, windowMap.values(), availableFrom.toLocalDate());
+        boolean nightShiftEnabled = scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
+        LocalDateTime cursor = availableFrom;
+        int remainingMinutes = requiredMinutes;
+        boolean dayWindowCovered = !nightShiftEnabled;
+        boolean nightWindowCovered = !nightShiftEnabled;
+        Set<String> seenKeys = new LinkedHashSet<>();
+        List<ScheduleIssueDraft> issues = new ArrayList<>();
+        for (LocalDate date = availableFrom.toLocalDate();
+             !date.isAfter(endDate)
+                     && (remainingMinutes > 0 || !dayWindowCovered || !nightWindowCovered)
+                     && issues.size() < MAX_SHIFT_CAPACITY_ISSUES;
+             date = date.plusDays(1)) {
+            int issueCountBeforeDate = issues.size();
+            String dateShiftMode = resolveCalendarShiftMode(computation, date, scheduleOrderProcess);
+            for (MesCalPlanShiftDO shift : shifts) {
+                if (!isWindowAllowedByCalendarMode(dateShiftMode, shift, nightShiftEnabled)) {
+                    continue;
+                }
+                if (!nightShiftEnabled && isNightShift(shift)) {
+                    continue;
+                }
+                LocalDateTime shiftStart = buildShiftDateTime(date, shift.getStartTime());
+                LocalDateTime shiftEnd = buildShiftDateTime(date, shift.getEndTime());
+                if (!shiftEnd.isAfter(shiftStart)) {
+                    shiftEnd = shiftEnd.plusDays(1);
+                }
+                if (!shiftEnd.isAfter(cursor)) {
+                    continue;
+                }
+                LocalDateTime segmentStart = shiftStart.isAfter(cursor) ? shiftStart : cursor;
+                ShiftWindow window = windowMap.get(buildShiftCapacityKey(date, shift.getId()));
+                if (window == null || !window.usableEnd.isAfter(segmentStart)) {
+                    if (seenKeys.add(buildShiftCapacityKey(date, shift.getId()))) {
+                        issues.add(buildMissingShiftCapacityIssue(workOrder, routeProcess, shift, date));
+                    }
+                    continue;
+                }
+                long usableMinutes = Duration.between(segmentStart, window.usableEnd).toMinutes();
+                if (usableMinutes <= 0) {
+                    if (seenKeys.add(buildShiftCapacityKey(date, shift.getId()))) {
+                        issues.add(buildMissingShiftCapacityIssue(workOrder, routeProcess, shift, date));
+                    }
+                    continue;
+                }
+                if (isNightShift(shift)) {
+                    nightWindowCovered = true;
+                } else {
+                    dayWindowCovered = true;
+                }
+                remainingMinutes -= (int) Math.min(usableMinutes, remainingMinutes);
+                cursor = window.usableEnd;
+                if (remainingMinutes <= 0 && dayWindowCovered && nightWindowCovered) {
+                    break;
+                }
+            }
+            if (issues.size() > issueCountBeforeDate) {
+                break;
+            }
+        }
+        return issues;
+    }
+
+    private ScheduleIssueDraft buildMissingShiftCapacityIssue(MesProWorkOrderDO workOrder,
+                                                              MesProRouteProcessDO routeProcess,
+                                                              MesCalPlanShiftDO shift,
+                                                              LocalDate date) {
+        return ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(), routeProcess.getProcessId(), null, null,
+                        String.format("%s %s班次产能缺失", date, StrUtil.blankToDefault(shift.getName(), "未命名")))
+                .withCalendarShift(date, shift.getId());
+    }
+
+    private LocalDate resolveMissingShiftIssueEndDate(MesCalPlanDO plan,
+                                                      Collection<ShiftWindow> windows,
+                                                      LocalDate fallbackDate) {
+        LocalDate maxWindowDate = windows.stream()
+                .map(window -> window.calendarDate)
+                .filter(Objects::nonNull)
+                .max(LocalDate::compareTo)
+                .orElse(fallbackDate);
+        LocalDate planEndDate = plan != null && plan.getEndDate() != null
+                ? plan.getEndDate().toLocalDate()
+                : maxWindowDate;
+        return maxWindowDate.isAfter(planEndDate) ? maxWindowDate : planEndDate;
+    }
+
+    private String buildShiftCapacityKey(LocalDate date, Long shiftId) {
+        return (date == null ? "" : date.toString()) + "|" + (shiftId == null ? "" : shiftId);
     }
 
     private ScheduleWindowResult allocateInfiniteWindow(LocalDateTime availableFrom, int requiredMinutes, List<ShiftWindow> windows) {
@@ -2445,6 +2566,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             return this;
         }
 
+        private ScheduleIssueDraft withCalendarShift(LocalDate date, Long shiftId) {
+            this.calendarDate = date == null ? null : date.atStartOfDay();
+            this.shiftId = shiftId;
+            return this;
+        }
+
         private MesProScheduleIssueDO toDO(Long taskId) {
             return MesProScheduleIssueDO.builder()
                     .id(id != null && id > 0 ? id : null)
@@ -2470,7 +2597,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private final Long lineId;
         private LocalDateTime startTime;
         private LocalDateTime endTime;
-        private ScheduleIssueDraft failureIssue;
+        private List<ScheduleIssueDraft> failureIssues;
         private MesProScheduleCalendarWorkOrderAnalysisRespVO analysis;
         private final List<PlannedTask> plans = new ArrayList<>();
         private final List<PreviewStep> steps = new ArrayList<>();
@@ -2485,8 +2612,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         private static CandidateLinePlan failed(ScheduleIssueDraft issue) {
+            return failed(List.of(issue));
+        }
+
+        private static CandidateLinePlan failed(List<ScheduleIssueDraft> issues) {
             CandidateLinePlan plan = new CandidateLinePlan(null);
-            plan.failureIssue = issue;
+            plan.failureIssues = issues;
             return plan;
         }
     }

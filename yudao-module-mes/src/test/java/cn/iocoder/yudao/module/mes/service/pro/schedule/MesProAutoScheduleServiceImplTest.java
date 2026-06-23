@@ -1070,6 +1070,40 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldExposeMissingShiftRowsWhenNightShiftCapacityMissing() {
+        workOrder.setQuantity(new BigDecimal("60"));
+        MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
+                .id(12L)
+                .planId(50L)
+                .sort(2)
+                .name("NIGHT")
+                .startTime("16:00")
+                .endTime("23:59")
+                .build();
+        scheduleOrderProcess.setRouteProcessId(routeProcess.getId());
+        scheduleOrderProcess.setNightShiftEnabled(Boolean.TRUE);
+
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift, nightShift));
+        when(planShiftService.getPlanShift(12L)).thenReturn(nightShift);
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("30"))));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(1, preview.getSummary().getBlockingIssueCount());
+        assertFalse(preview.getIssues().isEmpty());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 0, 0), preview.getIssues().get(0).getCalendarDate());
+        assertEquals(12L, preview.getIssues().get(0).getShiftId());
+        assertEquals("NIGHT", preview.getIssues().get(0).getShiftName());
+    }
+
+    @Test
     void apply_shouldAcceptScheduleOrderIdsAndPersistTaskScheduleOrderRelation() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
