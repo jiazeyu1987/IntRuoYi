@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStartReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStatusRespVO;
 import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.Resource;
@@ -40,6 +41,8 @@ public class MesProSchedulerWorkbenchSmokeTestServiceImpl implements MesProSched
     private static final String STATUS_STOPPED = "STOPPED";
     private static final String STATUS_FAILED = "FAILED";
     private static final String DEFAULT_SCRIPT_NAME = "e2e:mes:smart-scheduling-smoke";
+    private static final String SMOKE_STOP_AFTER_STAGE = "MES_SMOKE_STOP_AFTER_STAGE";
+    private static final String STOP_AFTER_STAGE_ATTRIBUTE = "ATTRIBUTE";
     private static final TypeReference<PackageJson> PACKAGE_JSON_TYPE = new TypeReference<>() {
     };
 
@@ -63,6 +66,7 @@ public class MesProSchedulerWorkbenchSmokeTestServiceImpl implements MesProSched
     private String commandText;
     private String logFile;
     private String message = "冒烟测试未启动";
+    private boolean feedbackApprovalEnabled;
 
     public MesProSchedulerWorkbenchSmokeTestServiceImpl() {
         this(() -> System.getProperty("os.name", ""), Clock.systemDefaultZone());
@@ -88,12 +92,13 @@ public class MesProSchedulerWorkbenchSmokeTestServiceImpl implements MesProSched
     }
 
     @Override
-    public synchronized MesProSchedulerWorkbenchSmokeTestStatusRespVO start() {
+    public synchronized MesProSchedulerWorkbenchSmokeTestStatusRespVO start(MesProSchedulerWorkbenchSmokeTestStartReqVO reqVO) {
         refreshFinishedProcessStatus();
         if (isRunning()) {
             throw exception(PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_RUNNING);
         }
 
+        boolean requestedFeedbackApprovalEnabled = reqVO != null && Boolean.TRUE.equals(reqVO.getFeedbackApprovalEnabled());
         Path frontendDir = resolveFrontendDirectory();
         validatePackageScript(frontendDir);
         String effectiveScriptName = resolveScriptName();
@@ -106,6 +111,7 @@ public class MesProSchedulerWorkbenchSmokeTestServiceImpl implements MesProSched
         Map<String, String> environment = new HashMap<>();
         environment.put("MES_SMOKE_RUN_ID", effectiveRunId);
         environment.put("MES_SMOKE_BACKEND_RUNNER_LOG", logPath.toString());
+        environment.put(SMOKE_STOP_AFTER_STAGE, requestedFeedbackApprovalEnabled ? "" : STOP_AFTER_STAGE_ATTRIBUTE);
 
         try {
             currentProcess = processController.start(command, frontendDir.toFile(), environment, logPath.toFile());
@@ -123,9 +129,10 @@ public class MesProSchedulerWorkbenchSmokeTestServiceImpl implements MesProSched
         exitCode = null;
         commandText = String.join(" ", command);
         logFile = logPath.toString();
+        feedbackApprovalEnabled = requestedFeedbackApprovalEnabled;
         message = "冒烟测试已启动";
-        log.info("Smart scheduling smoke test started, runId={}, pid={}, command={}, frontendDir={}, logFile={}",
-                runId, currentProcess.pid(), commandText, frontendDir, logFile);
+        log.info("Smart scheduling smoke test started, runId={}, pid={}, command={}, frontendDir={}, logFile={}, feedbackApprovalEnabled={}",
+                runId, currentProcess.pid(), commandText, frontendDir, logFile, feedbackApprovalEnabled);
         return buildStatus();
     }
 
@@ -176,6 +183,7 @@ public class MesProSchedulerWorkbenchSmokeTestServiceImpl implements MesProSched
         MesProSchedulerWorkbenchSmokeTestStatusRespVO respVO = new MesProSchedulerWorkbenchSmokeTestStatusRespVO();
         respVO.setStatus(status);
         respVO.setRunning(isRunning());
+        respVO.setFeedbackApprovalEnabled(feedbackApprovalEnabled);
         respVO.setRunId(runId);
         respVO.setOsName(osNameSupplier.get());
         respVO.setPid(currentProcess == null ? null : currentProcess.pid());

@@ -15,6 +15,9 @@ public class MesProSchedulerWorkbenchSmokeTestStatusRespVO {
     @Schema(description = "是否运行中", requiredMode = Schema.RequiredMode.REQUIRED)
     private Boolean running;
 
+    @Schema(description = "本轮冒烟是否开启报工审批", requiredMode = Schema.RequiredMode.REQUIRED)
+    private Boolean feedbackApprovalEnabled;
+
     @Schema(description = "本轮冒烟测试编号")
     private String runId;
 
