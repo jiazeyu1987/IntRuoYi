@@ -36,4 +36,14 @@ public interface MesProFeedbackImportRecordMapper extends BaseMapperX<MesProFeed
         return selectList(new LambdaQueryWrapperX<MesProFeedbackImportRecordDO>()
                 .in(MesProFeedbackImportRecordDO::getId, ids));
     }
+
+    default List<MesProFeedbackImportRecordDO> selectListByFeedbackIds(Collection<Long> feedbackIds) {
+        if (feedbackIds == null || feedbackIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackImportRecordDO>()
+                .in(MesProFeedbackImportRecordDO::getFeedbackId, feedbackIds)
+                .eq(MesProFeedbackImportRecordDO::getAttributionStatus, MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED)
+                .orderByDesc(MesProFeedbackImportRecordDO::getId));
+    }
 }

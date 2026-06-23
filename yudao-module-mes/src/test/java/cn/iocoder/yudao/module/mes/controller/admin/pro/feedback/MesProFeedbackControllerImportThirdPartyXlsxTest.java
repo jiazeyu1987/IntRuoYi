@@ -81,6 +81,22 @@ class MesProFeedbackControllerImportThirdPartyXlsxTest {
     }
 
     @Test
+    void simulateThirdPartyXlsxImport_delegatesToServiceAndReturnsSummary() {
+        ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
+        result.setSheetCount(1);
+        result.setImportedCount(1);
+        result.setPendingCount(1);
+        when(thirdPartyFeedbackImportService.simulateImportWorkbook()).thenReturn(result);
+
+        CommonResult<ThirdPartyFeedbackImportResult> response = controller.simulateThirdPartyXlsxImport();
+
+        assertEquals(0, response.getCode());
+        assertTrue(response.isSuccess());
+        assertSame(result, response.getData());
+        verify(thirdPartyFeedbackImportService).simulateImportWorkbook();
+    }
+
+    @Test
     void importThirdPartyXlsx_exposesExpectedPermissionAndRequestParam() throws Exception {
         Method method = MesProFeedbackController.class.getDeclaredMethod("importThirdPartyXlsx",
                 org.springframework.web.multipart.MultipartFile.class);
@@ -93,5 +109,16 @@ class MesProFeedbackControllerImportThirdPartyXlsxTest {
 
         RequestParam fileParam = method.getParameters()[0].getAnnotation(RequestParam.class);
         assertEquals("file", fileParam.value());
+    }
+
+    @Test
+    void simulateThirdPartyXlsxImport_exposesExpectedPermissionAndPostMapping() throws Exception {
+        Method method = MesProFeedbackController.class.getDeclaredMethod("simulateThirdPartyXlsxImport");
+
+        PostMapping postMapping = method.getAnnotation(PostMapping.class);
+        assertArrayEquals(new String[]{"/simulate-import-third-party-xlsx"}, postMapping.value());
+
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertEquals("@ss.hasPermission('mes:pro-feedback:create')", preAuthorize.value());
     }
 }

@@ -19,6 +19,7 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
     private BigDecimal todayPlannedCapacity;
     private Long todayFeedbackCount;
     private BigDecimal todayFeedbackQuantity;
+    private Long pendingApprovalFeedbackCount;
     private BigDecimal reportedDeviationQuantity;
     private String reportedDeviationText;
     private BigDecimal todayAvailableCapacity;
@@ -28,6 +29,8 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
     private Long materialShortageCount;
     private String nightlyReplanText;
     private String todayActionSuggestion;
+    private String currentScheduleScopeText;
+    private String globalRiskScopeText;
 
     private List<Step> steps;
     private List<Bottleneck> bottlenecks;
@@ -45,6 +48,8 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
     @Data
     public static class Bottleneck {
         private Long scheduleOrderProcessId;
+        private Long routeId;
+        private Long routeProcessId;
         private String scheduleOrderCode;
         private String workOrderCode;
         private String processCode;

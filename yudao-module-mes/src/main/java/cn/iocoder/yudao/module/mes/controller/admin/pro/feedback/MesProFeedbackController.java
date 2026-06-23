@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -107,6 +108,13 @@ public class MesProFeedbackController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
     public CommonResult<ThirdPartyFeedbackImportResult> importThirdPartyXlsx(@RequestParam("file") MultipartFile file) {
         return success(thirdPartyFeedbackImportService.importWorkbook(file));
+    }
+
+    @PostMapping("/simulate-import-third-party-xlsx")
+    @Operation(summary = "模拟导入第三方生产报工 Excel")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
+    public CommonResult<ThirdPartyFeedbackImportResult> simulateThirdPartyXlsxImport() {
+        return success(thirdPartyFeedbackImportService.simulateImportWorkbook());
     }
 
     @GetMapping("/import-record/page")
@@ -245,6 +253,8 @@ public class MesProFeedbackController {
         Map<Long, AdminUserRespDTO> userMap = adminUserApi.getUserMap(
                 convertSetByFlatMap(list, feedback ->
                         Stream.of(feedback.getFeedbackUserId(), feedback.getApproveUserId())));
+        Map<Long, MesProFeedbackImportRecordDO> importRecordMap = feedbackImportRecordService.getImportRecordMapByFeedbackIds(
+                convertSet(list, MesProFeedbackDO::getId));
 
         // 2. 拼接 VO
         return BeanUtils.toBean(list, MesProFeedbackRespVO.class, vo -> {
@@ -278,7 +288,22 @@ public class MesProFeedbackController {
                     vo.setFeedbackUserNickname(user.getNickname()));
             findAndThen(userMap, vo.getApproveUserId(), user ->
                     vo.setApproveUserNickname(user.getNickname()));
+            findAndThen(importRecordMap, vo.getId(), importRecord -> {
+                vo.setSourceImportRecordId(importRecord.getId())
+                        .setSourceImportFileName(importRecord.getSourceFileName())
+                        .setSourceImportSheetName(importRecord.getSheetName())
+                        .setSourceImportRowNo(importRecord.getRowNo())
+                        .setSourceImportAttributionTime(importRecord.getUpdateTime());
+            });
+            vo.setApprovalImpactText(buildApprovalImpactText(vo));
         });
+    }
+
+    private String buildApprovalImpactText(MesProFeedbackRespVO vo) {
+        if (vo.getSourceImportRecordId() != null || vo.getScheduleOrderProcessId() != null) {
+            return "归属已创建正式报工并回写排产进度；审批仅确认质量/合规结果，不会改变归属工序或重复扣减剩余数量。";
+        }
+        return "审批仅确认质量/合规结果，通过后进入质检/入库/完成判断。";
     }
 
 }

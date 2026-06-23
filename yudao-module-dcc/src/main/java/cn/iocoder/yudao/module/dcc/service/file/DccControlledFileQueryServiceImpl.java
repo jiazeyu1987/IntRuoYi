@@ -170,7 +170,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private PlatformTransactionManager transactionManager;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
-    private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
+    @Resource
+    private DccControlledFileViewMatrixAccessService viewMatrixAccessService;
     @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Resource
@@ -830,7 +831,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     && file.getPublishedFileId() != null) {
                 allowed = userId != null && userId.equals(file.getRequesterId())
                         || hasDirectoryManagementPermission
-                        || reviewMatrixAccessService.canAccessCurrentReviewMatrix(userId, file);
+                        || viewMatrixAccessService.canAccessCurrentViewMatrix(userId, file);
                 return allowed;
             }
             if (isPendingPreviewStatus(file.getStatus()) && file.getOriginalFileId() != null) {
@@ -856,7 +857,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (isPendingPreviewStatus(file.getStatus())) {
             return isRouteSnapshotParticipant(userId, file.getId());
         }
-        return reviewMatrixAccessService.canAccessCurrentReviewMatrix(userId, file);
+        return viewMatrixAccessService.canAccessCurrentViewMatrix(userId, file);
     }
 
     private boolean canDownloadBinary(Long userId, DccControlledFileDO file) {
@@ -1314,9 +1315,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return new AccessReason(participant, participant ? "ROUTE_SNAPSHOT" : "DENIED",
                     participant ? "route snapshot 参与人" : "不在当前文件 route snapshot 参与人内");
         }
-        boolean matrixParticipant = reviewMatrixAccessService.canAccessCurrentReviewMatrix(userId, file);
-        return new AccessReason(matrixParticipant, matrixParticipant ? "CURRENT_REVIEW_MATRIX" : "DENIED",
-                matrixParticipant ? "当前审阅矩阵参与人" : "不在当前类别生效审阅矩阵参与人内");
+        boolean matrixParticipant = viewMatrixAccessService.canAccessCurrentViewMatrix(userId, file);
+        return new AccessReason(matrixParticipant, matrixParticipant ? "CURRENT_VIEW_MATRIX" : "DENIED",
+                matrixParticipant ? "当前查看矩阵参与人" : "不在当前文件类型查看矩阵解析主体内");
     }
 
     private AccessReason resolvePublishedPreviewAccessReason(Long userId, DccControlledFileDO file,
@@ -1327,9 +1328,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         if (hasDirectoryManagementPermission) {
             return new AccessReason(true, "DIRECTORY_ADMIN", "目录管理员");
         }
-        boolean matrixParticipant = reviewMatrixAccessService.canAccessCurrentReviewMatrix(userId, file);
-        return new AccessReason(matrixParticipant, matrixParticipant ? "CURRENT_REVIEW_MATRIX" : "DENIED",
-                matrixParticipant ? "当前审阅矩阵参与人" : "不在当前类别生效审阅矩阵参与人内");
+        boolean matrixParticipant = viewMatrixAccessService.canAccessCurrentViewMatrix(userId, file);
+        return new AccessReason(matrixParticipant, matrixParticipant ? "CURRENT_VIEW_MATRIX" : "DENIED",
+                matrixParticipant ? "当前查看矩阵参与人" : "不在当前文件类型查看矩阵解析主体内");
     }
 
     private AccessReason resolvePendingPreviewAccessReason(Long userId, DccControlledFileDO file,
