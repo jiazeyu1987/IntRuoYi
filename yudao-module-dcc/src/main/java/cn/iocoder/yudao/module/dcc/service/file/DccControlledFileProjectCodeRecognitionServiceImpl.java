@@ -38,6 +38,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 public class DccControlledFileProjectCodeRecognitionServiceImpl
         implements DccControlledFileProjectCodeRecognitionService {
 
+    private static final int MIN_FILE_NAME_SHORTCUT_PROJECT_CODE_LENGTH = 4;
+
     @Resource
     private DccControlledFileMapper controlledFileMapper;
     @Resource
@@ -141,9 +143,10 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         if (normalizedSourceFileName == null) {
             return null;
         }
+        // Only high-confidence whole-code matches may bypass content inspection.
         List<DccProjectCodeDO> matchedCandidates = candidates.stream()
-                .filter(item -> StrUtil.isNotBlank(item.getProjectCode()))
-                .filter(item -> StrUtil.containsIgnoreCase(normalizedSourceFileName, item.getProjectCode()))
+                .filter(item -> isHighConfidenceProjectCodeShortcut(item.getProjectCode()))
+                .filter(item -> containsWholeProjectCode(normalizedSourceFileName, item.getProjectCode()))
                 .toList();
         if (CollUtil.isEmpty(matchedCandidates)) {
             return null;
@@ -166,6 +169,58 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 matchedCandidate.getId(),
                 DccProjectCodeRecognitionMatchType.PROJECT_CODE,
                 StrUtil.trim(matchedCandidate.getProjectCode()));
+    }
+
+    private boolean isHighConfidenceProjectCodeShortcut(String projectCode) {
+        String normalizedProjectCode = StrUtil.trimToNull(projectCode);
+        if (normalizedProjectCode == null) {
+            return false;
+        }
+        int effectiveLength = 0;
+        for (int index = 0; index < normalizedProjectCode.length(); index++) {
+            if (isAsciiLetterOrDigit(normalizedProjectCode.charAt(index))) {
+                effectiveLength++;
+            }
+        }
+        return effectiveLength >= MIN_FILE_NAME_SHORTCUT_PROJECT_CODE_LENGTH;
+    }
+
+    private boolean containsWholeProjectCode(String sourceFileName, String projectCode) {
+        String normalizedProjectCode = StrUtil.trimToNull(projectCode);
+        if (normalizedProjectCode == null) {
+            return false;
+        }
+        int codeLength = normalizedProjectCode.length();
+        int lastStartIndex = sourceFileName.length() - codeLength;
+        for (int startIndex = 0; startIndex <= lastStartIndex; startIndex++) {
+            if (!sourceFileName.regionMatches(true, startIndex, normalizedProjectCode, 0, codeLength)) {
+                continue;
+            }
+            if (isWholeProjectCodeMatch(sourceFileName, startIndex, codeLength)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isWholeProjectCodeMatch(String sourceFileName, int startIndex, int codeLength) {
+        int previousIndex = startIndex - 1;
+        if (previousIndex >= 0 && !isProjectCodeBoundary(sourceFileName.charAt(previousIndex))) {
+            return false;
+        }
+        int nextIndex = startIndex + codeLength;
+        return nextIndex >= sourceFileName.length()
+                || isProjectCodeBoundary(sourceFileName.charAt(nextIndex));
+    }
+
+    private boolean isProjectCodeBoundary(char value) {
+        return !isAsciiLetterOrDigit(value);
+    }
+
+    private boolean isAsciiLetterOrDigit(char value) {
+        return (value >= '0' && value <= '9')
+                || (value >= 'A' && value <= 'Z')
+                || (value >= 'a' && value <= 'z');
     }
 
     private DccProjectCodeDO validateRecognitionResult(DccProjectCodeRecognitionResult result,

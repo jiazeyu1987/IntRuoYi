@@ -151,6 +151,63 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProjectCode_shortProjectCodeInsideLongerTokenFallsBackToCodex() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "短编码项目", "IN");
+        mockReadableFile(fileWithSource(), sourceFile("INT-培训记录.pdf"), new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "IN"));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(700L, respVO.getDccProjectCodeId());
+        assertEquals("IN", respVO.getProjectCode());
+        verify(fileService).getFileContent(28L, "qms/6.4-51.xls");
+        verify(codexCliClient).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+    }
+
+    @Test
+    void recognizeProjectCode_isolatedTwoLetterProjectCodeFallsBackToCodex() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "短编码项目", "EC");
+        mockReadableFile(fileWithSource(), sourceFile("EC-现场记录.pdf"), new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "EC"));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(700L, respVO.getDccProjectCodeId());
+        assertEquals("EC", respVO.getProjectCode());
+        verify(fileService).getFileContent(28L, "qms/6.4-51.xls");
+        verify(codexCliClient).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+    }
+
+    @Test
+    void recognizeProjectCode_projectCodeInsideLongerAsciiTokenFallsBackToCodex() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "编码项目", "CODE-A");
+        mockReadableFile(fileWithSource(), sourceFile("XCODE-AX审批单.pdf"), new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "CODE-A"));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(700L, respVO.getDccProjectCodeId());
+        assertEquals("CODE-A", respVO.getProjectCode());
+        verify(fileService).getFileContent(28L, "qms/6.4-51.xls");
+        verify(codexCliClient).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+    }
+
+    @Test
     void recognizeProjectCode_uniqueNonBlankProjectCodeMayResolveDuplicateProjectNames() throws Exception {
         DccProjectCodeDO first = projectCode(700L, "重复项目", "CODE-A");
         DccProjectCodeDO second = projectCode(701L, "重复项目", "CODE-B");
