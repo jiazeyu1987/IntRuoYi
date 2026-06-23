@@ -170,9 +170,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private PlatformTransactionManager transactionManager;
     @Resource
     private DccControlledFileCategoryPermissionSupport permissionSupport;
-    @Resource
-    private DccControlledFileProductVisibilityService productVisibilityService;
-    @Resource
     private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
     @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
