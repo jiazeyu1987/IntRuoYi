@@ -57,6 +57,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -267,7 +268,8 @@ class MesProFeedbackImportRecordServiceImplTest {
         verify(feedbackService).createFeedback(feedbackReqCaptor.capture());
         assertEquals(new BigDecimal("8"), feedbackReqCaptor.getValue().getFeedbackQuantity());
         verify(feedbackService).submitFeedback(700L);
-        verify(scheduleOrderProcessMapper).increaseReportedAndDecreaseRemaining(20L, new BigDecimal("8"));
+        verify(scheduleOrderProcessMapper).selectById(20L);
+        verifyNoMoreInteractions(scheduleOrderProcessMapper);
         ArgumentCaptor<MesProFeedbackDO> feedbackUpdateCaptor = ArgumentCaptor.forClass(MesProFeedbackDO.class);
         verify(feedbackMapper).updateById(feedbackUpdateCaptor.capture());
         assertEquals(10L, feedbackUpdateCaptor.getValue().getScheduleOrderId());
