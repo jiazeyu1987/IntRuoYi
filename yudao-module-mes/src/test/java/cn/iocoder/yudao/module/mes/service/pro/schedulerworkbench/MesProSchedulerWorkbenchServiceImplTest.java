@@ -16,6 +16,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -70,6 +71,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。", summary.getNightlyReplanText());
         assertEquals("全局队列仍有资源未配置 2 项、维修设备 1 台、今日物料短缺 4 项；本次排产是否阻断以预览/发布前检查结果为准。",
                 summary.getTodayActionSuggestion());
+        assertTrue(summary.getTodayActionSuggestion().contains("预览/发布前检查结果"),
+                "今日建议必须提醒工作台摘要风险不等同于本次排产最终阻断。");
         assertEquals(8, summary.getSteps().size());
         assertEquals("生产订单", summary.getSteps().get(0).getName());
         assertEquals("/mes/pro/work-order", summary.getSteps().get(0).getPrimaryPath());

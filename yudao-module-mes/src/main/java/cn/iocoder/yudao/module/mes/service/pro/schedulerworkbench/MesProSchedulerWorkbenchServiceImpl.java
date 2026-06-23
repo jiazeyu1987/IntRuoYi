@@ -58,7 +58,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         if (summary.getBlockingIssueCount() == null || summary.getBlockingIssueCount() == 0) {
             return "今天暂无阻塞项，按操作顺序确认排程和报工即可。";
         }
-        return String.format("优先处理资源未配置 %d 项、维修设备 %d 台、物料短缺 %d 项。",
+        return String.format("全局队列仍有资源未配置 %d 项、维修设备 %d 台、今日物料短缺 %d 项；本次排产是否阻断以预览/发布前检查结果为准。",
                 summary.getResourceUnconfiguredCount(),
                 summary.getRepairingMachineryCount(),
                 summary.getMaterialShortageCount());
