@@ -40,6 +40,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH;
@@ -187,6 +188,23 @@ class MesProFeedbackImportRecordServiceImplTest {
         var candidates = service.getAttributionCandidates(1L);
 
         assertTrue(candidates.isEmpty());
+    }
+
+    @Test
+    void getImportRecordPage_shouldFilterByRecordIdFeedbackIdAndStatus() {
+        var reqVO = new cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setId(18L);
+        reqVO.setFeedbackId(118L);
+        reqVO.setAttributionStatus("ATTRIBUTED");
+        when(importRecordMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(importRecord), 1L));
+
+        var result = service.getImportRecordPage(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(1, result.getList().size());
+        verify(importRecordMapper).selectPage(reqVO);
     }
 
     @Test

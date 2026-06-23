@@ -17,6 +17,9 @@ import static cn.iocoder.yudao.framework.common.util.date.DateUtils.FORMAT_YEAR_
 @ToString(callSuper = true)
 public class MesProFeedbackPageReqVO extends PageParam {
 
+    @Schema(description = "报工编号", example = "1")
+    private Long id;
+
     @Schema(description = "报工单编号", example = "FB202503")
     private String code;
 

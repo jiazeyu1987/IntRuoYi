@@ -80,7 +80,10 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
         return selectOne(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getBatchTaskId, batchTaskId)
                 .eq(MesProEdhrWorkTaskDO::getTaskType, taskType)
-                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
                 .orderByDesc(MesProEdhrWorkTaskDO::getId));
     }
 
@@ -88,7 +91,10 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
         return selectList(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
                 .eq(MesProEdhrWorkTaskDO::getTaskType, taskType)
-                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 
@@ -120,7 +126,10 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
                 .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
                 .eq(MesProEdhrWorkTaskDO::getBpmTaskId, bpmTaskId)
-                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 
@@ -129,7 +138,10 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, executionId)
                 .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
                 .eq(MesProEdhrWorkTaskDO::getBpmTaskId, bpmTaskId)
-                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 
@@ -140,7 +152,10 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
                 .eq(MesProEdhrWorkTaskDO::getSignatureCellKey, signatureCellKey)
                 .ne(MesProEdhrWorkTaskDO::getId, excludingWorkTaskId)
-                .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.DOING)
+                .in(MesProEdhrWorkTaskDO::getStatus,
+                        MesProEdhrWorkTaskStatus.TODO,
+                        MesProEdhrWorkTaskStatus.DOING,
+                        MesProEdhrWorkTaskStatus.OVERDUE)
                 .orderByAsc(MesProEdhrWorkTaskDO::getId));
     }
 

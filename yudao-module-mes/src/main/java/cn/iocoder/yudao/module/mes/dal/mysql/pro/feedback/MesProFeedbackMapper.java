@@ -22,6 +22,7 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
 
     default PageResult<MesProFeedbackDO> selectPage(MesProFeedbackPageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .eqIfPresent(MesProFeedbackDO::getId, reqVO.getId())
                 .likeIfPresent(MesProFeedbackDO::getCode, reqVO.getCode())
                 .eqIfPresent(MesProFeedbackDO::getType, reqVO.getType())
                 .eqIfPresent(MesProFeedbackDO::getWorkOrderId, reqVO.getWorkOrderId())

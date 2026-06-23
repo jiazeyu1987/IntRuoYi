@@ -528,6 +528,21 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void bindExecution_bindsOverdueFillTask() {
+        MesProEdhrWorkTaskDO overdueFillTask = insertFillTask(801L, 2801L, "bind-overdue")
+                .setExecutionId(null)
+                .setStatus(MesProEdhrWorkTaskStatus.OVERDUE);
+        workTaskMapper.updateById(overdueFillTask);
+
+        workTaskService.bindExecution(2801L, 9901L);
+
+        MesProEdhrWorkTaskDO rebound = workTaskMapper.selectById(overdueFillTask.getId());
+        assertEquals(9901L, rebound.getExecutionId());
+        assertTrue(rebound.getActionUrl().contains("/mes/pro/feedback/edhr-execution/detail?id=9901"));
+        assertTrue(rebound.getActionUrl().contains("workTaskId=" + overdueFillTask.getId()));
+    }
+
+    @Test
     void createReviewTasks_setsDueTimeFromReviewRule() {
         MesProEdhrWorkTaskDO fillTask = insertFillTask(605L, 2605L, "605");
         insertAssignmentRule(fillTask.getRouteProcessId(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW, 120);

@@ -545,6 +545,36 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openTask_existingExecution_rebindsOverdueFillTask() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-OVERDUE-REBIND")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(batch);
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        Long taskId = batchTask.getId();
+        MesProTaskDO productionTask = insertProductionTask(
+                fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80011L);
+        MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture)
+                .setExecutionId(null)
+                .setStatus(MesProEdhrWorkTaskStatus.OVERDUE);
+        workTaskMapper.updateById(workTask);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(taskId)
+                .setExecutionId(9011L)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT));
+
+        EdhrBatchExecutionTaskOpenRespVO response = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(taskId));
+
+        assertEquals(9011L, response.getExecutionId());
+        assertEquals(workTask.getId(), response.getExecutionPageQuery().get("workTaskId"));
+        verify(workTaskService).bindExecution(taskId, 9011L);
+    }
+
+    @Test
     void openTask_requiresProductionTaskContext() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()

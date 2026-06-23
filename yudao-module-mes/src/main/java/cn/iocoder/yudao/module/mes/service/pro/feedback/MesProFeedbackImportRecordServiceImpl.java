@@ -88,7 +88,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
 
     @Override
     public PageResult<MesProFeedbackImportRecordRespVO> getImportRecordPage(MesProFeedbackImportRecordPageReqVO reqVO) {
-        PageResult<MesProFeedbackImportRecordDO> pageResult = importRecordMapper.selectPage(reqVO, reqVO.getAttributionStatus());
+        PageResult<MesProFeedbackImportRecordDO> pageResult = importRecordMapper.selectPage(reqVO);
         List<MesProFeedbackImportRecordRespVO> list = pageResult.getList().stream()
                 .map(this::toImportRecordResp)
                 .toList();

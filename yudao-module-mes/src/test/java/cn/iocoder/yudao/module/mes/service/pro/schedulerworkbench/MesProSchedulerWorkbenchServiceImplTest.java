@@ -72,8 +72,14 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(8, summary.getSteps().size());
         assertEquals("生产订单", summary.getSteps().get(0).getName());
         assertEquals("/mes/pro/work-order", summary.getSteps().get(0).getPrimaryPath());
+        assertEquals("工艺路线与资源", summary.getSteps().get(2).getName());
+        assertEquals("/mes/pro/schedule-route", summary.getSteps().get(2).getPrimaryPath());
+        assertEquals("今日资源调整", summary.getSteps().get(3).getName());
+        assertEquals("/mes/pro/schedule-route", summary.getSteps().get(3).getPrimaryPath());
         assertEquals("生产报工", summary.getSteps().get(6).getName());
         assertEquals("/mes/pro/feedback", summary.getSteps().get(6).getPrimaryPath());
+        assertEquals("偏差复盘", summary.getSteps().get(7).getName());
+        assertEquals("/mes/pro/feedback?tab=feedback&status=2", summary.getSteps().get(7).getPrimaryPath());
         assertSchedulerSummaryHasNoEdhrBoundaryLeak(summary);
         assertFalse(summary.getBottlenecks().isEmpty());
         assertEquals("B060", summary.getBottlenecks().get(0).getProcessCode());
