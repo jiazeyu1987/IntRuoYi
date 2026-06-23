@@ -948,6 +948,27 @@ def test_onlyoffice_public_file_base_url_uses_compose_backend_service() -> None:
     assert '-HardcodedValue "http://host.docker.internal:$BackendPort"' not in text
 
 
+def test_release_runtime_env_onlyoffice_public_file_url_uses_backend_service() -> None:
+    text = read_publish_script()
+
+    assert '$resolvedDccOnlyOfficePublicFileBaseUrl = "http://backend:48080"' in text
+    assert '$resolvedDccOnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"' not in text
+
+
+def test_deploy_checks_onlyoffice_container_can_reach_public_file_base_url() -> None:
+    text = read_publish_script()
+
+    assert "function Assert-RemoteOnlyOfficePublicFileBaseUrlReachable" in text
+    assert "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL must not use host.docker.internal" in text
+    assert "docker exec intruoyi-onlyoffice sh -lc" in text
+    assert "/actuator/health" in text
+    readiness_start = text.index('if ($IncludeOnlyOffice) {\n    Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"')
+    readiness_block = text[readiness_start:text.index("if ($publishWebsite)", readiness_start)]
+    assert readiness_block.index('Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck"') < readiness_block.index(
+        "Assert-RemoteOnlyOfficePublicFileBaseUrlReachable"
+    )
+
+
 def test_publish_onlyoffice_runtime_uses_real_image_and_health_gates() -> None:
     text = read_publish_script()
     compact = re.sub(r"\s+", " ", text)
