@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitionInfoDO;
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
@@ -12,8 +13,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleMenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
+import cn.iocoder.yudao.module.system.dal.mysql.notify.NotifyTemplateMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
@@ -58,6 +61,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private NotifyTemplateMapper notifyTemplateMapper;
 
     @MockitoBean
     private DccElectronicSignatureAuthorizationService signatureAuthorizationService;
@@ -77,6 +82,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         insertRouteRecord(8001L, 1001L);
         insertPermissionScope(1001L);
         insertReport("RPT-1");
+        seedBpmNotifyTemplates();
         when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
         when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
                 .thenReturn(Map.of(EXECUTOR_ID, true, APPROVER_ID, true, ARCHIVER_ID, true));
@@ -134,6 +140,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         assertHasBlocker(result, "SIGNATURE_AUTH_MISSING", "approver");
         assertHasBlocker(result, "SIGNATURE_AUTH_MISSING", "archiver");
         assertHasBlocker(result, "BPM_START_USER_DENIED", "executor");
+        assertHasBlocker(result, "BPM_NOTIFY_TEMPLATE_MISSING", "bpm");
         assertHasBlocker(result, "PERMISSION_SCOPE_MISSING", "route");
         assertEquals(0L, permissionScopeMapper.selectCount());
         verify(signatureAuthorizationService, never()).updateAuthorization(APPROVER_ID, true);
@@ -193,6 +200,32 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         verify(jimuReportGateway, never()).updateReportJson(anyString(), anyString());
     }
 
+    @Test
+    void preflight_reportsDisabledBpmNotifyTemplateBeforeRehearsal() {
+        seedHappyPathMenusSignaturesAndTemplate();
+        notifyTemplateMapper.updateById(new NotifyTemplateDO()
+                .setId(91002L)
+                .setStatus(CommonStatusEnum.DISABLE.getStatus()));
+        ProcessDefinition definition = Mockito.mock(ProcessDefinition.class);
+        when(definition.getId()).thenReturn("mes-edhr-approval-v1:1:definition");
+        when(bpmProcessDefinitionService.getActiveProcessDefinition(BPM_PROCESS_KEY)).thenReturn(definition);
+        BpmProcessDefinitionInfoDO definitionInfo = new BpmProcessDefinitionInfoDO()
+                .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
+                .setStartUserIds(List.of(EXECUTOR_ID));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(definitionInfo));
+        when(bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, EXECUTOR_ID)).thenReturn(true);
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "BPM_NOTIFY_TEMPLATE_DISABLED", "bpm");
+    }
+
     private void assertHasBlocker(MesProEdhrRehearsalReadinessResult result, String code, String roleKey) {
         assertTrue(result.getItems().stream().anyMatch(item ->
                         code.equals(item.getCode())
@@ -233,6 +266,26 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         seedMenu(ARCHIVER_ID, 7003L, 900250L, "eDHR归档", "mes:pro-batch-record-execution-archive:create");
         when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
                 .thenReturn(Map.of(EXECUTOR_ID, true, APPROVER_ID, true, ARCHIVER_ID, true));
+        seedBpmNotifyTemplates();
+    }
+
+    private void seedBpmNotifyTemplates() {
+        insertNotifyTemplate(91001L, "MES_EDHR_BPM_TASK_ASSIGNED", CommonStatusEnum.ENABLE.getStatus());
+        insertNotifyTemplate(91002L, "MES_EDHR_BPM_APPROVED", CommonStatusEnum.ENABLE.getStatus());
+        insertNotifyTemplate(91003L, "MES_EDHR_BPM_REJECTED", CommonStatusEnum.ENABLE.getStatus());
+        insertNotifyTemplate(91004L, "MES_EDHR_BPM_TASK_TIMEOUT", CommonStatusEnum.ENABLE.getStatus());
+    }
+
+    private void insertNotifyTemplate(Long id, String code, Integer status) {
+        notifyTemplateMapper.insert(new NotifyTemplateDO()
+                .setId(id)
+                .setName(code)
+                .setCode(code)
+                .setType(1)
+                .setNickname("system")
+                .setContent(code + " content")
+                .setParams(List.of("taskName"))
+                .setStatus(status));
     }
 
     private void insertRouteRecord(Long id, Long permissionScopeId) {
