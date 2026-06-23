@@ -39,3 +39,5 @@ GREEN: bug-regression-evidence -> PASS, `python C:\Users\BJB110\.codex\skills\bu
 BLOCKER: task-closeout-cleanup preview -> blocked, `delete=<none>`；因主后端 worktree `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 仍为脏状态且 `codex/sign2` 不能快进合并到 `int_main`，本次不执行 cleanup apply、合并或删除 worktree。
 
 GREEN: experience-preflight -> PASS, 用户明确要求先提交前后端代码、融合进 `int_main`、融合后真实 E2E 验证成功再删除 `sign2` worktree；融合前将临时保护主工作区非本任务脏改动，不覆盖、不回滚、不混入本任务提交。
+
+GREEN: merged-result-e2e -> PASS, `int_main` 干净融合后重新启动 `http://127.0.0.1:48081` 与 `http://127.0.0.1:8081`，`node scripts/preflight/login-preflight.mjs ...` 与 `SIGNATURE_GOVERNANCE_E2E_* node tests/e2e/signature-governance-policy.e2e.js` 再次通过，`policy.json` 记录 `status=PASS`。
