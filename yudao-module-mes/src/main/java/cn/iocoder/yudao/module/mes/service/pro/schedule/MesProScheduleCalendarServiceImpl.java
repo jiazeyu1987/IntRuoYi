@@ -358,7 +358,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                             .workOrderCode(workOrder != null ? workOrder.getCode() : "")
                             .materialId(row.materialId)
                             .materialCode(material != null ? material.getCode() : "")
-                            .materialName(material != null ? material.getName() : "")
+                            .materialName(material != null ? material.getName() : "物料不存在")
                             .scheduledUsageQty(row.scheduledUsageQty)
                             .remainingAvailableQty(row.remainingAvailableQty)
                             .affectedWorkOrderCount(row.affectedWorkOrderCount)
@@ -534,8 +534,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .filter(task -> overlapsRange(task, startDateTime, endDateTime))
                 .toList();
         Set<Long> workOrderIds = tasksBeforeEnd.stream().map(MesProTaskDO::getWorkOrderId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesProWorkOrderDO> workOrderMap = workOrderService.getWorkOrderMap(
-                workOrderIds);
+        Map<Long, MesProWorkOrderDO> workOrderMap = workOrderService.getWorkOrderMap(workOrderIds);
         validateIdsFound(workOrderIds, workOrderMap, PRO_WORK_ORDER_NOT_EXISTS);
 
         Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(workOrderMap.keySet());
@@ -557,7 +556,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             Map<Long, MesMdItemDO> itemMap = materialIds.isEmpty()
                     ? Collections.emptyMap()
                     : itemService.getItemMap(materialIds);
-            validateIdsFound(materialIds, itemMap, MD_ITEM_NOT_EXISTS);
             return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
                     Collections.emptyMap(), Collections.emptyMap(), workOrderMap,
                     Collections.emptyMap(), Collections.emptyMap(), itemMap, materialRowsByDate,
@@ -598,7 +596,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
         Set<Long> processIds = visibleTasks.stream().map(MesProTaskDO::getProcessId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(processIds);
-        validateIdsFound(processIds, processMap, PRO_PROCESS_NOT_EXISTS);
 
         Set<Long> routeIds = visibleTasks.stream().map(MesProTaskDO::getRouteId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -628,10 +625,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         issueMaterialIds.forEach(itemIds::add);
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(itemIds);
-        validateIdsFound(visibleTasks.stream().map(MesProTaskDO::getItemId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new)),
-                itemMap, MD_ITEM_NOT_EXISTS);
-        validateIdsFound(materialIds, itemMap, MD_ITEM_NOT_EXISTS);
-        validateIdsFound(issueMaterialIds, itemMap, MD_ITEM_NOT_EXISTS);
         Map<String, List<MesProScheduleIssueDO>> issuesByDate = new LinkedHashMap<>();
         for (MesProScheduleIssueDO issue : issues) {
             String issueDate = resolveIssueDate(issue, workOrderMap, tasksBeforeEnd);
@@ -673,6 +666,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         MesMdItemDO item = itemMap.get(task.getItemId());
         MesProTaskScheduleExtDO ext = extMap.get(task.getId());
         String shiftCode = resolveShiftCode(task, line, shiftsByPlanId);
+        String processName = process != null ? process.getName() : (task.getProcessId() != null ? "工序不存在" : "");
+        boolean workshopMissing = workstation != null && workstation.getWorkshopId() != null && workshop == null;
+        boolean lineMissing = workstation != null && workstation.getProductionLineId() != null && line == null;
 
         return TaskCalendarRow.builder()
                 .taskId(task.getId())
@@ -683,13 +679,13 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .routeName(route != null ? route.getName() : "")
                 .workshopId(workshop != null ? workshop.getId() : null)
                 .workshopCode(workshop != null ? workshop.getCode() : "")
-                .workshopName(workshop != null ? workshop.getName() : (workstationMissing ? "工作站不存在" : "未绑定车间"))
+                .workshopName(workshop != null ? workshop.getName() : (workstationMissing ? "工作站不存在" : (workshopMissing ? "车间不存在" : "未绑定车间")))
                 .lineId(line != null ? line.getId() : null)
                 .lineCode(line != null ? line.getCode() : "")
-                .lineName(line != null ? line.getName() : (workstationMissing ? "工作站不存在" : "未绑定产线"))
-                .processName(process != null ? process.getName() : "")
+                .lineName(line != null ? line.getName() : (workstationMissing ? "工作站不存在" : (lineMissing ? "产线不存在" : "未绑定产线")))
+                .processName(processName)
                 .itemCode(item != null ? item.getCode() : "")
-                .itemName(item != null ? item.getName() : "")
+                .itemName(item != null ? item.getName() : (task.getItemId() != null ? "物料不存在" : ""))
                 .quantity(task.getQuantity())
                 .startTime(task.getStartTime())
                 .endTime(task.getEndTime())
