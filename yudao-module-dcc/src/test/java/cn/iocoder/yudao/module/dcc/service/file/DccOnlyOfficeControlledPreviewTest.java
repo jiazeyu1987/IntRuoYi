@@ -81,7 +81,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
-    private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
+    private DccControlledFileViewMatrixAccessService viewMatrixAccessService;
     @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
@@ -108,7 +108,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(tokenService, "properties", properties);
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewProperties", properties);
         ReflectionTestUtils.setField(queryService, "onlyOfficePreviewTokenService", tokenService);
-        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
+        lenient().when(viewMatrixAccessService.canAccessCurrentViewMatrix(any(), any(DccControlledFileDO.class)))
                 .thenReturn(true);
     }
 
@@ -161,7 +161,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
     @Test
     void readOnlyOfficePreviewFile_accessDeniedWritesOfficeReadDeniedAuditBeforeStorageRead() throws Exception {
         stubReadableOfficeFile();
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(any(), any(DccControlledFileDO.class)))
                 .thenReturn(false);
         String token = contextToken(TENANT_ID, USER_ID, FILE_ID, VERSION_NO, ACCESS_EVENT_ID, PURPOSE,
                 900L, "VT-20260528-0001", "VN-20260528-0001", 60L);
@@ -320,7 +320,7 @@ class DccOnlyOfficeControlledPreviewTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build();
         lenient().when(controlledFileMapper.selectById(FILE_ID)).thenReturn(file);
-        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(USER_ID, file)).thenReturn(true);
+        lenient().when(viewMatrixAccessService.canAccessCurrentViewMatrix(USER_ID, file)).thenReturn(true);
         lenient().when(accessEventMapper.selectById(ACCESS_EVENT_ID)).thenReturn(accessEvent());
         lenient().when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace());
         lenient().when(fileMapper.selectById(PUBLISHED_FILE_ID)).thenReturn(FileDO.builder()
