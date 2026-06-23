@@ -13,6 +13,14 @@ import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvR
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvService;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvTraceRelation;
 import cn.iocoder.yudao.module.dcc.signature.service.csv.SignatureGovernanceCsvTrainingRecord;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalAuthorizationOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalBlocker;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalMetrics;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalModuleOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalRouteOverview;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalService;
+import cn.iocoder.yudao.module.dcc.signature.service.portal.SignatureGovernancePortalSummary;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyOverview;
 import cn.iocoder.yudao.module.dcc.signature.service.policy.SignatureGovernancePolicyService;
 import cn.iocoder.yudao.module.dcc.signature.service.retention.SignatureGovernanceRecoveryRehearsalCommand;
@@ -51,8 +59,9 @@ import java.util.List;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
-@Tag(name = "管理后台 - 电子签名治理")
+@Tag(name = "管理后台 - 电子签名")
 @RestController
 @RequestMapping("/signature-governance")
 @Validated
@@ -66,6 +75,8 @@ public class SignatureGovernanceController {
     private SignatureGovernanceCsvService csvService;
     @Resource
     private SignatureGovernancePolicyService policyService;
+    @Resource
+    private SignatureGovernancePortalService portalService;
 
     @PostMapping("/retention/precheck")
     @Operation(summary = "执行电子签名留存预检")
@@ -126,6 +137,13 @@ public class SignatureGovernanceController {
                 .map(policyService::describeModule)
                 .toList();
         return success(PolicyCurrentRespVO.of(overviews));
+    }
+
+    @GetMapping("/portal/overview")
+    @Operation(summary = "获取统一电子签名页签总览")
+    @PreAuthorize("@ss.hasPermission('signature-governance:policy:query')")
+    public CommonResult<PortalOverviewRespVO> getPortalOverview() {
+        return success(PortalOverviewRespVO.of(portalService.getOverview(getLoginUserId())));
     }
 
     @Data
@@ -523,6 +541,132 @@ public class SignatureGovernanceController {
             respVO.setBlockers(overview.blockers().stream()
                     .map(blocker -> BlockerRespVO.of(blocker.code().name(), blocker.message(), blocker.impact()))
                     .toList());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class PortalOverviewRespVO {
+
+        private String status;
+        private Boolean ready;
+        private PortalAuthorizationRespVO authorization;
+        private PortalSummaryRespVO summary;
+        private List<PortalModuleRespVO> modules;
+        private List<BlockerRespVO> blockers;
+
+        private static PortalOverviewRespVO of(SignatureGovernancePortalOverview overview) {
+            PortalOverviewRespVO respVO = new PortalOverviewRespVO();
+            respVO.setStatus(overview.status());
+            respVO.setReady(overview.ready());
+            respVO.setAuthorization(PortalAuthorizationRespVO.of(overview.authorization()));
+            respVO.setSummary(PortalSummaryRespVO.of(overview.summary()));
+            respVO.setModules(overview.modules().stream().map(PortalModuleRespVO::of).toList());
+            respVO.setBlockers(overview.blockers().stream()
+                    .map(blocker -> BlockerRespVO.of(blocker.code(), blocker.message(), blocker.impact()))
+                    .toList());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class PortalAuthorizationRespVO {
+
+        private String status;
+        private Boolean enabled;
+        private List<BlockerRespVO> blockers;
+
+        private static PortalAuthorizationRespVO of(SignatureGovernancePortalAuthorizationOverview overview) {
+            PortalAuthorizationRespVO respVO = new PortalAuthorizationRespVO();
+            respVO.setStatus(overview.status());
+            respVO.setEnabled(overview.enabled());
+            respVO.setBlockers(overview.blockers().stream()
+                    .map(blocker -> BlockerRespVO.of(blocker.code(), blocker.message(), blocker.impact()))
+                    .toList());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class PortalSummaryRespVO {
+
+        private Long moduleTotal;
+        private Long readyModuleTotal;
+        private Long blockedModuleTotal;
+        private Long pendingTotal;
+        private Long signatureTotal;
+
+        private static PortalSummaryRespVO of(SignatureGovernancePortalSummary summary) {
+            PortalSummaryRespVO respVO = new PortalSummaryRespVO();
+            respVO.setModuleTotal(summary.moduleTotal());
+            respVO.setReadyModuleTotal(summary.readyModuleTotal());
+            respVO.setBlockedModuleTotal(summary.blockedModuleTotal());
+            respVO.setPendingTotal(summary.pendingTotal());
+            respVO.setSignatureTotal(summary.signatureTotal());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class PortalModuleRespVO {
+
+        private String moduleCode;
+        private String moduleName;
+        private String moduleDescription;
+        private String status;
+        private Boolean ready;
+        private PortalAuthorizationRespVO authorization;
+        private PolicyModuleRespVO policy;
+        private PortalMetricsRespVO metrics;
+        private PortalRouteRespVO routes;
+        private List<BlockerRespVO> blockers;
+
+        private static PortalModuleRespVO of(SignatureGovernancePortalModuleOverview overview) {
+            PortalModuleRespVO respVO = new PortalModuleRespVO();
+            respVO.setModuleCode(overview.moduleCode().name());
+            respVO.setModuleName(overview.moduleName());
+            respVO.setModuleDescription(overview.moduleDescription());
+            respVO.setStatus(overview.status());
+            respVO.setReady(overview.ready());
+            respVO.setAuthorization(PortalAuthorizationRespVO.of(overview.authorization()));
+            respVO.setPolicy(PolicyModuleRespVO.of(overview.policy()));
+            respVO.setMetrics(PortalMetricsRespVO.of(overview.metrics()));
+            respVO.setRoutes(PortalRouteRespVO.of(overview.routes()));
+            respVO.setBlockers(overview.blockers().stream()
+                    .map(blocker -> BlockerRespVO.of(blocker.code(), blocker.message(), blocker.impact()))
+                    .toList());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class PortalMetricsRespVO {
+
+        private Long pendingCount;
+        private Long signatureCount;
+
+        private static PortalMetricsRespVO of(SignatureGovernancePortalMetrics metrics) {
+            PortalMetricsRespVO respVO = new PortalMetricsRespVO();
+            respVO.setPendingCount(metrics.pendingCount());
+            respVO.setSignatureCount(metrics.signatureCount());
+            return respVO;
+        }
+    }
+
+    @Data
+    public static class PortalRouteRespVO {
+
+        private String primaryLabel;
+        private String primaryPath;
+        private String secondaryLabel;
+        private String secondaryPath;
+
+        private static PortalRouteRespVO of(SignatureGovernancePortalRouteOverview routes) {
+            PortalRouteRespVO respVO = new PortalRouteRespVO();
+            respVO.setPrimaryLabel(routes.primaryLabel());
+            respVO.setPrimaryPath(routes.primaryPath());
+            respVO.setSecondaryLabel(routes.secondaryLabel());
+            respVO.setSecondaryPath(routes.secondaryPath());
             return respVO;
         }
     }
