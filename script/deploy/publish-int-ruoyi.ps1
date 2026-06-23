@@ -1284,7 +1284,7 @@ function New-ReleaseRuntimeEnvContent {
     $resolvedDccViewerTokenHmacSecret = Resolve-PublishRuntimeValue -Name 'DCC_VIEWER_TOKEN_HMAC_SECRET' -CurrentValue $DccViewerTokenHmacSecret -HardcodedValue $DCC_HARDCODED_VIEWER_TOKEN_HMAC_SECRET
     $resolvedDccOnlyOfficeJwtSecret = Resolve-PublishRuntimeValue -Name 'DCC_ONLYOFFICE_JWT_SECRET' -CurrentValue $DccOnlyOfficeJwtSecret -HardcodedValue $DCC_HARDCODED_ONLYOFFICE_JWT_SECRET
     $resolvedDccOnlyOfficeBaseUrl = "http://${TargetServerHost}:$OnlyOfficeHostPort"
-    $resolvedDccOnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
+    $resolvedDccOnlyOfficePublicFileBaseUrl = "http://backend:48080"
     $resolvedDccDownloadEncryptionPolicyVersion = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION' -CurrentValue $DccDownloadEncryptionPolicyVersion -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_POLICY_VERSION
     $resolvedDccDownloadEncryptionKeyId = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_KEY_ID' -CurrentValue $DccDownloadEncryptionKeyId -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_KEY_ID
     $resolvedDccDownloadEncryptionBase64Key = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY' -CurrentValue $DccDownloadEncryptionBase64Key -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_BASE64_KEY
@@ -1822,6 +1822,22 @@ function Wait-RemoteHttpOk {
     } while ((Get-Date) -lt $deadline)
 
     Fail "Remote URL did not become ready within $TimeoutSeconds seconds: $Url`n$lastStatus"
+}
+
+function Assert-RemoteOnlyOfficePublicFileBaseUrlReachable {
+    if ([string]::IsNullOrWhiteSpace($DccOnlyOfficePublicFileBaseUrl)) {
+        Fail 'DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL is blank; remote OnlyOffice preview requires an explicit backend file URL.'
+    }
+    if ($DccOnlyOfficePublicFileBaseUrl -match '(?i)host\.docker\.internal') {
+        Fail 'DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL must not use host.docker.internal; remote OnlyOffice containers must reach the backend through the compose service name backend.'
+    }
+
+    $healthUrl = ($DccOnlyOfficePublicFileBaseUrl.Trim().TrimEnd('/') + '/actuator/health')
+    $remoteCommand = "docker exec intruoyi-onlyoffice sh -lc `"curl -fsS --connect-timeout 5 '$healthUrl' >/dev/null && echo OK`""
+    $result = Invoke-SshCapture -Command $remoteCommand -IgnoreExitCode
+    if (-not ($result.Ok -and $result.Output -match 'OK')) {
+        Fail "ONLYOFFICE_PUBLIC_FILE_BASE_URL_UNREACHABLE: intruoyi-onlyoffice cannot reach backend health URL $healthUrl`n$($result.Output)"
+    }
 }
 
 function Invoke-RemoteMySqlRaw {
@@ -4892,6 +4908,7 @@ if ($publishFrontend) {
 if ($publishBackend) { Assert-RemoteSchedulerSmokeRuntime }
 if ($IncludeOnlyOffice) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$OnlyOfficeHostPort/healthcheck" -TimeoutSeconds 180
+    Assert-RemoteOnlyOfficePublicFileBaseUrlReachable
 }
 if ($publishWebsite) {
     Wait-RemoteHttpOk -Url "http://127.0.0.1:$WebsiteHostPort/showroom" -TimeoutSeconds 180
