@@ -169,8 +169,6 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
-    private DccControlledFileProductVisibilityService productVisibilityService;
-    @Mock
     private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
     @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
@@ -209,8 +207,6 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(Set.of(20L));
         lenient().when(directoryAccessPermissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.DOWNLOAD))
                 .thenReturn(Set.of(20L));
-        lenient().when(productVisibilityService.canViewFile(eq(99L), any(DccControlledFileDO.class)))
-                .thenReturn(true);
         lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(eq(99L), any(DccControlledFileDO.class)))
                 .thenReturn(true);
         lenient().when(previewAccessService.prepareAccess(any(DccPreviewAccessRequest.class)))
