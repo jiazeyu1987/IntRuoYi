@@ -1332,10 +1332,16 @@ def test_publish_compose_keeps_test_login_captcha_consistent_with_frontend_build
 
 def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
     text = (DEPLOY_ROOT / "int-ruoyi-test" / "nginx.conf").read_text(encoding="utf-8")
+    file_block = _extract_nginx_block(text, "location /admin-api/infra/file/")
+    admin_block = _extract_nginx_block(text, "location /admin-api/")
 
     assert "location /admin-api/" in text
     assert "location /admin-api/infra/file/" in text
     assert "proxy_pass http://backend:48080;" in text
+    assert "proxy_read_timeout 300s;" in file_block
+    assert "proxy_send_timeout 300s;" in file_block
+    assert "proxy_read_timeout 300s;" in admin_block
+    assert "proxy_send_timeout 300s;" in admin_block
     assert "try_files $uri $uri/ /index.html;" in text
 
 
