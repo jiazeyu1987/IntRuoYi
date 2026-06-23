@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStartReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStatusRespVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,14 +51,29 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
         Files.writeString(tempDir.resolve("package.json"), "{\"scripts\":{\"e2e:mes:smart-scheduling-smoke\":\"node test.js\"}}");
         processController.nextProcess = new FakeSmokeProcess(12345L, true);
 
-        MesProSchedulerWorkbenchSmokeTestStatusRespVO status = service.start();
+        MesProSchedulerWorkbenchSmokeTestStatusRespVO status = service.start(new MesProSchedulerWorkbenchSmokeTestStartReqVO());
 
         assertEquals("RUNNING", status.getStatus());
         assertTrue(status.getRunning());
+        assertFalse(status.getFeedbackApprovalEnabled());
         assertEquals(12345L, status.getPid());
         assertEquals("2026-06-16T08:30:00Z", status.getStartedAt().toString());
         assertEquals(List.of("npm.cmd", "run", "e2e:mes:smart-scheduling-smoke"), processController.startedCommand);
         assertEquals(tempDir.toFile(), processController.startedDirectory);
+        assertEquals("ATTRIBUTE", processController.startedEnvironment.get("MES_SMOKE_STOP_AFTER_STAGE"));
+    }
+
+    @Test
+    void start_shouldEnableFeedbackApprovalWhenRequested() throws IOException {
+        Files.writeString(tempDir.resolve("package.json"), "{\"scripts\":{\"e2e:mes:smart-scheduling-smoke\":\"node test.js\"}}");
+        processController.nextProcess = new FakeSmokeProcess(12347L, true);
+        MesProSchedulerWorkbenchSmokeTestStartReqVO reqVO = new MesProSchedulerWorkbenchSmokeTestStartReqVO();
+        reqVO.setFeedbackApprovalEnabled(true);
+
+        MesProSchedulerWorkbenchSmokeTestStatusRespVO status = service.start(reqVO);
+
+        assertTrue(status.getFeedbackApprovalEnabled());
+        assertEquals("", processController.startedEnvironment.get("MES_SMOKE_STOP_AFTER_STAGE"));
     }
 
     @Test
@@ -71,7 +87,7 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
         Files.writeString(tempDir.resolve("package.json"), "{\"scripts\":{\"e2e:mes:smart-scheduling-smoke\":\"node test.js\"}}");
         processController.nextProcess = new FakeSmokeProcess(12346L, true);
 
-        service.start();
+        service.start(new MesProSchedulerWorkbenchSmokeTestStartReqVO());
 
         assertEquals(List.of("npm", "run", "e2e:mes:smart-scheduling-smoke"), processController.startedCommand);
     }
@@ -80,9 +96,10 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
     void start_shouldRejectDuplicateRunningProcess() throws IOException {
         Files.writeString(tempDir.resolve("package.json"), "{\"scripts\":{\"e2e:mes:smart-scheduling-smoke\":\"node test.js\"}}");
         processController.nextProcess = new FakeSmokeProcess(12345L, true);
-        service.start();
+        service.start(new MesProSchedulerWorkbenchSmokeTestStartReqVO());
 
-        ServiceException exception = assertThrows(ServiceException.class, () -> service.start());
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.start(new MesProSchedulerWorkbenchSmokeTestStartReqVO()));
 
         assertEquals(PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_RUNNING.getCode(), exception.getCode());
     }
@@ -92,7 +109,7 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
         Files.writeString(tempDir.resolve("package.json"), "{\"scripts\":{\"e2e:mes:smart-scheduling-smoke\":\"node test.js\"}}");
         FakeSmokeProcess process = new FakeSmokeProcess(12345L, true);
         processController.nextProcess = process;
-        service.start();
+        service.start(new MesProSchedulerWorkbenchSmokeTestStartReqVO());
 
         MesProSchedulerWorkbenchSmokeTestStatusRespVO status = service.stop();
 
@@ -108,7 +125,7 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
         Files.writeString(tempDir.resolve("package.json"), "{\"scripts\":{\"e2e:mes:smart-scheduling-smoke\":\"node test.js\"}}");
         FakeSmokeProcess process = new FakeSmokeProcess(12345L, true, false);
         processController.nextProcess = process;
-        service.start();
+        service.start(new MesProSchedulerWorkbenchSmokeTestStartReqVO());
 
         ServiceException exception = assertThrows(ServiceException.class, () -> service.stop());
 
@@ -121,7 +138,8 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
     void start_shouldFailFastWhenPackageScriptMissing() throws IOException {
         Files.writeString(tempDir.resolve("package.json"), "{\"scripts\":{\"other\":\"node test.js\"}}");
 
-        ServiceException exception = assertThrows(ServiceException.class, () -> service.start());
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.start(new MesProSchedulerWorkbenchSmokeTestStartReqVO()));
 
         assertEquals(PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_CONFIG_REQUIRED.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("e2e:mes:smart-scheduling-smoke"));
@@ -135,6 +153,7 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
         private List<String> startedCommand;
         private File startedDirectory;
         private File startedLogFile;
+        private Map<String, String> startedEnvironment;
         private Long stoppedPid;
 
         @Override
@@ -145,6 +164,7 @@ class MesProSchedulerWorkbenchSmokeTestServiceImplTest {
             startedCommand = new ArrayList<>(command);
             startedDirectory = directory;
             startedLogFile = logFile;
+            startedEnvironment = Map.copyOf(environment);
             assertNotNull(environment);
             return nextProcess;
         }
