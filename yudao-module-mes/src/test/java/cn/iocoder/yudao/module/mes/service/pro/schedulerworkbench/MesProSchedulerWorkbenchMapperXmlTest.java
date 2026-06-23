@@ -30,6 +30,17 @@ class MesProSchedulerWorkbenchMapperXmlTest {
                 "今日可用产能必须按排产工序快照关联任务，避免全量统计");
     }
 
+    @Test
+    void selectBottlenecks_shouldPointToScheduleRoute() throws IOException {
+        String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);
+        String sql = selectSql(mapperXml, "selectBottlenecks");
+
+        assertTrue(sql.contains("'/mes/pro/schedule-route' AS targetPath"),
+                "工作台瓶颈入口必须指向工艺路线正式路由");
+        assertTrue(!sql.contains("'/mes/pro/route' AS targetPath"),
+                "工作台瓶颈入口不得再指向旧工艺路线路由");
+    }
+
     private static String selectSql(String mapperXml, String selectId) {
         Pattern pattern = Pattern.compile("<select id=\"" + selectId + "\"[\\s\\S]*?</select>");
         Matcher matcher = pattern.matcher(mapperXml);

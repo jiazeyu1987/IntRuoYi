@@ -115,7 +115,7 @@
                    WHEN IFNULL(process_snapshot.remaining_quantity, 0) &gt; 0 THEN '剩余数量未完成'
                    ELSE '待复盘'
                END AS reason,
-               '/mes/pro/route' AS targetPath
+               '/mes/pro/schedule-route' AS targetPath
         FROM mes_pro_schedule_order_process process_snapshot
         JOIN mes_pro_schedule_order schedule_order ON schedule_order.id = process_snapshot.schedule_order_id
              AND schedule_order.deleted = 0

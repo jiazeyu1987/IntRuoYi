@@ -10,6 +10,12 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 public class MesProFeedbackImportRecordPageReqVO extends PageParam {
 
+    @Schema(description = "导入记录编号", example = "1")
+    private Long id;
+
+    @Schema(description = "正式报工编号", example = "100")
+    private Long feedbackId;
+
     @Schema(description = "归属状态", example = "PENDING")
     private String attributionStatus;
 }

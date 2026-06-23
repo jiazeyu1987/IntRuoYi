@@ -68,12 +68,12 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         return List.of(
                 step(1, "生产订单", "查看 ERP 同步来的生产订单", "/mes/pro/work-order", "待排工单", summary.getPendingScheduleOrderCount()),
                 step(2, "排产工单池", "确认承诺交期和排产优先级", "/mes/pro/schedule-order", "待排工单", summary.getPendingScheduleOrderCount()),
-                step(3, "工艺路线与资源", "核对路线、设备和人工产能", "/mes/pro/route", "资源未配置", summary.getResourceUnconfiguredCount()),
-                step(4, "今日资源调整", "处理维修、设备和人员临时变化", "/mes/pro/route", "维修设备", summary.getRepairingMachineryCount()),
+                step(3, "工艺路线与资源", "核对路线、设备和人工产能", "/mes/pro/schedule-route", "资源未配置", summary.getResourceUnconfiguredCount()),
+                step(4, "今日资源调整", "处理维修、设备和人员临时变化", "/mes/pro/schedule-route", "维修设备", summary.getRepairingMachineryCount()),
                 step(5, "生成排程日历", "预览并发布当天排程", "/mes/pro/schedule-calendar", "今日任务", summary.getTodayScheduledTaskCount()),
                 step(6, "生产任务", "查看任务甘特和锁定原因", "/mes/pro/task", "今日任务", summary.getTodayScheduledTaskCount()),
                 step(7, "生产报工", "导入报工并完成待归属", "/mes/pro/feedback", "报工数量", summary.getTodayFeedbackQuantity()),
-                step(8, "偏差复盘", "查看报工与计划偏差和瓶颈原因", "/mes/pro/scheduler-workbench", "阻塞项", summary.getBlockingIssueCount())
+                step(8, "偏差复盘", "查看报工与计划偏差和瓶颈原因", "/mes/pro/feedback?tab=feedback&status=2", "阻塞项", summary.getBlockingIssueCount())
         );
     }
 

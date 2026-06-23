@@ -870,10 +870,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     .setOpenedBy(currentUserId())
                     .setOpenedAt(LocalDateTime.now());
             batchTaskMapper.updateById(task);
-            workTaskService.bindExecution(task.getId(), task.getExecutionId());
             if (openWorkTask == null) {
                 openWorkTask = resolveOpenWorkTask(task.getId());
             }
+        }
+        if (task.getExecutionId() != null) {
+            workTaskService.bindExecution(task.getId(), task.getExecutionId());
         }
         Map<String, Object> executionPageQuery = new LinkedHashMap<>();
         executionPageQuery.put("id", task.getExecutionId());
