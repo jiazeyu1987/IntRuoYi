@@ -74,6 +74,30 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
   PRIMARY KEY (`id`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_category_view_matrix_rule` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `category_id` BIGINT NOT NULL,
+  `excel_file_name` VARCHAR(255) NULL,
+  `excel_row_no` INT NULL,
+  `excel_column_letter` VARCHAR(16) NULL,
+  `subject_label` VARCHAR(255) NULL,
+  `subject_top_header` VARCHAR(128) NULL,
+  `subject_sub_header` VARCHAR(128) NULL,
+  `marker` VARCHAR(8) NULL,
+  `scope_type` VARCHAR(32) NOT NULL,
+  `subject_type` VARCHAR(32) NOT NULL,
+  `subject_id` BIGINT NULL,
+  `active` TINYINT NOT NULL DEFAULT 1,
+  `remark` VARCHAR(255) NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_file_category_distribution_rule` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_id` BIGINT NOT NULL,

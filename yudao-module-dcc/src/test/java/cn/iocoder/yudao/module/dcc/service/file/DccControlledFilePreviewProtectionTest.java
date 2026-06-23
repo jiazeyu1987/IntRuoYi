@@ -82,7 +82,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Mock
-    private DccControlledFileReviewMatrixAccessService reviewMatrixAccessService;
+    private DccControlledFileViewMatrixAccessService viewMatrixAccessService;
     @Mock
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
     @Mock
@@ -104,8 +104,8 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     private DccControlledFileQueryServiceImpl queryService;
 
     @BeforeEach
-    void setUpReviewMatrixAccessDefault() {
-        lenient().when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(any(), any(DccControlledFileDO.class)))
+    void setUpViewMatrixAccessDefault() {
+        lenient().when(viewMatrixAccessService.canAccessCurrentViewMatrix(any(), any(DccControlledFileDO.class)))
                 .thenReturn(true);
     }
 
@@ -292,7 +292,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build();
         when(controlledFileMapper.selectById(FILE_ID)).thenReturn(file);
-        when(reviewMatrixAccessService.canAccessCurrentReviewMatrix(USER_ID, file)).thenReturn(true);
+        when(viewMatrixAccessService.canAccessCurrentViewMatrix(USER_ID, file)).thenReturn(true);
     }
 
     private void stubBinaryFile() {
