@@ -169,6 +169,35 @@ wx: # 参见 https://github.com/Wechat-Group/WxJava/blob/develop/spring-boot-sta
 
 --- #################### 瑛泰相关配置 ####################
 
+signature:
+  governance:
+    policy:
+      modules:
+        DCC:
+          source-code: dcc-current-signature-chain
+          policy-version: policy-v1
+          authority-confirmed: true
+          owner: qa-owner
+          approval-ref: dcc-policy-approval-20260528
+        EDHR:
+          source-code: edhr-current-signature-chain
+          policy-version: policy-v1
+          authority-confirmed: true
+          owner: qa-owner
+          approval-ref: edhr-policy-approval-20260528
+        SHOWROOM:
+          source-code: showroom-current-signature-chain
+          policy-version: policy-v1
+          authority-confirmed: true
+          owner: qa-owner
+          approval-ref: showroom-policy-approval-20260528
+        INTAUTH:
+          source-code: intauth-current-signature-chain
+          policy-version: policy-v1
+          authority-confirmed: true
+          owner: qa-owner
+          approval-ref: intauth-policy-approval-20260528
+
 # 瑛泰配置项，设置当前项目所有自定义的配置
 yudao:
   dcc:
