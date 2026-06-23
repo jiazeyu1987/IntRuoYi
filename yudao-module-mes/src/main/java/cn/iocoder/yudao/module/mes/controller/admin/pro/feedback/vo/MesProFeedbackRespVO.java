@@ -85,6 +85,12 @@ public class MesProFeedbackRespVO {
     @Schema(description = "任务编码", example = "PT202503150001")
     private String taskCode;
 
+    @Schema(description = "排产工单编号", example = "1")
+    private Long scheduleOrderId;
+
+    @Schema(description = "排产工序快照编号", example = "1")
+    private Long scheduleOrderProcessId;
+
     @Schema(description = "产品物料编号", example = "75")
     private Long itemId;
 
@@ -152,8 +158,8 @@ public class MesProFeedbackRespVO {
     @Schema(description = "审核用户编号", example = "1")
     private Long approveUserId;
 
-    @Schema(description = "审核人昵称", example = "李四")
-    @ExcelProperty("审核人")
+    @Schema(description = "当前审批人昵称", example = "李四")
+    @ExcelProperty("当前审批人")
     private String approveUserNickname;
 
     @Schema(description = "状态", example = "0")
@@ -164,6 +170,24 @@ public class MesProFeedbackRespVO {
     @Schema(description = "备注", example = "备注")
     @ExcelProperty("备注")
     private String remark;
+
+    @Schema(description = "来源导入记录编号", example = "1024")
+    private Long sourceImportRecordId;
+
+    @Schema(description = "来源导入文件名", example = "feedback.xlsx")
+    private String sourceImportFileName;
+
+    @Schema(description = "来源导入工作表", example = "Sheet1")
+    private String sourceImportSheetName;
+
+    @Schema(description = "来源导入行号", example = "12")
+    private Integer sourceImportRowNo;
+
+    @Schema(description = "来源导入归属时间")
+    private LocalDateTime sourceImportAttributionTime;
+
+    @Schema(description = "审批影响说明")
+    private String approvalImpactText;
 
     @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
     @ExcelProperty("创建时间")

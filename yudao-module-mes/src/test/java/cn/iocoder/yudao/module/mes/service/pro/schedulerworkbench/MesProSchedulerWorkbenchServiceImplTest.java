@@ -46,6 +46,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         when(schedulerWorkbenchMapper.selectTodayPlannedCapacity(beginTime, endTime)).thenReturn(new BigDecimal("432"));
         when(schedulerWorkbenchMapper.selectTodayFeedbackCount(beginTime, endTime)).thenReturn(2L);
         when(schedulerWorkbenchMapper.selectTodayFeedbackQuantity(beginTime, endTime)).thenReturn(new BigDecimal("12"));
+        when(schedulerWorkbenchMapper.selectPendingApprovalFeedbackCount()).thenReturn(5L);
         when(schedulerWorkbenchMapper.selectReportedDeviationQuantity(beginTime, endTime)).thenReturn(new BigDecimal("-420"));
         when(schedulerWorkbenchMapper.selectTodayAvailableCapacity(beginTime, endTime)).thenReturn(new BigDecimal("380"));
         when(schedulerWorkbenchMapper.selectRepairingMachineryCount()).thenReturn(1L);
@@ -61,6 +62,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(new BigDecimal("432"), summary.getTodayPlannedCapacity());
         assertEquals(2L, summary.getTodayFeedbackCount());
         assertEquals(new BigDecimal("12"), summary.getTodayFeedbackQuantity());
+        assertEquals(5L, summary.getPendingApprovalFeedbackCount());
         assertEquals(new BigDecimal("-420"), summary.getReportedDeviationQuantity());
         assertEquals("少报 420", summary.getReportedDeviationText());
         assertEquals(new BigDecimal("380"), summary.getTodayAvailableCapacity());
@@ -73,9 +75,16 @@ class MesProSchedulerWorkbenchServiceImplTest {
                 summary.getTodayActionSuggestion());
         assertTrue(summary.getTodayActionSuggestion().contains("预览/发布前检查结果"),
                 "今日建议必须提醒工作台摘要风险不等同于本次排产最终阻断。");
+        assertEquals("本次/选中工单状态以排产预览和发布前检查为准；工作台摘要不把全局治理项判定为本次发布阻断。",
+                summary.getCurrentScheduleScopeText());
+        assertEquals("全局队列治理风险：资源未配置 2 项、维修设备 1 台、今日物料短缺 4 项；用于治理排队，不等同于本次发布阻断。",
+                summary.getGlobalRiskScopeText());
         assertEquals(8, summary.getSteps().size());
         assertEquals("生产订单", summary.getSteps().get(0).getName());
         assertEquals("/mes/pro/work-order", summary.getSteps().get(0).getPrimaryPath());
+        assertEquals("待确认生产订单", summary.getSteps().get(0).getPrimaryMetricName());
+        assertEquals("排产工单池", summary.getSteps().get(1).getName());
+        assertEquals("待排产工单", summary.getSteps().get(1).getPrimaryMetricName());
         assertEquals("工艺路线与资源", summary.getSteps().get(2).getName());
         assertEquals("/mes/pro/schedule-route", summary.getSteps().get(2).getPrimaryPath());
         assertEquals("今日资源调整", summary.getSteps().get(3).getName());
@@ -84,16 +93,31 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("/mes/pro/feedback", summary.getSteps().get(6).getPrimaryPath());
         assertEquals("偏差复盘", summary.getSteps().get(7).getName());
         assertEquals("/mes/pro/feedback?tab=feedback&status=2", summary.getSteps().get(7).getPrimaryPath());
+        assertEquals("待审批报工", summary.getSteps().get(7).getPrimaryMetricName());
+        assertEquals("5", summary.getSteps().get(7).getPrimaryMetricValue());
         assertSchedulerSummaryHasNoEdhrBoundaryLeak(summary);
+        assertSchedulerSummaryHasNoLegacyBlockingLabel(summary);
         assertFalse(summary.getBottlenecks().isEmpty());
         assertEquals("B060", summary.getBottlenecks().get(0).getProcessCode());
 
         verify(schedulerWorkbenchMapper).selectBottlenecks(beginTime, endTime);
     }
 
+    private void assertSchedulerSummaryHasNoLegacyBlockingLabel(MesProSchedulerWorkbenchSummaryRespVO summary) {
+        String allWorkbenchText = Stream.concat(
+                Stream.of(summary.getNightlyReplanText(), summary.getTodayActionSuggestion(),
+                        summary.getCurrentScheduleScopeText(), summary.getGlobalRiskScopeText()),
+                summary.getSteps().stream()
+                        .flatMap(step -> Stream.of(step.getName(), step.getDescription(),
+                                step.getPrimaryMetricName(), step.getPrimaryMetricValue()))
+        ).reduce("", (left, right) -> left + "\n" + right);
+        assertFalse(allWorkbenchText.contains("阻塞项"), "工作台不得再把全局治理风险或 A5 复盘称为阻塞项");
+    }
+
     private void assertSchedulerSummaryHasNoEdhrBoundaryLeak(MesProSchedulerWorkbenchSummaryRespVO summary) {
         String allWorkbenchText = Stream.concat(
-                Stream.of(summary.getNightlyReplanText(), summary.getTodayActionSuggestion()),
+                Stream.of(summary.getNightlyReplanText(), summary.getTodayActionSuggestion(),
+                        summary.getCurrentScheduleScopeText(), summary.getGlobalRiskScopeText()),
                 summary.getSteps().stream()
                         .flatMap(step -> Stream.of(step.getName(), step.getDescription(), step.getPrimaryPath()))
         ).reduce("", (left, right) -> left + "\n" + right);

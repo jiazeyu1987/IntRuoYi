@@ -85,8 +85,8 @@ public class MesProFeedbackSaveReqVO {
     @NotNull(message = "报工时间不能为空")
     private LocalDateTime feedbackTime;
 
-    @Schema(description = "审核人编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
-    @NotNull(message = "审核人不能为空")
+    @Schema(description = "当前审批人编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
+    @NotNull(message = "当前审批人不能为空")
     private Long approveUserId;
 
     @Schema(description = "备注", example = "备注")
