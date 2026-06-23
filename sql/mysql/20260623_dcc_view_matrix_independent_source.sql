@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `dcc_category_view_matrix_rule` (
   `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT 'ID',
   `category_id` BIGINT NOT NULL COMMENT 'DCC file category ID',
