@@ -3,6 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = ROOT / "sql/mysql/20260618_mes_edhr_release_transaction_lifecycle.sql"
+REPAIR_SQL_PATH = ROOT / "sql/mysql/20260624_mes_edhr_release_transaction_lifecycle_column_repair.sql"
 
 
 def read_sql() -> str:
@@ -116,3 +117,45 @@ def test_release_transaction_lifecycle_sql_has_no_hidden_shortcuts() -> None:
         "DEFAULT_RELEASED",
     ]:
         assert forbidden not in sql
+
+
+def test_release_transaction_column_repair_sql_is_idempotent_and_column_only() -> None:
+    assert REPAIR_SQL_PATH.exists(), "eDHR 放行事务生命周期列修复 SQL 必须存在。"
+    sql = REPAIR_SQL_PATH.read_text(encoding="utf-8")
+
+    for fragment in [
+        "CREATE PROCEDURE ensure_mes_edhr_release_transaction_lifecycle_columns",
+        "CALL ensure_mes_edhr_release_transaction_lifecycle_columns()",
+        "DROP PROCEDURE IF EXISTS ensure_mes_edhr_release_transaction_lifecycle_columns",
+        "`TABLE_NAME` = 'mes_pro_edhr_release_transaction'",
+        "`COLUMN_NAME` = 'submit_idempotency_key'",
+        "ADD COLUMN `submit_idempotency_key` varchar(128)",
+        "ADD COLUMN `submitted_by` bigint",
+        "ADD COLUMN `submitted_at` datetime",
+        "ADD COLUMN `approval_idempotency_key` varchar(128)",
+        "ADD COLUMN `approved_by` bigint",
+        "ADD COLUMN `approved_at` datetime",
+        "ADD COLUMN `approval_signoff_evidence_hash` char(64)",
+        "ADD COLUMN `approval_opinion` varchar(500)",
+        "ADD COLUMN `rejected_by` bigint",
+        "ADD COLUMN `rejected_at` datetime",
+        "ADD COLUMN `reject_reason` varchar(500)",
+        "ADD COLUMN `withdrawn_by` bigint",
+        "ADD COLUMN `withdrawn_at` datetime",
+        "ADD COLUMN `withdraw_reason` varchar(500)",
+    ]:
+        assert fragment in sql
+
+    forbidden = [
+        "DROP TABLE",
+        "TRUNCATE",
+        "DELETE FROM",
+        "UPDATE `mes_pro_edhr_release_transaction`",
+        "INSERT INTO `mes_pro_edhr_release_transaction`",
+        "system_menu",
+        "system_role_menu",
+        "system_tenant_package",
+    ]
+    upper_sql = sql.upper()
+    for fragment in forbidden:
+        assert fragment.upper() not in upper_sql
