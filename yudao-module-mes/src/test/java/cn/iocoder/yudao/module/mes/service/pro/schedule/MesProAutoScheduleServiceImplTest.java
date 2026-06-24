@@ -406,6 +406,56 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void preview_shouldExplainWhenRouteProcessesHaveNoCommonSingleLine() {
+        MesProRouteProcessDO secondRouteProcess = MesProRouteProcessDO.builder()
+                .id(4L)
+                .routeId(20L)
+                .processId(301L)
+                .sort(2)
+                .prepareTime(0)
+                .waitTime(0)
+                .colorCode("#1677ff")
+                .build();
+        MesMdWorkstationDO secondWorkstation = MesMdWorkstationDO.builder()
+                .id(31L)
+                .name("WS-2")
+                .processId(301L)
+                .productionLineId(41L)
+                .status(0)
+                .build();
+        MesMdProductionLineDO secondLine = MesMdProductionLineDO.builder()
+                .id(41L)
+                .name("LINE-2")
+                .calendarPlanId(50L)
+                .status(0)
+                .workshopId(60L)
+                .build();
+        when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondRouteProcess));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation, secondWorkstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine, 41L, secondLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan,
+                MesProCapacityPlanDO.builder()
+                        .id(71L)
+                        .lineId(41L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                        .shiftId(11L)
+                        .capacityMinutes(480)
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        assertEquals(1, preview.getSummary().getBlockingIssueCount());
+        assertEquals("LINE", preview.getIssues().get(0).getIssueType());
+        assertEquals("工单工艺路线没有共同可用单产线，请为所有工序配置同一条启用产线的工作站",
+                preview.getIssues().get(0).getMessage());
+    }
+
+    @Test
     void preview_shouldRejectTemporaryFrozenWorkOrder() {
         workOrder.setTemporaryFrozen(Boolean.TRUE);
 

@@ -998,7 +998,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             ProcessResourcePool pool = computation.processResourcePoolByLineProcessKey.get(lineProcessKey(lineId, routeProcess.getProcessId()));
             if (pool == null) {
                 return CandidateLinePlan.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_LINE, workOrder.getId(), routeProcess.getProcessId(), null, null,
-                        "工单工艺路线缺少可用单产线"));
+                        "工单工艺路线没有共同可用单产线，请为所有工序配置同一条启用产线的工作站"));
             }
             if (protectedTasks.size() == 1) {
                 MesProTaskDO protectedTask = protectedTasks.get(0);
