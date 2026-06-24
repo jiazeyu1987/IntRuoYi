@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
@@ -670,6 +671,40 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void saveCloseRule_createsAndUpdatesRouteCloseAssignmentRule() {
+        insertRoute(4105L);
+        when(adminUserApi.getUser(188L)).thenReturn(adminUser(188L, CommonStatusEnum.ENABLE.getStatus()));
+        when(adminUserApi.getUser(189L)).thenReturn(adminUser(189L, CommonStatusEnum.ENABLE.getStatus()));
+
+        MesProEdhrWorkTaskAssignmentRuleRespVO created = workTaskService.saveCloseRule(
+                closeRuleReq(4105L, 188L, 120, true, "批次关闭责任人"));
+
+        assertNotNull(created.getId());
+        assertEquals("ROUTE", created.getScopeType());
+        assertEquals(4105L, created.getScopeId());
+        assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_CLOSE, created.getTaskType());
+        assertEquals(188L, created.getAssigneeUserId());
+        assertEquals("USER", created.getCandidateSourceType());
+        assertEquals(188L, created.getCandidateSourceId());
+        assertEquals(120, created.getDueMinutes());
+        assertEquals(true, created.getEnabled());
+        assertEquals("批次关闭责任人", created.getRemark());
+
+        MesProEdhrWorkTaskAssignmentRuleRespVO updated = workTaskService.saveCloseRule(
+                closeRuleReq(4105L, 189L, 180, false, "暂停批次关闭"));
+
+        assertEquals(created.getId(), updated.getId());
+        assertEquals(189L, updated.getAssigneeUserId());
+        assertEquals("USER", updated.getCandidateSourceType());
+        assertEquals(189L, updated.getCandidateSourceId());
+        assertEquals(180, updated.getDueMinutes());
+        assertEquals(false, updated.getEnabled());
+        assertEquals("暂停批次关闭", updated.getRemark());
+        assertEquals(1, assignmentRuleMapper.selectListByScopeAndType(
+                "ROUTE", 4105L, MesProEdhrWorkTaskService.TASK_TYPE_CLOSE).size());
+    }
+
+    @Test
     void validateAndCompleteArchiveTask_requiresAssigneeAndClosesTodo() {
         MesProEdhrBatchExecutionDO batch = batchForArchive(1002L, 4102L);
         insertArchiveAssignmentRule(batch.getRouteId(), 188L, 240);
@@ -878,6 +913,16 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     private MesProEdhrWorkTaskArchiveRuleReqVO archiveRuleReq(Long routeId, Long assigneeUserId, Integer dueMinutes,
                                                               Boolean enabled, String remark) {
         return new MesProEdhrWorkTaskArchiveRuleReqVO()
+                .setRouteId(routeId)
+                .setAssigneeUserId(assigneeUserId)
+                .setDueMinutes(dueMinutes)
+                .setEnabled(enabled)
+                .setRemark(remark);
+    }
+
+    private MesProEdhrWorkTaskCloseRuleReqVO closeRuleReq(Long routeId, Long assigneeUserId, Integer dueMinutes,
+                                                          Boolean enabled, String remark) {
+        return new MesProEdhrWorkTaskCloseRuleReqVO()
                 .setRouteId(routeId)
                 .setAssigneeUserId(assigneeUserId)
                 .setDueMinutes(dueMinutes)

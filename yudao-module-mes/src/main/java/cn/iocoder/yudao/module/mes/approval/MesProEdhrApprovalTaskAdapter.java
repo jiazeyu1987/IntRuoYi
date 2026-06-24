@@ -139,7 +139,7 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 .currentNodeCode(task.getSignatureCellKey())
                 .currentNodeName(task.getProcessName())
                 .assigneeUserId(task.getAssigneeUserId())
-                .processInstanceId(task.getBpmTaskId())
+                .processInstanceId(task.getExecutionId() == null ? null : String.valueOf(task.getExecutionId()))
                 .taskCreatedAt(task.getCreateTime())
                 .taskCompletedAt(task.getCompletedAt())
                 .requiresSignature(task.getSignatureCellKey() != null)

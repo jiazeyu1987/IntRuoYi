@@ -224,4 +224,12 @@ public interface AdminUserService {
      */
     boolean isPasswordMatch(String rawPassword, String encodedPassword);
 
+    /**
+     * 校验用户当前密码。
+     *
+     * @param id 用户编号
+     * @param oldPassword 当前密码明文
+     */
+    void validateOldPassword(Long id, String oldPassword);
+
 }

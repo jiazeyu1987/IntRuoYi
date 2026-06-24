@@ -543,8 +543,9 @@ public class AdminUserServiceImpl implements AdminUserService {
      * @param id          用户 id
      * @param oldPassword 旧密码
      */
+    @Override
     @VisibleForTesting
-    void validateOldPassword(Long id, String oldPassword) {
+    public void validateOldPassword(Long id, String oldPassword) {
         AdminUserDO user = userMapper.selectById(id);
         if (user == null) {
             throw exception(USER_NOT_EXISTS);

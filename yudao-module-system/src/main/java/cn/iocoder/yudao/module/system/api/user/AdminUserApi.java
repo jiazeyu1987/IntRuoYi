@@ -86,4 +86,12 @@ public interface AdminUserApi {
      */
     void validateUserList(Collection<Long> ids);
 
+    /**
+     * 校验用户当前密码。
+     *
+     * @param id 用户编号
+     * @param rawPassword 未加密的密码
+     */
+    void validatePassword(Long id, String rawPassword);
+
 }

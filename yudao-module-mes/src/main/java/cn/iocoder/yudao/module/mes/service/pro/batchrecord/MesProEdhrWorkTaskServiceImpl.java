@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskStatsRespVO;
@@ -146,31 +147,55 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     @Override
     public MesProEdhrWorkTaskAssignmentRuleRespVO getArchiveRuleByRoute(Long routeId) {
-        validateRouteExists(routeId);
-        MesProEdhrWorkTaskAssignmentRuleDO rule =
-                assignmentRuleMapper.selectByScopeAndType(RULE_SCOPE_TYPE_ROUTE, routeId, TASK_TYPE_ARCHIVE);
-        return BeanUtils.toBean(rule, MesProEdhrWorkTaskAssignmentRuleRespVO.class);
+        return getRouteRuleByRoute(routeId, TASK_TYPE_ARCHIVE);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrWorkTaskAssignmentRuleRespVO saveArchiveRule(MesProEdhrWorkTaskArchiveRuleReqVO reqVO) {
-        validateRouteExists(reqVO.getRouteId());
-        validateAssignee(reqVO.getAssigneeUserId());
+        saveRouteRule(reqVO.getRouteId(), reqVO.getAssigneeUserId(), reqVO.getDueMinutes(),
+                reqVO.getEnabled(), reqVO.getRemark(), TASK_TYPE_ARCHIVE);
+        return getArchiveRuleByRoute(reqVO.getRouteId());
+    }
+
+    @Override
+    public MesProEdhrWorkTaskAssignmentRuleRespVO getCloseRuleByRoute(Long routeId) {
+        return getRouteRuleByRoute(routeId, TASK_TYPE_CLOSE);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrWorkTaskAssignmentRuleRespVO saveCloseRule(MesProEdhrWorkTaskCloseRuleReqVO reqVO) {
+        saveRouteRule(reqVO.getRouteId(), reqVO.getAssigneeUserId(), reqVO.getDueMinutes(),
+                reqVO.getEnabled(), reqVO.getRemark(), TASK_TYPE_CLOSE);
+        return getCloseRuleByRoute(reqVO.getRouteId());
+    }
+
+    private MesProEdhrWorkTaskAssignmentRuleRespVO getRouteRuleByRoute(Long routeId, String taskType) {
+        validateRouteExists(routeId);
+        MesProEdhrWorkTaskAssignmentRuleDO rule =
+                assignmentRuleMapper.selectByScopeAndType(RULE_SCOPE_TYPE_ROUTE, routeId, taskType);
+        return BeanUtils.toBean(rule, MesProEdhrWorkTaskAssignmentRuleRespVO.class);
+    }
+
+    private void saveRouteRule(Long routeId, Long assigneeUserId, Integer dueMinutes, Boolean enabled,
+                               String remark, String taskType) {
+        validateRouteExists(routeId);
+        validateAssignee(assigneeUserId);
         List<MesProEdhrWorkTaskAssignmentRuleDO> existingRules =
-                assignmentRuleMapper.selectListByScopeAndType(RULE_SCOPE_TYPE_ROUTE, reqVO.getRouteId(), TASK_TYPE_ARCHIVE);
+                assignmentRuleMapper.selectListByScopeAndType(RULE_SCOPE_TYPE_ROUTE, routeId, taskType);
         MesProEdhrWorkTaskAssignmentRuleDO rule = new MesProEdhrWorkTaskAssignmentRuleDO()
                 .setRouteProcessId(null)
                 .setScopeType(RULE_SCOPE_TYPE_ROUTE)
-                .setScopeId(reqVO.getRouteId())
-                .setTaskType(TASK_TYPE_ARCHIVE)
+                .setScopeId(routeId)
+                .setTaskType(taskType)
                 .setReviewUserId(null)
-                .setAssigneeUserId(reqVO.getAssigneeUserId())
+                .setAssigneeUserId(assigneeUserId)
                 .setCandidateSourceType(CANDIDATE_SOURCE_TYPE_USER)
-                .setCandidateSourceId(reqVO.getAssigneeUserId())
-                .setDueMinutes(reqVO.getDueMinutes())
-                .setEnabled(reqVO.getEnabled())
-                .setRemark(reqVO.getRemark());
+                .setCandidateSourceId(assigneeUserId)
+                .setDueMinutes(dueMinutes)
+                .setEnabled(enabled)
+                .setRemark(remark);
         if (existingRules.isEmpty()) {
             assignmentRuleMapper.insert(rule);
         } else {
@@ -191,7 +216,6 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             }
             rule.setId(existingRules.get(0).getId());
         }
-        return getArchiveRuleByRoute(reqVO.getRouteId());
     }
 
     @Override
