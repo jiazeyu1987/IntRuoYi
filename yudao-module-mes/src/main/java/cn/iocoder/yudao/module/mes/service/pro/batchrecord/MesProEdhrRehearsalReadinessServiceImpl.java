@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitio
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
@@ -41,6 +43,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
 
     private static final String BPM_PROCESS_KEY = "mes-edhr-approval-v1";
     private static final Long EDHR_PARENT_MENU_ID = 900220L;
+    private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
     private static final List<String> PERMISSIONS_EXECUTOR = List.of(
             "mes:pro-work-order:query",
             "mes:pro-edhr-batch-execution:query",
@@ -83,6 +86,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
+    private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
+    @Resource
     private MesProEdhrPermissionScopeService permissionScopeService;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
@@ -104,6 +109,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         checkSignatureAuthorizations(result, command);
         checkBpmStartEligibility(result, command.getExecutorUserId());
         checkBpmNotifyTemplates(result);
+        checkRouteArchiveRule(result, command.getRouteId(), command.getArchiverUserId());
         checkRouteBatchRecordConfig(result, command.getRouteId(), command.getExecutorUserId(),
                 command.getApproverUserId());
         result.setOverallStatus(hasBlocker(result)
@@ -239,6 +245,26 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         }
         addPass(result, "BPM_NOTIFY_TEMPLATE_READY", "bpm", 0L,
                 "eDHR BPM 站内信模板已配置并启用。");
+    }
+
+    private void checkRouteArchiveRule(MesProEdhrRehearsalReadinessResult result, Long routeId, Long archiverUserId) {
+        MesProEdhrWorkTaskAssignmentRuleDO rule = assignmentRuleMapper.selectEnabledByScopeAndType(
+                RULE_SCOPE_TYPE_ROUTE, routeId, MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE);
+        if (rule == null) {
+            addBlocker(result, "ARCHIVE_RULE_MISSING", "archiver", archiverUserId,
+                    "工艺路线未配置启用的最终归档责任规则，批次关闭后无法生成可处理的归档待办。",
+                    "在 eDHR 工作任务看板的归档规则中，为该工艺路线配置启用的最终归档责任人。");
+            return;
+        }
+        Long expectedArchiverId = rule.getCandidateSourceId() != null ? rule.getCandidateSourceId() : rule.getAssigneeUserId();
+        if (!Objects.equals(expectedArchiverId, archiverUserId)) {
+            addBlocker(result, "ARCHIVE_RULE_ASSIGNEE_MISMATCH", "archiver", archiverUserId,
+                    "所选归档人不是该工艺路线最终归档规则的责任人：当前选择=" + archiverUserId + "，规则责任人=" + expectedArchiverId + "。",
+                    "选择路线归档规则中的责任人重新预检，或通过归档规则正式入口调整责任人后再演练。");
+            return;
+        }
+        addPass(result, "ARCHIVE_RULE_READY", "archiver", archiverUserId,
+                "所选归档人与工艺路线最终归档责任规则一致。");
     }
 
     private void checkRouteBatchRecordConfig(MesProEdhrRehearsalReadinessResult result,

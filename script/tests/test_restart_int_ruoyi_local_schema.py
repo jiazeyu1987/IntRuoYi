@@ -108,3 +108,16 @@ def test_local_restart_backend_executable_jar_failure_message() -> None:
     text = script_path.read_text(encoding="utf-8")
 
     assert "Missing executable backend jar after package" in text
+
+
+def test_local_restart_backend_package_runs_from_backend_repo_root() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    start = text.index("function Start-Backend")
+    end = text.index("function Start-Website", start)
+    block = text[start:end]
+
+    assert "Push-Location -LiteralPath $RepoRoot" in block
+    assert "Pop-Location" in block
+    assert block.index("Push-Location -LiteralPath $RepoRoot") < block.index("& mvn -pl yudao-server -am -DskipTests package")
+    assert block.index("Pop-Location") > block.index("& mvn -pl yudao-server -am -DskipTests package")
