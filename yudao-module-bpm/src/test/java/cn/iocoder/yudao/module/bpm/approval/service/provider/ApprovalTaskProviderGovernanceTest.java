@@ -23,4 +23,27 @@ class ApprovalTaskProviderGovernanceTest {
         assertTrue(source.contains("detailRoute"),
                 "ApprovalTaskProvider contract must keep module formal page routing as the processing boundary");
     }
+
+    @Test
+    void phase4GovernanceDocumentsProvideStandardTemplateAndMigrationInventory() throws Exception {
+        String standard = Files.readString(Path.of(
+                "../docs/engineering/unified-approval-platform-adapter-standard.md"), StandardCharsets.UTF_8);
+        String template = Files.readString(Path.of(
+                "../docs/engineering/unified-approval-platform-adapter-template.md"), StandardCharsets.UTF_8);
+        String inventory = Files.readString(Path.of(
+                "../docs/engineering/unified-approval-platform-migration-inventory.md"), StandardCharsets.UTF_8);
+
+        assertTrue(standard.contains("ApprovalModuleIntegrationGuard"),
+                "standard must name the Phase 4 fail-fast integration guard");
+        assertTrue(standard.contains("不得再自建审批中心"),
+                "standard must keep the no-private-approval-center rule");
+        assertTrue(template.contains("ApprovalTaskProvider"),
+                "template must include the provider implementation entry point");
+        assertTrue(template.contains("RED"),
+                "template must require strict RED before GREEN");
+        assertTrue(inventory.contains("MES 报工审批"),
+                "inventory must include remaining MES feedback approval migration candidate");
+        assertTrue(inventory.contains("P0"),
+                "inventory must include migration priority");
+    }
 }
