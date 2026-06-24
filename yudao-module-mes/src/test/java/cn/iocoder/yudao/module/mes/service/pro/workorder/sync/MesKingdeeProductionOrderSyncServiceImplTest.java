@@ -4,6 +4,7 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrd
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncContext;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
@@ -131,6 +132,58 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         assertEquals(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), update.getStatus());
         assertEquals(501L, update.getId());
         verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+    }
+
+    @Test
+    void syncWorkOrders_initialContextUsesBusinessDateWindowUpToClickDay() {
+        LocalDateTime windowStart = LocalDateTime.of(2025, 6, 24, 0, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 24, 17, 30);
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of());
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders(ErpKingdeeSyncContext.builder()
+                .initialSync(true)
+                .windowStart(windowStart)
+                .windowEnd(windowEnd)
+                .build());
+
+        assertEquals(0, result.getCreatedCount());
+        verify(productionOrderClient).fetchUnfinishedProductionOrders(
+                org.mockito.ArgumentMatchers.eq(kingdeeProperties),
+                org.mockito.ArgumentMatchers.eq(LocalDate.of(2025, 6, 24)),
+                org.mockito.ArgumentMatchers.eq(LocalDate.of(2026, 6, 24)));
+        verify(productionOrderClient, never()).fetchProductionOrdersModifiedBetween(any(), any(), any());
+    }
+
+    @Test
+    void syncWorkOrders_incrementalContextUsesModifyWindowAndCreatesFutureBusinessDateOrder() {
+        LocalDateTime windowStart = LocalDateTime.of(2026, 6, 23, 18, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 24, 9, 0);
+        ErpKingdeeProductionOrder order = buildOrder();
+        order.setFid("310130");
+        order.setBillNo("TESTERP-FUTURE-001");
+        order.setMaterialNumber("MAT-FUTURE");
+        order.setPlannedStartDate(LocalDateTime.of(2026, 7, 1, 0, 0));
+        order.setPlannedEndDate(LocalDateTime.of(2026, 7, 1, 0, 0));
+        order.setSourceModifyTime(LocalDateTime.of(2026, 6, 24, 8, 30));
+        when(productionOrderClient.fetchProductionOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
+                .thenReturn(List.of(order));
+        when(syncRecordMapper.selectBySourceKey("310130", "MAT-FUTURE")).thenReturn(null);
+        when(itemMapper.selectByCode("MAT-FUTURE")).thenReturn(new MesMdItemDO().setId(20L));
+        when(workOrderService.createWorkOrder(any(MesProWorkOrderSaveReqVO.class))).thenReturn(601L);
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders(ErpKingdeeSyncContext.builder()
+                .initialSync(false)
+                .windowStart(windowStart)
+                .windowEnd(windowEnd)
+                .build());
+
+        assertEquals(1, result.getCreatedCount());
+        verify(productionOrderClient).fetchProductionOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd);
+        verify(productionOrderClient, never()).fetchUnfinishedProductionOrders(any(), any(), any());
+        ArgumentCaptor<MesProWorkOrderSaveReqVO> workOrderCaptor = ArgumentCaptor.forClass(MesProWorkOrderSaveReqVO.class);
+        verify(workOrderService).createWorkOrder(workOrderCaptor.capture());
+        assertEquals("TESTERP-FUTURE-001", workOrderCaptor.getValue().getCode());
+        assertEquals(LocalDateTime.of(2026, 7, 1, 0, 0), workOrderCaptor.getValue().getRequestDate());
     }
 
     @Test

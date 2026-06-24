@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrderClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncContext;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemTypeDO;
@@ -71,14 +72,26 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesKingdeeProductionOrderSyncResult syncWorkOrders() {
+        LocalDateTime windowEnd = LocalDateTime.now();
+        return syncWorkOrders(ErpKingdeeSyncContext.builder()
+                .initialSync(true)
+                .windowStart(windowEnd.toLocalDate().minusYears(1).atStartOfDay())
+                .windowEnd(windowEnd)
+                .build());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesKingdeeProductionOrderSyncResult syncWorkOrders(ErpKingdeeSyncContext context) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
-        LocalDate today = LocalDate.now();
-        List<ErpKingdeeProductionOrder> productionOrders = productionOrderClient.fetchUnfinishedProductionOrders(
-                kingdeeProperties, today.minusYears(1), today);
+        List<ErpKingdeeProductionOrder> productionOrders = fetchProductionOrders(kingdeeProperties, context);
         MesKingdeeProductionOrderSyncResult result = new MesKingdeeProductionOrderSyncResult();
         Set<String> processedWorkOrderCodes = new LinkedHashSet<>();
         for (ErpKingdeeProductionOrder productionOrder : productionOrders) {
+            if (isKingdeeVoided(productionOrder) || isKingdeeFinished(productionOrder)) {
+                continue;
+            }
             String sourceKey = buildSourceKey(productionOrder);
             String workOrderCode = buildWorkOrderCode(productionOrder);
             if (!processedWorkOrderCodes.add(workOrderCode)) {
@@ -102,6 +115,16 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         }
         syncInactiveWorkOrders(kingdeeProperties, result, processedWorkOrderCodes);
         return result;
+    }
+
+    private List<ErpKingdeeProductionOrder> fetchProductionOrders(ErpKingdeeProperties kingdeeProperties,
+                                                                  ErpKingdeeSyncContext context) {
+        if (context.isInitialSync()) {
+            return productionOrderClient.fetchUnfinishedProductionOrders(kingdeeProperties,
+                    context.getWindowStart().toLocalDate(), context.getWindowEnd().toLocalDate());
+        }
+        return productionOrderClient.fetchProductionOrdersModifiedBetween(kingdeeProperties,
+                context.getWindowStart(), context.getWindowEnd());
     }
 
     private void syncExistingWorkOrder(MesProWorkOrderDO existingWorkOrder,

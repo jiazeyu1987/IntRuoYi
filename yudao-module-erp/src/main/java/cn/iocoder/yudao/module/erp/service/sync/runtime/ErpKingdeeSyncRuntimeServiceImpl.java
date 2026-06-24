@@ -31,8 +31,8 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
         }
         LocalDateTime now = LocalDateTime.now();
         ErpKingdeeSyncWatermarkDO watermark = watermarkMapper.selectBySyncType(command.getSyncType().getType());
-        LocalDateTime windowStart = watermark == null ? command.getWindowEnd().minusSeconds(1)
-                : watermark.getLastSuccessTime();
+        boolean initialSync = watermark == null;
+        LocalDateTime windowStart = initialSync ? resolveInitialWindowStart(command) : watermark.getLastSuccessTime();
         ErpKingdeeSyncRunDO run = ErpKingdeeSyncRunDO.builder()
                 .syncType(command.getSyncType().getType())
                 .triggerType(command.getTriggerType().getTriggerType())
@@ -50,6 +50,7 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
             ErpKingdeeSyncRunResult result = task.run(ErpKingdeeSyncContext.builder()
                     .syncType(command.getSyncType())
                     .triggerType(command.getTriggerType())
+                    .initialSync(initialSync)
                     .windowStart(windowStart)
                     .windowEnd(command.getWindowEnd())
                     .build());
@@ -70,6 +71,13 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
             updateRun(run, ErpKingdeeSyncRunStatusEnum.FAILED.getStatus(), null, ex.getMessage(), now);
             throw ex;
         }
+    }
+
+    private LocalDateTime resolveInitialWindowStart(ErpKingdeeSyncCommand command) {
+        if (command.getInitialWindowStart() != null) {
+            return command.getInitialWindowStart();
+        }
+        return command.getWindowEnd().minusSeconds(1);
     }
 
     private void updateRun(ErpKingdeeSyncRunDO run, Integer status, ErpKingdeeSyncRunResult result,

@@ -13,6 +13,7 @@ public class ErpKingdeeSyncContext {
 
     ErpKingdeeSyncTypeEnum syncType;
     ErpKingdeeSyncTriggerTypeEnum triggerType;
+    boolean initialSync;
     LocalDateTime windowStart;
     LocalDateTime windowEnd;
 
