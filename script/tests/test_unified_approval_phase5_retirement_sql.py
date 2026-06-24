@@ -27,6 +27,15 @@ def test_retirement_sql_hides_all_declared_legacy_approval_entries() -> None:
     assert "update system_menu set `visible` = b'0'" in normalized
 
 
+def test_retirement_sql_declares_release_migration_metadata() -> None:
+    first_line = read_sql().splitlines()[0]
+
+    assert first_line == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=; type=menu; riskLevel=low"
+    )
+
+
 def test_retirement_sql_is_non_destructive_and_not_a_private_center_backfill() -> None:
     upper_text = read_sql().upper()
 

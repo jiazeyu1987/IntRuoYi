@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=menu; riskLevel=low
 -- Phase5: retire duplicate approval-center menu entries.
 -- Scope: hide legacy formal menu entries after BPM / DCC / eDHR / Showroom tasks are reachable
 -- through /approval-center. Domain detail and processing pages remain available for routed handling.
