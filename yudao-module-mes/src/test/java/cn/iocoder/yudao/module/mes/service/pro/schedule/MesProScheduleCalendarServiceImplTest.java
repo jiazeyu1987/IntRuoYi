@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
@@ -23,6 +24,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -49,6 +51,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -76,6 +79,8 @@ class MesProScheduleCalendarServiceImplTest {
     private MesCalHolidayService holidayService;
     @Mock
     private MesProTaskMapper taskMapper;
+    @Mock
+    private MesProScheduleOrderMapper scheduleOrderMapper;
     @Mock
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Mock
@@ -117,6 +122,20 @@ class MesProScheduleCalendarServiceImplTest {
         lenient().when(workstationMachineService.getWorkstationMachineListByWorkstationIds(anyCollection())).thenReturn(Collections.emptyList());
         lenient().when(workstationCapacityService.getCapacityMetrics(anyCollection(), any()))
                 .thenReturn(Collections.emptyMap());
+        lenient().when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(anyCollection())).thenAnswer(invocation -> {
+            Collection<Long> workOrderIds = invocation.getArgument(0);
+            if (workOrderIds == null || workOrderIds.isEmpty()) {
+                return Collections.emptyList();
+            }
+            List<MesProScheduleOrderDO> orders = new ArrayList<>();
+            for (Long workOrderId : workOrderIds) {
+                orders.add(MesProScheduleOrderDO.builder()
+                        .id(workOrderId + 1000L)
+                        .workOrderId(workOrderId)
+                        .build());
+            }
+            return orders;
+        });
     }
 
     @AfterEach
@@ -138,6 +157,31 @@ class MesProScheduleCalendarServiceImplTest {
         assertNotNull(rules.getSimulationCurrentDate());
         verify(ruleMapper).insert(any(MesProScheduleCalendarRuleDO.class));
         verify(simulationMapper).insert(any(MesProScheduleCalendarSimulationDO.class));
+    }
+
+    @Test
+    void getRules_shouldSyncPastSimulationDateToToday() {
+        MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
+                .id(10L)
+                .skipStatutoryHolidays(Boolean.FALSE)
+                .temporaryFreezeEnabled(Boolean.FALSE)
+                .weekendRestMode("DOUBLE")
+                .dateShiftModeByDateJson("{}")
+                .build();
+        MesProScheduleCalendarSimulationDO simulation = MesProScheduleCalendarSimulationDO.builder()
+                .id(11L)
+                .currentDate(LocalDateTime.of(2026, 5, 13, 0, 0))
+                .build();
+        when(ruleMapper.selectByTenantId(1L)).thenReturn(rule);
+        when(simulationMapper.selectByTenantId(1L)).thenReturn(simulation);
+
+        var rules = service.getRules();
+
+        assertEquals(LocalDate.now().toString(), rules.getSimulationCurrentDate());
+        ArgumentCaptor<MesProScheduleCalendarSimulationDO> captor =
+                ArgumentCaptor.forClass(MesProScheduleCalendarSimulationDO.class);
+        verify(simulationMapper).updateById(captor.capture());
+        assertEquals(LocalDate.now(), captor.getValue().getCurrentDate().toLocalDate());
     }
 
     @Test
@@ -220,8 +264,8 @@ class MesProScheduleCalendarServiceImplTest {
 
         var resp = service.advanceSimulationDays(reqVO);
 
-        assertEquals("2026-06-12", resp.getSimulationCurrentDate());
-        verify(simulationMapper).updateById(any(MesProScheduleCalendarSimulationDO.class));
+        assertEquals(LocalDate.now().plusDays(30).toString(), resp.getSimulationCurrentDate());
+        verify(simulationMapper, atLeastOnce()).updateById(any(MesProScheduleCalendarSimulationDO.class));
     }
 
     @Test
@@ -277,6 +321,79 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals(1, day.getDayShiftTaskCount());
         assertEquals(1, day.getShortageCount());
         assertTrue(resp.getCurrentScheduleStatus().getHasCurrentSchedule());
+    }
+
+    @Test
+    void getMonth_shouldOnlyCountTasksWithEffectiveScheduleOrder() {
+        stubRuleAndSimulation();
+        LocalDate today = LocalDate.now();
+        MesProTaskDO activeTask = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-ACTIVE")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(BigDecimal.ONE)
+                .startTime(today.atTime(8, 0))
+                .endTime(today.atTime(16, 0))
+                .build();
+        activeTask.setUpdateTime(today.atTime(9, 0));
+        MesProTaskDO staleTask = MesProTaskDO.builder()
+                .id(101L)
+                .code("PT-STALE")
+                .workOrderId(201L)
+                .workstationId(301L)
+                .processId(401L)
+                .itemId(501L)
+                .quantity(BigDecimal.ONE)
+                .startTime(today.atTime(10, 0))
+                .endTime(today.atTime(18, 0))
+                .build();
+        staleTask.setUpdateTime(today.atTime(10, 30));
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(activeTask, staleTask));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(2L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(staleTask);
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleOrderDO.builder().id(900L).workOrderId(200L).build()
+        ));
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(
+                200L, MesProWorkOrderDO.builder().id(200L).code("WO-ACTIVE").productId(500L).quantity(BigDecimal.ONE).build()
+        ));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(600L).build()
+        ));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(
+                600L, MesMdProductionLineDO.builder().id(600L).calendarPlanId(800L).code("LINE-01").name("Line 01").build()
+        ));
+        when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(
+                700L, MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()
+        ));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L, MesProProcessDO.builder().id(400L).name("Cut").build()));
+        MesMdItemDO productItem = new MesMdItemDO();
+        productItem.setId(500L);
+        productItem.setCode("ITEM-01");
+        productItem.setName("Item 01");
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("AUTO").locked(false).riskStatus("NONE").build()
+        ));
+        when(planShiftService.getPlanShiftListByPlanId(800L)).thenReturn(List.of(
+                MesCalPlanShiftDO.builder().id(801L).planId(800L).sort(1).name("Day").startTime("08:00").endTime("16:00").build()
+        ));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(anyCollection(), any())).thenReturn(List.of(
+                MesProCapacityPlanDO.builder().id(950L).lineId(600L).calendarDate(today.atStartOfDay())
+                        .shiftId(801L).capacityMinutes(480).enabled(true).build()
+        ));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        var resp = service.getMonth(today.toString().substring(0, 7));
+
+        var day = resp.getDays().stream().filter(item -> today.toString().equals(item.getDate())).findFirst().orElseThrow();
+        assertEquals(1, day.getTotalTaskCount());
+        assertEquals(1, day.getTotalOrderCount());
+        assertEquals(1, resp.getCurrentScheduleStatus().getTotalTaskCount());
+        assertEquals(today + " 09:00:00", resp.getCurrentScheduleStatus().getUpdatedAt());
     }
 
     @Test
