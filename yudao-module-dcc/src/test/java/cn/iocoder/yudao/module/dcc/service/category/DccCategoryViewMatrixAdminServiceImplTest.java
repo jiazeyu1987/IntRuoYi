@@ -27,6 +27,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CATEGORY_VIEW
 import static cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService.SOURCE_CURRENT_VIEW_MATRIX;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
@@ -103,6 +104,31 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
 
         var savedRules = viewMatrixAdminService.saveViewMatrix(category.getId(), reqVO);
         assertEquals(1, savedRules.size());
+        assertEquals(1, ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).size());
+    }
+
+    @Test
+    void saveViewMatrix_ignoresIncomingRuleIdWhenRebuildingRules() {
+        DccFileCategoryDO category = createCategory("VIEW-MATRIX-ID", "旧主键重建测试");
+        when(adminUserApi.getUser(201L)).thenReturn(new AdminUserRespDTO().setId(201L).setNickname("赵杰"));
+        ruleMapper.insert(DccCategoryViewMatrixRuleDO.builder()
+                .id(766L)
+                .categoryId(category.getId())
+                .excelColumnLetter("A")
+                .subjectLabel("文控")
+                .marker("●")
+                .scopeType(DccControlledFileViewMatrixAccessService.SCOPE_ALL_MEMBERS)
+                .subjectType(DccControlledFileViewMatrixAccessService.SUBJECT_USER)
+                .subjectId(201L)
+                .active(Boolean.TRUE)
+                .build());
+        DccCategoryViewMatrixSaveReqVO.Rule rule = rule("A", "文控", "●", "USER", 201L);
+        rule.setId(766L);
+
+        var savedRules = viewMatrixAdminService.saveViewMatrix(category.getId(), saveReq(rule));
+
+        assertEquals(1, savedRules.size());
+        assertNotEquals(766L, savedRules.get(0).getId());
         assertEquals(1, ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).size());
     }
 

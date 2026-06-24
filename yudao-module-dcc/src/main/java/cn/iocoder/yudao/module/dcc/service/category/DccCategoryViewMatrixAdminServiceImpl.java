@@ -240,7 +240,8 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
 
     private DccCategoryViewMatrixRuleDO toDO(Long categoryId, DccCategoryViewMatrixSaveReqVO.Rule rule) {
         return DccCategoryViewMatrixRuleDO.builder()
-                .id(rule.getId())
+                // 保存采用“删除旧规则后重建规则集”，新记录必须生成新主键，不能复用编辑态旧 ID。
+                .id(null)
                 .categoryId(categoryId)
                 .excelFileName(rule.getExcelFileName())
                 .excelRowNo(rule.getExcelRowNo())
