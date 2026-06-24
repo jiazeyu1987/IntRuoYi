@@ -34,22 +34,22 @@ public class MesEdhrSignatureGovernancePortalAdapter implements SignatureGoverna
 
     @Override
     public String getModuleName() {
-        return "eDHR 电子签名";
+        return "批记录签名";
     }
 
     @Override
     public String getModuleDescription() {
-        return "eDHR 批记录签名、审核工作任务与授权管理";
+        return "批记录签名记录、审核工作任务与授权管理";
     }
 
     @Override
     public String getPrimaryRouteLabel() {
-        return "签名记录";
+        return "批记录签名记录";
     }
 
     @Override
     public String getPrimaryRoute() {
-        return "/mes/pro/feedback/edhr-signatures";
+        return "/signature-governance?tab=batch-signatures";
     }
 
     @Override

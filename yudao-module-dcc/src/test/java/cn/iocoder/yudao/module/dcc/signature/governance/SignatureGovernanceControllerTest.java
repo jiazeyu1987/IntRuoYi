@@ -307,29 +307,29 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
                 List.of(
                         new SignatureGovernancePortalModuleOverview(
                                 SignatureGovernanceModuleCode.DCC,
-                                "DCC 电子签名",
-                                "DCC 受控文件签名、审批待办与授权管理",
+                                "文件签名",
+                                "受控文件签名、审批待办与授权管理",
                                 "READY",
                                 true,
                                 SignatureGovernancePortalAuthorizationOverview.of("ENABLED", true, List.of()),
                                 readyOverview(SignatureGovernanceModuleCode.DCC),
                                 SignatureGovernancePortalMetrics.of(7L, 12L),
-                                SignatureGovernancePortalRouteOverview.of("签名管理",
-                                        "/dcc/controlled-file/signatures",
-                                        "审批待办",
-                                        "/dcc/controlled-file/approval-tasks"),
+                                SignatureGovernancePortalRouteOverview.of("文件签名记录",
+                                        "/signature-governance?tab=file-signatures",
+                                        "用户授权",
+                                        "/signature-governance?tab=authorizations"),
                                 List.of()),
                         new SignatureGovernancePortalModuleOverview(
                                 SignatureGovernanceModuleCode.EDHR,
-                                "eDHR 电子签名",
-                                "eDHR 批记录签名、审核工作任务与授权管理",
+                                "批记录签名",
+                                "批记录签名、审核工作任务与授权管理",
                                 "READY",
                                 true,
                                 SignatureGovernancePortalAuthorizationOverview.of("ENABLED", true, List.of()),
                                 readyOverview(SignatureGovernanceModuleCode.EDHR),
                                 SignatureGovernancePortalMetrics.of(5L, 9L),
-                                SignatureGovernancePortalRouteOverview.of("签名记录",
-                                        "/mes/pro/feedback/edhr-signatures",
+                                SignatureGovernancePortalRouteOverview.of("批记录签名记录",
+                                        "/signature-governance?tab=batch-signatures",
                                         "工作任务",
                                         "/mes/pro/feedback/edhr-work-task"),
                                 List.of())),
@@ -350,7 +350,7 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
         assertEquals(2L, result.getData().getSummary().getModuleTotal());
         assertEquals(12L, result.getData().getSummary().getPendingTotal());
         assertEquals("DCC", result.getData().getModules().get(0).getModuleCode());
-        assertEquals("/dcc/controlled-file/signatures",
+        assertEquals("/signature-governance?tab=file-signatures",
                 result.getData().getModules().get(0).getRoutes().getPrimaryPath());
         assertEquals("/mes/pro/feedback/edhr-work-task",
                 result.getData().getModules().get(1).getRoutes().getSecondaryPath());

@@ -41,12 +41,12 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
         SignatureGovernancePortalServiceImpl service = new SignatureGovernancePortalServiceImpl(
                 policyService,
                 new SignatureGovernancePortalAdapterRegistry(List.of(
-                        new TestPortalAdapter(SignatureGovernanceModuleCode.DCC, "文控电子签名", "DCC 受控文件签名与授权",
-                                "/dcc/controlled-file/signatures", "签名管理",
-                                "/dcc/controlled-file/approval-tasks", "审批待办",
+                        new TestPortalAdapter(SignatureGovernanceModuleCode.DCC, "文件签名", "受控文件签名与授权",
+                                "/signature-governance?tab=file-signatures", "文件签名记录",
+                                "/signature-governance?tab=authorizations", "用户授权",
                                 7L, 12L),
-                        new TestPortalAdapter(SignatureGovernanceModuleCode.EDHR, "eDHR 电子签名", "eDHR 批记录签名与工作任务",
-                                "/mes/pro/feedback/edhr-signatures", "签名记录",
+                        new TestPortalAdapter(SignatureGovernanceModuleCode.EDHR, "批记录签名", "批记录签名与工作任务",
+                                "/signature-governance?tab=batch-signatures", "批记录签名记录",
                                 "/mes/pro/feedback/edhr-work-task", "工作任务",
                                 5L, 9L))),
                 authorizationMapper);
@@ -64,7 +64,7 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
         assertEquals(12L, overview.summary().pendingTotal());
         assertEquals(21L, overview.summary().signatureTotal());
         assertEquals(2, overview.modules().size());
-        assertEquals("/dcc/controlled-file/signatures", overview.modules().get(0).routes().primaryPath());
+        assertEquals("/signature-governance?tab=file-signatures", overview.modules().get(0).routes().primaryPath());
         assertEquals("/mes/pro/feedback/edhr-work-task", overview.modules().get(1).routes().secondaryPath());
         assertTrue(overview.modules().stream().allMatch(module -> module.ready()));
     }
@@ -78,9 +78,9 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
         SignatureGovernancePortalServiceImpl service = new SignatureGovernancePortalServiceImpl(
                 policyService,
                 new SignatureGovernancePortalAdapterRegistry(List.of(new TestPortalAdapter(
-                        SignatureGovernanceModuleCode.DCC, "文控电子签名", "DCC 受控文件签名与授权",
-                        "/dcc/controlled-file/signatures", "签名管理",
-                        "/dcc/controlled-file/approval-tasks", "审批待办",
+                        SignatureGovernanceModuleCode.DCC, "文件签名", "受控文件签名与授权",
+                        "/signature-governance?tab=file-signatures", "文件签名记录",
+                        "/signature-governance?tab=authorizations", "用户授权",
                         3L, 4L))),
                 authorizationMapper);
 
@@ -104,7 +104,7 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
         SignatureGovernancePortalServiceImpl service = new SignatureGovernancePortalServiceImpl(
                 policyService,
                 new SignatureGovernancePortalAdapterRegistry(List.of(new TestPortalAdapter(
-                        SignatureGovernanceModuleCode.SHOWROOM, "展厅电子签名", "展厅物料签名",
+                        SignatureGovernanceModuleCode.SHOWROOM, "展厅物料签名", "展厅物料签名",
                         "/showroom/admin/product/signatures", "签名管理",
                         "/showroom/admin/product/approval-tasks", "审批待办",
                         1L, 1L))),
@@ -114,7 +114,7 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
 
         assertEquals(1, overview.modules().size());
         assertEquals(SignatureGovernanceModuleCode.SHOWROOM, overview.modules().get(0).moduleCode());
-        assertEquals("展厅电子签名", overview.modules().get(0).moduleName());
+        assertEquals("展厅物料签名", overview.modules().get(0).moduleName());
     }
 
     @Test
