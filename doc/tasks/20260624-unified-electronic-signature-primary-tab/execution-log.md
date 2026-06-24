@@ -27,3 +27,5 @@ GREEN: mvn -pl yudao-module-mes -am "-Dtest=MesEdhrSignatureGovernancePortalAdap
 RED: post-merge menu preflight -> FAIL，本机测试库执行首版迁移后 `system_menu.id=900218` 被 `signature-governance:policy:query` 权限父级迁移更新为 `parent_id=900218` 自引用。
 
 GREEN: post-merge menu sql self-parent regression -> PASS，SQL 增加 `parent_id=0` 幂等修复并在权限迁移中排除 `@unified_signature_menu_id`。
+
+GREEN: post-merge real Playwright E2E -> PASS，本机测试库已应用 `20260624_unified_electronic_signature_menu.sql` 修正版，`900218` 为一级菜单、旧 `6815/900026` 为 `900218` 下权限项；真实登录 `测试租户/aoteman/111111` 后打开统一电子签名页，portal、策略、文件签名、批记录签名、用户授权接口均 HTTP 200 且业务 `code=0`。
