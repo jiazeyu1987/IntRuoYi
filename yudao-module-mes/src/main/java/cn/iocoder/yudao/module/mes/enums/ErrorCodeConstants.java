@@ -202,6 +202,10 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_ORDER_ROUTE_REQUIRED = new ErrorCode(1_040_270_005, "产品缺少启用工艺路线，不能生成排产工单");
     ErrorCode PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED = new ErrorCode(1_040_270_006, "工艺路线缺少工序，不能生成排产工单");
     ErrorCode PRO_SCHEDULE_ORDER_PRIORITY_INVALID = new ErrorCode(1_040_270_007, "排产工单优先级必须大于等于 1");
+    ErrorCode PRO_SCHEDULE_ORDER_FROZEN = new ErrorCode(1_040_270_008, "排产工单已冻结，禁止写入操作");
+    ErrorCode PRO_SCHEDULE_ORDER_REASON_REQUIRED = new ErrorCode(1_040_270_009, "操作原因不能为空");
+    ErrorCode PRO_SCHEDULE_ORDER_BATCH_REQUIRED = new ErrorCode(1_040_270_010, "排产工单不能为空");
+    ErrorCode PRO_SCHEDULE_ORDER_DELETE_BLOCKED = new ErrorCode(1_040_270_011, "排产工单存在已报工或已完成记录，不能删除");
 
     // ========== MES 第三方报工待归属（1-040-272-000） ==========
     ErrorCode PRO_FEEDBACK_IMPORT_RECORD_NOT_EXISTS = new ErrorCode(1_040_272_000, "待归属记录不存在");

@@ -7,9 +7,11 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
@@ -34,12 +36,14 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
@@ -83,6 +87,8 @@ class MesProScheduleOrderServiceImplTest {
 
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock
+    private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
@@ -238,6 +244,7 @@ class MesProScheduleOrderServiceImplTest {
         MesProScheduleOrderDO updated = orderCaptor.getValue();
         assertEquals(900L, updated.getId());
         assertEquals(5, updated.getPriorityNo());
+        verify(scheduleOrderOperationLogMapper).insert(any(MesProScheduleOrderOperationLogDO.class));
     }
 
     @Test
@@ -248,6 +255,125 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(PRO_SCHEDULE_ORDER_PRIORITY_INVALID.getCode(), exception.getCode());
         verify(scheduleOrderMapper, never()).selectById(900L);
         verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
+    void updateScheduleOrder_shouldPersistAllowedFieldsAndWriteOperationLog() {
+        MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
+                .id(900L)
+                .code("SCH-900")
+                .promiseDate(LocalDate.of(2026, 6, 30))
+                .priorityNo(10)
+                .remark("before")
+                .frozen(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderUpdateReqVO reqVO = new MesProScheduleOrderUpdateReqVO();
+        reqVO.setId(900L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 5));
+        reqVO.setPriorityNo(3);
+        reqVO.setRemark("after");
+        reqVO.setReason("计划调整");
+        when(scheduleOrderMapper.selectById(900L)).thenReturn(existing);
+
+        scheduleOrderService.updateScheduleOrder(reqVO);
+
+        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
+        verify(scheduleOrderMapper).updateById(orderCaptor.capture());
+        MesProScheduleOrderDO update = orderCaptor.getValue();
+        assertEquals(900L, update.getId());
+        assertEquals(LocalDate.of(2026, 7, 5), update.getPromiseDate());
+        assertEquals(3, update.getPriorityNo());
+        assertEquals("after", update.getRemark());
+
+        ArgumentCaptor<MesProScheduleOrderOperationLogDO> logCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
+        verify(scheduleOrderOperationLogMapper).insert(logCaptor.capture());
+        MesProScheduleOrderOperationLogDO log = logCaptor.getValue();
+        assertEquals(900L, log.getScheduleOrderId());
+        assertEquals("SCH-900", log.getScheduleOrderCode());
+        assertEquals("UPDATE", log.getOperationType());
+        assertEquals("计划调整", log.getReason());
+        assertTrue(log.getBeforeSnapshotJson().contains("before"));
+        assertTrue(log.getAfterSnapshotJson().contains("after"));
+    }
+
+    @Test
+    void updateScheduleOrder_shouldRejectFrozenScheduleOrder() {
+        MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
+                .id(900L)
+                .code("SCH-900")
+                .frozen(Boolean.TRUE)
+                .build();
+        MesProScheduleOrderUpdateReqVO reqVO = new MesProScheduleOrderUpdateReqVO();
+        reqVO.setId(900L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 5));
+        reqVO.setPriorityNo(3);
+        reqVO.setReason("计划调整");
+        when(scheduleOrderMapper.selectById(900L)).thenReturn(existing);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.updateScheduleOrder(reqVO));
+
+        assertTrue(exception.getMessage().contains("SCH-900"));
+        verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+        verify(scheduleOrderOperationLogMapper, never()).insert(any(MesProScheduleOrderOperationLogDO.class));
+    }
+
+    @Test
+    void freezeScheduleOrders_shouldFreezeAllRowsAndWriteTraceLogs() {
+        MesProScheduleOrderDO first = MesProScheduleOrderDO.builder()
+                .id(900L)
+                .code("SCH-900")
+                .frozen(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO second = MesProScheduleOrderDO.builder()
+                .id(901L)
+                .code("SCH-901")
+                .frozen(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderBatchReqVO reqVO = new MesProScheduleOrderBatchReqVO();
+        reqVO.setIds(List.of(900L, 901L));
+        reqVO.setReason("插单锁定");
+        when(scheduleOrderMapper.selectListByIds(List.of(900L, 901L))).thenReturn(List.of(first, second));
+
+        scheduleOrderService.freezeScheduleOrders(reqVO);
+
+        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
+        verify(scheduleOrderMapper, times(2)).updateById(orderCaptor.capture());
+        assertTrue(orderCaptor.getAllValues().stream().allMatch(MesProScheduleOrderDO::getFrozen));
+
+        ArgumentCaptor<MesProScheduleOrderOperationLogDO> logCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
+        verify(scheduleOrderOperationLogMapper, times(2)).insert(logCaptor.capture());
+        assertTrue(logCaptor.getAllValues().stream().allMatch(log -> "FREEZE".equals(log.getOperationType())));
+        assertTrue(logCaptor.getAllValues().stream().allMatch(log -> "插单锁定".equals(log.getReason())));
+    }
+
+    @Test
+    void deleteScheduleOrders_shouldRejectRowsWithReportedProgress() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(900L)
+                .code("SCH-900")
+                .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus())
+                .frozen(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                .id(1000L)
+                .scheduleOrderId(900L)
+                .reportedQuantity(new BigDecimal("1.000000"))
+                .build();
+        MesProScheduleOrderBatchReqVO reqVO = new MesProScheduleOrderBatchReqVO();
+        reqVO.setIds(List.of(900L));
+        reqVO.setReason("清理错误入池");
+        when(scheduleOrderMapper.selectListByIds(List.of(900L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(900L))).thenReturn(List.of(process));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.deleteScheduleOrders(reqVO));
+
+        assertTrue(exception.getMessage().contains("SCH-900"));
+        verify(scheduleOrderMapper, never()).deleteById(900L);
+        verify(scheduleOrderOperationLogMapper, never()).insert(any(MesProScheduleOrderOperationLogDO.class));
     }
 
     @Test

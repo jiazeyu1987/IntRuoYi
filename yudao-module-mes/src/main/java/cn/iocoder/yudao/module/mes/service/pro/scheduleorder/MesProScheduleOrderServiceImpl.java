@@ -7,16 +7,19 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderIssueActionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightScopeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
@@ -46,6 +49,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
@@ -61,6 +65,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConf
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
@@ -98,9 +103,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_BATCH_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_DELETE_BLOCKED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
@@ -134,6 +144,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
+    private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
     @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
@@ -231,11 +243,105 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (priorityNo == null || priorityNo < 1) {
             throw exception(PRO_SCHEDULE_ORDER_PRIORITY_INVALID);
         }
-        validateScheduleOrderExists(id);
+        MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(id);
         MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
         updateObj.setId(id);
         updateObj.setPriorityNo(priorityNo);
         scheduleOrderMapper.updateById(updateObj);
+        MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
+        after.setPriorityNo(priorityNo);
+        insertOperationLog(scheduleOrder, after, "UPDATE", "调整优先级");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateScheduleOrder(MesProScheduleOrderUpdateReqVO reqVO) {
+        validateOperationReason(reqVO.getReason());
+        if (reqVO.getPriorityNo() == null || reqVO.getPriorityNo() < 1) {
+            throw exception(PRO_SCHEDULE_ORDER_PRIORITY_INVALID);
+        }
+        if (reqVO.getPromiseDate() == null) {
+            throw exception(PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED);
+        }
+        MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(reqVO.getId());
+        MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
+        updateObj.setId(reqVO.getId());
+        updateObj.setPromiseDate(reqVO.getPromiseDate());
+        updateObj.setPriorityNo(reqVO.getPriorityNo());
+        updateObj.setRemark(reqVO.getRemark());
+        scheduleOrderMapper.updateById(updateObj);
+
+        MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
+        after.setPromiseDate(reqVO.getPromiseDate());
+        after.setPriorityNo(reqVO.getPriorityNo());
+        after.setRemark(reqVO.getRemark());
+        insertOperationLog(scheduleOrder, after, "UPDATE", reqVO.getReason());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void freezeScheduleOrders(MesProScheduleOrderBatchReqVO reqVO) {
+        validateBatchRequest(reqVO);
+        List<MesProScheduleOrderDO> scheduleOrders = getRequiredScheduleOrders(reqVO.getIds());
+        List<String> frozenCodes = scheduleOrders.stream()
+                .filter(item -> Boolean.TRUE.equals(item.getFrozen()))
+                .map(this::getScheduleOrderCode)
+                .toList();
+        if (CollUtil.isNotEmpty(frozenCodes)) {
+            throw exception0(PRO_SCHEDULE_ORDER_FROZEN.getCode(), "排产工单已冻结，禁止重复冻结: {}", frozenCodes);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Long operatorId = SecurityFrameworkUtils.getLoginUserId();
+        for (MesProScheduleOrderDO scheduleOrder : scheduleOrders) {
+            MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
+            updateObj.setId(scheduleOrder.getId());
+            updateObj.setFrozen(Boolean.TRUE);
+            updateObj.setFrozenTime(now);
+            updateObj.setFrozenBy(operatorId);
+            updateObj.setFreezeReason(reqVO.getReason());
+            scheduleOrderMapper.updateById(updateObj);
+
+            MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
+            after.setFrozen(Boolean.TRUE);
+            after.setFrozenTime(now);
+            after.setFrozenBy(operatorId);
+            after.setFreezeReason(reqVO.getReason());
+            insertOperationLog(scheduleOrder, after, "FREEZE", reqVO.getReason());
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteScheduleOrders(MesProScheduleOrderBatchReqVO reqVO) {
+        validateBatchRequest(reqVO);
+        List<MesProScheduleOrderDO> scheduleOrders = getRequiredScheduleOrders(reqVO.getIds());
+        List<String> frozenCodes = scheduleOrders.stream()
+                .filter(item -> Boolean.TRUE.equals(item.getFrozen()))
+                .map(this::getScheduleOrderCode)
+                .toList();
+        if (CollUtil.isNotEmpty(frozenCodes)) {
+            throw exception0(PRO_SCHEDULE_ORDER_FROZEN.getCode(), "排产工单已冻结，不能删除: {}", frozenCodes);
+        }
+        List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderIds(reqVO.getIds());
+        Set<Long> reportedScheduleOrderIds = processes.stream()
+                .filter(process -> normalizeQuantity(process.getReportedQuantity()).compareTo(BigDecimal.ZERO) > 0)
+                .map(MesProScheduleOrderProcessDO::getScheduleOrderId)
+                .collect(Collectors.toSet());
+        List<String> blockedCodes = scheduleOrders.stream()
+                .filter(item -> ObjUtil.equal(item.getStatus(), MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                        || reportedScheduleOrderIds.contains(item.getId()))
+                .map(this::getScheduleOrderCode)
+                .toList();
+        if (CollUtil.isNotEmpty(blockedCodes)) {
+            throw exception0(PRO_SCHEDULE_ORDER_DELETE_BLOCKED.getCode(),
+                    "排产工单存在已报工或已完成记录，不能删除: {}", blockedCodes);
+        }
+        for (MesProScheduleOrderDO scheduleOrder : scheduleOrders) {
+            MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
+            after.setDeleted(Boolean.TRUE);
+            insertOperationLog(scheduleOrder, after, "DELETE", reqVO.getReason());
+            scheduleOrderMapper.deleteById(scheduleOrder.getId());
+        }
     }
 
     private Long createMissingRouteScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,
@@ -837,7 +943,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void syncFeedbackProgress(Long scheduleOrderId) {
-        MesProScheduleOrderDO scheduleOrder = validateScheduleOrderExists(scheduleOrderId);
+        MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(scheduleOrderId);
         List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
         List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderId(scheduleOrderId);
         Map<Long, BigDecimal> reportedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList);
@@ -909,6 +1015,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .toList();
     }
 
+    @Override
+    public List<MesProScheduleOrderOperationLogDO> getOperationLogList(Long scheduleOrderId) {
+        if (scheduleOrderId == null) {
+            throw exception(PRO_SCHEDULE_ORDER_NOT_EXISTS);
+        }
+        return scheduleOrderOperationLogMapper.selectListByScheduleOrderId(scheduleOrderId);
+    }
+
     private void validateWorkOrderSchedulable(MesProWorkOrderDO workOrder) {
         if (Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN);
@@ -926,6 +1040,99 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             throw exception(PRO_SCHEDULE_ORDER_NOT_EXISTS);
         }
         return scheduleOrder;
+    }
+
+    private MesProScheduleOrderDO validateWritableScheduleOrder(Long scheduleOrderId) {
+        MesProScheduleOrderDO scheduleOrder = validateScheduleOrderExists(scheduleOrderId);
+        if (Boolean.TRUE.equals(scheduleOrder.getFrozen())) {
+            throw exception0(PRO_SCHEDULE_ORDER_FROZEN.getCode(), "排产工单已冻结，禁止写入操作: {}",
+                    getScheduleOrderCode(scheduleOrder));
+        }
+        return scheduleOrder;
+    }
+
+    private void validateBatchRequest(MesProScheduleOrderBatchReqVO reqVO) {
+        if (reqVO == null || CollUtil.isEmpty(reqVO.getIds())) {
+            throw exception(PRO_SCHEDULE_ORDER_BATCH_REQUIRED);
+        }
+        validateOperationReason(reqVO.getReason());
+    }
+
+    private void validateOperationReason(String reason) {
+        if (StrUtil.isBlank(reason)) {
+            throw exception(PRO_SCHEDULE_ORDER_REASON_REQUIRED);
+        }
+    }
+
+    private List<MesProScheduleOrderDO> getRequiredScheduleOrders(Collection<Long> ids) {
+        List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListByIds(ids);
+        Set<Long> foundIds = scheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getId)
+                .collect(Collectors.toSet());
+        List<Long> missingIds = ids.stream()
+                .filter(id -> !foundIds.contains(id))
+                .toList();
+        if (CollUtil.isNotEmpty(missingIds)) {
+            throw exception0(PRO_SCHEDULE_ORDER_NOT_EXISTS.getCode(), "排产工单不存在: {}", missingIds);
+        }
+        return scheduleOrders;
+    }
+
+    private void insertOperationLog(MesProScheduleOrderDO before, MesProScheduleOrderDO after,
+                                    String operationType, String reason) {
+        scheduleOrderOperationLogMapper.insert(MesProScheduleOrderOperationLogDO.builder()
+                .scheduleOrderId(before.getId())
+                .scheduleOrderCode(before.getCode())
+                .operationType(operationType)
+                .beforeSnapshotJson(JsonUtils.toJsonString(before))
+                .afterSnapshotJson(after == null ? null : JsonUtils.toJsonString(after))
+                .reason(reason)
+                .operatorId(SecurityFrameworkUtils.getLoginUserId())
+                .operatorName(SecurityFrameworkUtils.getLoginUserNickname())
+                .build());
+    }
+
+    private MesProScheduleOrderDO copyForSnapshot(MesProScheduleOrderDO source) {
+        return MesProScheduleOrderDO.builder()
+                .id(source.getId())
+                .code(source.getCode())
+                .workOrderId(source.getWorkOrderId())
+                .erpWorkOrderCode(source.getErpWorkOrderCode())
+                .productId(source.getProductId())
+                .quantity(source.getQuantity())
+                .promiseDate(source.getPromiseDate())
+                .priorityNo(source.getPriorityNo())
+                .status(source.getStatus())
+                .diffStatus(source.getDiffStatus())
+                .riskStatus(source.getRiskStatus())
+                .routeStatus(source.getRouteStatus())
+                .autoSchedulable(source.getAutoSchedulable())
+                .routeId(source.getRouteId())
+                .routeVersionId(source.getRouteVersionId())
+                .routeVersion(source.getRouteVersion())
+                .scheduleConfigVersion(source.getScheduleConfigVersion())
+                .latestStartTime(source.getLatestStartTime())
+                .plannedStartTime(source.getPlannedStartTime())
+                .plannedEndTime(source.getPlannedEndTime())
+                .startRiskFlag(source.getStartRiskFlag())
+                .delayRiskFlag(source.getDelayRiskFlag())
+                .totalQuantity(source.getTotalQuantity())
+                .completedQuantity(source.getCompletedQuantity())
+                .uncompletedQuantity(source.getUncompletedQuantity())
+                .progressPercent(source.getProgressPercent())
+                .frozen(source.getFrozen())
+                .frozenTime(source.getFrozenTime())
+                .frozenBy(source.getFrozenBy())
+                .freezeReason(source.getFreezeReason())
+                .sourceSnapshotJson(source.getSourceSnapshotJson())
+                .routeSnapshotJson(source.getRouteSnapshotJson())
+                .capacitySnapshotJson(source.getCapacitySnapshotJson())
+                .remark(source.getRemark())
+                .build();
+    }
+
+    private String getScheduleOrderCode(MesProScheduleOrderDO scheduleOrder) {
+        return StrUtil.blankToDefault(scheduleOrder.getCode(), String.valueOf(scheduleOrder.getId()));
     }
 
     @Override

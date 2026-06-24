@@ -7,14 +7,17 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderDailyCompareRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderOperationLogRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdatePriorityReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -32,6 +35,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -79,6 +83,33 @@ public class MesProScheduleOrderController {
     public CommonResult<Boolean> updatePriority(
             @Valid @RequestBody MesProScheduleOrderUpdatePriorityReqVO updateReqVO) {
         scheduleOrderService.updatePriority(updateReqVO.getId(), updateReqVO.getPriorityNo());
+        return success(true);
+    }
+
+    @PutMapping("/update")
+    @Operation(summary = "修改排产工单交期、优先级和备注")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:update')")
+    public CommonResult<Boolean> updateScheduleOrder(
+            @Valid @RequestBody MesProScheduleOrderUpdateReqVO updateReqVO) {
+        scheduleOrderService.updateScheduleOrder(updateReqVO);
+        return success(true);
+    }
+
+    @PostMapping("/freeze")
+    @Operation(summary = "冻结排产工单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:update')")
+    public CommonResult<Boolean> freezeScheduleOrders(
+            @Valid @RequestBody MesProScheduleOrderBatchReqVO reqVO) {
+        scheduleOrderService.freezeScheduleOrders(reqVO);
+        return success(true);
+    }
+
+    @DeleteMapping("/batch-delete")
+    @Operation(summary = "批量删除排产工单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:delete')")
+    public CommonResult<Boolean> deleteScheduleOrders(
+            @Valid @RequestBody MesProScheduleOrderBatchReqVO reqVO) {
+        scheduleOrderService.deleteScheduleOrders(reqVO);
         return success(true);
     }
 
@@ -158,6 +189,15 @@ public class MesProScheduleOrderController {
             @RequestParam(value = "endDate", required = false) LocalDate endDate) {
         return success(BeanUtils.toBean(scheduleOrderService.getDailyCompare(scheduleOrderId, startDate, endDate),
                 MesProScheduleOrderDailyCompareRespVO.class));
+    }
+
+    @GetMapping("/operation-log")
+    @Operation(summary = "获得排产工单操作追溯")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:query')")
+    public CommonResult<List<MesProScheduleOrderOperationLogRespVO>> getOperationLog(
+            @RequestParam("scheduleOrderId") Long scheduleOrderId) {
+        return success(BeanUtils.toBean(scheduleOrderService.getOperationLogList(scheduleOrderId),
+                MesProScheduleOrderOperationLogRespVO.class));
     }
 
     private List<MesProScheduleOrderRespVO> buildScheduleOrderRespVOList(List<MesProScheduleOrderDO> list) {
