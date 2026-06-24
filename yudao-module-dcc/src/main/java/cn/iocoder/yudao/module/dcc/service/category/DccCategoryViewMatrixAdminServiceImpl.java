@@ -134,6 +134,7 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
         row.setCode(category.getCode());
         row.setName(category.getName());
         row.setActive(category.getActive());
+        row.setSort(category.getSort());
         row.setConfigured(rules.stream().anyMatch(rule -> Boolean.TRUE.equals(rule.getActive())));
         row.setViewRuleSummary(VIEW_RULE_SUMMARY);
         row.setRules(rules);

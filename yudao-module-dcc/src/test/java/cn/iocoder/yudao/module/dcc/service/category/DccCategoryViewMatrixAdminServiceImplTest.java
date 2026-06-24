@@ -169,13 +169,27 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 rows.get(0).getRules().get(0).getSubjectDepartmentPath());
     }
 
+    @Test
+    void getViewMatrixRows_returnsCategorySortForActiveToggleUpdate() {
+        createCategory("VIEW-MATRIX-SORT", "排序字段测试", 37);
+
+        var rows = viewMatrixAdminService.getViewMatrixRows("VIEW-MATRIX-SORT", null, true, null);
+
+        assertEquals(1, rows.size());
+        assertEquals(37, rows.get(0).getSort());
+    }
+
     private DccFileCategoryDO createCategory(String code, String name) {
+        return createCategory(code, name, 1);
+    }
+
+    private DccFileCategoryDO createCategory(String code, String name, Integer sort) {
         DccFileCategoryDO category = DccFileCategoryDO.builder()
                 .id(randomLongId())
                 .code(code)
                 .name(name)
                 .active(Boolean.TRUE)
-                .sort(1)
+                .sort(sort)
                 .source("LOCAL")
                 .description(name)
                 .distributionRequired(Boolean.FALSE)
