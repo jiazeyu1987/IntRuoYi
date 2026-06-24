@@ -69,6 +69,12 @@ public class DccElectronicSignatureRespVO {
     @Schema(description = "源文件摘要短码", example = "0e7b12ca44fe")
     private String sourceFileHashShort;
 
+    @Schema(description = "源文件对象Key", example = "dcc/source/DCC-001-A.1.pdf")
+    private String sourceObjectKey;
+
+    @Schema(description = "源文件版本ID", example = "A.1")
+    private String sourceVersionId;
+
     @Schema(description = "受控副本摘要状态", example = "NOT_APPLICABLE")
     private String controlledCopyHashStatus;
 
@@ -77,6 +83,12 @@ public class DccElectronicSignatureRespVO {
 
     @Schema(description = "受控副本摘要短码")
     private String controlledCopyHashShort;
+
+    @Schema(description = "受控副本对象Key", example = "dcc/controlled-copy/DCC-001-A.1.pdf")
+    private String controlledCopyObjectKey;
+
+    @Schema(description = "受控副本版本ID", example = "A.1")
+    private String controlledCopyVersionId;
 
     @Schema(description = "证据载荷版本", example = "v1")
     private String payloadVersion;
