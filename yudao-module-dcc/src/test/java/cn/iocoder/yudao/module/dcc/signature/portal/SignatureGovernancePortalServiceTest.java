@@ -42,11 +42,11 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
                 policyService,
                 new SignatureGovernancePortalAdapterRegistry(List.of(
                         new TestPortalAdapter(SignatureGovernanceModuleCode.DCC, "文件签名", "受控文件签名与授权",
-                                "/signature-governance?tab=file-signatures", "文件签名记录",
-                                "/signature-governance?tab=authorizations", "用户授权",
+                                "/signature-governance/file-signatures", "文件签名记录",
+                                "/signature-governance/authorizations", "用户授权",
                                 7L, 12L),
                         new TestPortalAdapter(SignatureGovernanceModuleCode.EDHR, "批记录签名", "批记录签名与工作任务",
-                                "/signature-governance?tab=batch-signatures", "批记录签名记录",
+                                "/signature-governance/batch-signatures", "批记录签名记录",
                                 "/mes/pro/feedback/edhr-work-task", "工作任务",
                                 5L, 9L))),
                 authorizationMapper);
@@ -64,7 +64,7 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
         assertEquals(12L, overview.summary().pendingTotal());
         assertEquals(21L, overview.summary().signatureTotal());
         assertEquals(2, overview.modules().size());
-        assertEquals("/signature-governance?tab=file-signatures", overview.modules().get(0).routes().primaryPath());
+        assertEquals("/signature-governance/file-signatures", overview.modules().get(0).routes().primaryPath());
         assertEquals("/mes/pro/feedback/edhr-work-task", overview.modules().get(1).routes().secondaryPath());
         assertTrue(overview.modules().stream().allMatch(module -> module.ready()));
     }
@@ -79,8 +79,8 @@ class SignatureGovernancePortalServiceTest extends BaseMockitoUnitTest {
                 policyService,
                 new SignatureGovernancePortalAdapterRegistry(List.of(new TestPortalAdapter(
                         SignatureGovernanceModuleCode.DCC, "文件签名", "受控文件签名与授权",
-                        "/signature-governance?tab=file-signatures", "文件签名记录",
-                        "/signature-governance?tab=authorizations", "用户授权",
+                        "/signature-governance/file-signatures", "文件签名记录",
+                        "/signature-governance/authorizations", "用户授权",
                         3L, 4L))),
                 authorizationMapper);
 
