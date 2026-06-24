@@ -8,6 +8,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignment
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryViewMatrixRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -44,6 +46,8 @@ public class DccControlledFileViewMatrixAccessService {
     private DccApprovalPositionMapper approvalPositionMapper;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private DeptApi deptApi;
 
     public boolean canAccessCurrentViewMatrix(Long userId, DccControlledFileDO file) {
         if (userId == null || file == null || file.getCategoryId() == null) {
@@ -127,7 +131,9 @@ public class DccControlledFileViewMatrixAccessService {
                     "Excel 列“" + describeRule(rule) + "”未映射到系统用户、部门、岗位或 DCC 岗位。", "ERROR", true));
             return List.of();
         }
-        if (SCOPE_MANAGER_AND_ABOVE.equals(scopeType) && !SUBJECT_USER.equals(subjectType)) {
+        if (SCOPE_MANAGER_AND_ABOVE.equals(scopeType)
+                && !SUBJECT_USER.equals(subjectType)
+                && !SUBJECT_DEPT.equals(subjectType)) {
             risks.add(risk("VIEW_MATRIX_MANAGER_SCOPE_UNRESOLVED",
                     "Excel 列“" + describeRule(rule) + "”为 ▲，但系统没有明确主管及以上解析规则。", "ERROR", true));
             return List.of();
@@ -167,6 +173,9 @@ public class DccControlledFileViewMatrixAccessService {
 
     private List<ViewMatrixAccessSubject> resolveDepartmentRule(ViewMatrixRuleInput rule, String scopeType,
                                                                List<ViewMatrixAccessRisk> risks) {
+        if (SCOPE_MANAGER_AND_ABOVE.equals(scopeType)) {
+            return resolveDepartmentLeaderRule(rule, scopeType, risks);
+        }
         List<AdminUserRespDTO> users = adminUserApi.getUserListByDeptIds(List.of(rule.subjectId()));
         if (users == null || users.stream().noneMatch(user -> user.getId() != null)) {
             risks.add(risk("VIEW_MATRIX_SUBJECT_EMPTY",
@@ -178,6 +187,30 @@ public class DccControlledFileViewMatrixAccessService {
                 .map(user -> toSubject(rule, scopeType, user.getId(), displayUser(user),
                         "当前查看矩阵通过部门全员解析"))
                 .toList();
+    }
+
+    private List<ViewMatrixAccessSubject> resolveDepartmentLeaderRule(ViewMatrixRuleInput rule, String scopeType,
+                                                                     List<ViewMatrixAccessRisk> risks) {
+        DeptRespDTO dept = deptApi.getDept(rule.subjectId());
+        if (dept == null || dept.getId() == null) {
+            risks.add(risk("VIEW_MATRIX_DEPT_NOT_FOUND",
+                    "规则“" + describeRule(rule) + "”映射的部门不存在或不可用。", "ERROR", true));
+            return List.of();
+        }
+        if (dept.getLeaderUserId() == null) {
+            risks.add(risk("VIEW_MATRIX_DEPT_LEADER_MISSING",
+                    "规则“" + describeRule(rule) + "”映射的部门未配置负责人。", "ERROR", true));
+            return List.of();
+        }
+        AdminUserRespDTO leader = adminUserApi.getUser(dept.getLeaderUserId());
+        if (leader == null || leader.getId() == null) {
+            risks.add(risk("VIEW_MATRIX_DEPT_LEADER_USER_NOT_FOUND",
+                    "规则“" + describeRule(rule) + "”映射的部门负责人用户不存在或不可用。", "ERROR", true));
+            return List.of();
+        }
+        String deptName = StrUtil.blankToDefault(dept.getName(), describeRule(rule));
+        return List.of(toSubject(rule, scopeType, leader.getId(), displayUser(leader),
+                "当前查看矩阵通过部门“" + deptName + "”负责人解析"));
     }
 
     private List<ViewMatrixAccessSubject> resolvePostRule(ViewMatrixRuleInput rule, String scopeType,

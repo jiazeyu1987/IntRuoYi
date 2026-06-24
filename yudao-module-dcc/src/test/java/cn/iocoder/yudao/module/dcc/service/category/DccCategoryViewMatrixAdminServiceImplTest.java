@@ -89,9 +89,27 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void saveViewMatrix_blocksManagerScopeWithoutExplicitUserAndDoesNotPersistRules() {
+    void saveViewMatrix_resolvesDepartmentManagerScopeToDeptLeaderAndPersistsRules() {
+        DccFileCategoryDO category = createCategory("VIEW-MATRIX-2", "部门负责人解析测试");
+        when(deptApi.getDept(300L)).thenReturn(deptWithLeader(300L, "新品开发部", null, 205L));
+        when(adminUserApi.getUser(205L)).thenReturn(new AdminUserRespDTO().setId(205L).setNickname("新品开发负责人"));
+
+        DccCategoryViewMatrixSaveReqVO reqVO = saveReq(rule("B", "新品开发部", "▲", "DEPT", 300L));
+
+        var preview = viewMatrixAdminService.previewViewMatrix(category.getId(), reqVO);
+        assertFalse(Boolean.TRUE.equals(preview.getBlocking()));
+        assertEquals(List.of(205L), preview.getViewSubjects().stream().map(item -> item.getUserId()).toList());
+        assertTrue(preview.getViewSubjects().get(0).getReason().contains("负责人解析"));
+
+        var savedRules = viewMatrixAdminService.saveViewMatrix(category.getId(), reqVO);
+        assertEquals(1, savedRules.size());
+        assertEquals(1, ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).size());
+    }
+
+    @Test
+    void saveViewMatrix_blocksUnsupportedManagerScopeAndDoesNotPersistRules() {
         DccFileCategoryDO category = createCategory("VIEW-MATRIX-2", "主管范围阻塞测试");
-        DccCategoryViewMatrixSaveReqVO reqVO = saveReq(rule("B", "QA 主管及以上", "▲", "DEPT", 300L));
+        DccCategoryViewMatrixSaveReqVO reqVO = saveReq(rule("B", "QA 主管及以上", "▲", "POST", 300L));
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> viewMatrixAdminService.saveViewMatrix(category.getId(), reqVO));
@@ -166,6 +184,12 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
         dept.setId(id);
         dept.setName(name);
         dept.setParentId(parentId);
+        return dept;
+    }
+
+    private DeptRespDTO deptWithLeader(Long id, String name, Long parentId, Long leaderUserId) {
+        DeptRespDTO dept = dept(id, name, parentId);
+        dept.setLeaderUserId(leaderUserId);
         return dept;
     }
 }
