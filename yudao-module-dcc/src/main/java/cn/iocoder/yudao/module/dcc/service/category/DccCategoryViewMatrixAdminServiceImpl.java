@@ -16,10 +16,14 @@ import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileCategoryPermissionSupport;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -55,6 +59,8 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
     private DccControlledFileCategoryPermissionSupport permissionSupport;
     @Resource
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
+    @Resource
+    private DeptApi deptApi;
 
     @Override
     public List<DccCategoryViewMatrixRowRespVO> getViewMatrixRows(String code, String name, Boolean active,
@@ -284,6 +290,7 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
         vo.setScopeType(rule.getScopeType());
         vo.setSubjectType(rule.getSubjectType());
         vo.setSubjectId(rule.getSubjectId());
+        vo.setSubjectDepartmentPath(resolveSubjectDepartmentPath(rule.getSubjectType(), rule.getSubjectId()));
         vo.setActive(Boolean.TRUE.equals(rule.getActive()));
         vo.setRemark(rule.getRemark());
         return vo;
@@ -303,6 +310,7 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
         vo.setSubjectType(rule.getSubjectType());
         vo.setSubjectId(rule.getSubjectId());
         vo.setSubjectName(resolveSubjectName(rule));
+        vo.setSubjectDepartmentPath(resolveSubjectDepartmentPath(rule.getSubjectType(), rule.getSubjectId()));
         vo.setActive(rule.getActive());
         vo.setRemark(rule.getRemark());
         return vo;
@@ -316,6 +324,30 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
             return null;
         }
         return rule.getSubjectType() + "#" + rule.getSubjectId();
+    }
+
+    private String resolveSubjectDepartmentPath(String subjectType, Long subjectId) {
+        if (!DccControlledFileViewMatrixAccessService.SUBJECT_DEPT.equalsIgnoreCase(StrUtil.blankToDefault(subjectType, ""))
+                || subjectId == null) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        Set<Long> visited = new LinkedHashSet<>();
+        Long currentId = subjectId;
+        while (currentId != null && currentId > 0 && visited.add(currentId)) {
+            DeptRespDTO dept = deptApi.getDept(currentId);
+            if (dept == null || StrUtil.isBlank(dept.getName())) {
+                return "部门不存在（" + currentId + "）";
+            }
+            names.add(dept.getName());
+            Long parentId = dept.getParentId();
+            if (parentId == null || Objects.equals(parentId, currentId)) {
+                break;
+            }
+            currentId = parentId;
+        }
+        Collections.reverse(names);
+        return String.join("-", names);
     }
 
     private List<DccCategoryViewMatrixRowRespVO.Subject> toSubjectVOs(
