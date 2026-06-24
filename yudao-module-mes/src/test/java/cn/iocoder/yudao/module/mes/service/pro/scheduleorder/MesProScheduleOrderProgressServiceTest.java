@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
@@ -44,6 +45,8 @@ class MesProScheduleOrderProgressServiceTest {
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
+    private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
+    @Mock
     private MesProFeedbackMapper feedbackMapper;
     @Mock
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
@@ -78,7 +81,7 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
-    void syncFeedbackProgress_shouldIncludeApprovingFeedbackCreatedByImportAttribution() {
+    void syncFeedbackProgress_shouldIgnoreApprovingFeedbackCreatedByImportAttributionForCompletedQuantity() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();
         MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
@@ -92,10 +95,10 @@ class MesProScheduleOrderProgressServiceTest {
 
         scheduleOrderService.syncFeedbackProgress(501L);
 
-        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("12.000000"),
-                new BigDecimal("88.000000"), new BigDecimal("12.000000"));
+        verify(scheduleOrderProcessMapper).updateProgress(701L, BigDecimal.ZERO.setScale(6),
+                new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6));
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("12.000000"), new BigDecimal("88.000000"), new BigDecimal("12.000000"),
+                BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6),
                 MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
