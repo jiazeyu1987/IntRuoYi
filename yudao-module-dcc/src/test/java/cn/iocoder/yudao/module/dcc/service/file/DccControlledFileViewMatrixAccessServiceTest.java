@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService.SUBJECT_DCC_POSITION;
 import static cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService.SUBJECT_DEPT;
 import static cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService.SUBJECT_POST;
@@ -43,6 +45,8 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
     private AdminUserApi adminUserApi;
     @Mock
     private DeptApi deptApi;
+    @Mock
+    private PermissionApi permissionApi;
 
     @InjectMocks
     private DccControlledFileViewMatrixAccessService accessService;
@@ -213,6 +217,26 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
                 result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userName)
                         .toList());
         assertTrue(result.risks().isEmpty());
+    }
+
+    @Test
+    void previewViewMatrixAccessDetails_resolvesRoleSubjectForManagerScopeAndBlocksEmptyRole() {
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(900L))).thenReturn(Set.of(301L, 302L));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(901L))).thenReturn(Set.of());
+        when(adminUserApi.getUserList(anyCollection())).thenReturn(List.of(user(301L, "主管甲"), user(302L, "主管乙")));
+
+        var result = accessService.previewViewMatrixAccessDetails(10L, List.of(
+                rule("D", "新品开发部", "▲", "ROLE", 900L),
+                rule("E", "空主管角色", "▲", "ROLE", 901L)));
+
+        assertEquals(List.of(301L, 302L),
+                result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userId)
+                        .toList());
+        assertEquals(List.of("主管甲", "主管乙"),
+                result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userName)
+                        .toList());
+        assertTrue(result.risks().stream().anyMatch(risk -> "VIEW_MATRIX_SUBJECT_EMPTY".equals(risk.code())
+                && Boolean.TRUE.equals(risk.blocking())));
     }
 
     private ViewMatrixRuleInput rule(String column, String label, String marker, String subjectType, Long subjectId) {

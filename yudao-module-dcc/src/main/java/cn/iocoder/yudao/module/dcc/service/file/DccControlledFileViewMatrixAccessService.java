@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -35,6 +36,7 @@ public class DccControlledFileViewMatrixAccessService {
     public static final String SUBJECT_DEPT = "DEPT";
     public static final String SUBJECT_POST = "POST";
     public static final String SUBJECT_POSITION = "POSITION";
+    public static final String SUBJECT_ROLE = "ROLE";
     public static final String SUBJECT_DCC_POSITION = "DCC_POSITION";
     public static final String SUBJECT_UNMAPPED_EXCEL = "UNMAPPED_EXCEL";
 
@@ -48,6 +50,8 @@ public class DccControlledFileViewMatrixAccessService {
     private AdminUserApi adminUserApi;
     @Resource
     private DeptApi deptApi;
+    @Resource
+    private PermissionApi permissionApi;
 
     public boolean canAccessCurrentViewMatrix(Long userId, DccControlledFileDO file) {
         if (userId == null || file == null || file.getCategoryId() == null) {
@@ -160,7 +164,8 @@ public class DccControlledFileViewMatrixAccessService {
         }
         if (SCOPE_MANAGER_AND_ABOVE.equals(scopeType)
                 && !SUBJECT_USER.equals(subjectType)
-                && !SUBJECT_DEPT.equals(subjectType)) {
+                && !SUBJECT_DEPT.equals(subjectType)
+                && !SUBJECT_ROLE.equals(subjectType)) {
             risks.add(risk("VIEW_MATRIX_MANAGER_SCOPE_UNRESOLVED",
                     "Excel 列“" + describeRule(rule) + "”为 ▲，但系统没有明确主管及以上解析规则。", "ERROR", true));
             return List.of();
@@ -174,6 +179,7 @@ public class DccControlledFileViewMatrixAccessService {
             case SUBJECT_USER -> resolveUserRule(rule, scopeType, risks, context);
             case SUBJECT_DEPT -> resolveDepartmentRule(rule, scopeType, risks, context);
             case SUBJECT_POST, SUBJECT_POSITION -> resolvePostRule(rule, scopeType, risks, context);
+            case SUBJECT_ROLE -> resolveRoleRule(rule, scopeType, risks);
             case SUBJECT_DCC_POSITION -> resolveDccPositionRule(rule, scopeType, risks, context);
             default -> {
                 risks.add(risk("VIEW_MATRIX_SUBJECT_TYPE_UNSUPPORTED",
@@ -291,6 +297,23 @@ public class DccControlledFileViewMatrixAccessService {
                 .filter(user -> user.getId() != null)
                 .map(user -> toSubject(rule, scopeType, user.getId(), displayUser(user),
                         "当前查看矩阵通过系统岗位全员解析"))
+                .toList();
+    }
+
+    private List<ViewMatrixAccessSubject> resolveRoleRule(ViewMatrixRuleInput rule, String scopeType,
+                                                          List<ViewMatrixAccessRisk> risks) {
+        Set<Long> userIds = permissionApi.getUserRoleIdListByRoleIds(List.of(rule.subjectId()));
+        if (userIds == null || userIds.isEmpty()) {
+            risks.add(risk("VIEW_MATRIX_SUBJECT_EMPTY",
+                    "规则“" + describeRule(rule) + "”映射的系统角色没有任何有效用户。", "ERROR", true));
+            return List.of();
+        }
+        return userIds.stream()
+                .filter(Objects::nonNull)
+                .map(userId -> toSubject(rule, scopeType, userId, null,
+                        SCOPE_MANAGER_AND_ABOVE.equals(scopeType)
+                                ? "当前查看矩阵通过主管角色解析"
+                                : "当前查看矩阵通过系统角色解析"))
                 .toList();
     }
 
