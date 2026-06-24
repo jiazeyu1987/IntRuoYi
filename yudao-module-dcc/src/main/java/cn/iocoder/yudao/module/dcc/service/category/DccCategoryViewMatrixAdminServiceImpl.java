@@ -24,8 +24,10 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -65,11 +67,22 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
     @Override
     public List<DccCategoryViewMatrixRowRespVO> getViewMatrixRows(String code, String name, Boolean active,
                                                                   Boolean configured) {
+        Map<Long, List<DccCategoryViewMatrixRuleDO>> rulesByCategoryId = ruleMapper.selectList().stream()
+                .collect(Collectors.groupingBy(DccCategoryViewMatrixRuleDO::getCategoryId, LinkedHashMap::new,
+                        Collectors.toList()));
+        Map<Long, List<DccFileCategoryPermissionRuleDO>> permissionRulesByCategoryId =
+                permissionRuleMapper.selectList().stream()
+                        .collect(Collectors.groupingBy(DccFileCategoryPermissionRuleDO::getCategoryId,
+                                LinkedHashMap::new, Collectors.toList()));
+        ViewMatrixRowBuildContext context = new ViewMatrixRowBuildContext(viewMatrixAccessService.newResolutionContext());
         return categoryMapper.selectList().stream()
                 .filter(item -> matchesKeyword(item.getCode(), code))
                 .filter(item -> matchesKeyword(item.getName(), name))
                 .filter(item -> active == null || Objects.equals(item.getActive(), active))
-                .map(this::buildRow)
+                .filter(item -> configured == null || Objects.equals(isConfigured(rulesByCategoryId.get(item.getId())),
+                        configured))
+                .map(item -> buildRow(item, rulesByCategoryId.getOrDefault(item.getId(), List.of()),
+                        permissionRulesByCategoryId.getOrDefault(item.getId(), List.of()), context))
                 .filter(item -> configured == null || Objects.equals(item.getConfigured(), configured))
                 .sorted(java.util.Comparator.comparing(DccCategoryViewMatrixRowRespVO::getCode,
                                 java.util.Comparator.nullsLast(String::compareTo))
@@ -123,11 +136,20 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
     }
 
     private DccCategoryViewMatrixRowRespVO buildRow(DccFileCategoryDO category) {
+        return buildRow(category, ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()),
+                permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, category.getId()),
+                new ViewMatrixRowBuildContext(viewMatrixAccessService.newResolutionContext()));
+    }
+
+    private DccCategoryViewMatrixRowRespVO buildRow(DccFileCategoryDO category,
+                                                    List<DccCategoryViewMatrixRuleDO> rules,
+                                                    List<DccFileCategoryPermissionRuleDO> permissionRules,
+                                                    ViewMatrixRowBuildContext context) {
         DccControlledFileViewMatrixAccessService.ViewMatrixAccessResolution resolution =
-                viewMatrixAccessService.resolveCurrentViewMatrixAccessDetails(category.getId());
-        List<DccCategoryViewMatrixRowRespVO.Rule> rules = ruleMapper
-                .selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).stream()
-                .map(this::toRuleVO)
+                viewMatrixAccessService.resolveCurrentViewMatrixAccessDetails(category.getId(),
+                        rules.stream().map(viewMatrixAccessService::toInput).toList(), context.matrixContext);
+        List<DccCategoryViewMatrixRowRespVO.Rule> ruleVOs = rules.stream()
+                .map(rule -> toRuleVO(rule, context))
                 .toList();
         DccCategoryViewMatrixRowRespVO row = new DccCategoryViewMatrixRowRespVO();
         row.setCategoryId(category.getId());
@@ -135,16 +157,16 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
         row.setName(category.getName());
         row.setActive(category.getActive());
         row.setSort(category.getSort());
-        row.setConfigured(rules.stream().anyMatch(rule -> Boolean.TRUE.equals(rule.getActive())));
+        row.setConfigured(isConfigured(rules));
         row.setViewRuleSummary(VIEW_RULE_SUMMARY);
-        row.setRules(rules);
+        row.setRules(ruleVOs);
         row.setViewSubjects(toSubjectVOs(resolution.subjects()));
         row.setPendingPreviewRuleSummary(PENDING_PREVIEW_RULE_SUMMARY);
-        row.setDownloadRuleSubjects(buildDownloadRuleSubjects(category.getId()));
+        row.setDownloadRuleSubjects(buildDownloadRuleSubjects(permissionRules));
         row.setDownloadRuleSummary(row.getDownloadRuleSubjects().isEmpty()
                 ? DOWNLOAD_RULE_SUMMARY
                 : "类别 DOWNLOAD 规则单独治理，当前配置 " + row.getDownloadRuleSubjects().size() + " 条主体");
-        row.setRisks(combineRisks(resolution.risks(), buildDownloadRisks(category.getId(), resolution.subjects())));
+        row.setRisks(combineRisks(resolution.risks(), buildDownloadRisks(permissionRules, resolution.subjects())));
         return row;
     }
 
@@ -299,6 +321,11 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
     }
 
     private DccCategoryViewMatrixRowRespVO.Rule toRuleVO(DccCategoryViewMatrixRuleDO rule) {
+        return toRuleVO(rule, new ViewMatrixRowBuildContext(viewMatrixAccessService.newResolutionContext()));
+    }
+
+    private DccCategoryViewMatrixRowRespVO.Rule toRuleVO(DccCategoryViewMatrixRuleDO rule,
+                                                        ViewMatrixRowBuildContext context) {
         DccCategoryViewMatrixRowRespVO.Rule vo = new DccCategoryViewMatrixRowRespVO.Rule();
         vo.setId(rule.getId());
         vo.setExcelFileName(rule.getExcelFileName());
@@ -312,7 +339,7 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
         vo.setSubjectType(rule.getSubjectType());
         vo.setSubjectId(rule.getSubjectId());
         vo.setSubjectName(resolveSubjectName(rule));
-        vo.setSubjectDepartmentPath(resolveSubjectDepartmentPath(rule.getSubjectType(), rule.getSubjectId()));
+        vo.setSubjectDepartmentPath(resolveSubjectDepartmentPath(rule.getSubjectType(), rule.getSubjectId(), context));
         vo.setActive(rule.getActive());
         vo.setRemark(rule.getRemark());
         return vo;
@@ -329,6 +356,11 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
     }
 
     private String resolveSubjectDepartmentPath(String subjectType, Long subjectId) {
+        return resolveSubjectDepartmentPath(subjectType, subjectId,
+                new ViewMatrixRowBuildContext(viewMatrixAccessService.newResolutionContext()));
+    }
+
+    private String resolveSubjectDepartmentPath(String subjectType, Long subjectId, ViewMatrixRowBuildContext context) {
         if (!DccControlledFileViewMatrixAccessService.SUBJECT_DEPT.equalsIgnoreCase(StrUtil.blankToDefault(subjectType, ""))
                 || subjectId == null) {
             return null;
@@ -337,7 +369,7 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
         Set<Long> visited = new LinkedHashSet<>();
         Long currentId = subjectId;
         while (currentId != null && currentId > 0 && visited.add(currentId)) {
-            DeptRespDTO dept = deptApi.getDept(currentId);
+            DeptRespDTO dept = getDept(currentId, context);
             if (dept == null || StrUtil.isBlank(dept.getName())) {
                 return "部门不存在（" + currentId + "）";
             }
@@ -406,8 +438,14 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
 
     private List<DccCategoryViewMatrixRowRespVO.Risk> buildDownloadRisks(
             Long categoryId, List<DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject> viewSubjects) {
-        List<DccFileCategoryPermissionRuleDO> downloadRules = permissionRuleMapper
-                .selectList(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId).stream()
+        return buildDownloadRisks(permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId,
+                categoryId), viewSubjects);
+    }
+
+    private List<DccCategoryViewMatrixRowRespVO.Risk> buildDownloadRisks(
+            List<DccFileCategoryPermissionRuleDO> permissionRules,
+            List<DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject> viewSubjects) {
+        List<DccFileCategoryPermissionRuleDO> downloadRules = permissionRules.stream()
                 .filter(rule -> Boolean.TRUE.equals(rule.getActive()))
                 .filter(rule -> DccFileCategoryPermissionActionEnum.DOWNLOAD.getCode().equalsIgnoreCase(rule.getActionType()))
                 .toList();
@@ -448,11 +486,27 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
     }
 
     private List<String> buildDownloadRuleSubjects(Long categoryId) {
-        return permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId).stream()
+        return buildDownloadRuleSubjects(permissionRuleMapper.selectList(DccFileCategoryPermissionRuleDO::getCategoryId,
+                categoryId));
+    }
+
+    private List<String> buildDownloadRuleSubjects(List<DccFileCategoryPermissionRuleDO> permissionRules) {
+        return permissionRules.stream()
                 .filter(rule -> Boolean.TRUE.equals(rule.getActive()))
                 .filter(rule -> DccFileCategoryPermissionActionEnum.DOWNLOAD.getCode().equalsIgnoreCase(rule.getActionType()))
                 .map(rule -> rule.getSubjectType() + "#" + rule.getSubjectId())
                 .toList();
+    }
+
+    private boolean isConfigured(List<DccCategoryViewMatrixRuleDO> rules) {
+        return rules != null && rules.stream().anyMatch(rule -> Boolean.TRUE.equals(rule.getActive()));
+    }
+
+    private DeptRespDTO getDept(Long deptId, ViewMatrixRowBuildContext context) {
+        if (!context.deptById.containsKey(deptId)) {
+            context.deptById.put(deptId, deptApi.getDept(deptId));
+        }
+        return context.deptById.get(deptId);
     }
 
     private boolean matchesKeyword(String value, String keyword) {
@@ -462,6 +516,17 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
     private void validateCategoryExists(Long categoryId) {
         if (categoryId == null || categoryMapper.selectById(categoryId) == null) {
             throw exception(FILE_CATEGORY_NOT_EXISTS);
+        }
+    }
+
+    private static class ViewMatrixRowBuildContext {
+
+        private final DccControlledFileViewMatrixAccessService.ViewMatrixResolutionContext matrixContext;
+        private final Map<Long, DeptRespDTO> deptById = new LinkedHashMap<>();
+
+        private ViewMatrixRowBuildContext(
+                DccControlledFileViewMatrixAccessService.ViewMatrixResolutionContext matrixContext) {
+            this.matrixContext = matrixContext;
         }
     }
 }

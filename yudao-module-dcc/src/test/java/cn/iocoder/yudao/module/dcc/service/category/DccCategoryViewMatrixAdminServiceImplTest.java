@@ -31,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @Import({
         DccCategoryViewMatrixAdminServiceImpl.class,
@@ -93,6 +95,8 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
     void saveViewMatrix_resolvesDepartmentManagerScopeToDeptLeaderAndPersistsRules() {
         DccFileCategoryDO category = createCategory("VIEW-MATRIX-2", "部门负责人解析测试");
         when(deptApi.getDept(300L)).thenReturn(deptWithLeader(300L, "新品开发部", null, 205L));
+        when(deptApi.getChildDeptList(300L)).thenReturn(List.of());
+        when(deptApi.getDeptList(List.of(300L))).thenReturn(List.of(deptWithLeader(300L, "新品开发部", null, 205L)));
         when(adminUserApi.getUser(205L)).thenReturn(new AdminUserRespDTO().setId(205L).setNickname("新品开发负责人"));
 
         DccCategoryViewMatrixSaveReqVO reqVO = saveReq(rule("B", "新品开发部", "▲", "DEPT", 300L));
@@ -179,6 +183,32 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(37, rows.get(0).getSort());
     }
 
+    @Test
+    void getViewMatrixRows_reusesDepartmentResolutionForRepeatedDepartmentRules() {
+        DccFileCategoryDO first = createCategory("VIEW-MATRIX-CACHE-1", "总览缓存测试一");
+        DccFileCategoryDO second = createCategory("VIEW-MATRIX-CACHE-2", "总览缓存测试二");
+        insertDepartmentRule(first.getId(), 300L);
+        insertDepartmentRule(second.getId(), 300L);
+        when(deptApi.getChildDeptList(300L)).thenReturn(List.of());
+        when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(
+                new AdminUserRespDTO().setId(201L).setNickname("赵杰")));
+        when(deptApi.getDept(300L)).thenReturn(dept(300L, "QMS", 200L));
+        when(deptApi.getDept(200L)).thenReturn(dept(200L, "质量体系中心", 100L));
+        when(deptApi.getDept(100L)).thenReturn(dept(100L, "瑛泰医疗", 0L));
+
+        var rows = viewMatrixAdminService.getViewMatrixRows("VIEW-MATRIX-CACHE", null, true, true);
+
+        assertEquals(2, rows.size());
+        assertTrue(rows.stream().allMatch(row -> row.getViewSubjects().size() == 1));
+        assertTrue(rows.stream().allMatch(row -> "瑛泰医疗-质量体系中心-QMS"
+                .equals(row.getRules().get(0).getSubjectDepartmentPath())));
+        verify(deptApi, times(1)).getChildDeptList(300L);
+        verify(adminUserApi, times(1)).getUserListByDeptIds(List.of(300L));
+        verify(deptApi, times(1)).getDept(300L);
+        verify(deptApi, times(1)).getDept(200L);
+        verify(deptApi, times(1)).getDept(100L);
+    }
+
     private DccFileCategoryDO createCategory(String code, String name) {
         return createCategory(code, name, 1);
     }
@@ -217,6 +247,19 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
         rule.setSubjectId(subjectId);
         rule.setActive(Boolean.TRUE);
         return rule;
+    }
+
+    private void insertDepartmentRule(Long categoryId, Long deptId) {
+        ruleMapper.insert(DccCategoryViewMatrixRuleDO.builder()
+                .categoryId(categoryId)
+                .excelColumnLetter("G")
+                .subjectLabel("QMS")
+                .marker("●")
+                .scopeType(DccControlledFileViewMatrixAccessService.SCOPE_ALL_MEMBERS)
+                .subjectType(DccControlledFileViewMatrixAccessService.SUBJECT_DEPT)
+                .subjectId(deptId)
+                .active(Boolean.TRUE)
+                .build());
     }
 
     private DeptRespDTO dept(Long id, String name, Long parentId) {

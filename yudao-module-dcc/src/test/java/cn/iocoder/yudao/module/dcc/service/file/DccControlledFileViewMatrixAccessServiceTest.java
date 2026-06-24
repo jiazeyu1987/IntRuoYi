@@ -28,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
 
@@ -105,6 +107,22 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
                 result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userId)
                         .toList());
         assertFalse(result.risks().stream().anyMatch(DccControlledFileViewMatrixAccessService.ViewMatrixAccessRisk::blocking));
+    }
+
+    @Test
+    void resolveRules_reusesDepartmentTreeAndUserListWithinResolutionContext() {
+        when(deptApi.getChildDeptList(300L)).thenReturn(List.of());
+        when(adminUserApi.getUserListByDeptIds(List.of(300L))).thenReturn(List.of(user(201L, "赵杰")));
+
+        var result = accessService.resolveRules(10L, List.of(
+                rule("G", "QMS", "●", SUBJECT_DEPT, 300L),
+                rule("H", "QMS", "●", SUBJECT_DEPT, 300L)));
+
+        assertEquals(List.of(201L, 201L),
+                result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userId)
+                        .toList());
+        verify(deptApi, times(1)).getChildDeptList(300L);
+        verify(adminUserApi, times(1)).getUserListByDeptIds(List.of(300L));
     }
 
     @Test
