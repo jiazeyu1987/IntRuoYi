@@ -576,9 +576,9 @@ function Start-Backend {
     if ($LASTEXITCODE -ne 0) {
         Fail 'Backend package failed'
     }
-    $sourceJar = Join-Path $BackendDir 'target\yudao-server.jar'
+    $sourceJar = Join-Path $BackendDir 'target\yudao-server-exec.jar'
     if (-not (Test-Path -LiteralPath $sourceJar)) {
-        Fail "Missing backend jar after package: $sourceJar"
+        Fail "Missing executable backend jar after package: $sourceJar"
     }
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $runtimeJar = Join-Path $RuntimeDir "backend-runtime-control-$timestamp.jar"

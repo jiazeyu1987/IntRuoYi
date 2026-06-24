@@ -101,3 +101,10 @@ def test_local_restart_uses_spring_boot_executable_backend_jar() -> None:
     assert "target\\yudao-server-exec.jar" in block
     assert "target\\yudao-server.jar" not in block
     assert "Missing executable backend jar after package" in block
+
+
+def test_local_restart_backend_executable_jar_failure_message() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "Missing executable backend jar after package" in text
