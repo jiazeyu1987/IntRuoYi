@@ -34,6 +34,7 @@ public class DccCategoryViewMatrixRowRespVO {
         private String subjectType;
         private Long subjectId;
         private String subjectName;
+        private String subjectDepartmentPath;
         private Boolean active;
         private String remark;
     }

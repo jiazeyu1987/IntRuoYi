@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissio
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileCategoryPermissionSupport;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileViewMatrixAccessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -100,6 +101,30 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
         assertTrue(ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).isEmpty());
     }
 
+    @Test
+    void getViewMatrixRows_resolvesDepartmentTreePathForDepartmentRule() {
+        DccFileCategoryDO category = createCategory("VIEW-MATRIX-3", "部门路径测试");
+        ruleMapper.insert(DccCategoryViewMatrixRuleDO.builder()
+                .categoryId(category.getId())
+                .excelColumnLetter("G")
+                .subjectLabel("QMS")
+                .marker("●")
+                .scopeType(DccControlledFileViewMatrixAccessService.SCOPE_ALL_MEMBERS)
+                .subjectType(DccControlledFileViewMatrixAccessService.SUBJECT_DEPT)
+                .subjectId(300L)
+                .active(Boolean.TRUE)
+                .build());
+        when(deptApi.getDept(300L)).thenReturn(dept(300L, "QMS", 200L));
+        when(deptApi.getDept(200L)).thenReturn(dept(200L, "质量体系中心", 100L));
+        when(deptApi.getDept(100L)).thenReturn(dept(100L, "瑛泰医疗", 0L));
+
+        var rows = viewMatrixAdminService.getViewMatrixRows("VIEW-MATRIX-3", null, true, true);
+
+        assertEquals(1, rows.size());
+        assertEquals("瑛泰医疗-质量体系中心-QMS",
+                rows.get(0).getRules().get(0).getSubjectDepartmentPath());
+    }
+
     private DccFileCategoryDO createCategory(String code, String name) {
         DccFileCategoryDO category = DccFileCategoryDO.builder()
                 .id(randomLongId())
@@ -134,5 +159,13 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
         rule.setSubjectId(subjectId);
         rule.setActive(Boolean.TRUE);
         return rule;
+    }
+
+    private DeptRespDTO dept(Long id, String name, Long parentId) {
+        DeptRespDTO dept = new DeptRespDTO();
+        dept.setId(id);
+        dept.setName(name);
+        dept.setParentId(parentId);
+        return dept;
     }
 }
