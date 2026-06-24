@@ -225,7 +225,7 @@ public class DccControlledFileViewMatrixAccessService {
     private List<ViewMatrixAccessSubject> resolveDepartmentLeaderRule(ViewMatrixRuleInput rule, String scopeType,
                                                                       List<ViewMatrixAccessRisk> risks,
                                                                       ViewMatrixResolutionContext context) {
-        List<Long> deptIds = resolveDepartmentTreeIds(rule, risks, context);
+        List<Long> deptIds = List.of(rule.subjectId());
         if (deptIds.isEmpty()) {
             return List.of();
         }
@@ -233,7 +233,7 @@ public class DccControlledFileViewMatrixAccessService {
         if (departments == null || departments.size() != deptIds.size()
                 || departments.stream().anyMatch(dept -> dept == null || dept.getId() == null)) {
             risks.add(risk("VIEW_MATRIX_DEPT_NOT_FOUND",
-                    "规则“" + describeRule(rule) + "”映射的部门或子部门不存在或不可用。", "ERROR", true));
+                    "规则“" + describeRule(rule) + "”映射的部门不存在或不可用。", "ERROR", true));
             return List.of();
         }
         List<DeptRespDTO> missingLeaderDepartments = departments.stream()
@@ -241,7 +241,7 @@ public class DccControlledFileViewMatrixAccessService {
                 .toList();
         if (!missingLeaderDepartments.isEmpty()) {
             risks.add(risk("VIEW_MATRIX_DEPT_LEADER_MISSING",
-                    "规则“" + describeRule(rule) + "”映射的部门或子部门未配置负责人："
+                    "规则“" + describeRule(rule) + "”映射的部门未配置负责人："
                             + missingLeaderDepartments.stream().map(this::displayDept).collect(Collectors.joining("、")),
                     "ERROR", true));
             return List.of();
