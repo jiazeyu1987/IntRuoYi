@@ -24,6 +24,12 @@ public class MesProRouteScheduleConfigRespVO {
     @Schema(description = "每小时产能")
     private BigDecimal hourlyCapacity;
 
+    @Schema(description = "班次小时数")
+    private BigDecimal shiftHours;
+
+    @Schema(description = "标准班次产能")
+    private BigDecimal standardShiftCapacity;
+
     @Schema(description = "无限产能公式数量系数 a")
     private BigDecimal infiniteDurationQuantityFactor;
 

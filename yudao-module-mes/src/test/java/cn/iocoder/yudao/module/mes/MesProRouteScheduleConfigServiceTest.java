@@ -1,13 +1,16 @@
 package cn.iocoder.yudao.module.mes;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -38,6 +42,8 @@ class MesProRouteScheduleConfigServiceTest {
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesMdWorkstationService workstationService;
 
     @Test
     void saveConfig_shouldRejectFiniteCapacityWhenHourlyCapacityIsNotPositive() {
@@ -93,6 +99,33 @@ class MesProRouteScheduleConfigServiceTest {
         assertEquals(new BigDecimal("8"), saved.getInfiniteDurationBaseMinutes());
         assertEquals(Boolean.TRUE, saved.getNightShiftEnabled());
         assertEquals("DAY_AND_NIGHT", saved.getRemark());
+    }
+
+    @Test
+    void getConfigRespListByRouteVersionId_shouldExposeShiftHoursAndStandardShiftCapacityForFiniteConfig() {
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(100L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(700L)
+                        .routeVersionId(100L)
+                        .routeProcessId(200L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("47.619048"))
+                        .build()
+        ));
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(process()));
+        when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder()
+                        .id(800L)
+                        .processId(300L)
+                        .shiftHours(new BigDecimal("10.5"))
+                        .build()));
+
+        List<MesProRouteScheduleConfigRespVO> rows = service.getConfigRespListByRouteVersionId(100L);
+
+        assertEquals(1, rows.size());
+        assertEquals(0, rows.get(0).getShiftHours().compareTo(new BigDecimal("10.5")));
+        assertEquals(0, rows.get(0).getStandardShiftCapacity().compareTo(new BigDecimal("500.0000040")));
     }
 
     private MesProRouteScheduleConfigSaveReqVO baseReq() {

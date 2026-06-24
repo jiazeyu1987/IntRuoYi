@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
-import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
@@ -45,8 +44,7 @@ public class MesProRouteScheduleConfigController {
     @PreAuthorize("@ss.hasPermission('mes:pro-schedule-route:query')")
     public CommonResult<List<MesProRouteScheduleConfigRespVO>> getConfigListByRouteVersion(
             @RequestParam("routeVersionId") Long routeVersionId) {
-        return success(BeanUtils.toBean(routeScheduleConfigService.getConfigListByRouteVersionId(routeVersionId),
-                MesProRouteScheduleConfigRespVO.class));
+        return success(routeScheduleConfigService.getConfigRespListByRouteVersionId(routeVersionId));
     }
 
 }

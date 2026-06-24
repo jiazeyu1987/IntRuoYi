@@ -18,10 +18,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProScheduleResourceAdjustmentDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
@@ -100,6 +105,10 @@ public class MesProRouteProcessController {
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Resource
     private MesProScheduleResourceAdjustmentService scheduleResourceAdjustmentService;
+    @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Resource
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
 
     @PostMapping("/create")
     @Operation(summary = "创建工艺路线工序")
@@ -207,6 +216,7 @@ public class MesProRouteProcessController {
             processAdjustmentMap.put(routeProcess.getProcessId(),
                     adjustmentMap.getOrDefault(routeProcess.getId(), Collections.emptyList()));
         }
+        Map<Long, MesProRouteScheduleConfigDO> routeScheduleConfigMap = loadRouteScheduleConfigMap(routeId);
         Map<Long, List<MesProRouteProcessMachineryRespVO>> machineryListMap =
                 buildMachineryListMap(workstations, processAdjustmentMap);
         Map<Long, List<MesMdWorkstationWorkerDO>> workerBindingMap = buildWorkerBindingMap(workstations);
@@ -230,10 +240,44 @@ public class MesProRouteProcessController {
             MesMdWorkstationDO primaryWorkstation = workstationMap.get(vo.getProcessId());
             fillCapacitySummary(vo, processWorkstations, primaryWorkstation, machineryList, workerBindingMap,
                     adjustmentMap.getOrDefault(vo.getId(), Collections.emptyList()));
+            applyScheduleConfigCapacity(vo, routeScheduleConfigMap.get(vo.getId()));
             MapUtils.findAndThen(batchRecordReportMap, vo.getBatchRecordReportId(),
                     report -> vo.setBatchRecordReportCode(report.getReportCode())
                             .setBatchRecordReportName(report.getReportName()));
         });
+    }
+
+    private Map<Long, MesProRouteScheduleConfigDO> loadRouteScheduleConfigMap(Long routeId) {
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(routeId);
+        if (activeVersion == null) {
+            return Collections.emptyMap();
+        }
+        List<MesProRouteScheduleConfigDO> configs =
+                routeScheduleConfigMapper.selectListByRouteVersionId(activeVersion.getId());
+        if (CollUtil.isEmpty(configs)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, MesProRouteScheduleConfigDO> result = new LinkedHashMap<>();
+        for (MesProRouteScheduleConfigDO config : configs) {
+            result.putIfAbsent(config.getRouteProcessId(), config);
+        }
+        return result;
+    }
+
+    private void applyScheduleConfigCapacity(MesProRouteProcessRespVO vo, MesProRouteScheduleConfigDO config) {
+        if (config == null) {
+            return;
+        }
+        if (!MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode())) {
+            return;
+        }
+        if (config.getHourlyCapacity() == null || config.getHourlyCapacity().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalStateException("Invalid finite route schedule hourly capacity: routeProcessId="
+                    + config.getRouteProcessId());
+        }
+        BigDecimal shiftHours = vo.getShiftHours() == null ? DEFAULT_SHIFT_HOURS : vo.getShiftHours();
+        vo.setProcessHourlyCapacityTotal(config.getHourlyCapacity());
+        vo.setProcessShiftCapacityTotal(config.getHourlyCapacity().multiply(shiftHours));
     }
 
     private Map<Long, List<MesMdWorkstationWorkerDO>> buildWorkerBindingMap(List<MesMdWorkstationDO> workstations) {
