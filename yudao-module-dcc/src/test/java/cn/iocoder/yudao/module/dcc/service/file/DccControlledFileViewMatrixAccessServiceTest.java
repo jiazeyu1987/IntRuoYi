@@ -70,7 +70,6 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void previewViewMatrixAccessDetails_resolvesDepartmentManagerScopeToDeptLeader() {
-        when(deptApi.getChildDeptList(300L)).thenReturn(List.of());
         when(deptApi.getDeptList(List.of(300L))).thenReturn(List.of(dept(300L, "新品开发部", 205L)));
         when(adminUserApi.getUser(205L)).thenReturn(user(205L, "新品开发部负责人"));
 
@@ -126,32 +125,24 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void previewViewMatrixAccessDetails_resolvesDepartmentManagersRecursively() {
-        when(deptApi.getChildDeptList(300L)).thenReturn(List.of(
-                dept(301L, "注册部", 206L),
-                dept(302L, "QMS", 207L)));
-        when(deptApi.getDeptList(List.of(300L, 301L, 302L))).thenReturn(List.of(
-                dept(300L, "质量体系中心", 205L),
-                dept(301L, "注册部", 206L),
-                dept(302L, "QMS", 207L)));
+    void previewViewMatrixAccessDetails_resolvesDepartmentManagerScopeOnlyToSelectedDeptLeader() {
+        when(deptApi.getDeptList(List.of(300L))).thenReturn(List.of(dept(300L, "质量体系中心", 205L)));
         when(adminUserApi.getUser(205L)).thenReturn(user(205L, "质量体系中心负责人"));
-        when(adminUserApi.getUser(206L)).thenReturn(user(206L, "注册部负责人"));
-        when(adminUserApi.getUser(207L)).thenReturn(user(207L, "QMS 负责人"));
 
         var result = accessService.previewViewMatrixAccessDetails(10L, List.of(
                 rule("H", "质量体系中心", "▲", SUBJECT_DEPT, 300L)));
 
-        assertEquals(List.of(205L, 206L, 207L),
+        assertEquals(List.of(205L),
                 result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userId)
                         .toList());
         assertTrue(result.subjects().stream().allMatch(subject ->
                 DccControlledFileViewMatrixAccessService.SCOPE_MANAGER_AND_ABOVE.equals(subject.scopeType())));
         assertFalse(result.risks().stream().anyMatch(DccControlledFileViewMatrixAccessService.ViewMatrixAccessRisk::blocking));
+        verify(deptApi, times(0)).getChildDeptList(300L);
     }
 
     @Test
     void previewViewMatrixAccessDetails_blocksDepartmentManagerScopeWhenDeptHasNoLeader() {
-        when(deptApi.getChildDeptList(300L)).thenReturn(List.of());
         when(deptApi.getDeptList(List.of(300L))).thenReturn(List.of(dept(300L, "新品开发部", null)));
 
         var result = accessService.previewViewMatrixAccessDetails(10L, List.of(
@@ -164,7 +155,6 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
 
     @Test
     void previewViewMatrixAccessDetails_blocksDepartmentManagerScopeWhenLeaderUserIsMissing() {
-        when(deptApi.getChildDeptList(300L)).thenReturn(List.of());
         when(deptApi.getDeptList(List.of(300L))).thenReturn(List.of(dept(300L, "新品开发部", 205L)));
         when(adminUserApi.getUser(205L)).thenReturn(null);
 
