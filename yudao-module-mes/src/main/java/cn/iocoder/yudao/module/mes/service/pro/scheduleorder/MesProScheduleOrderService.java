@@ -3,12 +3,15 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import jakarta.validation.Valid;
 
@@ -37,6 +40,21 @@ public interface MesProScheduleOrderService {
      * @param priorityNo 优先级排序
      */
     void updatePriority(Long id, Integer priorityNo);
+
+    /**
+     * 修改排产工单交期、优先级和备注。
+     */
+    void updateScheduleOrder(@Valid MesProScheduleOrderUpdateReqVO reqVO);
+
+    /**
+     * 批量冻结排产工单。
+     */
+    void freezeScheduleOrders(@Valid MesProScheduleOrderBatchReqVO reqVO);
+
+    /**
+     * 批量删除排产工单。
+     */
+    void deleteScheduleOrders(@Valid MesProScheduleOrderBatchReqVO reqVO);
 
     /**
      * 获得排产工单。
@@ -77,6 +95,11 @@ public interface MesProScheduleOrderService {
      * 获得排产工单按天计划实际对比。
      */
     List<MesProScheduleOrderDailyCompareDO> getDailyCompare(Long scheduleOrderId, LocalDate startDate, LocalDate endDate);
+
+    /**
+     * 获得排产工单操作追溯。
+     */
+    List<MesProScheduleOrderOperationLogDO> getOperationLogList(Long scheduleOrderId);
 
     /**
      * 根据串行工序进度计算排产工单真实进度摘要。

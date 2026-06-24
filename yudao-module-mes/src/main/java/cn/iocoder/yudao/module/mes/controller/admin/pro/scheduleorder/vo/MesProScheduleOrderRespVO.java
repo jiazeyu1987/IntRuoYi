@@ -69,6 +69,18 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "风险状态", example = "0")
     private Integer riskStatus;
 
+    @Schema(description = "是否冻结", example = "false")
+    private Boolean frozen;
+
+    @Schema(description = "冻结时间")
+    private LocalDateTime frozenTime;
+
+    @Schema(description = "冻结人", example = "1")
+    private Long frozenBy;
+
+    @Schema(description = "冻结原因")
+    private String freezeReason;
+
     @Schema(description = "最晚开工时间")
     private LocalDateTime latestStartTime;
 

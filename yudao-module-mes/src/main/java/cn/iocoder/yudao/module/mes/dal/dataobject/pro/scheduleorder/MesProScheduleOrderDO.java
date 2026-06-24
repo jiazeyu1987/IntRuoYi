@@ -129,6 +129,14 @@ public class MesProScheduleOrderDO extends BaseDO {
 
     private BigDecimal progressPercent;
 
+    private Boolean frozen;
+
+    private LocalDateTime frozenTime;
+
+    private Long frozenBy;
+
+    private String freezeReason;
+
     private String sourceSnapshotJson;
 
     private String routeSnapshotJson;
