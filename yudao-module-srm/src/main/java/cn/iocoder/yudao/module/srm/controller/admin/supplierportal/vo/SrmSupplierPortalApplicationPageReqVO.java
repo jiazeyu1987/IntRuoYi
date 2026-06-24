@@ -10,6 +10,9 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 public class SrmSupplierPortalApplicationPageReqVO extends PageParam {
 
+    @Schema(description = "申请编号")
+    private Long id;
+
     @Schema(description = "企业名称")
     private String companyName;
 
