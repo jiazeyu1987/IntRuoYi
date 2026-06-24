@@ -20,7 +20,8 @@ public class ApprovalModuleIntegrationDeclarations {
         this(List.of(
                 ApprovalModuleIntegrationDeclaration.required(ApprovalModuleCode.BPM, "BPM 原生审批",
                         "bpm-native-approval",
-                        Set.of(ApprovalTaskViewType.MY_INITIATED, ApprovalTaskViewType.CC),
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED, ApprovalTaskViewType.CC),
                         Set.of(ApprovalTaskCapability.NOTIFICATION, ApprovalTaskCapability.AUDIT),
                         "/bpm/process-instance/detail"),
                 ApprovalModuleIntegrationDeclaration.required(ApprovalModuleCode.DCC, "DCC 文控审批",

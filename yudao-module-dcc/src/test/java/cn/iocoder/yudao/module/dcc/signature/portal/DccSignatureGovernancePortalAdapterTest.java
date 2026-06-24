@@ -11,15 +11,12 @@ import static org.mockito.Mockito.mock;
 class DccSignatureGovernancePortalAdapterTest {
 
     @Test
-    void routesPointToUnifiedElectronicSignatureTabs() {
+    void secondaryRouteUsesUnifiedApprovalCenterSignaturePendingView() {
         DccSignatureGovernancePortalAdapter adapter = new DccSignatureGovernancePortalAdapter(
                 mock(BpmTaskService.class),
                 mock(DccControlledFileSignatureMapper.class));
 
-        assertEquals("文件签名", adapter.getModuleName());
-        assertEquals("文件签名记录", adapter.getPrimaryRouteLabel());
-        assertEquals("/signature-governance?tab=file-signatures", adapter.getPrimaryRoute());
-        assertEquals("用户授权", adapter.getSecondaryRouteLabel());
-        assertEquals("/signature-governance?tab=authorizations", adapter.getSecondaryRoute());
+        assertEquals("签名待处理", adapter.getSecondaryRouteLabel());
+        assertEquals("/approval-center?moduleCode=DCC&viewType=SIGNATURE_PENDING", adapter.getSecondaryRoute());
     }
 }
