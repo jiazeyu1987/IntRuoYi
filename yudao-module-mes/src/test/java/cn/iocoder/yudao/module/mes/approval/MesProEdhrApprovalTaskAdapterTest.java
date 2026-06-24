@@ -5,8 +5,11 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,6 +61,7 @@ class MesProEdhrApprovalTaskAdapterTest {
         assertEquals("66", summary.getSourceTaskId());
         assertEquals("BATCH-001 / 终检", summary.getBusinessTitle());
         assertEquals("QA_APPROVE", summary.getCurrentNodeCode());
+        assertEquals("880", summary.getProcessInstanceId());
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/mes/pro/edhr-work-task", summary.getDetailRoute());
         assertEquals("66", summary.getDetailQuery().get("workTaskId"));
@@ -66,5 +70,41 @@ class MesProEdhrApprovalTaskAdapterTest {
                 ArgumentCaptor.forClass(MesProEdhrWorkTaskPageReqVO.class);
         verify(workTaskService).getCandidateSignatureTodoPage(captor.capture());
         assertEquals("BATCH-001", captor.getValue().getBatchCode());
+    }
+
+    @Test
+    void listTimelineUsesExecutionIdFromSummaryInsteadOfNonNumericBpmTaskId() {
+        MesProEdhrWorkTaskRespVO task = new MesProEdhrWorkTaskRespVO()
+                .setId(77L)
+                .setTaskCode("EDHR-WT-77")
+                .setBatchCode("BATCH-002")
+                .setProcessName("复核")
+                .setExecutionId(990L)
+                .setBpmTaskId("bpm-task-non-numeric-77")
+                .setStatus("TODO")
+                .setSignatureCellKey("QA_REVIEW")
+                .setCreateTime(LocalDateTime.parse("2026-06-23T11:20:00"));
+        when(workTaskService.getMyPage(org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+        MesProEdhrWorkTaskDO timelineTask = new MesProEdhrWorkTaskDO()
+                .setId(77L)
+                .setTaskType("REVIEW")
+                .setStatus("TODO")
+                .setAssigneeUserId(188L)
+                .setProcessName("复核")
+                .setSignatureCellKey("QA_REVIEW");
+        timelineTask.setCreateTime(LocalDateTime.parse("2026-06-23T11:20:00"));
+        when(workTaskService.getApprovalTimelineTasks(77L, 990L))
+                .thenReturn(List.of(timelineTask));
+
+        ApprovalTaskSummary summary = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.EDHR, "BATCH-002", 1, 10)).getList().get(0);
+        List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
+                100L, ApprovalModuleCode.EDHR, summary.getSourceTaskType(), summary.getSourceTaskId(),
+                summary.getBusinessKey(), summary.getProcessInstanceId()));
+
+        assertEquals(1, timeline.size());
+        assertEquals("EDHR:EDHR_WORK_TASK:77", timeline.get(0).getId());
+        verify(workTaskService).getApprovalTimelineTasks(77L, 990L);
     }
 }

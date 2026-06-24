@@ -70,10 +70,19 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import jakarta.annotation.Resource;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.nio.charset.StandardCharsets;
@@ -152,8 +161,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final Set<String> OPEN_RECORD_CHANGE_STATUSES = Set.of("DRAFT", "SUBMITTED", "APPROVED");
     private static final String WORK_TASK_TYPE_FILL = "FILL";
     private static final String WORK_TASK_TYPE_REWORK = "REWORK";
+    private static final String WORK_TASK_TYPE_CLOSE = "CLOSE";
+    private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
+    private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
+    private static final String BATCH_ARCHIVE_PDF_FONT_PATH = "C:/Windows/Fonts/simhei.ttf";
+    private static final float BATCH_ARCHIVE_PDF_MARGIN = 48F;
+    private static final float BATCH_ARCHIVE_PDF_FONT_SIZE = 10F;
+    private static final float BATCH_ARCHIVE_PDF_TITLE_FONT_SIZE = 16F;
+    private static final float BATCH_ARCHIVE_PDF_LEADING = 14F;
+    private static final int BATCH_ARCHIVE_PDF_WRAP_CHARS = 96;
     private static final Long SPECIAL_NODE_ATTACHMENT_EXECUTION_ID = 0L;
     private static final String SPECIAL_NODE_ATTACHMENT_UPLOAD_PREFIX = "EDHR_SPECIAL_NODE_ATTACHMENT";
     private static final String SPECIAL_NODE_ATTACHMENT_RETENTION_PREFIX =
@@ -231,6 +249,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
     private FileService fileService;
+    @Resource
+    private AdminUserApi adminUserApi;
 
     @Override
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
@@ -752,10 +772,24 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private void validateCurrentUserIsBatchOwner(MesProEdhrBatchExecutionDO batch) {
         Long currentUserId = currentUserId();
-        String ownerUserId = StrUtil.trim(batch.getCreator());
-        if (StrUtil.isBlank(ownerUserId) || !Objects.equals(ownerUserId, String.valueOf(currentUserId))) {
+        MesProEdhrWorkTaskAssignmentRuleDO closeRule = batch.getRouteId() == null ? null
+                : workTaskAssignmentRuleMapper.selectEnabledByScopeAndType(RULE_SCOPE_TYPE_ROUTE,
+                batch.getRouteId(), WORK_TASK_TYPE_CLOSE);
+        if (!isCurrentUserCloseOwner(closeRule, currentUserId)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID, currentUserId);
         }
+    }
+
+    private boolean isCurrentUserCloseOwner(MesProEdhrWorkTaskAssignmentRuleDO closeRule, Long currentUserId) {
+        if (closeRule == null || currentUserId == null) {
+            return false;
+        }
+        if (Objects.equals(closeRule.getAssigneeUserId(), currentUserId)) {
+            return true;
+        }
+        String sourceType = StrUtil.blankToDefault(closeRule.getCandidateSourceType(), CANDIDATE_SOURCE_TYPE_USER);
+        return Objects.equals(sourceType, CANDIDATE_SOURCE_TYPE_USER)
+                && Objects.equals(closeRule.getCandidateSourceId(), currentUserId);
     }
 
     private MesProEdhrBatchExecutionTaskDO validateTaskForSpecialAction(Long taskId) {
@@ -998,6 +1032,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         validateCurrentUserIsBatchOwner(batch);
         String aggregateHash = DigestUtil.sha256Hex(batch.getId() + ":" + reqVO.getComment());
         Long actorId = currentUserId();
+        validateBatchSignaturePassword(batch, actorId, reqVO.getPassword(), "BATCH_CLOSE",
+                "关闭 eDHR 批次", "mes:pro-edhr-batch-execution:close");
         LocalDateTime signedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         BatchSignatureTimeEvidence signatureTimeEvidence =
                 buildBatchSignatureTimeEvidence(batch.getId(), "BATCH_CLOSE", actorId, signedAt,
@@ -1049,6 +1085,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(BAD_REQUEST, "质量终态拒收必须填写原因和签名密码");
         }
         Long actorId = currentUserId();
+        validateBatchSignaturePassword(batch, actorId, reqVO.getPassword(), "QUALITY_REJECT",
+                "质量终态拒收 eDHR 批次", "mes:pro-edhr-batch-execution:quality-reject");
         LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         String reason = StrUtil.trim(reqVO.getReason());
         String aggregateHash = DigestUtil.sha256Hex(batch.getId() + ":QUALITY_REJECT:" + reason);
@@ -1089,6 +1127,30 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 null, null, "mes:pro-edhr-batch-execution:quality-reject", "ALLOW",
                 "SUCCESS", null, aggregateHash, JSON.toJSONString(Map.of("reason", reason)));
         return result;
+    }
+
+    private void validateBatchSignaturePassword(MesProEdhrBatchExecutionDO batch, Long actorId, String password,
+                                                String operationType, String actionName, String permissionCode) {
+        if (StrUtil.isBlank(password)) {
+            recordSignaturePasswordFailure(batch, operationType, actionName, permissionCode,
+                    "签名密码不能为空");
+            throw exception(BAD_REQUEST, actionName + "必须填写签名密码");
+        }
+        try {
+            adminUserApi.validatePassword(actorId, password);
+        } catch (RuntimeException ex) {
+            recordSignaturePasswordFailure(batch, operationType, actionName, permissionCode,
+                    StrUtil.blankToDefault(ex.getMessage(), "签名密码校验失败"));
+            throw ex;
+        }
+    }
+
+    private void recordSignaturePasswordFailure(MesProEdhrBatchExecutionDO batch, String operationType,
+                                                String actionName, String permissionCode, String failureReason) {
+        recordOperationAudit("BATCH_EXECUTION", String.valueOf(batch.getId()), operationType,
+                actionName, batch.getId(), null, null, batch.getRouteId(), null,
+                null, null, permissionCode, "DENY", "FAILED",
+                batch.getAggregateHash(), null, JSON.toJSONString(Map.of("failureReason", value(failureReason))));
     }
 
     @Override
@@ -1995,7 +2057,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     return eventManifest;
                 })
                 .toList());
-        return manifest.toString();
+        return JSON.toJSONString(manifest);
     }
 
     private List<Map<String, Object>> buildArchiveAttachmentRuleSummaries(MesProEdhrBatchExecutionTaskDO task) {
@@ -2086,36 +2148,24 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private byte[] buildPdfBytes(String manifest) {
         List<String> lines = buildPdfLines(manifest);
-        StringBuilder streamBuilder = new StringBuilder("BT /F1 10 Tf 40 800 Td ");
-        for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) {
-                streamBuilder.append("0 -14 Td ");
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            File fontFile = new File(BATCH_ARCHIVE_PDF_FONT_PATH);
+            if (!fontFile.isFile()) {
+                throw new IllegalStateException("EDHR batch archive PDF font is missing: "
+                        + BATCH_ARCHIVE_PDF_FONT_PATH);
             }
-            streamBuilder.append(escapePdfUtf16Text(lines.get(i))).append(" Tj ");
+            PDType0Font font = PDType0Font.load(document, fontFile);
+            BatchArchivePdfWriter writer = new BatchArchivePdfWriter(document, font);
+            writer.writeTitle("eDHR Batch Final Archive");
+            for (String line : lines) {
+                writer.writeLine(line);
+            }
+            writer.close();
+            document.save(out);
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to render eDHR batch archive PDF", ex);
         }
-        streamBuilder.append("ET");
-        String stream = streamBuilder.toString();
-        String[] objects = new String[]{
-                "<< /Type /Catalog /Pages 2 0 R >>",
-                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-                "<< /Length " + stream.length() + " >>\nstream\n" + stream + "\nendstream"
-        };
-        StringBuilder pdf = new StringBuilder("%PDF-1.4\n");
-        List<Integer> offsets = new ArrayList<>();
-        for (int i = 0; i < objects.length; i++) {
-            offsets.add(pdf.length());
-            pdf.append(i + 1).append(" 0 obj\n").append(objects[i]).append("\nendobj\n");
-        }
-        int xrefOffset = pdf.length();
-        pdf.append("xref\n0 ").append(objects.length + 1).append("\n0000000000 65535 f \n");
-        for (Integer offset : offsets) {
-            pdf.append(String.format("%010d 00000 n \n", offset));
-        }
-        pdf.append("trailer\n<< /Size ").append(objects.length + 1).append(" /Root 1 0 R >>\nstartxref\n")
-                .append(xrefOffset).append("\n%%EOF\n");
-        return pdf.toString().getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private List<String> buildPdfLines(String manifest) {
@@ -2123,24 +2173,217 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         String hash = DigestUtil.sha256Hex(safeManifest);
         List<String> lines = new ArrayList<>();
         lines.add("eDHR Batch Final Archive");
-        lines.add("eDHR 批次 最终归档 PDF");
-        lines.add("批次 / 路线 / 普通表单 / 特殊节点");
-        lines.add("来料检报告 / 灭菌报告 / 成品检报告 / 成品检记录");
-        lines.add("附件 / 跳过 / 操作人 / 操作时间");
-        lines.add("签名 / 审核 / 批准 / 返工");
-        lines.add("审计 / 追踪 / manifest");
+        lines.add("eDHR 批次最终归档 PDF");
+        lines.add("");
+        lines.add("批次摘要");
+        appendJsonScalar(lines, safeManifest, "batchExecutionId", "批次ID");
+        appendJsonScalar(lines, safeManifest, "batchCode", "批号");
+        appendJsonScalar(lines, safeManifest, "routeId", "路线ID");
+        appendJsonScalar(lines, safeManifest, "aggregateHash", "归档聚合哈希");
+        lines.add("");
+        lines.add("普通表单与特殊节点");
+        appendTaskLines(lines, safeManifest);
+        lines.add("");
+        lines.add("签名记录");
+        lines.add("审核/批准记录");
+        appendSignatureLines(lines, safeManifest);
+        lines.add("");
+        lines.add("附件清单");
+        appendAttachmentLines(lines, safeManifest);
+        lines.add("");
+        lines.add("卷宗项");
+        appendDossierLines(lines, safeManifest);
+        lines.add("");
+        lines.add("返工/驳回/变更事件");
+        appendChangeEventLines(lines, safeManifest);
+        lines.add("");
+        lines.add("审计追踪");
+        lines.add("审计追踪来源: manifest json, aggregate hash, signature hash, approval snapshot hash, domain trace hash");
+        lines.add("");
+        lines.add("归档哈希");
         lines.add("manifest hash: " + hash);
-        lines.add("manifest: " + safeManifest);
+        lines.add("manifest json: " + safeManifest);
         return lines;
     }
 
-    private String escapePdfUtf16Text(String value) {
-        byte[] bytes = ("\uFEFF" + StrUtil.nullToEmpty(value)).getBytes(StandardCharsets.UTF_16BE);
-        StringBuilder escaped = new StringBuilder("(");
-        for (byte item : bytes) {
-            escaped.append('\\').append(String.format("%03o", item & 0xFF));
+    private void appendJsonScalar(List<String> lines, String manifest, String key, String label) {
+        Object value = firstJsonValue(manifest, key);
+        if (value != null) {
+            lines.add(label + ": " + value(value));
         }
-        return escaped.append(')').toString();
+    }
+
+    private void appendTaskLines(List<String> lines, String manifest) {
+        List<JSONObject> tasks = jsonArrayObjects(manifest, "tasks");
+        if (tasks.isEmpty()) {
+            lines.add("无任务");
+            return;
+        }
+        for (JSONObject task : tasks) {
+            lines.add("任务: taskId=" + value(task.get("taskId"))
+                    + ", nodeType=" + value(task.get("nodeType"))
+                    + ", processName=" + value(task.get("processName"))
+                    + ", batchRecordReportName=" + value(task.get("batchRecordReportName"))
+                    + ", executionId=" + value(task.get("executionId"))
+                    + ", status=" + value(task.get("status")));
+            String specialPayloadJson = task.getString("specialPayloadJson");
+            if (StrUtil.isNotBlank(specialPayloadJson)) {
+                lines.add("  specialPayloadJson: " + shortText(specialPayloadJson, 240));
+            }
+            if (Integer.valueOf(45).equals(task.getInteger("status")) || StrUtil.isNotBlank(specialPayloadJson)) {
+                JSONObject skippedPayload = StrUtil.isBlank(specialPayloadJson) ? null : JSON.parseObject(specialPayloadJson);
+                lines.add("  跳过: 操作人=" + value(firstNonBlank(task.get("skippedBy"), skippedPayload == null ? null : skippedPayload.get("skippedBy")))
+                        + ", 操作时间=" + value(firstNonBlank(task.get("skippedAt"), skippedPayload == null ? null : skippedPayload.get("skippedAt"))));
+            }
+            lines.add("  approvalStatus: " + value(task.get("approvalStatus")));
+            lines.add("  approvalSnapshotHash: " + value(task.get("approvalSnapshotHash")));
+            lines.add("  attachmentCount: " + value(task.get("attachmentCount")));
+            List<JSONObject> attachmentRules = jsonArrayObjects(task, "attachmentRuleSummaries");
+            for (JSONObject rule : attachmentRules) {
+                lines.add("  附件规则: fieldPath=" + value(rule.get("fieldPath"))
+                        + ", fieldKey=" + value(rule.get("fieldKey"))
+                        + ", label=" + value(rule.get("label"))
+                        + ", required=" + value(rule.get("required"))
+                        + ", minCount=" + value(rule.get("minCount"))
+                        + ", maxCount=" + value(rule.get("maxCount"))
+                        + ", attachmentType=" + value(rule.get("attachmentType"))
+                        + ", groupKey=" + value(rule.get("groupKey")));
+            }
+            List<JSONObject> attachments = jsonArrayObjects(task, "attachmentManifests");
+            for (JSONObject attachment : attachments) {
+                lines.add("  附件: fileName=" + value(attachment.get("fileName"))
+                        + ", fieldKey=" + value(attachment.get("fieldKey"))
+                        + ", fieldLabel=" + value(attachment.get("fieldLabel"))
+                        + ", attachmentType=" + value(attachment.get("attachmentType"))
+                        + ", sha256=" + value(attachment.get("sha256"))
+                        + ", attachmentHash=" + value(attachment.get("attachmentHash"))
+                        + ", operatorName=" + value(attachment.get("operatorName")));
+            }
+        }
+    }
+
+    private void appendSignatureLines(List<String> lines, String manifest) {
+        List<JSONObject> tasks = jsonArrayObjects(manifest, "tasks");
+        if (tasks.isEmpty()) {
+            lines.add("无签名");
+            return;
+        }
+        for (JSONObject task : tasks) {
+            List<JSONObject> signatures = jsonArrayObjects(task, "signatures");
+            if (signatures.isEmpty()) {
+                continue;
+            }
+            lines.add("任务 " + value(task.get("taskId")) + " 签名:");
+            for (JSONObject signature : signatures) {
+                lines.add("  actionType=" + value(signature.get("actionType"))
+                        + ", actorName=" + value(signature.get("actorName"))
+                        + ", signedAt=" + value(signature.get("signedAt"))
+                        + ", approvalResult=" + value(signature.get("approvalResult")));
+            }
+        }
+    }
+
+    private void appendAttachmentLines(List<String> lines, String manifest) {
+        List<JSONObject> tasks = jsonArrayObjects(manifest, "tasks");
+        boolean hasAny = false;
+        for (JSONObject task : tasks) {
+            List<JSONObject> attachments = jsonArrayObjects(task, "attachmentManifests");
+            if (attachments.isEmpty()) {
+                continue;
+            }
+            hasAny = true;
+            lines.add("任务 " + value(task.get("taskId")) + " 附件数: " + attachments.size());
+            for (JSONObject attachment : attachments) {
+                lines.add("  fileName=" + value(attachment.get("fileName"))
+                        + ", fieldPath=" + value(attachment.get("fieldPath"))
+                        + ", contentType=" + value(attachment.get("contentType"))
+                        + ", fileSize=" + value(attachment.get("fileSize"))
+                        + ", sha256=" + value(attachment.get("sha256"))
+                        + ", attachmentHash=" + value(attachment.get("attachmentHash")));
+            }
+        }
+        if (!hasAny) {
+            lines.add("无附件");
+        }
+    }
+
+    private void appendDossierLines(List<String> lines, String manifest) {
+        List<JSONObject> dossierItems = jsonArrayObjects(manifest, "dossierItems");
+        if (dossierItems.isEmpty()) {
+            lines.add("无卷宗项");
+            return;
+        }
+        for (JSONObject item : dossierItems) {
+            lines.add("卷宗项: itemType=" + value(item.get("itemType"))
+                    + ", itemKey=" + value(item.get("itemKey"))
+                    + ", itemName=" + value(item.get("itemName"))
+                    + ", itemStatus=" + value(item.get("itemStatus"))
+                    + ", sourceDocCode=" + value(item.get("sourceDocCode"))
+                    + ", sourceDocResult=" + value(item.get("sourceDocResult"))
+                    + ", sourceDocHash=" + value(item.get("sourceDocHash"))
+                    + ", completedAt=" + value(item.get("completedAt"))
+                    + ", verifiedAt=" + value(item.get("verifiedAt")));
+        }
+    }
+
+    private void appendChangeEventLines(List<String> lines, String manifest) {
+        List<JSONObject> changeEvents = jsonArrayObjects(manifest, "changeEvents");
+        if (changeEvents.isEmpty()) {
+            lines.add("无变更事件");
+            return;
+        }
+        for (JSONObject event : changeEvents) {
+            lines.add("变更事件: changeCode=" + value(event.get("changeCode"))
+                    + ", changeType=" + value(event.get("changeType"))
+                    + ", changeStatus=" + value(event.get("changeStatus"))
+                    + ", reasonCategory=" + value(event.get("reasonCategory"))
+                    + ", effectiveAt=" + value(event.get("effectiveAt")));
+        }
+    }
+
+    private List<JSONObject> jsonArrayObjects(String manifest, String key) {
+        if (StrUtil.isBlank(manifest)) {
+            return List.of();
+        }
+        try {
+            JSONObject root = JSON.parseObject(manifest);
+            return jsonArrayObjects(root, key);
+        } catch (RuntimeException ex) {
+            return List.of();
+        }
+    }
+
+    private List<JSONObject> jsonArrayObjects(JSONObject root, String key) {
+        if (root == null) {
+            return List.of();
+        }
+        return root.getJSONArray(key) == null ? List.of() : root.getJSONArray(key).toJavaList(JSONObject.class);
+    }
+
+    private Object firstNonBlank(Object first, Object second) {
+        if (!StrUtil.isBlankIfStr(first)) {
+            return first;
+        }
+        return second;
+    }
+
+    private Object firstJsonValue(String manifest, String key) {
+        if (StrUtil.isBlank(manifest)) {
+            return null;
+        }
+        try {
+            return JSON.parseObject(manifest).get(key);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private String shortText(String value, int maxLength) {
+        String source = StrUtil.nullToEmpty(value);
+        if (source.length() <= maxLength) {
+            return source;
+        }
+        return source.substring(0, maxLength) + "...";
     }
 
     private BatchSignatureTimeEvidence buildBatchSignatureTimeEvidence(
@@ -2248,5 +2491,81 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                               String selectedTimeReason,
                                               String selectedTimePolicyVersion,
                                               String selectedTimeAuditHash) {
+    }
+
+    private static final class BatchArchivePdfWriter {
+
+        private final PDDocument document;
+        private final PDType0Font font;
+        private PDPageContentStream contentStream;
+        private float cursorY;
+
+        private BatchArchivePdfWriter(PDDocument document, PDType0Font font) throws IOException {
+            this.document = document;
+            this.font = font;
+            addPage();
+        }
+
+        private void writeTitle(String text) throws IOException {
+            ensureSpace(BATCH_ARCHIVE_PDF_TITLE_FONT_SIZE + BATCH_ARCHIVE_PDF_LEADING);
+            contentStream.beginText();
+            contentStream.setFont(font, BATCH_ARCHIVE_PDF_TITLE_FONT_SIZE);
+            contentStream.newLineAtOffset(BATCH_ARCHIVE_PDF_MARGIN, cursorY);
+            contentStream.showText(sanitize(text));
+            contentStream.endText();
+            cursorY -= BATCH_ARCHIVE_PDF_TITLE_FONT_SIZE + BATCH_ARCHIVE_PDF_LEADING;
+        }
+
+        private void writeLine(String text) throws IOException {
+            for (String wrappedLine : wrap(text)) {
+                ensureSpace(BATCH_ARCHIVE_PDF_LEADING);
+                contentStream.beginText();
+                contentStream.setFont(font, BATCH_ARCHIVE_PDF_FONT_SIZE);
+                contentStream.newLineAtOffset(BATCH_ARCHIVE_PDF_MARGIN, cursorY);
+                contentStream.showText(sanitize(wrappedLine));
+                contentStream.endText();
+                cursorY -= BATCH_ARCHIVE_PDF_LEADING;
+            }
+        }
+
+        private void ensureSpace(float requiredHeight) throws IOException {
+            if (cursorY - requiredHeight >= BATCH_ARCHIVE_PDF_MARGIN) {
+                return;
+            }
+            contentStream.close();
+            addPage();
+        }
+
+        private void addPage() throws IOException {
+            PDPage page = new PDPage(PDRectangle.A4);
+            document.addPage(page);
+            contentStream = new PDPageContentStream(document, page);
+            cursorY = page.getMediaBox().getHeight() - BATCH_ARCHIVE_PDF_MARGIN;
+        }
+
+        private void close() throws IOException {
+            if (contentStream != null) {
+                contentStream.close();
+            }
+        }
+
+        private List<String> wrap(String text) {
+            String source = sanitize(text);
+            if (source.isEmpty()) {
+                return List.of("");
+            }
+            List<String> wrapped = new ArrayList<>();
+            int index = 0;
+            while (index < source.length()) {
+                int end = Math.min(index + BATCH_ARCHIVE_PDF_WRAP_CHARS, source.length());
+                wrapped.add(source.substring(index, end));
+                index = end;
+            }
+            return wrapped;
+        }
+
+        private String sanitize(String value) {
+            return StrUtil.nullToEmpty(value).replace('\r', ' ').replace('\n', ' ');
+        }
     }
 }

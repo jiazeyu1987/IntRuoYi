@@ -85,4 +85,9 @@ public class AdminUserApiImpl implements AdminUserApi {
         userService.validateUserList(ids);
     }
 
+    @Override
+    public void validatePassword(Long id, String rawPassword) {
+        userService.validateOldPassword(id, rawPassword);
+    }
+
 }
