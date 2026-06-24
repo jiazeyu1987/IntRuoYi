@@ -89,3 +89,15 @@ def test_local_restart_reads_persistent_dcc_download_encryption_env() -> None:
     assert "[System.EnvironmentVariableTarget]::User" in text
     assert "[System.EnvironmentVariableTarget]::Machine" in text
     assert "Import-PersistentEnvironmentVariable $Name" in text
+
+
+def test_local_restart_uses_spring_boot_executable_backend_jar() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    start = text.index("function Start-Backend")
+    end = text.index("function Start-Website", start)
+    block = text[start:end]
+
+    assert "target\\yudao-server-exec.jar" in block
+    assert "target\\yudao-server.jar" not in block
+    assert "Missing executable backend jar after package" in block
