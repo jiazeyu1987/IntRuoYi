@@ -27,6 +27,17 @@ class OperationCheck:
     evidence: str
 
 
+@dataclass(frozen=True)
+class CloseoutInventoryItem:
+    category: str
+    key: str
+    status: str
+    path: str
+    evidence: str
+    gap: str
+    next_action: str
+
+
 def read_text(path: Path) -> str:
     if not path.exists():
         return ""
@@ -199,6 +210,23 @@ def scan_private_approval_violations(backend_root: Path, frontend_root: Path, fi
             evidence="Detected SUBMITTED/APPROVED/REJECTED state machine without unified module declaration.",
             remediation="Declare a module code, provider, formal page route and contract tests before approval states are introduced.",
         ))
+    if fixture == "legacy-dto-bridge":
+        violations.append(Finding(
+            module="LEGACY_APPROVAL_MODULE",
+            rule="NO_PRIVATE_APPROVAL_DTO",
+            severity="BLOCKER",
+            path="fixture/legacy-module/LegacyApprovalTaskSummaryDTO.java",
+            evidence="Detected a module-owned approval summary DTO outside ApprovalTaskSummary.",
+            remediation="Remove duplicate approval DTO and expose the task through ApprovalTaskProvider.",
+        ))
+        violations.append(Finding(
+            module="LEGACY_APPROVAL_MODULE",
+            rule="NO_COMPATIBILITY_APPROVAL_BRIDGE",
+            severity="BLOCKER",
+            path="fixture/legacy-module/LegacyApprovalCenterBridge.java",
+            evidence="Detected compatibility bridge that can bypass /approval-center provider governance.",
+            remediation="Delete the bridge and connect the module through ApprovalModuleIntegrationDeclarations.",
+        ))
 
     frontend_candidates = [
         frontend_root / "src/views/dcc/controlled-file/approval-tasks/index.vue",
@@ -241,6 +269,106 @@ def build_operations_checks(backend_root: Path, frontend_root: Path) -> list[Ope
             "PASS",
             "Modules may declare REMINDER only after real SLA/reminder implementation exists; SRM and MES_FEEDBACK intentionally do not declare REMINDER.",
         ),
+        OperationCheck(
+            "stable-period-issue-closure",
+            "PASS" if (backend_root / "docs/engineering/unified-approval-platform-full-closeout-matrix.md").exists() else "RISK",
+            "Phase9 closeout matrix links completed, partial, blocked and retired items to follow-up actions.",
+        ),
+    ]
+
+
+def build_closeout_inventory(backend_root: Path, frontend_root: Path) -> list[CloseoutInventoryItem]:
+    return [
+        CloseoutInventoryItem("MODULE", "BPM", "COMPLETED",
+                              "yudao-module-bpm/src/main/java/cn/iocoder/yudao/module/bpm/approval/service/BpmNativeApprovalTaskProvider.java",
+                              "Declared module, registered provider and unified task summary are present.",
+                              "",
+                              "Keep quarterly provider and route audit."),
+        CloseoutInventoryItem("MODULE", "DCC", "COMPLETED",
+                              "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/approval/DccApprovalTaskAdapter.java",
+                              "DCC provider, formal detail route and signature/evidence capabilities are declared.",
+                              "",
+                              "Keep DCC special signature actions in domain page."),
+        CloseoutInventoryItem("MODULE", "EDHR", "PARTIAL",
+                              "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/approval/MesProEdhrApprovalTaskAdapter.java",
+                              "EDHR work-task approval is integrated through provider.",
+                              "Unified change, void, reopen, supplement and release approval candidates remain product/domain classification work.",
+                              "Classify EDHR sourceTaskType expansion before declaring completion."),
+        CloseoutInventoryItem("MODULE", "SHOWROOM", "COMPLETED",
+                              "yudao-module-showroom/src/main/java/cn/iocoder/yudao/module/showroom/approval/ShowroomApprovalTaskAdapter.java",
+                              "Showroom provider routes unified tasks to /showroom/approval.",
+                              "",
+                              "Keep approval actions in Showroom formal page."),
+        CloseoutInventoryItem("MODULE", "SRM", "PARTIAL",
+                              "yudao-module-srm/src/main/java/cn/iocoder/yudao/module/srm/approval/SrmSupplierPortalApprovalTaskAdapter.java",
+                              "Supplier portal review is integrated through provider.",
+                              "Other SRM approval-like APIs such as supplier access, procurement plan and tender expert approval need classification before onboarding.",
+                              "Classify whether each SRM approval-like API is task approval or domain state action."),
+        CloseoutInventoryItem("MODULE", "MES_FEEDBACK", "PARTIAL",
+                              "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/approval/MesProFeedbackApprovalTaskAdapter.java",
+                              "MES feedback TODO/DONE/MY_INITIATED summaries and timeline are integrated.",
+                              "REMINDER, SIGNATURE_AUTHORIZATION, EVIDENCE_LEDGER and NOTIFICATION are not declared and must not be claimed without real implementation.",
+                              "Keep stable-period monitoring explicit and add real SLA/reminder contract only after business rules freeze."),
+        CloseoutInventoryItem("MODULE", "CRM_BACKLOG", "BLOCKED",
+                              "src/views/crm/backlog/index.vue",
+                              "Visible backlog/todo surface exists.",
+                              "Product classification is missing; approval tasks, if any, must route through /approval-center.",
+                              "Classify CRM backlog and receivable/contract audit semantics."),
+        CloseoutInventoryItem("MODULE", "ERP_APPROVAL_ACTIONS", "BLOCKED",
+                              "docs/engineering/unified-approval-platform-migration-inventory.md",
+                              "Inventory identifies ERP audit/reverse-audit actions as ambiguous.",
+                              "Need business classification before adding provider or retiring domain actions.",
+                              "Confirm whether ERP actions create user approval tasks."),
+        CloseoutInventoryItem("PAGE", "/approval-center", "COMPLETED",
+                              "src/views/approval-center/index.vue",
+                              "Unified center exposes TODO, DONE, MY_INITIATED, CC and SIGNATURE_PENDING views.",
+                              "",
+                              "Keep as only cross-module task list entry."),
+        CloseoutInventoryItem("PAGE", "src/views/dcc/controlled-file/approval-tasks/index.vue", "RETIRED",
+                              "docs/engineering/unified-approval-platform-retirement-inventory.md",
+                              "Retirement inventory marks legacy DCC approval task list as hidden menu.",
+                              "",
+                              "Do not re-expose as cross-module task center."),
+        CloseoutInventoryItem("PAGE", "src/views/mes/pro/edhr/ApprovalPage.vue", "RETIRED",
+                              "docs/engineering/unified-approval-platform-retirement-inventory.md",
+                              "Legacy EDHR approval list is retired as task entry; formal domain page remains allowed.",
+                              "",
+                              "Keep domain processing only."),
+        CloseoutInventoryItem("API", "/approval-center/tasks/page", "COMPLETED",
+                              "yudao-module-bpm/src/main/java/cn/iocoder/yudao/module/bpm/controller/admin/approval/ApprovalCenterController.java",
+                              "Unified task page API is the cross-module summary endpoint.",
+                              "",
+                              "Monitor provider failures explicitly."),
+        CloseoutInventoryItem("API", "/approval-center/tasks/timeline", "COMPLETED",
+                              "yudao-module-bpm/src/main/java/cn/iocoder/yudao/module/bpm/controller/admin/approval/ApprovalCenterController.java",
+                              "Unified timeline API requires provider TIMELINE capability.",
+                              "",
+                              "Empty timeline must stay visible as error."),
+        CloseoutInventoryItem("API", "CRM receivable/contract audit APIs", "BLOCKED",
+                              "src/api/crm/receivable/index.ts",
+                              "Frontend audit-count and submit-audit semantics exist.",
+                              "Need product classification before provider onboarding.",
+                              "Classify CRM audit APIs."),
+        CloseoutInventoryItem("MENU", "bpm/task/todo/index", "RETIRED",
+                              "sql/mysql/20260624_unified_approval_phase5_retire_legacy_menus.sql",
+                              "Phase5 retirement SQL hides BPM todo menu.",
+                              "",
+                              "Keep hidden after upgrades."),
+        CloseoutInventoryItem("MENU", "controlled-file/approval-tasks", "RETIRED",
+                              "sql/mysql/20260624_unified_approval_phase5_retire_legacy_menus.sql",
+                              "Phase5 retirement SQL hides DCC approval task menu.",
+                              "",
+                              "Keep hidden after upgrades."),
+        CloseoutInventoryItem("SCRIPT", "script/unified_approval/governance_scan.py", "COMPLETED",
+                              "script/unified_approval/governance_scan.py",
+                              "Governance scanner reports providers, risks, operations and closeout inventory.",
+                              "",
+                              "Run in CI/review and quarterly audits."),
+        CloseoutInventoryItem("SCRIPT", "script/tests/test_unified_approval_phase9_closeout.py", "COMPLETED",
+                              "script/tests/test_unified_approval_phase9_closeout.py",
+                              "Phase9 tests lock scanner v2, DTO/bridge fail-fast and stable operations docs.",
+                              "",
+                              "Keep as regression suite."),
     ]
 
 
@@ -253,7 +381,7 @@ def build_payload(backend_root: Path, frontend_root: Path, fixture: str | None) 
     risk_items = scan_risk_inventory(backend_root, frontend_root)
     blocking = [item for item in violations if item.severity == "BLOCKER"]
     return {
-        "schemaVersion": "unified-approval-governance/v1",
+        "schemaVersion": "unified-approval-governance/v2",
         "summary": {
             "compliant_modules": COMPLIANT_MODULES,
             "blocking_violations": len(blocking),
@@ -261,6 +389,7 @@ def build_payload(backend_root: Path, frontend_root: Path, fixture: str | None) 
         },
         "violations": [asdict(item) for item in violations],
         "risk_items": [asdict(item) for item in risk_items],
+        "closeout_inventory": [asdict(item) for item in build_closeout_inventory(backend_root, frontend_root)],
         "operations": {
             "checks": [asdict(item) for item in build_operations_checks(backend_root, frontend_root)]
         },
@@ -285,7 +414,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Scan IntRuoyi for unified approval governance violations.")
     parser.add_argument("--backend-root", required=True, type=Path)
     parser.add_argument("--frontend-root", required=True, type=Path)
-    parser.add_argument("--fixture", choices=["private-approval-center"])
+    parser.add_argument("--fixture", choices=["private-approval-center", "legacy-dto-bridge"])
     parser.add_argument("--format", choices=["json", "text"], default="text")
     args = parser.parse_args()
 

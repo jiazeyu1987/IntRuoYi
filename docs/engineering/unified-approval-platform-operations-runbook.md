@@ -69,3 +69,47 @@ SRM 供应商门户审核必须满足：
 - SRM 正式页读取 `applicationId` 并定位真实申请。
 - 统一中心不得出现 SRM 通过、驳回按钮。
 - 轨迹必须展示提交和审核证据；缺证据时失败。
+
+## Phase 9 上线后稳定期
+
+Phase9 后统一审批平台进入上线后稳定期。稳定期治理不再默认扩大抽象平台能力，而是持续证明每个已声明能力真实可运行；未声明能力必须保持可见边界，不能被文案、空实现或兼容桥接伪装为已完成。
+
+### 异常监控
+
+- 每日检查 `/approval-center/modules`、`/approval-center/tasks/page`、`/approval-center/tasks/timeline`。
+- 每个已声明 provider 至少执行一次查询探针；provider 异常、空 `page`、空 `list`、缺 `businessKey` 必须告警。
+- `MES_FEEDBACK` 当前只声明 `TIMELINE` 与 `AUDIT`；不得声明 REMINDER、`SIGNATURE_AUTHORIZATION`、`EVIDENCE_LEDGER` 或 `NOTIFICATION`，除非后续补齐真实业务规则、实现、测试和 E2E。
+
+### 失败审计
+
+- 统一中心请求失败必须保留模块码、sourceTaskType、sourceTaskId、登录用户、租户和 providerCode。
+- 轨迹为空、业务对象缺失、正式页路由缺失或权限不足时，必须记录为失败审计事件，不得返回默认成功。
+- 审计复盘必须能定位到 provider 单测、真实 E2E 或阻塞项。
+
+### 超时/SLA 与催办
+
+- 只有声明 `REMINDER` 的模块才允许展示或触发催办。
+- 未冻结 SLA 规则的模块保持 `半完成` 或 `阻塞`，不得用空提醒、默认成功或 BPM 通用提醒冒充领域催办。
+- BPM 可沿用 BPMN 超时和消息机制；DCC、eDHR、Showroom 如声明催办，必须有领域规则和证据账本；SRM 与 MES_FEEDBACK 当前不得声明 REMINDER。
+
+### 告警
+
+- `ApprovalModuleIntegrationGuard` 启动失败为发布阻断级告警。
+- `governance_scan.py` 出现 `NO_PRIVATE_APPROVAL_CENTER`、`NO_PRIVATE_TODO_CENTER`、`NO_PRIVATE_APPROVAL_DTO`、`NO_COMPATIBILITY_APPROVAL_BRIDGE` 或 `NO_PRIVATE_APPROVAL_STATE_MACHINE` 时，阻断合入。
+- 已退役菜单重新出现时，按 P0 回归处理。
+
+### 值守排查清单
+
+1. 确认用户是否从 `/approval-center` 进入，而不是旧待办入口。
+2. 确认模块是否在 `ApprovalModuleIntegrationDeclarations` 中声明。
+3. 确认 provider 是否注册且能力声明与真实实现一致。
+4. 确认任务摘要的 `sourceTaskType/sourceTaskId/businessKey` 能定位真实业务记录。
+5. 确认正式处理页路由存在，且业务动作仍在模块正式页完成。
+6. 确认失败是否已进入审计记录；若没有，先补失败暴露，再继续排障。
+
+### 问题闭环
+
+- 发现模块绕开统一审批平台时，先运行治理扫描并记录 BLOCKER。
+- 如果是审批任务，补 `ApprovalModuleCode`、声明、provider、RED/GREEN 测试和真实 E2E。
+- 如果不是审批任务，必须在全量接入矩阵中标记为领域状态动作并说明不接入原因。
+- 闭环完成后更新 `unified-approval-platform-full-closeout-matrix.md`、治理报告和季度审计记录。
