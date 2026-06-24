@@ -4,6 +4,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SQL_PATH = ROOT / "sql" / "mysql" / "20260624_unified_electronic_signature_menu.sql"
 
+CHILD_MENUS = (
+    ("@unified_signature_overview_menu_id", "900410", "总览", "overview", "SignatureGovernanceOverview"),
+    ("@unified_signature_file_menu_id", "900411", "文件签名记录", "file-signatures", "SignatureGovernanceFileSignatures"),
+    ("@unified_signature_batch_menu_id", "900412", "批记录签名记录", "batch-signatures", "SignatureGovernanceBatchSignatures"),
+    ("@unified_signature_authorization_menu_id", "900413", "用户授权", "authorizations", "SignatureGovernanceAuthorizations"),
+    ("@unified_signature_retention_menu_id", "900414", "长期留存", "retention", "SignatureGovernanceRetention"),
+    ("@unified_signature_periodic_review_menu_id", "900415", "周期复核", "periodic-review", "SignatureGovernancePeriodicReview"),
+    ("@unified_signature_csv_package_menu_id", "900416", "CSV质量包", "csv-package", "SignatureGovernanceCsvPackage"),
+    ("@unified_signature_policy_menu_id", "900417", "统一策略", "policy", "SignatureGovernancePolicy"),
+)
+
 
 def test_unified_electronic_signature_menu_sql_exists_and_declares_first_level_menu():
     assert SQL_PATH.exists(), f"{SQL_PATH} must exist"
@@ -17,33 +28,69 @@ def test_unified_electronic_signature_menu_sql_exists_and_declares_first_level_m
     assert "`parent_id` = 0" in sql
 
 
-def test_legacy_signature_menus_become_permission_items_under_unified_menu():
+def test_unified_electronic_signature_menu_declares_visible_child_menus():
+    sql = SQL_PATH.read_text(encoding="utf-8")
+
+    assert "tmp_unified_signature_child_menu_ids" in sql
+    assert "INSERT INTO `system_menu`" in sql
+    assert "ON DUPLICATE KEY UPDATE" in sql
+    for variable_name, menu_id, label, route_path, component_name in CHILD_MENUS:
+        assert f"SET {variable_name} := {menu_id};" in sql
+        assert f"'{label}'" in sql
+        assert f", 2, " in sql
+        assert "@unified_signature_menu_id" in sql
+        assert f"'{route_path}'" in sql
+        assert "'signature-governance/index'" in sql
+        assert f"'{component_name}'" in sql
+    assert "'DCC电子签名管理'" not in sql
+    assert "'eDHR签名记录'" not in sql
+    assert "OR `parent_id` <> @unified_signature_menu_id" not in sql
+
+
+def test_legacy_signature_menus_become_permission_items_under_matching_child_menus():
     sql = SQL_PATH.read_text(encoding="utf-8")
 
     for menu_id in ("6815", "900026"):
         assert f"`id` = {menu_id}" in sql
     assert "`type` = 3" in sql
-    assert "`parent_id` = 900218" in sql
+    assert "`parent_id` = @unified_signature_file_menu_id" in sql
+    assert "`parent_id` = @unified_signature_batch_menu_id" in sql
     assert "`permission` = 'dcc:controlled-file:signature:manage'" in sql
     assert "`permission` = 'mes:pro-batch-record-execution:signature-query'" in sql
     assert "`path` = ''" in sql
     assert "`component` = ''" in sql
 
 
-def test_signature_governance_permissions_are_moved_to_unified_parent():
+def test_signature_governance_permissions_are_moved_to_matching_child_menus():
     sql = SQL_PATH.read_text(encoding="utf-8")
 
-    for permission in (
-        "signature-governance:policy:query",
-        "signature-governance:policy:manage",
-        "signature-governance:retention:query",
-        "signature-governance:retention:manage",
-        "signature-governance:periodic-review:query",
-        "signature-governance:periodic-review:manage",
-        "signature-governance:csv-package:query",
-        "signature-governance:csv-package:manage",
+    for permission, parent_variable in (
+        ("signature-governance:policy:query", "@unified_signature_policy_menu_id"),
+        ("signature-governance:policy:manage", "@unified_signature_policy_menu_id"),
+        ("signature-governance:retention:query", "@unified_signature_retention_menu_id"),
+        ("signature-governance:retention:manage", "@unified_signature_retention_menu_id"),
+        ("signature-governance:periodic-review:query", "@unified_signature_periodic_review_menu_id"),
+        ("signature-governance:periodic-review:manage", "@unified_signature_periodic_review_menu_id"),
+        ("signature-governance:csv-package:query", "@unified_signature_csv_package_menu_id"),
+        ("signature-governance:csv-package:manage", "@unified_signature_csv_package_menu_id"),
     ):
         assert permission in sql
-    assert "UPDATE `system_menu`" in sql
-    assert "WHERE `permission` IN" in sql
+        assert parent_variable in sql
     assert "`id` <> @unified_signature_menu_id" in sql
+    assert "`type` = 3" in sql
+    assert "`id` NOT IN (" in sql
+    for variable_name, *_ in CHILD_MENUS:
+        assert variable_name in sql
+
+
+def test_role_menu_bindings_are_copied_to_visible_child_menus():
+    sql = SQL_PATH.read_text(encoding="utf-8")
+
+    assert "INSERT INTO `system_role_menu`" in sql
+    assert "tmp_unified_signature_child_menu_ids" in sql
+    assert "SELECT DISTINCT" in sql
+    assert "src.`role_id`" in sql
+    assert "child.`menu_id`" in sql
+    assert "(@unified_signature_overview_menu_id)" in sql
+    assert "(@unified_signature_policy_menu_id)" in sql
+    assert "existing.`menu_id` = child.`menu_id`" in sql
