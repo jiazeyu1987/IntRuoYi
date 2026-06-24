@@ -49,7 +49,7 @@ public class MesEdhrSignatureGovernancePortalAdapter implements SignatureGoverna
 
     @Override
     public String getPrimaryRoute() {
-        return "/signature-governance?tab=batch-signatures";
+        return "/signature-governance/batch-signatures";
     }
 
     @Override

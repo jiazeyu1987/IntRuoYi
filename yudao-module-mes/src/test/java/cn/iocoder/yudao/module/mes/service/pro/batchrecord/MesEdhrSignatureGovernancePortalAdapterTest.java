@@ -17,7 +17,7 @@ class MesEdhrSignatureGovernancePortalAdapterTest {
 
         assertEquals("批记录签名", adapter.getModuleName());
         assertEquals("批记录签名记录", adapter.getPrimaryRouteLabel());
-        assertEquals("/signature-governance?tab=batch-signatures", adapter.getPrimaryRoute());
+        assertEquals("/signature-governance/batch-signatures", adapter.getPrimaryRoute());
         assertEquals("工作任务", adapter.getSecondaryRouteLabel());
         assertEquals("/mes/pro/feedback/edhr-work-task", adapter.getSecondaryRoute());
     }

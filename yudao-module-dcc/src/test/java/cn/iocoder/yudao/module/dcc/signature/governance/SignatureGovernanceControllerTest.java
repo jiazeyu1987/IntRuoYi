@@ -315,9 +315,9 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
                                 readyOverview(SignatureGovernanceModuleCode.DCC),
                                 SignatureGovernancePortalMetrics.of(7L, 12L),
                                 SignatureGovernancePortalRouteOverview.of("文件签名记录",
-                                        "/signature-governance?tab=file-signatures",
+                                        "/signature-governance/file-signatures",
                                         "用户授权",
-                                        "/signature-governance?tab=authorizations"),
+                                        "/signature-governance/authorizations"),
                                 List.of()),
                         new SignatureGovernancePortalModuleOverview(
                                 SignatureGovernanceModuleCode.EDHR,
@@ -329,7 +329,7 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
                                 readyOverview(SignatureGovernanceModuleCode.EDHR),
                                 SignatureGovernancePortalMetrics.of(5L, 9L),
                                 SignatureGovernancePortalRouteOverview.of("批记录签名记录",
-                                        "/signature-governance?tab=batch-signatures",
+                                        "/signature-governance/batch-signatures",
                                         "工作任务",
                                         "/mes/pro/feedback/edhr-work-task"),
                                 List.of())),
@@ -350,7 +350,7 @@ class SignatureGovernanceControllerTest extends BaseMockitoUnitTest {
         assertEquals(2L, result.getData().getSummary().getModuleTotal());
         assertEquals(12L, result.getData().getSummary().getPendingTotal());
         assertEquals("DCC", result.getData().getModules().get(0).getModuleCode());
-        assertEquals("/signature-governance?tab=file-signatures",
+        assertEquals("/signature-governance/file-signatures",
                 result.getData().getModules().get(0).getRoutes().getPrimaryPath());
         assertEquals("/mes/pro/feedback/edhr-work-task",
                 result.getData().getModules().get(1).getRoutes().getSecondaryPath());
