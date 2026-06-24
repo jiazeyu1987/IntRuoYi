@@ -11,6 +11,7 @@ public class DccCategoryViewMatrixRowRespVO {
     private String code;
     private String name;
     private Boolean active;
+    private Integer sort;
     private Boolean configured;
     private String viewRuleSummary;
     private List<Rule> rules;
