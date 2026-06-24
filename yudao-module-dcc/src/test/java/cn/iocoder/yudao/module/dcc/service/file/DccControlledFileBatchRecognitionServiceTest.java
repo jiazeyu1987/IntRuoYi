@@ -167,6 +167,45 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals("no match", holder[0].getLastFailureMessage());
     }
 
+    @Test
+    void processWaitingTasksTruncatesLongFailureMessageBeforePersistingProgress() {
+        DccControlledFileBatchRecognitionTaskDO task = task(302L);
+        task.setCandidateIdsJson("[903]");
+        task.setTotalCount(1L);
+        task.setRemainingCount(1L);
+        task.setOverwriteExisting(true);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(302L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(302L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            String failureMessage = update.getLastFailureMessage();
+            if (failureMessage != null && failureMessage.length() > 512) {
+                throw new IllegalStateException("Data truncation: Data too long for column 'last_failure_message' at row 1");
+            }
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(controlledFileMapper.selectById(903L)).thenReturn(DccControlledFileDO.builder().id(903L).build());
+        holder[0].setOperatorUserId(99L);
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 903L))
+                .thenThrow(new IllegalStateException("x".repeat(600)));
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(1L, holder[0].getProcessedCount());
+        assertEquals(0L, holder[0].getSuccessCount());
+        assertEquals(1L, holder[0].getFailedCount());
+        assertEquals(0L, holder[0].getRemainingCount());
+        assertTrue(holder[0].getLastFailureMessage().length() <= 512);
+    }
+
     private DccControlledFileBatchRecognitionCreateReqVO createReq() {
         DccControlledFileBatchRecognitionCreateReqVO reqVO = new DccControlledFileBatchRecognitionCreateReqVO();
         reqVO.setScope("CURRENT");

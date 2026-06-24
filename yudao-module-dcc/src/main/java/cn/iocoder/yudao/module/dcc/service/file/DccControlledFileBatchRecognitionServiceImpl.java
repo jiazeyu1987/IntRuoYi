@@ -41,6 +41,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String SCOPE_CURRENT = "CURRENT";
     static final String SCOPE_GLOBAL = "GLOBAL";
     private static final String STARTUP_INTERRUPTED_REASON = "Interrupted by application restart before batch recognition completed";
+    private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 512;
 
     @Resource
     private DccControlledFileBatchRecognitionTaskMapper taskMapper;
@@ -208,7 +209,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .failedCount(failedCount)
                 .skippedExistingCount(skippedExistingCount)
                 .remainingCount(Math.max(total - processed, 0L))
-                .lastFailureMessage(StrUtil.trimToNull(lastFailureMessage))
+                .lastFailureMessage(normalizeLastFailureMessage(lastFailureMessage))
                 .build();
         taskMapper.updateById(update);
     }
@@ -234,7 +235,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         DccControlledFileBatchRecognitionTaskDO update = DccControlledFileBatchRecognitionTaskDO.builder()
                 .id(taskId)
                 .status(TASK_STATUS_FAILED)
-                .lastFailureMessage(StrUtil.trimToNull(reason))
+                .lastFailureMessage(normalizeLastFailureMessage(reason))
                 .completedAt(LocalDateTime.now())
                 .build();
         taskMapper.updateById(update);
@@ -339,6 +340,17 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             current = current.getCause();
         }
         return StrUtil.blankToDefault(current.getMessage(), current.getClass().getSimpleName());
+    }
+
+    private String normalizeLastFailureMessage(String message) {
+        String normalized = StrUtil.trimToNull(message);
+        if (normalized == null) {
+            return null;
+        }
+        if (normalized.length() <= MAX_LAST_FAILURE_MESSAGE_LENGTH) {
+            return normalized;
+        }
+        return normalized.substring(0, MAX_LAST_FAILURE_MESSAGE_LENGTH);
     }
 
     private TransactionTemplate tx() {

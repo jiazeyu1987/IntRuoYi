@@ -17,3 +17,8 @@
 - GREEN: admin-batch-recognition-db-readback -> PASS，真实库回查 7 条成功记录均已写回 `dcc_project_code_id`、`product_name`、`product_code`，`project_code_recognition_type=PROJECT_CODE`。
 - INFO: admin-batch-recognition-data-blocker -> 同批任务 17 条失败，最后错误为 `S3 404 The specified key does not exist`，说明本地样本存在源文件对象缺失。
 - GREEN: experience-preflight-test-server-release -> PASS，已在测试服发布前读取 `docs/server-access.md`、`docs/release-backup-restore.md`、`docs/login-access.md`；当前任务已获用户明确授权访问测试服并继续验证当前代码链路。
+- GREEN: test-server-deploy-release-20260623-dcc-batch-recognition-test-v1 -> PASS，前后端 code-only 包已部署到测试服，远端 `.env` / backend / frontend tag 与 releaseTag 一致，健康检查通过。
+- RED: test-server-batch-recognition-task-1 -> FAIL，测试服真实目录 `directoryId=909031` 的批量任务 `taskId=1` 最终 `33/33` 失败，错误为 `failed to start Codex CLI command [cmd.exe, /c, codex.cmd]`，确认测试服仍回退到 Windows 默认命令。
+- GREEN: maintenance-release-runtime-codex-hotfix -> PASS，维护仓发布链路已补齐 `DCC_PROJECT_CODE_CODEX_CLI_COMMAND`、`DCC_PROJECT_CODE_CODEX_HOME`、`CODEX_HOME` 与 codex 挂载，并重新发布 backend-only `release-20260624-dcc-batch-recognition-codex-v2` 到测试服。
+- GREEN: test-server-runtime-codex-env -> PASS，测试服远端 `.env` 与 backend 容器环境已存在 `/opt/intruoyi/runtime/tools/codex`、`DCC_PROJECT_CODE_CODEX_CLI_COMMAND`、`DCC_PROJECT_CODE_CODEX_HOME`、`CODEX_HOME`。
+- RED: test-server-batch-recognition-task-2 -> FAIL，同目录批量任务 `taskId=2` 最终 `33/33` 失败，但错误已演进为 `Codex CLI timed out after 120 seconds` 与 `returned no DCC basic-data match`；证明 Linux Codex 启动链路已修复，但测试服内容识别结果仍未放行。

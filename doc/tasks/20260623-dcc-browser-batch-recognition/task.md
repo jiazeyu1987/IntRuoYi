@@ -72,3 +72,6 @@ IN_PROGRESS
 - 还未把本地前后端改动与 SQL 迁移发布到测试服务器，也未执行真实浏览页联调。
 - 当前前端 worktree 因坏锁文件前置问题产生 `pnpm-lock.yaml` diff；若进入提交/发布阶段，需要先明确是否纳入本次提交。
 - 本地样本目录仍有 `17` 条记录因源文件对象缺失返回 `S3 404 The specified key does not exist`；进入测试服务器前需确认是否接受该样本数据问题，或先换目录/补文件验证。
+- 2026-06-24 测试服已完成真实部署与浏览页联调，但仍未全量放行：
+  - `release-20260623-dcc-batch-recognition-test-v1` 证明原始测试服仍回退 `cmd.exe /c codex.cmd`
+  - `release-20260624-dcc-batch-recognition-codex-v2` 已修复 Linux Codex 启动链路，但同一 `33` 条目录样本仍 `33/33` 失败，现阶段阻塞为 `Codex CLI timed out after 120 seconds` / `returned no DCC basic-data match`
