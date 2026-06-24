@@ -117,5 +117,17 @@ SRM 供应商门户审核示例：
 - 统一中心跨模块摘要/轨迹测试。
 - 前端静态契约测试。
 - Playwright 真实 E2E。
+- Phase 7 治理扫描：`python script\unified_approval\governance_scan.py --backend-root . --frontend-root ..\yudao-ui-admin-vue3 --format json`。
 
 缺真实数据、权限、菜单或依赖时记录 blocker；禁止 mock 成功。
+
+## 7. 接入验收清单
+
+- [ ] 模块没有新增私有审批中心、私有待办或私有审批状态机。
+- [ ] `ApprovalModuleCode` 增加稳定模块码。
+- [ ] `ApprovalModuleIntegrationDeclarations` 增加 provider 声明。
+- [ ] provider 输出真实 `ApprovalTaskSummary`，不得 mock、空成功或静默降级。
+- [ ] `detailRoute/detailQuery` 指向模块正式处理页。
+- [ ] 统一中心不复制模块通过、驳回、发布、归档、生效动作。
+- [ ] provider 单元测试、统一中心静态契约和真实 E2E 已记录 RED/GREEN。
+- [ ] `execution-log.md` 写入 BDD、RED、GREEN 和真实 E2E 证据。

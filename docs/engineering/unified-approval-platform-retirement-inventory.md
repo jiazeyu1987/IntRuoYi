@@ -14,6 +14,7 @@ Phase5 后，`/approval-center` 是 BPM、DCC、eDHR、Showroom 审批任务列�
 | DCC | `dcc-controlled-file-approval` | `/dcc/controlled-file/detail` | 文控审批待办进入统一审批中心；DCC 工作台和个人中心不再暴露旧 `approval-tasks` 入口。 |
 | eDHR | `edhr-work-task-approval` | `/mes/pro/edhr-work-task` | 工作任务继续由模块页面处理；旧 `feedback/edhr-approval` 列表菜单隐藏。 |
 | Showroom | `showroom-approval` | `/showroom/approval` | 统一中心可按 Showroom 来源筛选并进入正式处理页；Showroom 内部审批中心菜单隐藏。 |
+| SRM | `srm-supplier-portal-approval` | `/srm/supplier-portal-review` | 供应商门户审核进入统一审批中心；SRM 正式页保留通过、驳回、主档生成和准入档案生成。 |
 
 ## 退休入口
 
@@ -25,6 +26,7 @@ Phase5 后，`/approval-center` 是 BPM、DCC、eDHR、Showroom 审批任务列�
 | DCC 审批任务 `controlled-file/approval-tasks` | 隐藏菜单 | DCC 待办由统一审批中心 `moduleCode=DCC&viewType=TODO` 承接。 |
 | eDHR 审批列表 `feedback/edhr-approval` | 隐藏菜单 | eDHR 工作任务由统一审批中心摘要和模块正式页承接。 |
 | Showroom 审批中心 `ShowroomAdminApproval` | 隐藏菜单 | Showroom 审批从统一中心进入正式处理页。 |
+| SRM 供应商门户审核 | 保留正式处理页，不新增私有审批中心 | 统一中心只负责 SRM 任务摘要、轨迹和 `/srm/supplier-portal-review?applicationId=...` 跳转。 |
 
 ## 待迁移候选与阻塞
 
