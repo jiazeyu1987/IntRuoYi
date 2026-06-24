@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260520_dcc_signature_menu_restore.sql,20260526_edhr_approval_archive_schema_contract.sql,20260528_signature_governance_menu.sql; type=menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260520_dcc_signature_menu_restore,20260526_edhr_approval_archive_schema_contract,20260528_signature_governance_menu; type=menu; riskLevel=medium
 -- 统一电子签名一级菜单。前置条件：旧文件签名菜单 6815、批记录签名菜单 900026 以及 signature-governance 权限项已存在或将由历史迁移创建。
 
 SET NAMES utf8mb4;

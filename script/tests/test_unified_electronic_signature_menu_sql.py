@@ -28,6 +28,17 @@ def test_unified_electronic_signature_menu_sql_exists_and_declares_first_level_m
     assert "`parent_id` = 0" in sql
 
 
+def test_unified_electronic_signature_menu_release_metadata_uses_migration_id_stems():
+    first_line = SQL_PATH.read_text(encoding="utf-8").splitlines()[0]
+
+    assert first_line == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260520_dcc_signature_menu_restore,"
+        "20260526_edhr_approval_archive_schema_contract,"
+        "20260528_signature_governance_menu; type=menu; riskLevel=medium"
+    )
+
+
 def test_unified_electronic_signature_menu_declares_visible_child_menus():
     sql = SQL_PATH.read_text(encoding="utf-8")
 
