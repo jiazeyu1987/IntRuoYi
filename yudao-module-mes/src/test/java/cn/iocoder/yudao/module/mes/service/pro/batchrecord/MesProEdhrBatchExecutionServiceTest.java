@@ -90,12 +90,12 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -507,8 +507,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         skipAllSpecialNodes(batch);
         EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
         Long taskId = batchTask.getId();
-        MesProTaskDO productionTask = insertProductionTask(
-                fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80001L);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80001L);
         MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture);
         when(singleExecutionService.openOrCreateByContext(any()))
                 .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
@@ -527,8 +526,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
         verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
-        assertEquals(productionTask.getId(), reqCaptor.getValue().getTaskId());
-        assertEquals(80001L, reqCaptor.getValue().getWorkstationId());
+        assertNull(reqCaptor.getValue().getTaskId());
+        assertNull(reqCaptor.getValue().getWorkstationId());
         assertEquals(batchTask.getProcessId(), reqCaptor.getValue().getProcessId());
         assertEquals(batchTask.getRouteProcessId(), reqCaptor.getValue().getRouteProcessId());
         assertEquals(9001L, batchTaskMapper.selectById(taskId).getExecutionId());
@@ -554,8 +553,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         skipAllSpecialNodes(batch);
         EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
         Long taskId = batchTask.getId();
-        MesProTaskDO productionTask = insertProductionTask(
-                fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80011L);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80011L);
         MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture)
                 .setExecutionId(null)
                 .setStatus(MesProEdhrWorkTaskStatus.OVERDUE);
@@ -575,31 +573,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openTask_requiresProductionTaskContext() {
+    void openTask_withoutProductionTaskContext_stillOpensBatchRecordWithoutScheduleReference() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-NO-TASK-CONTEXT")
                 .setRouteId(fixture.routeId()));
         skipAllSpecialNodes(batch);
-
-        assertServiceException(() -> batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
-                .setBatchExecutionId(batch.getId())
-                .setTaskId(routeTask(batch, 0).getId())),
-                PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
-    }
-
-    @Test
-    void openTask_usesSingleWorkOrderTaskWhenRouteProcessDoesNotHaveMatchingProductionTask() {
-        Fixture fixture = insertRouteFixture(true, true);
-        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
-                .setWorkOrderId(fixture.workOrderId())
-                .setBatchCode("BATCH-SINGLE-TASK-CONTEXT")
-                .setRouteId(fixture.routeId()));
-        skipAllSpecialNodes(batch);
         EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
-        MesProTaskDO productionTask = insertProductionTask(
-                fixture.workOrderId(), fixture.routeId(), randomLongId(), 80002L);
         when(singleExecutionService.openOrCreateByContext(any()))
                 .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
                         .setId(9002L)
@@ -613,8 +594,35 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
         verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
-        assertEquals(productionTask.getId(), reqCaptor.getValue().getTaskId());
-        assertEquals(80002L, reqCaptor.getValue().getWorkstationId());
+        assertNull(reqCaptor.getValue().getTaskId());
+        assertNull(reqCaptor.getValue().getWorkstationId());
+    }
+
+    @Test
+    void openTask_ignoresSingleWorkOrderProductionTaskWhenOpeningBatchRecord() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SINGLE-TASK-CONTEXT")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(batch);
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), randomLongId(), 80002L);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9003L)
+                        .setCreated(true)
+                        .setStatus(0));
+
+        batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(batchTask.getId()));
+
+        ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
+        verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
+        assertNull(reqCaptor.getValue().getTaskId());
+        assertNull(reqCaptor.getValue().getWorkstationId());
         assertEquals(batchTask.getProcessId(), reqCaptor.getValue().getProcessId());
     }
 

@@ -104,8 +104,8 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
                 .orderByDesc(MesProBatchRecordExecutionDO::getId));
     }
 
-    default MesProBatchRecordExecutionDO selectActiveByContext(Long workOrderId, Long taskId, Long routeProcessId,
-                                                               Long workstationId, String batchRecordReportId,
+    default MesProBatchRecordExecutionDO selectActiveByContext(Long workOrderId, Long routeProcessId,
+                                                               String batchRecordReportId,
                                                                String batchCode,
                                                                Collection<Integer> activeStatuses) {
         return selectOne(new LambdaQueryWrapperX<MesProBatchRecordExecutionDO>()
@@ -114,10 +114,8 @@ public interface MesProBatchRecordExecutionMapper extends BaseMapperX<MesProBatc
                 .eq(MesProBatchRecordExecutionDO::getBatchRecordReportId, batchRecordReportId)
                 .eq(MesProBatchRecordExecutionDO::getBatchCode, batchCode)
                 .in(MesProBatchRecordExecutionDO::getStatus, activeStatuses)
-                .eq(taskId != null, MesProBatchRecordExecutionDO::getTaskId, taskId)
-                .isNull(taskId == null, MesProBatchRecordExecutionDO::getTaskId)
-                .eq(workstationId != null, MesProBatchRecordExecutionDO::getWorkstationId, workstationId)
-                .isNull(workstationId == null, MesProBatchRecordExecutionDO::getWorkstationId)
+                .isNull(MesProBatchRecordExecutionDO::getTaskId)
+                .isNull(MesProBatchRecordExecutionDO::getWorkstationId)
                 .orderByDesc(MesProBatchRecordExecutionDO::getId));
     }
 

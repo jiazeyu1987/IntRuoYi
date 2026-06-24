@@ -313,6 +313,8 @@ class MesProBatchRecordDomainTraceServiceTest {
         assertEquals(1L, updateCaptor.getValue().getId());
         assertEquals("BLOCKED", updateCaptor.getValue().getDomainTraceStatus());
         assertEquals(detail.getDomainTraceHash(), updateCaptor.getValue().getDomainTraceHash());
+        assertTrue(detail.getItems().stream().noneMatch(item ->
+                "TASK".equals(item.getItemType()) || "WORKSTATION".equals(item.getItemType())));
     }
 
     @Test
@@ -474,7 +476,7 @@ class MesProBatchRecordDomainTraceServiceTest {
                 PRO_BATCH_RECORD_DOMAIN_TRACE_PERSIST_FAILED);
 
         verify(snapshotMapper).insert(any(MesProBatchRecordDomainTraceSnapshotDO.class));
-        verify(itemMapper, times(8)).insert(any(MesProBatchRecordDomainTraceItemDO.class));
+        verify(itemMapper, times(6)).insert(any(MesProBatchRecordDomainTraceItemDO.class));
         verify(executionMapper).updateById(any(MesProBatchRecordExecutionDO.class));
     }
 

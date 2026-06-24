@@ -189,20 +189,11 @@ public class MesProBatchRecordDomainTraceServiceImpl implements MesProBatchRecor
                 "mes_pro_work_order", execution.getWorkOrderId(), execution.getWorkOrderCode(), "v1",
                 execution.getWorkOrderId() != null && StrUtil.isNotBlank(execution.getWorkOrderCode()),
                 "EDHR_DOMAIN_TRACE_WORK_ORDER_REQUIRED", "Work order link and code are required");
-        addRequiredItem(items, execution, "TASK", "taskId", "Production task",
-                "mes_pro_task", execution.getTaskId(), execution.getTaskId() == null ? null : String.valueOf(execution.getTaskId()), "v1",
-                execution.getTaskId() != null,
-                "EDHR_DOMAIN_TRACE_TASK_REQUIRED", "Production task link is required");
         addRequiredItem(items, execution, "ROUTE_PROCESS", "routeProcessId", "Route process",
                 "mes_pro_route_process", execution.getRouteProcessId(),
                 execution.getRouteProcessId() == null ? null : String.valueOf(execution.getRouteProcessId()), "v1",
                 execution.getRouteProcessId() != null,
                 "EDHR_DOMAIN_TRACE_ROUTE_PROCESS_REQUIRED", "Route process link is required");
-        addRequiredItem(items, execution, "WORKSTATION", "workstationId", "Workstation",
-                "mes_md_workstation", execution.getWorkstationId(),
-                execution.getWorkstationId() == null ? null : String.valueOf(execution.getWorkstationId()), "v1",
-                execution.getWorkstationId() != null,
-                "EDHR_DOMAIN_TRACE_WORKSTATION_REQUIRED", "Workstation link is required");
         addRequiredItem(items, execution, "BATCH_RECORD_REPORT", "batchRecordReportId", "Batch record report",
                 "jimu_report", null, execution.getBatchRecordReportId(), "v1",
                 StrUtil.isNotBlank(execution.getBatchRecordReportId()),

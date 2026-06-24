@@ -1370,8 +1370,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(true, revision.getActiveRevisionFlag());
         assertEquals(execution.getWorkOrderId(), revision.getWorkOrderId());
         assertEquals(execution.getRouteProcessId(), revision.getRouteProcessId());
-        assertEquals(execution.getTaskId(), revision.getTaskId());
-        assertEquals(execution.getWorkstationId(), revision.getWorkstationId());
+        assertNull(revision.getTaskId());
+        assertNull(revision.getWorkstationId());
         assertEquals(execution.getBatchRecordReportId(), revision.getBatchRecordReportId());
         assertEquals(execution.getBatchCode(), revision.getBatchCode());
         assertEquals(execution.getExecutionSnapshotJson(), revision.getExecutionSnapshotJson());
@@ -2323,7 +2323,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void entryContextAndOpenOrCreateByContext_reuseActiveExecutionByUniqueContext() throws Exception {
+    void entryContextAndOpenOrCreateByContext_ignoreScheduleTaskFieldsForFutureExecutionContext() throws Exception {
         MesProWorkOrderDO workOrder = insertWorkOrder();
         MesProRouteDO route = MesProRouteDO.builder().code("ROUTE-CTX").name("执行路线").status(0).remark("").build();
         routeMapper.insert(route);
@@ -2355,13 +2355,13 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
         Object entryResp = entryMethod.invoke(executionService, entryReqVO);
         assertEquals(routeProcess.getId(), invokeGetter(entryResp, "getRouteProcessId"));
-        assertEquals(3003L, invokeGetter(entryResp, "getTaskId"));
-        assertEquals(workstation.getId(), invokeGetter(entryResp, "getWorkstationId"));
+        assertNull(invokeGetter(entryResp, "getTaskId"));
+        assertNull(invokeGetter(entryResp, "getWorkstationId"));
         assertEquals("report-2002", invokeGetter(entryResp, "getBatchRecordReportId"));
         assertEquals("PROC-CTX", invokeGetter(entryResp, "getProcessCode"));
         assertEquals("焊接", invokeGetter(entryResp, "getProcessName"));
-        assertEquals("WS-CTX", invokeGetter(entryResp, "getWorkstationCode"));
-        assertEquals("焊接工位", invokeGetter(entryResp, "getWorkstationName"));
+        assertNull(invokeGetter(entryResp, "getWorkstationCode"));
+        assertNull(invokeGetter(entryResp, "getWorkstationName"));
         assertEquals("EBR-001", invokeGetter(entryResp, "getBatchRecordReportCode"));
         assertEquals("电子批记录", invokeGetter(entryResp, "getBatchRecordReportName"));
         assertEquals("ROUTE-CTX", invokeGetter(entryResp, "getRouteCode"));
@@ -2369,7 +2369,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("BATCH-CTX-01", invokeGetter(entryResp, "getBatchCode"));
         assertEquals(Boolean.TRUE, invokeGetter(entryResp, "getCanOpen"));
         assertEquals(Boolean.TRUE, invokeGetter(entryResp, "getBindingResolved"));
-        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "report-2002", "BATCH-CTX-01"),
+        assertEquals(existingContextKey(workOrder.getId(), null, routeProcess.getId(), null, "report-2002", "BATCH-CTX-01"),
                 invokeGetter(entryResp, "getActiveContextKey"));
 
         MesProBatchRecordExecutionDO existing = MesProBatchRecordExecutionDO.builder()
@@ -2377,8 +2377,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .workOrderId(workOrder.getId())
                 .workOrderCode(workOrder.getCode())
                 .routeProcessId(routeProcess.getId())
-                .taskId(3003L)
-                .workstationId(workstation.getId())
+                .taskId(null)
+                .workstationId(null)
                 .batchRecordReportId("report-2002")
                 .batchCode("BATCH-CTX-01")
                 .status(0)
@@ -2405,9 +2405,40 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(existing.getId(), invokeGetter(openResp, "getId"));
         assertEquals(existing.getExecutionCode(), invokeGetter(openResp, "getExecutionCode"));
         assertEquals(Boolean.FALSE, invokeGetter(openResp, "getCreated"));
-        assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "report-2002", "BATCH-CTX-01"),
+        assertEquals(existingContextKey(workOrder.getId(), null, routeProcess.getId(), null, "report-2002", "BATCH-CTX-01"),
                 invokeGetter(openResp, "getActiveContextKey"));
         assertEquals(1L, executionMapper.selectCount());
+    }
+
+    @Test
+    void openOrCreateByContext_doesNotPersistScheduleTaskFieldsForNewExecution() {
+        MesProWorkOrderDO workOrder = insertWorkOrder();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(1001L)
+                .processId(2002L)
+                .sort(1)
+                .batchRecordReportId("report-no-schedule-ref")
+                .remark("future execution context")
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        reportMapper.insert(report("report-no-schedule-ref"));
+        when(jimuReportGateway.getReportJson("report-no-schedule-ref")).thenReturn(sampleEditableReportJson());
+
+        MesProBatchRecordExecutionOpenOrCreateByContextRespVO resp = executionService.openOrCreateByContext(
+                new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
+                        .setWorkOrderId(workOrder.getId())
+                        .setRouteProcessId(routeProcess.getId())
+                        .setTaskId(3003L)
+                        .setWorkstationId(4004L)
+                        .setBatchRecordReportId("report-no-schedule-ref")
+                        .setBatchCode("BATCH-NO-SCHEDULE-REF"));
+
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(resp.getId());
+        assertNull(execution.getTaskId());
+        assertNull(execution.getWorkstationId());
+        assertEquals(existingContextKey(workOrder.getId(), null, routeProcess.getId(), null,
+                "report-no-schedule-ref", "BATCH-NO-SCHEDULE-REF"), execution.getActiveContextKey());
+        assertEquals(execution.getActiveContextKey(), resp.getActiveContextKey());
     }
 
     @Test
@@ -3042,8 +3073,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .workOrderId(workOrder.getId())
                 .workOrderCode(workOrder.getCode())
                 .routeProcessId(routeProcess.getId())
-                .taskId(3003L)
-                .workstationId(4004L)
+                .taskId(null)
+                .workstationId(null)
                 .batchRecordReportId("report-active-" + status)
                 .batchCode("BATCH-ACTIVE-" + status)
                 .status(status)
@@ -3125,8 +3156,13 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private String existingContextKey(Long workOrderId, Long taskId, Long routeProcessId, Long workstationId,
                                       String batchRecordReportId, String batchCode) {
         Long tenantId = TenantContextHolder.getTenantId();
-        return (tenantId == null ? "0" : tenantId) + ":" + workOrderId + ":" + taskId + ":" + routeProcessId
-                + ":" + workstationId + ":" + batchRecordReportId + ":" + batchCode;
+        return (tenantId == null ? "0" : tenantId) + ":" + nullToEmpty(workOrderId) + ":"
+                + nullToEmpty(taskId) + ":" + nullToEmpty(routeProcessId) + ":" + nullToEmpty(workstationId)
+                + ":" + nullToEmpty(batchRecordReportId) + ":" + nullToEmpty(batchCode);
+    }
+
+    private String nullToEmpty(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     private String sampleEditableReportJson() {
