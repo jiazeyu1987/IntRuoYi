@@ -296,16 +296,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProWorkOrderDO workOrder = requireWorkOrder(reqVO.getWorkOrderId());
         MesProRouteProcessDO routeProcess = requireRouteProcess(reqVO.getRouteProcessId(), reqVO.getRouteId(), reqVO.getProcessId());
         String batchRecordReportId = requireRequestedBatchRecordReportId(reqVO.getBatchRecordReportId());
+        String batchCode = resolveBatchCode(reqVO.getBatchCode(), workOrder);
         MesProBatchRecordReportDO report = requireBatchRecordReport(batchRecordReportId);
         MesProRouteDO route = routeProcess.getRouteId() == null ? null : routeMapper.selectById(routeProcess.getRouteId());
         MesProProcessDO process = routeProcess.getProcessId() == null ? null : processMapper.selectById(routeProcess.getProcessId());
-        MesMdWorkstationDO workstation = reqVO.getWorkstationId() == null ? null : workstationMapper.selectById(reqVO.getWorkstationId());
         MesProBatchRecordExecutionDO activeExecution = executionMapper.selectActiveByContext(
-                workOrder.getId(), reqVO.getTaskId(), routeProcess.getId(), reqVO.getWorkstationId(),
-                batchRecordReportId,
-                resolveBatchCode(reqVO.getBatchCode(), workOrder), ACTIVE_EXECUTION_STATUSES);
-        String activeContextKey = buildActiveContextKey(workOrder.getId(), reqVO.getTaskId(), routeProcess.getId(),
-                reqVO.getWorkstationId(), batchRecordReportId, resolveBatchCode(reqVO.getBatchCode(), workOrder));
+                workOrder.getId(), routeProcess.getId(), batchRecordReportId, batchCode, ACTIVE_EXECUTION_STATUSES);
+        String activeContextKey = buildActiveContextKey(workOrder.getId(), null, routeProcess.getId(),
+                null, batchRecordReportId, batchCode);
         return new MesProBatchRecordExecutionEntryContextRespVO()
                 .setWorkOrderId(workOrder.getId())
                 .setRouteId(routeProcess.getRouteId())
@@ -315,14 +313,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setProcessCode(process == null ? null : process.getCode())
                 .setProcessName(process == null ? null : process.getName())
                 .setRouteProcessId(routeProcess.getId())
-                .setTaskId(reqVO.getTaskId())
-                .setWorkstationId(reqVO.getWorkstationId())
-                .setWorkstationCode(workstation == null ? null : workstation.getCode())
-                .setWorkstationName(workstation == null ? null : workstation.getName())
+                .setTaskId(null)
+                .setWorkstationId(null)
+                .setWorkstationCode(null)
+                .setWorkstationName(null)
                 .setBatchRecordReportId(batchRecordReportId)
                 .setBatchRecordReportCode(report.getReportCode())
                 .setBatchRecordReportName(report.getReportName())
-                .setBatchCode(resolveBatchCode(reqVO.getBatchCode(), workOrder))
+                .setBatchCode(batchCode)
                 .setCanOpen(Boolean.TRUE)
                 .setBindingResolved(Boolean.TRUE)
                 .setActiveExecutionId(activeExecution == null ? null : activeExecution.getId())
@@ -340,20 +338,20 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         MesProBatchRecordReportDO report = requireBatchRecordReport(batchRecordReportId);
         String batchCode = resolveBatchCode(reqVO.getBatchCode(), workOrder);
         MesProBatchRecordExecutionDO existing = executionMapper.selectActiveByContext(
-                workOrder.getId(), reqVO.getTaskId(), routeProcess.getId(), reqVO.getWorkstationId(),
-                batchRecordReportId, batchCode,
-                ACTIVE_EXECUTION_STATUSES);
+                workOrder.getId(), routeProcess.getId(), batchRecordReportId, batchCode, ACTIVE_EXECUTION_STATUSES);
         if (existing != null) {
             return buildOpenOrCreateResp(existing, false);
         }
         String executionSnapshotJson = buildExecutionSnapshotFromReport(report);
+        String activeContextKey = buildActiveContextKey(workOrder.getId(), null, routeProcess.getId(),
+                null, batchRecordReportId, batchCode);
         MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
                 .executionCode("BRE-PENDING-" + System.nanoTime())
                 .workOrderId(workOrder.getId())
                 .workOrderCode(workOrder.getCode())
                 .routeProcessId(routeProcess.getId())
-                .taskId(reqVO.getTaskId())
-                .workstationId(reqVO.getWorkstationId())
+                .taskId(null)
+                .workstationId(null)
                 .batchRecordReportId(batchRecordReportId)
                 .recordCategory(resolveRecordCategory(reqVO.getRecordCategory()))
                 .validationProfile(resolveValidationProfile(reqVO.getRecordCategory(), reqVO.getValidationProfile()))
@@ -370,6 +368,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .fieldAuditRevision(0L)
                 .fieldAuditHeadHash(MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH)
                 .revisionNo(1)
+                .activeContextKey(activeContextKey)
                 .activeRevisionFlag(true)
                 .remark(null)
                 .build();
@@ -639,8 +638,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         Long revisionRootExecutionId = rejected.getRevisionRootExecutionId() == null
                 ? rejected.getId() : rejected.getRevisionRootExecutionId();
         int nextRevisionNo = rejected.getRevisionNo() == null ? 2 : rejected.getRevisionNo() + 1;
-        String activeContextKey = buildActiveContextKey(rejected.getWorkOrderId(), rejected.getTaskId(),
-                rejected.getRouteProcessId(), rejected.getWorkstationId(),
+        String activeContextKey = buildActiveContextKey(rejected.getWorkOrderId(), null,
+                rejected.getRouteProcessId(), null,
                 rejected.getBatchRecordReportId(), rejected.getBatchCode());
         MesProBatchRecordExecutionDO revision = MesProBatchRecordExecutionDO.builder()
                 .executionCode("BRE-PENDING-" + System.nanoTime())
@@ -650,8 +649,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .workOrderId(rejected.getWorkOrderId())
                 .workOrderCode(rejected.getWorkOrderCode())
                 .routeProcessId(rejected.getRouteProcessId())
-                .taskId(rejected.getTaskId())
-                .workstationId(rejected.getWorkstationId())
+                .taskId(null)
+                .workstationId(null)
                 .batchRecordReportId(rejected.getBatchRecordReportId())
                 .batchCode(rejected.getBatchCode())
                 .status(EXECUTION_STATUS_DRAFT)
@@ -1009,8 +1008,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         FieldAuditEvidence fieldAuditEvidence = validateFieldAuditEvidence(execution);
         if (execution.getId() == null || StrUtil.isBlank(execution.getExecutionCode())
                 || execution.getWorkOrderId() == null || StrUtil.isBlank(execution.getWorkOrderCode())
-                || execution.getTaskId() == null || execution.getRouteProcessId() == null
-                || execution.getWorkstationId() == null || StrUtil.isBlank(execution.getBatchCode())) {
+                || execution.getRouteProcessId() == null || StrUtil.isBlank(execution.getBatchCode())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
         MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(execution.getRouteProcessId());
@@ -1021,8 +1019,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (process == null || StrUtil.isBlank(process.getName())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
-        MesMdWorkstationDO workstation = workstationMapper.selectById(execution.getWorkstationId());
-        if (workstation == null || StrUtil.isBlank(workstation.getName())) {
+        MesMdWorkstationDO workstation = execution.getWorkstationId() == null
+                ? null : workstationMapper.selectById(execution.getWorkstationId());
+        if (execution.getWorkstationId() != null && (workstation == null || StrUtil.isBlank(workstation.getName()))) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
         Long tenantId = TenantContextHolder.getTenantId();
@@ -1030,7 +1029,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
         }
         return new ApprovalExecutionContext(routeProcess.getProcessId(), process.getName(),
-                execution.getWorkstationId(), workstation.getName(), executionSnapshotJson, cellValuesJson,
+                execution.getWorkstationId(), workstation == null ? null : workstation.getName(),
+                executionSnapshotJson, cellValuesJson,
                 fieldAuditEvidence.cellValuesHash(), fieldAuditEvidence.fieldAuditRevision(),
                 fieldAuditEvidence.fieldAuditHeadHash(), tenantId);
     }
