@@ -41,9 +41,29 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
 
     private static final String BPM_PROCESS_KEY = "mes-edhr-approval-v1";
     private static final Long EDHR_PARENT_MENU_ID = 900220L;
-    private static final String PERMISSION_EXECUTOR = "mes:pro-edhr-work-task:query";
-    private static final String PERMISSION_APPROVER = "mes:pro-batch-record-execution:approve";
-    private static final String PERMISSION_ARCHIVER = "mes:pro-batch-record-execution-archive:create";
+    private static final List<String> PERMISSIONS_EXECUTOR = List.of(
+            "mes:pro-work-order:query",
+            "mes:pro-edhr-batch-execution:query",
+            "mes:pro-edhr-batch-execution:create",
+            "mes:pro-edhr-batch-execution:update",
+            "mes:pro-edhr-batch-execution:close",
+            "mes:pro-edhr-work-task:query",
+            "mes:pro-batch-record-execution:track",
+            "mes:pro-batch-record-execution:domain-trace-query");
+    private static final List<String> PERMISSIONS_APPROVER = List.of(
+            "mes:pro-edhr-batch-execution:query",
+            "mes:pro-edhr-work-task:query",
+            "mes:pro-batch-record-execution:approve",
+            "mes:pro-batch-record-execution:track",
+            "mes:pro-batch-record-execution:domain-trace-query");
+    private static final List<String> PERMISSIONS_ARCHIVER = List.of(
+            "mes:pro-edhr-batch-execution:query",
+            "mes:pro-edhr-work-task:query",
+            "mes:pro-edhr-batch-execution-archive:create",
+            "mes:pro-edhr-batch-execution-archive:query",
+            "mes:pro-edhr-batch-execution-archive:download",
+            "mes:pro-batch-record-execution:track",
+            "mes:pro-batch-record-execution:domain-trace-query");
     private static final List<String> BPM_NOTIFY_TEMPLATE_CODES = List.of(
             "MES_EDHR_BPM_TASK_ASSIGNED",
             "MES_EDHR_BPM_APPROVED",
@@ -74,9 +94,9 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     @Override
     public MesProEdhrRehearsalReadinessResult check(MesProEdhrRehearsalReadinessCommand command) {
         MesProEdhrRehearsalReadinessResult result = new MesProEdhrRehearsalReadinessResult();
-        checkRoleMenus(result, "executor", command.getExecutorUserId(), PERMISSION_EXECUTOR);
-        checkRoleMenus(result, "approver", command.getApproverUserId(), PERMISSION_APPROVER);
-        checkRoleMenus(result, "archiver", command.getArchiverUserId(), PERMISSION_ARCHIVER);
+        checkRoleMenus(result, "executor", command.getExecutorUserId(), PERMISSIONS_EXECUTOR);
+        checkRoleMenus(result, "approver", command.getApproverUserId(), PERMISSIONS_APPROVER);
+        checkRoleMenus(result, "archiver", command.getArchiverUserId(), PERMISSIONS_ARCHIVER);
         checkSignatureAuthorizations(result, command);
         checkBpmStartEligibility(result, command.getExecutorUserId());
         checkBpmNotifyTemplates(result);
@@ -90,22 +110,34 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private void checkRoleMenus(MesProEdhrRehearsalReadinessResult result,
                                 String roleKey,
                                 Long userId,
-                                String requiredPermission) {
+                                List<String> requiredPermissions) {
         Set<Long> menuIds = getUserMenuIds(userId);
+        boolean parentMissing = false;
         if (!menuIds.contains(EDHR_PARENT_MENU_ID)) {
+            parentMissing = true;
             addBlocker(result, "MENU_PARENT_MISSING", roleKey, userId,
                     "用户缺少 eDHR 动态菜单父节点，页面可能进入 404。",
                     "为该角色绑定 eDHR批记录 父菜单后刷新权限缓存。");
         }
-        List<MenuDO> menus = menuMapper.selectListByPermission(requiredPermission);
-        boolean hasPermissionMenu = menus.stream().anyMatch(menu -> menuIds.contains(menu.getId()));
-        if (!hasPermissionMenu) {
+        List<String> missingPermissions = new ArrayList<>();
+        for (String requiredPermission : requiredPermissions) {
+            List<MenuDO> menus = menuMapper.selectListByPermission(requiredPermission);
+            boolean hasPermissionMenu = menus.stream().anyMatch(menu -> menuIds.contains(menu.getId()));
+            if (!hasPermissionMenu) {
+                missingPermissions.add(requiredPermission);
+            }
+        }
+        if (CollUtil.isNotEmpty(missingPermissions)) {
             addBlocker(result, "MENU_MISSING", roleKey, userId,
-                    "用户缺少演练角色所需的 eDHR 菜单权限：" + requiredPermission,
+                    "用户缺少演练角色所需的 eDHR 菜单权限：" + String.join("、", missingPermissions),
                     "按角色模板补齐菜单权限，并确认登录后的 get-permission-info 返回该路由。");
             return;
         }
-        addPass(result, "MENU_READY", roleKey, userId, "用户具备演练角色所需菜单权限。");
+        if (parentMissing) {
+            return;
+        }
+        addPass(result, "MENU_READY", roleKey, userId,
+                "用户具备演练角色所需菜单权限：" + String.join("、", requiredPermissions));
     }
 
     private Set<Long> getUserMenuIds(Long userId) {
