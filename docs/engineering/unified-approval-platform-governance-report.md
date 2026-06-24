@@ -17,12 +17,12 @@ Phase7 的治理重点不是继续扩功能，而是防止后续模块绕过统�
 | SRM | `srm-supplier-portal-approval` | `/srm/supplier-portal-review` | 已合规 |
 | MES_FEEDBACK（MES 报工审批） | `mes-feedback-approval` | `/mes/pro/feedback` | 已合规 |
 
-## 待整改模块
+## 已闭环模块
 
 | 模块 | 风险级别 | 当前证据 | 整改要求 |
 | --- | --- | --- | --- |
-| CRM 待办 | MEDIUM | 前端存在 `src/views/crm/backlog/index.vue` 待办语义。 | 产品确认是否包含审批任务；若包含审批任务，必须进入统一审批中心。 |
-| ERP/CRM 审核动作 | MEDIUM | 迁移清单仍要求区分审批任务和普通业务状态动作。 | 先完成业务分类，不得直接新建审批中心。 |
+| CRM 待办 | CLOSED | `CRM_BACKLOG_RETIRED`：合同/回款审批走 BPM provider，backlog 私有待审核列表退役。 | 禁止恢复私有 CRM 审批列表。 |
+| ERP 审核/反审核动作 | CLASSIFIED | `ERP_DOMAIN_ACTIONS_CLASSIFIED`：当前按业务单据状态动作治理，没有独立审批任务源。 | 后续只有在产品冻结真实审批任务合同时才新增 ERP provider。 |
 
 ## 违规点
 
@@ -53,7 +53,7 @@ python script\unified_approval\governance_scan.py --backend-root . --frontend-ro
 
 - 已合规模块。
 - BLOCKER 违规点。
-- 待整改风险项。
+- 已闭环风险项。
 - 平台级运营检查：provider 启动期 guard、统一前端入口、运营 runbook、SLA/催办能力边界。
 
 ## CI / review / design gate

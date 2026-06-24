@@ -38,9 +38,9 @@ def test_phase7_governance_scanner_reports_current_repository_state():
 
     assert payload["summary"]["compliant_modules"] == ["BPM", "DCC", "EDHR", "SHOWROOM", "SRM", "MES_FEEDBACK"]
     assert payload["summary"]["blocking_violations"] == 0
-    assert payload["summary"]["risk_items"] >= 1
+    assert payload["summary"]["risk_items"] == 0
     assert not any(item["module"] == "MES_FEEDBACK" for item in payload["risk_items"])
-    assert any(item["module"] == "CRM_BACKLOG" for item in payload["risk_items"])
+    assert not any(item["module"] == "CRM_BACKLOG" for item in payload["risk_items"])
     assert payload["operations"]["checks"]
     assert all(check["status"] in {"PASS", "RISK"} for check in payload["operations"]["checks"])
 
@@ -64,7 +64,7 @@ def test_phase7_governance_report_and_long_term_mechanism_are_codified():
     report = PHASE7_REPORT.read_text(encoding="utf-8")
     mechanism = LONG_TERM_MECHANISM.read_text(encoding="utf-8")
 
-    for text in ["已合规模块", "待整改模块", "违规点", "风险级别", "MES 报工审批", "CRM 待办"]:
+    for text in ["已合规模块", "已闭环模块", "违规点", "风险级别", "MES 报工审批", "CRM 待办"]:
         assert text in report
     for text in ["新模块接入流程", "评审流程", "季度审计流程", "CI / review / design gate"]:
         assert text in mechanism
