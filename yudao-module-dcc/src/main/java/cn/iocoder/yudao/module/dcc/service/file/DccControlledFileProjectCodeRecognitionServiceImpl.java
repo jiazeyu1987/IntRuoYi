@@ -73,15 +73,16 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         if (CollUtil.isEmpty(candidates)) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE);
         }
+        String sourceEvidenceContext = buildSourceFileContext(controlledFile.getDirectoryId(), sourceFile.getName());
         DccProjectCodeRecognitionResult recognitionResult =
-                recognizeProjectCodeFromSourceFileName(sourceFile.getName(), candidates);
+                recognizeProjectCodeFromSourceFileName(sourceEvidenceContext, candidates);
         if (recognitionResult == null) {
             byte[] sourceContent = readSourceContent(sourceFile);
             recognitionResult = codexCliClient.recognizeProjectCode(
                     new DccProjectCodeRecognitionCommand(
                             controlledFile.getId(),
                             sourceFile.getId(),
-                            buildSourceFileContext(controlledFile.getDirectoryId(), sourceFile.getName()),
+                            sourceEvidenceContext,
                             sourceFile.getType(),
                             sourceContent,
                             candidates.stream().map(this::toCandidate).toList()));

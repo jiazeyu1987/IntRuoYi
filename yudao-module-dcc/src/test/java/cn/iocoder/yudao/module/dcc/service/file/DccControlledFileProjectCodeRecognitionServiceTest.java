@@ -237,7 +237,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccProjectCodeDO duplicate = projectCode(701L, "一次性使用导管鞘套装（FDA)", "IKFDA");
         mockReadableFile(fileInDirectory(913858L),
                 sourceFile("07 Compatibility (RE-VER-CR-43).pdf"),
-                new byte[] {1, 2, 3},
+                null,
                 List.of(first, duplicate));
         when(directoryMapper.selectById(913858L)).thenReturn(
                 directory(913858L, 913857L, "Appendix 3 Raw Data of All Performance Tests"));
@@ -247,9 +247,6 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
                 directory(913797L, 908991L, "一次性使用导管鞘套装（FDA) IKFDA"));
         when(directoryMapper.selectById(908991L)).thenReturn(
                 directory(908991L, null, "质量管理"));
-        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
-                .thenReturn(new DccProjectCodeRecognitionResult(700L,
-                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "IKFDA"));
         when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
         when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
 
@@ -258,15 +255,36 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
 
         assertEquals(700L, respVO.getDccProjectCodeId());
         assertEquals("IKFDA", respVO.getProjectCode());
+        verify(fileService, never()).getFileContent(any(), any());
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+    }
 
-        ArgumentCaptor<DccProjectCodeRecognitionCommand> commandCaptor =
-                ArgumentCaptor.forClass(DccProjectCodeRecognitionCommand.class);
-        verify(codexCliClient).recognizeProjectCode(commandCaptor.capture());
-        assertEquals("质量管理/一次性使用导管鞘套装（FDA) IKFDA/包装运输/Appendix 3 Raw Data of All Performance Tests/"
-                        + "07 Compatibility (RE-VER-CR-43).pdf",
-                commandCaptor.getValue().sourceFileName());
-        assertEquals(1, commandCaptor.getValue().candidates().size());
-        assertEquals(700L, commandCaptor.getValue().candidates().get(0).id());
+    @Test
+    void recognizeProjectCode_directoryPathUsesUniqueProjectCodeShortcutBeforeCodex() throws Exception {
+        DccProjectCodeDO first = projectCode(700L, "一次性使用导管鞘套装（FDA)", "IKFDA");
+        DccProjectCodeDO duplicate = projectCode(701L, "一次性使用导管鞘套装（FDA)", "IKFDA");
+        mockReadableFile(fileInDirectory(913858L),
+                sourceFile("07 Compatibility (RE-VER-CR-43).pdf"),
+                null,
+                List.of(first, duplicate));
+        when(directoryMapper.selectById(913858L)).thenReturn(
+                directory(913858L, 913857L, "Appendix 3 Raw Data of All Performance Tests"));
+        when(directoryMapper.selectById(913857L)).thenReturn(
+                directory(913857L, 913797L, "包装运输"));
+        when(directoryMapper.selectById(913797L)).thenReturn(
+                directory(913797L, 908991L, "一次性使用导管鞘套装（FDA) IKFDA"));
+        when(directoryMapper.selectById(908991L)).thenReturn(
+                directory(908991L, null, "质量管理"));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(700L, respVO.getDccProjectCodeId());
+        assertEquals("IKFDA", respVO.getProjectCode());
+        verify(fileService, never()).getFileContent(any(), any());
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
     }
 
     @Test
