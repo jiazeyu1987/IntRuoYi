@@ -67,6 +67,11 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     public ViewMatrixAccessResolution resolveCurrentViewMatrixAccessDetails(Long categoryId) {
+        return resolveCurrentViewMatrixAccessDetails(categoryId, newResolutionContext());
+    }
+
+    public ViewMatrixAccessResolution resolveCurrentViewMatrixAccessDetails(Long categoryId,
+                                                                            ViewMatrixResolutionContext context) {
         if (categoryId == null) {
             return new ViewMatrixAccessResolution(null, List.of(), List.of(
                     risk("VIEW_MATRIX_CATEGORY_MISSING", "查看矩阵解析缺少文件类型。", "ERROR", true)));
@@ -74,11 +79,25 @@ public class DccControlledFileViewMatrixAccessService {
         List<ViewMatrixRuleInput> rules = ruleMapper.selectActiveListByCategoryId(categoryId).stream()
                 .map(this::toInput)
                 .toList();
-        if (rules.isEmpty()) {
+        return resolveCurrentViewMatrixAccessDetails(categoryId, rules, context);
+    }
+
+    public ViewMatrixAccessResolution resolveCurrentViewMatrixAccessDetails(Long categoryId,
+                                                                            List<ViewMatrixRuleInput> rules,
+                                                                            ViewMatrixResolutionContext context) {
+        Objects.requireNonNull(context, "viewMatrixResolutionContext must not be null");
+        if (categoryId == null) {
+            return new ViewMatrixAccessResolution(null, List.of(), List.of(
+                    risk("VIEW_MATRIX_CATEGORY_MISSING", "查看矩阵解析缺少文件类型。", "ERROR", true)));
+        }
+        List<ViewMatrixRuleInput> activeRules = rules == null ? List.of() : rules.stream()
+                .filter(rule -> Boolean.TRUE.equals(rule.active()))
+                .toList();
+        if (activeRules.isEmpty()) {
             return new ViewMatrixAccessResolution(categoryId, List.of(), List.of(
                     risk("VIEW_MATRIX_NOT_CONFIGURED", "当前文件类型未配置查看矩阵，普通查阅权限无法解析。", "ERROR", true)));
         }
-        return resolveRules(categoryId, rules);
+        return resolveRules(categoryId, activeRules, context);
     }
 
     public ViewMatrixAccessResolution previewViewMatrixAccessDetails(Long categoryId, List<ViewMatrixRuleInput> rules) {
@@ -90,7 +109,8 @@ public class DccControlledFileViewMatrixAccessService {
             return new ViewMatrixAccessResolution(categoryId, List.of(), List.of(
                     risk("VIEW_MATRIX_NOT_CONFIGURED", "查看矩阵未配置任何启用规则。", "ERROR", true)));
         }
-        return resolveRules(categoryId, rules.stream().filter(rule -> Boolean.TRUE.equals(rule.active())).toList());
+        return resolveRules(categoryId, rules.stream().filter(rule -> Boolean.TRUE.equals(rule.active())).toList(),
+                newResolutionContext());
     }
 
     public ViewMatrixRuleInput toInput(DccCategoryViewMatrixRuleDO rule) {
@@ -101,15 +121,21 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     public ViewMatrixAccessResolution resolveRules(Long categoryId, List<ViewMatrixRuleInput> rules) {
+        return resolveRules(categoryId, rules, newResolutionContext());
+    }
+
+    public ViewMatrixAccessResolution resolveRules(Long categoryId, List<ViewMatrixRuleInput> rules,
+                                                   ViewMatrixResolutionContext context) {
+        Objects.requireNonNull(context, "viewMatrixResolutionContext must not be null");
         List<ViewMatrixAccessSubject> subjects = new ArrayList<>();
         List<ViewMatrixAccessRisk> risks = new ArrayList<>();
         for (ViewMatrixRuleInput rule : rules == null ? List.<ViewMatrixRuleInput>of() : rules) {
             if (!Boolean.TRUE.equals(rule.active())) {
                 continue;
             }
-            subjects.addAll(resolveRuleSubjects(rule, risks));
+            subjects.addAll(resolveRuleSubjects(rule, risks, context));
         }
-        subjects = fillMissingUserNames(subjects);
+        subjects = fillMissingUserNames(subjects, context);
         addDuplicateUserRisks(subjects, risks);
         if (subjects.isEmpty() && risks.stream().noneMatch(ViewMatrixAccessRisk::blocking)) {
             risks.add(risk("VIEW_MATRIX_NO_RESOLVED_USER", "当前查看矩阵未解析到任何实际用户。", "ERROR", true));
@@ -118,7 +144,8 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     private List<ViewMatrixAccessSubject> resolveRuleSubjects(ViewMatrixRuleInput rule,
-                                                              List<ViewMatrixAccessRisk> risks) {
+                                                              List<ViewMatrixAccessRisk> risks,
+                                                              ViewMatrixResolutionContext context) {
         String subjectType = normalize(rule.subjectType());
         String scopeType = normalizeScope(rule);
         if (StrUtil.isBlank(scopeType)) {
@@ -144,10 +171,10 @@ public class DccControlledFileViewMatrixAccessService {
             return List.of();
         }
         return switch (subjectType) {
-            case SUBJECT_USER -> resolveUserRule(rule, scopeType, risks);
-            case SUBJECT_DEPT -> resolveDepartmentRule(rule, scopeType, risks);
-            case SUBJECT_POST, SUBJECT_POSITION -> resolvePostRule(rule, scopeType, risks);
-            case SUBJECT_DCC_POSITION -> resolveDccPositionRule(rule, scopeType, risks);
+            case SUBJECT_USER -> resolveUserRule(rule, scopeType, risks, context);
+            case SUBJECT_DEPT -> resolveDepartmentRule(rule, scopeType, risks, context);
+            case SUBJECT_POST, SUBJECT_POSITION -> resolvePostRule(rule, scopeType, risks, context);
+            case SUBJECT_DCC_POSITION -> resolveDccPositionRule(rule, scopeType, risks, context);
             default -> {
                 risks.add(risk("VIEW_MATRIX_SUBJECT_TYPE_UNSUPPORTED",
                         "规则“" + describeRule(rule) + "”的主体类型 " + rule.subjectType() + " 不受支持。",
@@ -158,8 +185,9 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     private List<ViewMatrixAccessSubject> resolveUserRule(ViewMatrixRuleInput rule, String scopeType,
-                                                          List<ViewMatrixAccessRisk> risks) {
-        AdminUserRespDTO user = adminUserApi.getUser(rule.subjectId());
+                                                          List<ViewMatrixAccessRisk> risks,
+                                                          ViewMatrixResolutionContext context) {
+        AdminUserRespDTO user = getUser(rule.subjectId(), context);
         if (user == null || user.getId() == null) {
             risks.add(risk("VIEW_MATRIX_USER_NOT_FOUND",
                     "规则“" + describeRule(rule) + "”指定的用户不存在或不可用。", "ERROR", true));
@@ -172,15 +200,16 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     private List<ViewMatrixAccessSubject> resolveDepartmentRule(ViewMatrixRuleInput rule, String scopeType,
-                                                                List<ViewMatrixAccessRisk> risks) {
+                                                                List<ViewMatrixAccessRisk> risks,
+                                                                ViewMatrixResolutionContext context) {
         if (SCOPE_MANAGER_AND_ABOVE.equals(scopeType)) {
-            return resolveDepartmentLeaderRule(rule, scopeType, risks);
+            return resolveDepartmentLeaderRule(rule, scopeType, risks, context);
         }
-        List<Long> deptIds = resolveDepartmentTreeIds(rule, risks);
+        List<Long> deptIds = resolveDepartmentTreeIds(rule, risks, context);
         if (deptIds.isEmpty()) {
             return List.of();
         }
-        List<AdminUserRespDTO> users = adminUserApi.getUserListByDeptIds(deptIds);
+        List<AdminUserRespDTO> users = getUserListByDeptIds(deptIds, context);
         if (users == null || users.stream().noneMatch(user -> user.getId() != null)) {
             risks.add(risk("VIEW_MATRIX_SUBJECT_EMPTY",
                     "规则“" + describeRule(rule) + "”映射的部门及子部门没有任何有效用户。", "ERROR", true));
@@ -194,12 +223,13 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     private List<ViewMatrixAccessSubject> resolveDepartmentLeaderRule(ViewMatrixRuleInput rule, String scopeType,
-                                                                      List<ViewMatrixAccessRisk> risks) {
-        List<Long> deptIds = resolveDepartmentTreeIds(rule, risks);
+                                                                      List<ViewMatrixAccessRisk> risks,
+                                                                      ViewMatrixResolutionContext context) {
+        List<Long> deptIds = resolveDepartmentTreeIds(rule, risks, context);
         if (deptIds.isEmpty()) {
             return List.of();
         }
-        List<DeptRespDTO> departments = deptApi.getDeptList(deptIds);
+        List<DeptRespDTO> departments = getDeptList(deptIds, context);
         if (departments == null || departments.size() != deptIds.size()
                 || departments.stream().anyMatch(dept -> dept == null || dept.getId() == null)) {
             risks.add(risk("VIEW_MATRIX_DEPT_NOT_FOUND",
@@ -218,7 +248,7 @@ public class DccControlledFileViewMatrixAccessService {
         }
         List<ViewMatrixAccessSubject> subjects = new ArrayList<>();
         for (DeptRespDTO dept : departments) {
-            AdminUserRespDTO leader = adminUserApi.getUser(dept.getLeaderUserId());
+            AdminUserRespDTO leader = getUser(dept.getLeaderUserId(), context);
             if (leader == null || leader.getId() == null) {
                 risks.add(risk("VIEW_MATRIX_DEPT_LEADER_USER_NOT_FOUND",
                         "规则“" + describeRule(rule) + "”映射的部门负责人用户不存在或不可用："
@@ -231,8 +261,9 @@ public class DccControlledFileViewMatrixAccessService {
         return subjects;
     }
 
-    private List<Long> resolveDepartmentTreeIds(ViewMatrixRuleInput rule, List<ViewMatrixAccessRisk> risks) {
-        List<DeptRespDTO> childDepartments = deptApi.getChildDeptList(rule.subjectId());
+    private List<Long> resolveDepartmentTreeIds(ViewMatrixRuleInput rule, List<ViewMatrixAccessRisk> risks,
+                                                ViewMatrixResolutionContext context) {
+        List<DeptRespDTO> childDepartments = getChildDeptList(rule.subjectId(), context);
         if (childDepartments == null) {
             risks.add(risk("VIEW_MATRIX_DEPT_TREE_UNAVAILABLE",
                     "规则“" + describeRule(rule) + "”无法读取子部门树，不能确认递归查阅主体。", "ERROR", true));
@@ -248,8 +279,9 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     private List<ViewMatrixAccessSubject> resolvePostRule(ViewMatrixRuleInput rule, String scopeType,
-                                                          List<ViewMatrixAccessRisk> risks) {
-        List<AdminUserRespDTO> users = adminUserApi.getUserListByPostIds(List.of(rule.subjectId()));
+                                                          List<ViewMatrixAccessRisk> risks,
+                                                          ViewMatrixResolutionContext context) {
+        List<AdminUserRespDTO> users = getUserListByPostIds(List.of(rule.subjectId()), context);
         if (users == null || users.stream().noneMatch(user -> user.getId() != null)) {
             risks.add(risk("VIEW_MATRIX_SUBJECT_EMPTY",
                     "规则“" + describeRule(rule) + "”映射的系统岗位没有任何有效用户。", "ERROR", true));
@@ -263,7 +295,8 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     private List<ViewMatrixAccessSubject> resolveDccPositionRule(ViewMatrixRuleInput rule, String scopeType,
-                                                                 List<ViewMatrixAccessRisk> risks) {
+                                                                 List<ViewMatrixAccessRisk> risks,
+                                                                 ViewMatrixResolutionContext context) {
         DccApprovalPositionDO position = approvalPositionMapper.selectById(rule.subjectId());
         if (position == null) {
             risks.add(risk("VIEW_MATRIX_DCC_POSITION_NOT_FOUND",
@@ -271,7 +304,7 @@ public class DccControlledFileViewMatrixAccessService {
             return List.of();
         }
         List<Long> userIds = positionAssignmentMapper.selectActiveListByPositionId(rule.subjectId()).stream()
-                .flatMap(assignment -> resolveAssignmentUsers(assignment).stream())
+                .flatMap(assignment -> resolveAssignmentUsers(assignment, context).stream())
                 .distinct()
                 .toList();
         if (userIds.isEmpty()) {
@@ -285,7 +318,7 @@ public class DccControlledFileViewMatrixAccessService {
                 .toList();
     }
 
-    private List<Long> resolveAssignmentUsers(DccPositionAssignmentDO assignment) {
+    private List<Long> resolveAssignmentUsers(DccPositionAssignmentDO assignment, ViewMatrixResolutionContext context) {
         if (assignment == null) {
             return List.of();
         }
@@ -293,7 +326,7 @@ public class DccControlledFileViewMatrixAccessService {
             return List.of(assignment.getUserId());
         }
         if ("POST".equalsIgnoreCase(assignment.getAssignmentType()) && assignment.getSystemPostId() != null) {
-            List<AdminUserRespDTO> users = adminUserApi.getUserListByPostIds(List.of(assignment.getSystemPostId()));
+            List<AdminUserRespDTO> users = getUserListByPostIds(List.of(assignment.getSystemPostId()), context);
             if (users == null) {
                 return List.of();
             }
@@ -305,14 +338,15 @@ public class DccControlledFileViewMatrixAccessService {
         return List.of();
     }
 
-    private List<ViewMatrixAccessSubject> fillMissingUserNames(List<ViewMatrixAccessSubject> subjects) {
+    private List<ViewMatrixAccessSubject> fillMissingUserNames(List<ViewMatrixAccessSubject> subjects,
+                                                               ViewMatrixResolutionContext context) {
         List<Long> unnamedUserIds = subjects.stream()
                 .filter(subject -> StrUtil.isBlank(subject.userName()))
                 .map(ViewMatrixAccessSubject::userId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
-        Map<Long, String> userNameMap = resolveUserNameMap(unnamedUserIds);
+        Map<Long, String> userNameMap = resolveUserNameMap(unnamedUserIds, context);
         return subjects.stream()
                 .map(subject -> StrUtil.isNotBlank(subject.userName()) ? subject
                         : new ViewMatrixAccessSubject(subject.userId(), userNameMap.get(subject.userId()),
@@ -322,14 +356,75 @@ public class DccControlledFileViewMatrixAccessService {
                 .toList();
     }
 
-    private Map<Long, String> resolveUserNameMap(List<Long> userIds) {
+    private Map<Long, String> resolveUserNameMap(List<Long> userIds, ViewMatrixResolutionContext context) {
         if (userIds == null || userIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        return adminUserApi.getUserList(userIds).stream()
+        List<AdminUserRespDTO> users = getUserList(userIds, context);
+        if (users == null) {
+            throw new IllegalStateException("AdminUserApi#getUserList returned null while resolving view matrix names");
+        }
+        return users.stream()
                 .filter(user -> user.getId() != null)
                 .collect(Collectors.toMap(AdminUserRespDTO::getId, this::displayUser, (left, right) -> left,
                         LinkedHashMap::new));
+    }
+
+    public ViewMatrixResolutionContext newResolutionContext() {
+        return new ViewMatrixResolutionContext();
+    }
+
+    private List<DeptRespDTO> getChildDeptList(Long deptId, ViewMatrixResolutionContext context) {
+        if (!context.childDepartmentsByDeptId.containsKey(deptId)) {
+            context.childDepartmentsByDeptId.put(deptId, deptApi.getChildDeptList(deptId));
+        }
+        return context.childDepartmentsByDeptId.get(deptId);
+    }
+
+    private List<DeptRespDTO> getDeptList(List<Long> deptIds, ViewMatrixResolutionContext context) {
+        String key = idsKey(deptIds);
+        if (!context.departmentsByIds.containsKey(key)) {
+            context.departmentsByIds.put(key, deptApi.getDeptList(deptIds));
+        }
+        return context.departmentsByIds.get(key);
+    }
+
+    private AdminUserRespDTO getUser(Long userId, ViewMatrixResolutionContext context) {
+        if (!context.userById.containsKey(userId)) {
+            context.userById.put(userId, adminUserApi.getUser(userId));
+        }
+        return context.userById.get(userId);
+    }
+
+    private List<AdminUserRespDTO> getUserListByDeptIds(List<Long> deptIds, ViewMatrixResolutionContext context) {
+        String key = idsKey(deptIds);
+        if (!context.usersByDeptIds.containsKey(key)) {
+            context.usersByDeptIds.put(key, adminUserApi.getUserListByDeptIds(deptIds));
+        }
+        return context.usersByDeptIds.get(key);
+    }
+
+    private List<AdminUserRespDTO> getUserListByPostIds(List<Long> postIds, ViewMatrixResolutionContext context) {
+        String key = idsKey(postIds);
+        if (!context.usersByPostIds.containsKey(key)) {
+            context.usersByPostIds.put(key, adminUserApi.getUserListByPostIds(postIds));
+        }
+        return context.usersByPostIds.get(key);
+    }
+
+    private List<AdminUserRespDTO> getUserList(List<Long> userIds, ViewMatrixResolutionContext context) {
+        String key = idsKey(userIds);
+        if (!context.usersByIds.containsKey(key)) {
+            context.usersByIds.put(key, adminUserApi.getUserList(userIds));
+        }
+        return context.usersByIds.get(key);
+    }
+
+    private String idsKey(List<Long> ids) {
+        return ids == null ? "" : ids.stream()
+                .filter(Objects::nonNull)
+                .map(String::valueOf)
+                .collect(Collectors.joining(","));
     }
 
     private void addDuplicateUserRisks(List<ViewMatrixAccessSubject> subjects, List<ViewMatrixAccessRisk> risks) {
@@ -434,5 +529,15 @@ public class DccControlledFileViewMatrixAccessService {
                                        String message,
                                        String severity,
                                        Boolean blocking) {
+    }
+
+    public static class ViewMatrixResolutionContext {
+
+        private final Map<Long, List<DeptRespDTO>> childDepartmentsByDeptId = new LinkedHashMap<>();
+        private final Map<String, List<DeptRespDTO>> departmentsByIds = new LinkedHashMap<>();
+        private final Map<Long, AdminUserRespDTO> userById = new LinkedHashMap<>();
+        private final Map<String, List<AdminUserRespDTO>> usersByDeptIds = new LinkedHashMap<>();
+        private final Map<String, List<AdminUserRespDTO>> usersByPostIds = new LinkedHashMap<>();
+        private final Map<String, List<AdminUserRespDTO>> usersByIds = new LinkedHashMap<>();
     }
 }
