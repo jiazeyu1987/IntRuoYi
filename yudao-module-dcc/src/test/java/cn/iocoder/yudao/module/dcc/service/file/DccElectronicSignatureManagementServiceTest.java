@@ -22,6 +22,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccElectronicSignatureAuthorizationAuditMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccElectronicSignatureAuthorizationMapper;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
@@ -84,6 +86,8 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     private DccElectronicSignatureAuthorizationAuditService authorizationAuditService;
     @Mock
     private DccSignatureEvidenceProperties signatureEvidenceProperties;
+    @Mock
+    private FileService fileService;
 
     @InjectMocks
     private DccElectronicSignatureManagementServiceImpl service;
@@ -104,8 +108,11 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .meaningCode("REVIEW_APPROVE")
                 .signatureMode("PASSWORD")
                 .comment("looks good")
+                .sourceFileId(7001L)
                 .sourceFileHash("0e7b12ca44fe9911")
+                .controlledCopyFileId(7002L)
                 .controlledCopyHashStatus("NOT_APPLICABLE")
+                .controlledCopyHash("1f8c22ee44aa")
                 .evidenceHash("6f2c91ab03d4aabb")
                 .evidenceStatus("VALID")
                 .signedAt(LocalDateTime.of(2026, 5, 16, 19, 50, 0))
@@ -125,6 +132,14 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                         .username("auditor")
                         .nickname("审核员")
                         .build()));
+        when(fileService.getFile(7001L)).thenReturn(FileDO.builder()
+                .id(7001L)
+                .path("dcc/source/DCC-001-A.1.pdf")
+                .build());
+        when(fileService.getFile(7002L)).thenReturn(FileDO.builder()
+                .id(7002L)
+                .path("dcc/controlled-copy/DCC-001-A.1.pdf")
+                .build());
 
         PageResult<DccElectronicSignatureRespVO> result = service.getSignaturePage(reqVO);
 
@@ -138,6 +153,10 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         assertEquals("REVIEW_APPROVE", result.getList().get(0).getMeaningCode());
         assertEquals("6f2c91ab03d4", result.getList().get(0).getEvidenceHashShort());
         assertEquals("VALID", result.getList().get(0).getEvidenceStatus());
+        assertEquals("dcc/source/DCC-001-A.1.pdf", result.getList().get(0).getSourceObjectKey());
+        assertEquals("A.1", result.getList().get(0).getSourceVersionId());
+        assertEquals("dcc/controlled-copy/DCC-001-A.1.pdf", result.getList().get(0).getControlledCopyObjectKey());
+        assertEquals("A.1", result.getList().get(0).getControlledCopyVersionId());
     }
 
     @Test

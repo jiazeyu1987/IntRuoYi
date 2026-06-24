@@ -25,6 +25,8 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccElectronicSignatureAuthorizationAuditMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccElectronicSignatureAuthorizationMapper;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserPageReqVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
@@ -102,6 +104,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
     private DccElectronicSignatureAuthorizationAuditService authorizationAuditService;
     @Resource
     private DccSignatureEvidenceProperties signatureEvidenceProperties;
+    @Resource
+    private FileService fileService;
 
     @Override
     public PageResult<DccElectronicSignatureRespVO> getSignaturePage(DccElectronicSignaturePageReqVO reqVO) {
@@ -448,9 +452,13 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         respVO.setMeaningCode(signature.getMeaningCode());
         respVO.setSourceFileHash(signature.getSourceFileHash());
         respVO.setSourceFileHashShort(shortHashNullable(signature.getSourceFileHash()));
+        respVO.setSourceObjectKey(resolveFileObjectKey(signature.getSourceFileId()));
+        respVO.setSourceVersionId(resolveFileVersionId(signature));
         respVO.setControlledCopyHashStatus(signature.getControlledCopyHashStatus());
         respVO.setControlledCopyHash(signature.getControlledCopyHash());
         respVO.setControlledCopyHashShort(shortHashNullable(signature.getControlledCopyHash()));
+        respVO.setControlledCopyObjectKey(resolveFileObjectKey(signature.getControlledCopyFileId()));
+        respVO.setControlledCopyVersionId(resolveFileVersionId(signature));
         respVO.setPayloadVersion(signature.getEvidencePayloadVersion());
         respVO.setHashAlgorithm(signature.getEvidenceHashAlgorithm());
         respVO.setKeyVersion(signature.getEvidenceKeyVersion());
@@ -461,6 +469,18 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         respVO.setPasswordVerified(signature.getPasswordVerified());
         respVO.setComment(signature.getComment());
         respVO.setSignedAt(signature.getSignedAt());
+    }
+
+    private String resolveFileObjectKey(Long fileId) {
+        if (fileId == null) {
+            return null;
+        }
+        FileDO file = fileService.getFile(fileId);
+        return file == null ? null : StrUtil.trimToNull(file.getPath());
+    }
+
+    private String resolveFileVersionId(DccControlledFileSignatureDO signature) {
+        return StrUtil.trimToNull(signature.getVersionNo());
     }
 
     private void fillAuthorizationRespVO(
