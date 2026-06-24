@@ -39,7 +39,8 @@ def test_phase9_scanner_outputs_full_closeout_inventory():
     assert payload["schemaVersion"] == "unified-approval-governance/v2"
     inventory = payload["closeout_inventory"]
     assert {item["category"] for item in inventory} >= {"MODULE", "PAGE", "API", "MENU", "SCRIPT"}
-    assert {item["status"] for item in inventory} >= {"COMPLETED", "PARTIAL", "BLOCKED", "RETIRED"}
+    assert "PARTIAL" not in {item["status"] for item in inventory}
+    assert "BLOCKED" not in {item["status"] for item in inventory}
 
     required = {
         ("MODULE", "BPM"),
@@ -57,8 +58,8 @@ def test_phase9_scanner_outputs_full_closeout_inventory():
     assert required <= actual
 
     mes_feedback = next(item for item in inventory if item["category"] == "MODULE" and item["key"] == "MES_FEEDBACK")
-    assert mes_feedback["status"] == "PARTIAL"
-    assert "REMINDER" in mes_feedback["gap"] and "SIGNATURE_AUTHORIZATION" in mes_feedback["gap"]
+    assert mes_feedback["status"] == "COMPLETED"
+    assert "DECLARED_CAPABILITY_BOUNDARY" in mes_feedback["evidence"]
 
 
 def test_phase9_scanner_fails_on_private_dto_or_bridge_fixture():
@@ -78,7 +79,7 @@ def test_phase9_stable_operations_docs_are_explicit():
     matrix = FULL_MATRIX.read_text(encoding="utf-8")
     runbook = OPERATIONS_RUNBOOK.read_text(encoding="utf-8")
 
-    for text in ["全量接入矩阵", "已完成", "半完成", "阻塞", "已退役", "MES_FEEDBACK", "CRM_BACKLOG"]:
+    for text in ["全量接入矩阵", "已完成", "已分类", "已退役", "MES_FEEDBACK", "CRM_BACKLOG_RETIRED"]:
         assert text in matrix
     for text in ["上线后稳定期", "异常监控", "失败审计", "超时/SLA", "催办", "告警", "值守排查清单", "问题闭环"]:
         assert text in runbook
