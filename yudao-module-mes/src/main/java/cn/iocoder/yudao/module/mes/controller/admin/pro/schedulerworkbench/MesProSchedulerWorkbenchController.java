@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStartReqVO;
@@ -62,6 +63,21 @@ public class MesProSchedulerWorkbenchController {
     public CommonResult<MesProSchedulerWorkbenchShiftHoursRespVO> saveShiftHoursSetting(
             @Valid @RequestBody MesProSchedulerWorkbenchShiftHoursSaveReqVO reqVO) {
         return success(schedulerWorkbenchService.saveShiftHoursSetting(reqVO.getShiftHours()));
+    }
+
+    @GetMapping("/policy-settings")
+    @Operation(summary = "获得排产员工作台策略设置")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchPolicySettingsRespVO> getPolicySettings() {
+        return success(schedulerWorkbenchService.getPolicySettings());
+    }
+
+    @PutMapping("/policy-settings")
+    @Operation(summary = "保存排产员工作台策略设置")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchPolicySettingsRespVO> savePolicySettings(
+            @Valid @RequestBody MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
+        return success(schedulerWorkbenchService.savePolicySettings(reqVO));
     }
 
     @GetMapping("/smoke-test/status")

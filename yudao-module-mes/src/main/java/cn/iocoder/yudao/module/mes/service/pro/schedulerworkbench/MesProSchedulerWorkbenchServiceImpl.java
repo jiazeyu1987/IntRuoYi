@@ -1,10 +1,16 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
+import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
@@ -18,10 +24,16 @@ import java.util.stream.Collectors;
 @Service
 public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkbenchService {
 
+    private static final String POLICY_SETTINGS_CONFIG_KEY = "mes.scheduler-workbench.policy-settings";
+    private static final Set<String> PRIORITY_RULES = Set.of("PROMISE_DATE", "ORDER_PRIORITY", "CREATED_TIME");
+
     @Resource
     private MesProSchedulerWorkbenchMapper schedulerWorkbenchMapper;
     @Resource
     private MesMdWorkstationMapper workstationMapper;
+    @Resource
+    private ConfigService configService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public MesProSchedulerWorkbenchSummaryRespVO getSummary(LocalDate date) {
@@ -63,6 +75,37 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     public MesProSchedulerWorkbenchShiftHoursRespVO saveShiftHoursSetting(BigDecimal shiftHours) {
         int updatedCount = workstationMapper.updateAllShiftHours(shiftHours);
         return buildShiftHoursSetting(workstationMapper.selectListForShiftHours(), updatedCount);
+    }
+
+    @Override
+    public MesProSchedulerWorkbenchPolicySettingsRespVO getPolicySettings() {
+        ConfigDO config = configService.getConfigByKey(POLICY_SETTINGS_CONFIG_KEY);
+        if (config == null) {
+            return defaultPolicySettings();
+        }
+        return parsePolicySettings(config.getValue());
+    }
+
+    @Override
+    public MesProSchedulerWorkbenchPolicySettingsRespVO savePolicySettings(
+            MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
+        validatePolicySettings(reqVO);
+        String value = serializePolicySettings(reqVO);
+        ConfigDO config = configService.getConfigByKey(POLICY_SETTINGS_CONFIG_KEY);
+        ConfigSaveReqVO saveReqVO = new ConfigSaveReqVO();
+        saveReqVO.setId(config == null ? null : config.getId());
+        saveReqVO.setCategory("mes");
+        saveReqVO.setName("MES 排产员工作台策略设置");
+        saveReqVO.setKey(POLICY_SETTINGS_CONFIG_KEY);
+        saveReqVO.setValue(value);
+        saveReqVO.setVisible(false);
+        saveReqVO.setRemark("ERP工单同步时间、自动重排时间、排产优先级规则、发布/重排保护规则");
+        if (config == null) {
+            configService.createConfig(saveReqVO);
+        } else {
+            configService.updateConfig(saveReqVO);
+        }
+        return reqVO;
     }
 
     private String buildDeviationText(BigDecimal deviationQuantity) {
@@ -138,6 +181,42 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
             respVO.setShiftHours(configuredShiftHours.get(0));
         }
         return respVO;
+    }
+
+    private MesProSchedulerWorkbenchPolicySettingsRespVO defaultPolicySettings() {
+        MesProSchedulerWorkbenchPolicySettingsRespVO respVO = new MesProSchedulerWorkbenchPolicySettingsRespVO();
+        respVO.setErpWorkOrderSyncTime("02:00");
+        respVO.setNightlyReplanTime("02:00");
+        respVO.setPriorityRule("PROMISE_DATE");
+        respVO.setProtectReportedTasks(true);
+        respVO.setProtectCompletedTasks(true);
+        respVO.setProtectLockedTasks(true);
+        return respVO;
+    }
+
+    private MesProSchedulerWorkbenchPolicySettingsRespVO parsePolicySettings(String value) {
+        try {
+            MesProSchedulerWorkbenchPolicySettingsRespVO settings = objectMapper.readValue(value,
+                    MesProSchedulerWorkbenchPolicySettingsRespVO.class);
+            validatePolicySettings(settings);
+            return settings;
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Invalid scheduler workbench policy settings JSON", ex);
+        }
+    }
+
+    private String serializePolicySettings(MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
+        try {
+            return objectMapper.writeValueAsString(reqVO);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize scheduler workbench policy settings", ex);
+        }
+    }
+
+    private void validatePolicySettings(MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
+        if (!PRIORITY_RULES.contains(reqVO.getPriorityRule())) {
+            throw new IllegalArgumentException("Unsupported scheduler priority rule: " + reqVO.getPriorityRule());
+        }
     }
 
     private Long nvl(Long value) {

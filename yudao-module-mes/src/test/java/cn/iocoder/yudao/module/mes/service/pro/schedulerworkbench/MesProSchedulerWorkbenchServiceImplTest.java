@@ -1,7 +1,11 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
+import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
+import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
@@ -22,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.argThat;
 
 @ExtendWith(MockitoExtension.class)
 class MesProSchedulerWorkbenchServiceImplTest {
@@ -34,6 +39,9 @@ class MesProSchedulerWorkbenchServiceImplTest {
 
     @Mock
     private MesMdWorkstationMapper workstationMapper;
+
+    @Mock
+    private ConfigService configService;
 
     @Test
     void getSummary_shouldAggregateTodayStatsAndFixedSchedulerSteps() {
@@ -143,6 +151,70 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(1L, setting.getMissingWorkstationCount());
         assertEquals(2L, setting.getDistinctShiftHoursCount());
         assertEquals(0, setting.getUpdatedWorkstationCount());
+    }
+
+    @Test
+    void getPolicySettings_shouldReturnCurrentDefaultPolicyWhenConfigMissing() {
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(null);
+
+        MesProSchedulerWorkbenchPolicySettingsRespVO settings = service.getPolicySettings();
+
+        assertEquals("02:00", settings.getErpWorkOrderSyncTime());
+        assertEquals("02:00", settings.getNightlyReplanTime());
+        assertEquals("PROMISE_DATE", settings.getPriorityRule());
+        assertEquals(true, settings.getProtectReportedTasks());
+        assertEquals(true, settings.getProtectCompletedTasks());
+        assertEquals(true, settings.getProtectLockedTasks());
+    }
+
+    @Test
+    void savePolicySettings_shouldCreateInfraConfigWhenMissing() {
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(null);
+        MesProSchedulerWorkbenchPolicySettingsRespVO reqVO = policySettings("01:30", "03:15",
+                "ORDER_PRIORITY", true, false, true);
+
+        MesProSchedulerWorkbenchPolicySettingsRespVO saved = service.savePolicySettings(reqVO);
+
+        assertEquals("01:30", saved.getErpWorkOrderSyncTime());
+        assertEquals("03:15", saved.getNightlyReplanTime());
+        assertEquals("ORDER_PRIORITY", saved.getPriorityRule());
+        assertEquals(false, saved.getProtectCompletedTasks());
+        verify(configService).createConfig(argThat((ConfigSaveReqVO config) ->
+                "mes.scheduler-workbench.policy-settings".equals(config.getKey())
+                        && config.getValue().contains("\"erpWorkOrderSyncTime\":\"01:30\"")
+                        && Boolean.FALSE.equals(config.getVisible())));
+    }
+
+    @Test
+    void savePolicySettings_shouldUpdateInfraConfigWhenExists() {
+        ConfigDO config = new ConfigDO();
+        config.setId(9001L);
+        config.setConfigKey("mes.scheduler-workbench.policy-settings");
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
+
+        service.savePolicySettings(policySettings("05:00", "06:00", "CREATED_TIME",
+                false, true, true));
+
+        verify(configService).updateConfig(argThat((ConfigSaveReqVO update) ->
+                Long.valueOf(9001L).equals(update.getId())
+                        && "mes.scheduler-workbench.policy-settings".equals(update.getKey())
+                        && update.getValue().contains("\"priorityRule\":\"CREATED_TIME\"")));
+    }
+
+    private MesProSchedulerWorkbenchPolicySettingsRespVO policySettings(String erpSyncTime,
+                                                                        String replanTime,
+                                                                        String priorityRule,
+                                                                        Boolean protectReported,
+                                                                        Boolean protectCompleted,
+                                                                        Boolean protectLocked) {
+        MesProSchedulerWorkbenchPolicySettingsRespVO reqVO = new MesProSchedulerWorkbenchPolicySettingsRespVO();
+        reqVO.setErpWorkOrderSyncTime(erpSyncTime);
+        reqVO.setNightlyReplanTime(replanTime);
+        reqVO.setPriorityRule(priorityRule);
+        reqVO.setProtectReportedTasks(protectReported);
+        reqVO.setProtectCompletedTasks(protectCompleted);
+        reqVO.setProtectLockedTasks(protectLocked);
+        return reqVO;
     }
 
     private MesMdWorkstationDO workstation(Long id, BigDecimal shiftHours) {
