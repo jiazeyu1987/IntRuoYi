@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,5 +46,30 @@ class ApprovalTaskProviderGovernanceTest {
                 "inventory must include remaining MES feedback approval migration candidate");
         assertTrue(inventory.contains("P0"),
                 "inventory must include migration priority");
+    }
+
+    @Test
+    void phase5RetirementArtifactsKeepUnifiedApprovalCenterAsOnlyFormalEntry() throws Exception {
+        Path retirementSql = Path.of("../sql/mysql/20260624_unified_approval_phase5_retire_legacy_menus.sql");
+        Path retirementInventory = Path.of("../docs/engineering/unified-approval-platform-retirement-inventory.md");
+
+        assertTrue(Files.exists(retirementSql), "Phase5 must provide an idempotent menu retirement SQL");
+        assertTrue(Files.exists(retirementInventory), "Phase5 must provide the post-launch retirement inventory");
+
+        String sql = Files.readString(retirementSql, StandardCharsets.UTF_8);
+        String inventory = Files.readString(retirementInventory, StandardCharsets.UTF_8);
+
+        for (String legacyPath : List.of("bpm/task/todo/index", "bpm/task/done/index",
+                "bpm/processInstance/index", "controlled-file/approval-tasks",
+                "feedback/edhr-approval", "ShowroomAdminApproval")) {
+            assertTrue(sql.contains(legacyPath), "retirement SQL must address legacy entry " + legacyPath);
+        }
+        assertTrue(sql.contains("visible` = b'0'") || sql.contains("visible = b'0'"),
+                "retirement SQL must hide legacy menu entries instead of leaving them visible");
+
+        for (String item : List.of("唯一正式入口", "BPM", "DCC", "eDHR", "Showroom",
+                "MES 报工审批", "ERP", "CRM", "阻塞")) {
+            assertTrue(inventory.contains(item), "retirement inventory must include " + item);
+        }
     }
 }
