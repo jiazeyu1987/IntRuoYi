@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260610_mes_scheduler_workbench_p7.sql; type=data; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260610_mes_scheduler_workbench_p7; type=data; riskLevel=medium
 -- MES 自动排产：预览、发布、重排权限拆分。
 
 INSERT INTO `system_menu` (

@@ -4,6 +4,15 @@ from pathlib import Path
 SQL_PATH = Path("sql/mysql/20260624_mes_auto_schedule_permission_split.sql")
 
 
+def test_auto_schedule_permission_split_release_metadata_uses_migration_id_stem():
+    first_line = SQL_PATH.read_text(encoding="utf-8").splitlines()[0]
+
+    assert first_line == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260610_mes_scheduler_workbench_p7; type=data; riskLevel=medium"
+    )
+
+
 def test_auto_schedule_permission_split_sql_is_idempotent_and_scoped():
     sql = SQL_PATH.read_text(encoding="utf-8")
 
