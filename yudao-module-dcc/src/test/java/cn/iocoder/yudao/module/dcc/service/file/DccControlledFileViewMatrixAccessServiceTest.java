@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.position.DccPositionAssignment
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccCategoryViewMatrixRuleMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccApprovalPositionMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.position.DccPositionAssignmentMapper;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,8 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
     private DccApprovalPositionMapper approvalPositionMapper;
     @Mock
     private AdminUserApi adminUserApi;
+    @Mock
+    private DeptApi deptApi;
 
     @InjectMocks
     private DccControlledFileViewMatrixAccessService accessService;
@@ -62,10 +66,56 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void previewViewMatrixAccessDetails_blocksUnmappedExcelAndManagerScopeWithoutExplicitUserRule() {
+    void previewViewMatrixAccessDetails_resolvesDepartmentManagerScopeToDeptLeader() {
+        when(deptApi.getDept(300L)).thenReturn(dept(300L, "新品开发部", 205L));
+        when(adminUserApi.getUser(205L)).thenReturn(user(205L, "新品开发部负责人"));
+
+        var result = accessService.previewViewMatrixAccessDetails(10L, List.of(
+                rule("E", "新品开发部", "▲", SUBJECT_DEPT, 300L)));
+
+        assertEquals(List.of(205L),
+                result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userId)
+                        .toList());
+        assertEquals(List.of("新品开发部负责人"),
+                result.subjects().stream().map(DccControlledFileViewMatrixAccessService.ViewMatrixAccessSubject::userName)
+                        .toList());
+        assertTrue(result.risks().isEmpty());
+        assertTrue(result.subjects().stream().allMatch(subject ->
+                DccControlledFileViewMatrixAccessService.SCOPE_MANAGER_AND_ABOVE.equals(subject.scopeType())));
+        assertTrue(result.subjects().stream().allMatch(subject ->
+                subject.reason().contains("负责人解析")));
+    }
+
+    @Test
+    void previewViewMatrixAccessDetails_blocksDepartmentManagerScopeWhenDeptHasNoLeader() {
+        when(deptApi.getDept(300L)).thenReturn(dept(300L, "新品开发部", null));
+
+        var result = accessService.previewViewMatrixAccessDetails(10L, List.of(
+                rule("E", "新品开发部", "▲", SUBJECT_DEPT, 300L)));
+
+        assertTrue(result.subjects().isEmpty());
+        assertEquals(Set.of("VIEW_MATRIX_DEPT_LEADER_MISSING"), riskCodes(result));
+        assertTrue(result.risks().stream().allMatch(DccControlledFileViewMatrixAccessService.ViewMatrixAccessRisk::blocking));
+    }
+
+    @Test
+    void previewViewMatrixAccessDetails_blocksDepartmentManagerScopeWhenLeaderUserIsMissing() {
+        when(deptApi.getDept(300L)).thenReturn(dept(300L, "新品开发部", 205L));
+        when(adminUserApi.getUser(205L)).thenReturn(null);
+
+        var result = accessService.previewViewMatrixAccessDetails(10L, List.of(
+                rule("E", "新品开发部", "▲", SUBJECT_DEPT, 300L)));
+
+        assertTrue(result.subjects().isEmpty());
+        assertEquals(Set.of("VIEW_MATRIX_DEPT_LEADER_USER_NOT_FOUND"), riskCodes(result));
+        assertTrue(result.risks().stream().allMatch(DccControlledFileViewMatrixAccessService.ViewMatrixAccessRisk::blocking));
+    }
+
+    @Test
+    void previewViewMatrixAccessDetails_blocksUnmappedExcelAndUnsupportedManagerScopeRule() {
         var result = accessService.previewViewMatrixAccessDetails(10L, List.of(
                 rule("D", "市场 / 注册", "●", SUBJECT_UNMAPPED_EXCEL, null),
-                rule("E", "生产主管及以上", "▲", SUBJECT_DEPT, 300L)));
+                rule("E", "生产主管及以上", "▲", SUBJECT_POST, 300L)));
 
         assertTrue(result.subjects().isEmpty());
         assertEquals(Set.of("VIEW_MATRIX_SUBJECT_UNMAPPED", "VIEW_MATRIX_MANAGER_SCOPE_UNRESOLVED"),
@@ -117,6 +167,14 @@ class DccControlledFileViewMatrixAccessServiceTest extends BaseMockitoUnitTest {
 
     private AdminUserRespDTO user(Long id, String nickname) {
         return new AdminUserRespDTO().setId(id).setNickname(nickname);
+    }
+
+    private DeptRespDTO dept(Long id, String name, Long leaderUserId) {
+        DeptRespDTO dept = new DeptRespDTO();
+        dept.setId(id);
+        dept.setName(name);
+        dept.setLeaderUserId(leaderUserId);
+        return dept;
     }
 
     private Set<String> riskCodes(DccControlledFileViewMatrixAccessService.ViewMatrixAccessResolution result) {
