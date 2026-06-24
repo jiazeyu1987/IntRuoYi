@@ -88,6 +88,24 @@ Phase 6 已将 `SRM` 纳入统一审批平台。SRM 的接入样例是 `供应�
 - REGRESSION：跨模块统一中心回归通过。
 - E2E：Playwright 使用真实测试租户登录统一审批中心。
 
+## Phase 7 治理门禁
+
+Phase 7 起，所有涉及审批能力的改动都必须运行仓库级治理扫描：
+
+```powershell
+python script\unified_approval\governance_scan.py --backend-root . --frontend-root ..\yudao-ui-admin-vue3 --format json
+```
+
+扫描命中以下规则时必须 fail fast，禁止合入：
+
+- `NO_PRIVATE_APPROVAL_CENTER`：新增私有审批中心。
+- `NO_PRIVATE_TODO_CENTER`：新增私有待办中心。
+- `NO_PRIVATE_APPROVAL_STATE_MACHINE`：新增私有审批状态机。
+- `APPROVAL_PROVIDER_DECLARATION_REQUIRED`：provider 缺声明。
+- `APPROVAL_MODULE_CODE_REQUIRED`：模块缺稳定来源码。
+
+扫描输出的 `risk_items` 不是通过条件的替代品；HIGH / MEDIUM 风险必须进入治理报告并明确整改路径。
+
 ## 当前 Phase 4 基线
 
 - `BPM`：原生 BPM 发起/抄送入口。
