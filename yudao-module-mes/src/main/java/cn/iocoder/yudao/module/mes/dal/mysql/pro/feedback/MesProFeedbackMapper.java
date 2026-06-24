@@ -53,4 +53,18 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
                 .orderByAsc(MesProFeedbackDO::getId));
     }
 
+    default List<MesProFeedbackDO> selectProgressListByScheduleOrderId(Long scheduleOrderId) {
+        if (scheduleOrderId == null) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .eq(MesProFeedbackDO::getScheduleOrderId, scheduleOrderId)
+                .in(MesProFeedbackDO::getStatus, List.of(
+                        MesProFeedbackStatusEnum.APPROVING.getStatus(),
+                        MesProFeedbackStatusEnum.UNCHECK.getStatus(),
+                        MesProFeedbackStatusEnum.FINISHED.getStatus()))
+                .orderByAsc(MesProFeedbackDO::getFeedbackTime)
+                .orderByAsc(MesProFeedbackDO::getId));
+    }
+
 }
