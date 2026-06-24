@@ -33,6 +33,7 @@ public class MesProBatchRecordExecutionSignatureService {
     public static final String SIGNATURE_TIME_MODE_SERVER = "SERVER_TIME";
     public static final String SIGNATURE_TIME_MODE_USER_SELECTED = "USER_SELECTED";
     public static final String SIGNATURE_TIME_POLICY_VERSION = "EDHR_SIGNATURE_TIME_V1";
+    public static final String DEFAULT_SIGNATURE_TIME_ZONE = "Asia/Shanghai";
 
     @Resource
     private AdminUserService adminUserService;
@@ -304,8 +305,8 @@ public class MesProBatchRecordExecutionSignatureService {
                 ? SIGNATURE_TIME_MODE_SERVER : SIGNATURE_TIME_MODE_USER_SELECTED;
         LocalDateTime displayAt = selectedSignedAt == null
                 ? signedAt : selectedSignedAt.truncatedTo(ChronoUnit.SECONDS);
-        String selectedTimeZone = null;
-        String selectedTimeReason = null;
+        String selectedTimeZone = DEFAULT_SIGNATURE_TIME_ZONE;
+        String selectedTimeReason = "";
         if (selectedSignedAt != null) {
             selectedTimeZone = StrUtil.trim(command.getSelectedTimeZone());
             selectedTimeReason = StrUtil.trim(command.getSelectedTimeReason());

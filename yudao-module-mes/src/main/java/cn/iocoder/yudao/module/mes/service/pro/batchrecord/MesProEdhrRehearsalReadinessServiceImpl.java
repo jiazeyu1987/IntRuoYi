@@ -69,6 +69,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             "MES_EDHR_BPM_APPROVED",
             "MES_EDHR_BPM_REJECTED",
             "MES_EDHR_BPM_TASK_TIMEOUT");
+    private static final List<String> REQUIRED_EXECUTOR_RECORD_ABILITIES = List.of("VIEW", "FILL", "SIGN");
+    private static final List<String> REQUIRED_APPROVER_RECORD_ABILITIES = List.of("VIEW", "APPROVE");
 
     @Resource
     private MenuMapper menuMapper;
@@ -80,6 +82,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
+    @Resource
+    private MesProEdhrPermissionScopeService permissionScopeService;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
@@ -100,7 +104,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         checkSignatureAuthorizations(result, command);
         checkBpmStartEligibility(result, command.getExecutorUserId());
         checkBpmNotifyTemplates(result);
-        checkRouteBatchRecordConfig(result, command.getRouteId());
+        checkRouteBatchRecordConfig(result, command.getRouteId(), command.getExecutorUserId(),
+                command.getApproverUserId());
         result.setOverallStatus(hasBlocker(result)
                 ? MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED
                 : MesProEdhrRehearsalReadinessResult.STATUS_PASS);
@@ -236,7 +241,10 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                 "eDHR BPM 站内信模板已配置并启用。");
     }
 
-    private void checkRouteBatchRecordConfig(MesProEdhrRehearsalReadinessResult result, Long routeId) {
+    private void checkRouteBatchRecordConfig(MesProEdhrRehearsalReadinessResult result,
+                                             Long routeId,
+                                             Long executorUserId,
+                                             Long approverUserId) {
         List<MesProRouteUseProcessBatchRecordDO> records =
                 routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, MesProRouteUseTypeEnum.BATCH.getType());
         if (CollUtil.isEmpty(records)) {
@@ -246,6 +254,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             return;
         }
         boolean hasMissingScope = false;
+        boolean hasPermissionRuleGap = false;
         for (MesProRouteUseProcessBatchRecordDO record : records) {
             MesProEdhrPermissionScopeDO scope = record.getPermissionScopeId() == null
                     ? null : permissionScopeMapper.selectById(record.getPermissionScopeId());
@@ -256,6 +265,14 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             if (!checkTemplateReadiness(result, record)) {
                 return;
             }
+            if (!checkRecordScopeAbilities(result, routeId, record, scope, executorUserId, "executor",
+                    REQUIRED_EXECUTOR_RECORD_ABILITIES)) {
+                hasPermissionRuleGap = true;
+            }
+            if (!checkRecordScopeAbilities(result, routeId, record, scope, approverUserId, "approver",
+                    REQUIRED_APPROVER_RECORD_ABILITIES)) {
+                hasPermissionRuleGap = true;
+            }
         }
         if (hasMissingScope) {
             addBlocker(result, "PERMISSION_SCOPE_MISSING", "route", routeId,
@@ -263,7 +280,46 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                     "为每个批记录表单绑定有效 permissionScopeId，并补齐 VIEW/FILL/SIGN 等规则。");
             return;
         }
+        if (hasPermissionRuleGap) {
+            return;
+        }
         addPass(result, "ROUTE_BATCH_RECORD_READY", "route", routeId, "工艺路线批记录配置和权限范围已存在。");
+    }
+
+    private boolean checkRecordScopeAbilities(MesProEdhrRehearsalReadinessResult result,
+                                              Long routeId,
+                                              MesProRouteUseProcessBatchRecordDO record,
+                                              MesProEdhrPermissionScopeDO scope,
+                                              Long userId,
+                                              String roleKey,
+                                              List<String> requiredAbilities) {
+        MesProEdhrPermissionEvaluateResult evaluation = permissionScopeService.evaluate(
+                new MesProEdhrPermissionEvaluateCommand()
+                        .setScopeId(scope.getId())
+                        .setObjectType(scope.getObjectType())
+                        .setObjectId(scope.getObjectId())
+                        .setRouteId(routeId)
+                        .setRouteProcessId(record.getRouteProcessId())
+                        .setReportId(record.getBatchRecordReportId())
+                        .setRecordCategory("BATCH_RECORD")
+                        .setAbilities(requiredAbilities)
+                        .setActorUserId(userId)
+                        .setPermissionCode("mes:pro-edhr-rehearsal-readiness:check")
+                        .setActionName("eDHR 演练预检-批记录表单对象权限"));
+        Map<String, String> decisions = evaluation.getDecisions() == null ? Map.of() : evaluation.getDecisions();
+        List<String> deniedAbilities = requiredAbilities.stream()
+                .filter(ability -> !"ALLOW".equals(decisions.get(ability)))
+                .toList();
+        if (CollUtil.isEmpty(deniedAbilities)) {
+            return true;
+        }
+        addBlocker(result, "PERMISSION_RULE_MISSING", roleKey, userId,
+                "批记录表单对象权限缺少 ALLOW 规则：scopeId=" + scope.getId()
+                        + "，reportId=" + record.getBatchRecordReportId()
+                        + "，缺少能力=" + String.join("、", deniedAbilities) + "。",
+                "在 eDHR 权限矩阵页面为该权限范围补齐 " + roleKey
+                        + " 用户的 " + String.join("、", deniedAbilities) + " ALLOW 规则后再演练。");
+        return false;
     }
 
     private boolean checkTemplateReadiness(MesProEdhrRehearsalReadinessResult result,

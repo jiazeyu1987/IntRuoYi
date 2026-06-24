@@ -188,6 +188,18 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             assertEquals("a".repeat(64), captor.getValue().getSignatureChallengeHash());
             assertEquals(0, captor.getValue().getSignedAt().getNano());
             assertEquals(captor.getValue().getSignedAt(), result.getSignedAt());
+            assertEquals("SERVER_TIME", captor.getValue().getSignatureTimeMode());
+            assertEquals("Asia/Shanghai", captor.getValue().getSelectedTimeZone());
+            assertEquals("", captor.getValue().getSelectedTimeReason());
+            assertEquals("EDHR_SIGNATURE_TIME_V1", captor.getValue().getSelectedTimePolicyVersion());
+            assertNotNull(captor.getValue().getSelectedTimeAuditHash());
+            assertTrue(captor.getValue().getSelectedTimeAuditHash().matches("[0-9a-f]{64}"));
+            assertEquals(captor.getValue().getSignatureDisplayAt(), result.getSignatureDisplayAt());
+            assertEquals(captor.getValue().getSignatureTimeMode(), result.getSignatureTimeMode());
+            assertEquals(captor.getValue().getSelectedTimeZone(), result.getSelectedTimeZone());
+            assertEquals(captor.getValue().getSelectedTimeReason(), result.getSelectedTimeReason());
+            assertEquals(captor.getValue().getSelectedTimePolicyVersion(), result.getSelectedTimePolicyVersion());
+            assertEquals(captor.getValue().getSelectedTimeAuditHash(), result.getSelectedTimeAuditHash());
             assertTrue(Boolean.TRUE.equals(captor.getValue().getPasswordVerified()));
         }
     }

@@ -28,11 +28,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -93,6 +96,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private BpmProcessDefinitionService bpmProcessDefinitionService;
     @MockitoBean
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
+    @MockitoBean
+    private MesProEdhrPermissionScopeService permissionScopeService;
 
     @Test
     void preflight_passesWhenAllRehearsalPrerequisitesArePresent() {
@@ -164,6 +169,35 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         assertHasBlocker(result, "PERMISSION_SCOPE_MISSING", "route");
         assertEquals(0L, permissionScopeMapper.selectCount());
         verify(signatureAuthorizationService, never()).updateAuthorization(APPROVER_ID, true);
+    }
+
+    @Test
+    void preflight_reportsMissingRecordScopeSignAbilityBeforeRealExecution() {
+        seedHappyPathMenusSignaturesAndTemplate();
+        when(permissionScopeService.evaluate(argThat(command ->
+                command != null && EXECUTOR_ID.equals(command.getActorUserId()))))
+                .thenReturn(permissionResult(1001L, Map.of(
+                        "VIEW", "ALLOW",
+                        "FILL", "ALLOW",
+                        "SIGN", "DENY")));
+        ProcessDefinition definition = Mockito.mock(ProcessDefinition.class);
+        when(definition.getId()).thenReturn("mes-edhr-approval-v1:1:definition");
+        when(bpmProcessDefinitionService.getActiveProcessDefinition(BPM_PROCESS_KEY)).thenReturn(definition);
+        BpmProcessDefinitionInfoDO definitionInfo = new BpmProcessDefinitionInfoDO()
+                .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
+                .setStartUserIds(List.of(EXECUTOR_ID));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(definitionInfo));
+        when(bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, EXECUTOR_ID)).thenReturn(true);
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "PERMISSION_RULE_MISSING", "executor");
     }
 
     @Test
@@ -374,6 +408,28 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
                 .setObjectId("RPT-1")
                 .setStatus("ENABLED")
                 .setVersion(1));
+        mockRecordScopeAbilitiesAllowed();
+    }
+
+    private void mockRecordScopeAbilitiesAllowed() {
+        when(permissionScopeService.evaluate(any(MesProEdhrPermissionEvaluateCommand.class))).thenAnswer(invocation -> {
+            MesProEdhrPermissionEvaluateCommand command = invocation.getArgument(0);
+            Map<String, String> decisions = new LinkedHashMap<>();
+            for (String ability : command.getAbilities()) {
+                decisions.put(ability, "ALLOW");
+            }
+            return permissionResult(command.getScopeId(), decisions)
+                    .setObjectType(command.getObjectType())
+                    .setObjectId(command.getObjectId());
+        });
+    }
+
+    private MesProEdhrPermissionEvaluateResult permissionResult(Long scopeId, Map<String, String> decisions) {
+        return new MesProEdhrPermissionEvaluateResult()
+                .setScopeId(scopeId)
+                .setObjectType("RECORD_TABLE")
+                .setObjectId("RPT-1")
+                .setDecisions(decisions);
     }
 
     private void insertReport(String reportId) {
