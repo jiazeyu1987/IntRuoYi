@@ -11,8 +11,12 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.repair.MesDvRepairMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryProcessService;
 import cn.iocoder.yudao.module.mes.service.dv.machinery.MesDvMachineryService;
@@ -64,6 +68,10 @@ class MesProRouteProcessControllerWorkstationViewTest {
     private MesProBatchRecordReportMapper batchRecordReportMapper;
     @Mock
     private MesProScheduleResourceAdjustmentService scheduleResourceAdjustmentService;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @InjectMocks
     private MesProRouteProcessController controller;
 
@@ -73,6 +81,7 @@ class MesProRouteProcessControllerWorkstationViewTest {
                 .thenReturn(List.of());
         lenient().when(scheduleResourceAdjustmentService.getAdjustmentList(any(), any()))
                 .thenReturn(List.of());
+        lenient().when(routeVersionMapper.selectActiveByRouteId(any())).thenReturn(null);
     }
 
     @Test
@@ -237,6 +246,107 @@ class MesProRouteProcessControllerWorkstationViewTest {
         assertEquals(5, withoutMachines.getTodayAvailableResourceQuantityTotal());
         assertEquals(0, withoutMachines.getTodayShiftCapacityTotal().compareTo(new BigDecimal("120.0000")));
         assertEquals("NORMAL", withoutMachines.getResourceStatus());
+    }
+
+    @Test
+    void getRouteProcessListByRoute_usesFiniteScheduleConfigAsDisplayedCapacityWithoutChangingResources() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(40L).routeId(20L).processId(140L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(140L).code("P140").name("有限联动工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder().id(240L).processId(140L)
+                        .code("WS-FINITE").name("有限联动工位")
+                        .shiftHours(new BigDecimal("10.5")).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any()))
+                .thenReturn(List.of(MesMdWorkstationMachineDO.builder().id(340L).workstationId(240L)
+                        .machineryId(540L).quantity(1).build()));
+        when(machineryService.getMachineryMap(any())).thenReturn(Map.of(
+                540L, MesDvMachineryDO.builder().id(540L).code("M-FINITE").name("有限联动设备").build()));
+        when(machineryProcessService.getMachineryProcessListByMachineryIds(any()))
+                .thenReturn(List.of(MesDvMachineryProcessDO.builder().machineryId(540L).processId(140L)
+                        .standardHourlyCapacity(new BigDecimal("12.50")).build()));
+        when(repairMapper.selectListByMachineryIdsAndStatuses(any(), any())).thenReturn(List.of());
+        when(routeVersionMapper.selectActiveByRouteId(20L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(920L).routeId(20L).active(Boolean.TRUE).build());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(920L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .routeVersionId(920L)
+                        .routeProcessId(40L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("60"))
+                        .build()));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(20L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("60")));
+        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(new BigDecimal("630.0")));
+        assertEquals(0, vo.getMachineryList().get(0).getMachineryHourlyCapacityTotal()
+                .compareTo(new BigDecimal("12.50")));
+    }
+
+    @Test
+    void getRouteProcessListByRoute_recalculatesFiniteScheduleConfigWhenShiftHoursChanges() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(41L).routeId(21L).processId(141L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(21L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(141L).code("P141").name("班次重算工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder().id(241L).processId(141L)
+                        .code("WS-SHIFT").name("班次重算工位")
+                        .singleStandardHourlyCapacity(new BigDecimal("9.00"))
+                        .shiftHours(new BigDecimal("8")).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+        when(routeVersionMapper.selectActiveByRouteId(21L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(921L).routeId(21L).active(Boolean.TRUE).build());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(921L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .routeVersionId(921L)
+                        .routeProcessId(41L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("60"))
+                        .build()));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(21L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertEquals(0, vo.getShiftHours().compareTo(new BigDecimal("8")));
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("60")));
+        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(new BigDecimal("480")));
+    }
+
+    @Test
+    void getRouteProcessListByRoute_doesNotConvertInfiniteFormulaToShiftCapacity() {
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(42L).routeId(22L).processId(142L).sort(1).build();
+        when(routeProcessService.getRouteProcessListByRouteId(22L)).thenReturn(List.of(routeProcess));
+        when(processService.getProcessList(any()))
+                .thenReturn(List.of(MesProProcessDO.builder().id(142L).code("P142").name("无限公式工序").build()));
+        when(workstationService.getWorkstationListByProcessIds(any()))
+                .thenReturn(List.of(MesMdWorkstationDO.builder().id(242L).processId(142L)
+                        .code("WS-INFINITE").name("无限公式工位")
+                        .singleStandardHourlyCapacity(new BigDecimal("15"))
+                        .shiftHours(new BigDecimal("8")).build()));
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+        when(routeVersionMapper.selectActiveByRouteId(22L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(922L).routeId(22L).active(Boolean.TRUE).build());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(922L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .routeVersionId(922L)
+                        .routeProcessId(42L)
+                        .capacityMode("INFINITE_FORMULA")
+                        .infiniteDurationQuantityFactor(new BigDecimal("60"))
+                        .infiniteDurationBaseMinutes(new BigDecimal("0"))
+                        .build()));
+
+        CommonResult<List<MesProRouteProcessRespVO>> response = controller.getRouteProcessListByRoute(22L, null);
+
+        MesProRouteProcessRespVO vo = response.getData().get(0);
+        assertEquals(0, vo.getProcessHourlyCapacityTotal().compareTo(new BigDecimal("75")));
+        assertEquals(0, vo.getProcessShiftCapacityTotal().compareTo(new BigDecimal("600")));
     }
 
     @Test
