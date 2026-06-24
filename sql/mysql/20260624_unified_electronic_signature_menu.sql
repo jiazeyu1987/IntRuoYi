@@ -16,6 +16,21 @@ WHERE NOT EXISTS (
       AND (`id` = @unified_signature_menu_id OR `path` = '/signature-governance')
 );
 
+UPDATE `system_menu`
+SET `name` = '电子签名',
+    `type` = 2,
+    `sort` = 68,
+    `parent_id` = 0,
+    `path` = '/signature-governance',
+    `icon` = 'ep:edit-pen',
+    `component` = 'signature-governance/index',
+    `component_name` = 'SignatureGovernanceWorkbench',
+    `visible` = b'1',
+    `updater` = 'unified-signature',
+    `update_time` = NOW()
+WHERE `id` = @unified_signature_menu_id
+  AND `deleted` = b'0';
+
 DROP PROCEDURE IF EXISTS `_unified_signature_menu_require_parent`;
 DELIMITER //
 CREATE PROCEDURE `_unified_signature_menu_require_parent`()
@@ -82,7 +97,8 @@ WHERE `permission` IN (
     'signature-governance:csv-package:query',
     'signature-governance:csv-package:manage'
 )
-  AND `deleted` = b'0';
+  AND `deleted` = b'0'
+  AND `id` <> @unified_signature_menu_id;
 
 INSERT INTO `system_role_menu`
 (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
