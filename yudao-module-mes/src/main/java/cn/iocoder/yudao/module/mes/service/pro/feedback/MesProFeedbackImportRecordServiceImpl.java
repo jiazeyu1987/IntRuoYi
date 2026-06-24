@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportPayload;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import jakarta.annotation.Resource;
@@ -46,6 +47,7 @@ import org.springframework.validation.annotation.Validated;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +87,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     private MesProFeedbackService feedbackService;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
+    @Resource
+    private MesProScheduleOrderService scheduleOrderService;
 
     @Override
     public PageResult<MesProFeedbackImportRecordRespVO> getImportRecordPage(MesProFeedbackImportRecordPageReqVO reqVO) {
@@ -126,6 +130,9 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
 
         List<MesProFeedbackImportCandidateRespVO> candidates = new ArrayList<>();
         for (MesProScheduleOrderProcessDO processDO : processList) {
+            if (!hasRemainingQuantity(processDO)) {
+                continue;
+            }
             MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(processDO.getScheduleOrderId());
             if (!isAttributable(scheduleOrder)) {
                 continue;
@@ -160,6 +167,13 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                     && StrUtil.equals(payload.getWorkOrderCode(), scheduleOrder.getErpWorkOrderCode()));
             candidates.add(candidate);
         }
+        candidates.sort(Comparator
+                .comparing((MesProFeedbackImportCandidateRespVO candidate) ->
+                        !Boolean.TRUE.equals(candidate.getExactWorkOrderMatch()))
+                .thenComparing(candidate -> StrUtil.nullToDefault(candidate.getScheduleOrderCode(), ""))
+                .thenComparing(candidate -> StrUtil.nullToDefault(candidate.getWorkOrderCode(), ""))
+                .thenComparing(candidate -> candidate.getScheduleOrderProcessId() == null
+                        ? Long.MAX_VALUE : candidate.getScheduleOrderProcessId()));
         importRecordMapper.updateById(new MesProFeedbackImportRecordDO()
                 .setId(importRecordId)
                 .setCandidateCount(candidates.size()));
@@ -190,6 +204,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 || scheduleOrderProcess.getRemainingQuantity().compareTo(feedbackQuantity) < 0) {
             throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH);
         }
+        validateSelectedProcessAndItem(payload, scheduleOrder, scheduleOrderProcess);
         MesProTaskDO task = resolveTargetTask(scheduleOrderProcess.getId());
         if (task == null) {
             throw exception(PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS);
@@ -234,6 +249,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .scheduleOrderProcessId(scheduleOrderProcess.getId())
                 .build());
         feedbackService.submitFeedback(feedbackId);
+        scheduleOrderService.syncFeedbackProgress(scheduleOrder.getId());
         importRecordMapper.updateById(MesProFeedbackImportRecordDO.builder()
                 .id(importRecord.getId())
                 .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
@@ -311,6 +327,28 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             return false;
         }
         return StrUtil.isBlank(payload.getSpecification()) || StrUtil.equals(payload.getSpecification(), item.getSpecification());
+    }
+
+    private boolean hasRemainingQuantity(MesProScheduleOrderProcessDO processDO) {
+        return processDO != null
+                && processDO.getRemainingQuantity() != null
+                && processDO.getRemainingQuantity().compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private void validateSelectedProcessAndItem(ThirdPartyFeedbackImportPayload payload,
+                                                MesProScheduleOrderDO scheduleOrder,
+                                                MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        MesProProcessDO importProcess = processMapper.selectByCode(payload.getProcessCode());
+        if (importProcess == null || ObjUtil.notEqual(importProcess.getId(), scheduleOrderProcess.getProcessId())) {
+            throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH);
+        }
+        if (scheduleOrder.getProductId() == null) {
+            throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH);
+        }
+        MesMdItemDO selectedItem = itemMapper.selectById(scheduleOrder.getProductId());
+        if (!matchesPayloadItem(payload, selectedItem)) {
+            throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH);
+        }
     }
 
     private boolean isAttributable(MesProScheduleOrderDO scheduleOrder) {

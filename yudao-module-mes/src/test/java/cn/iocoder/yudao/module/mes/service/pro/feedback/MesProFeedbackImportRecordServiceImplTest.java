@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportPayload;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +47,8 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_QUANTITY_MUST_POSITIVE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -92,6 +96,8 @@ class MesProFeedbackImportRecordServiceImplTest {
     private MesProFeedbackService feedbackService;
     @Mock
     private MesProFeedbackMapper feedbackMapper;
+    @Mock
+    private MesProScheduleOrderService scheduleOrderService;
 
     private MesProFeedbackImportRecordDO importRecord;
     private ThirdPartyFeedbackImportPayload payload;
@@ -158,24 +164,68 @@ class MesProFeedbackImportRecordServiceImplTest {
     }
 
     @Test
-    void getAttributionCandidates_shouldReturnMatchedScheduleOrderProcess() {
+    void getAttributionCandidates_shouldReturnOnlySameProcessWithRemainingAndSortExactWorkOrderFirst() {
+        MesProScheduleOrderDO nonExactScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(11L)
+                .code("SCH-002")
+                .workOrderId(101L)
+                .erpWorkOrderCode("WO-002")
+                .productId(1000L)
+                .build();
+        MesProScheduleOrderDO zeroRemainingScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(12L)
+                .code("SCH-003")
+                .workOrderId(102L)
+                .erpWorkOrderCode("WO-003")
+                .productId(1000L)
+                .build();
+        MesProScheduleOrderProcessDO nonExactProcess = MesProScheduleOrderProcessDO.builder()
+                .id(21L)
+                .scheduleOrderId(11L)
+                .processId(2000L)
+                .plannedQuantity(new BigDecimal("100"))
+                .reportedQuantity(new BigDecimal("95"))
+                .remainingQuantity(new BigDecimal("5"))
+                .enabled(true)
+                .build();
+        MesProScheduleOrderProcessDO zeroRemainingProcess = MesProScheduleOrderProcessDO.builder()
+                .id(22L)
+                .scheduleOrderId(12L)
+                .processId(2000L)
+                .plannedQuantity(new BigDecimal("100"))
+                .reportedQuantity(new BigDecimal("100"))
+                .remainingQuantity(BigDecimal.ZERO)
+                .enabled(true)
+                .build();
+        MesProTaskDO nonExactTask = MesProTaskDO.builder().id(301L).code("PT-0002").build();
+        MesProTaskDO zeroTask = MesProTaskDO.builder().id(302L).code("PT-0003").build();
+
         when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
         when(processMapper.selectByCode("PROC-001")).thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(2000L).code("PROC-001").build());
-        when(scheduleOrderProcessMapper.selectListByProcessIds(List.of(2000L))).thenReturn(List.of(scheduleOrderProcess));
-        when(scheduleOrderMapper.selectListByIds(List.of(10L))).thenReturn(List.of(scheduleOrder));
-        when(workOrderMapper.selectListByIds(List.of(100L))).thenReturn(List.of(workOrder));
+        when(scheduleOrderProcessMapper.selectListByProcessIds(List.of(2000L))).thenReturn(List.of(
+                nonExactProcess, zeroRemainingProcess, scheduleOrderProcess));
+        when(scheduleOrderMapper.selectListByIds(List.of(11L, 12L, 10L))).thenReturn(List.of(
+                nonExactScheduleOrder, zeroRemainingScheduleOrder, scheduleOrder));
+        when(workOrderMapper.selectListByIds(List.of(101L, 102L, 100L))).thenReturn(List.of(
+                MesProWorkOrderDO.builder().id(101L).code("WO-002").productId(1000L).build(),
+                MesProWorkOrderDO.builder().id(102L).code("WO-003").productId(1000L).build(),
+                workOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
-        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
-                .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
-        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(21L, 22L, 20L)))
+                .thenReturn(List.of(
+                        MesProTaskScheduleExtDO.builder().taskId(301L).scheduleOrderProcessId(21L).build(),
+                        MesProTaskScheduleExtDO.builder().taskId(302L).scheduleOrderProcessId(22L).build(),
+                        MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(301L, 302L, 300L))).thenReturn(List.of(nonExactTask, zeroTask, task));
 
         var candidates = service.getAttributionCandidates(1L);
 
-        assertEquals(1, candidates.size());
-        assertEquals(10L, candidates.get(0).getScheduleOrderId());
+        assertEquals(2, candidates.size());
         assertEquals(20L, candidates.get(0).getScheduleOrderProcessId());
-        assertEquals(300L, candidates.get(0).getTaskId());
         assertTrue(Boolean.TRUE.equals(candidates.get(0).getExactWorkOrderMatch()));
+        assertEquals(21L, candidates.get(1).getScheduleOrderProcessId());
+        assertFalse(Boolean.TRUE.equals(candidates.get(1).getExactWorkOrderMatch()));
+        assertFalse(candidates.stream().anyMatch(candidate -> Long.valueOf(22L).equals(candidate.getScheduleOrderProcessId())));
     }
 
     @Test
@@ -245,6 +295,10 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
         when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        when(processMapper.selectByCode("PROC-001"))
+                .thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(2000L).code("PROC-001").build());
+        when(itemMapper.selectById(1000L)).thenReturn(item);
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -274,11 +328,48 @@ class MesProFeedbackImportRecordServiceImplTest {
         verify(feedbackMapper).updateById(feedbackUpdateCaptor.capture());
         assertEquals(10L, feedbackUpdateCaptor.getValue().getScheduleOrderId());
         assertEquals(20L, feedbackUpdateCaptor.getValue().getScheduleOrderProcessId());
+        verify(scheduleOrderService).syncFeedbackProgress(10L);
         ArgumentCaptor<MesProFeedbackImportRecordDO> recordCaptor = ArgumentCaptor.forClass(MesProFeedbackImportRecordDO.class);
         verify(importRecordMapper).updateById(recordCaptor.capture());
         assertEquals(700L, recordCaptor.getValue().getFeedbackId());
         assertEquals(10L, recordCaptor.getValue().getScheduleOrderId());
         assertEquals(20L, recordCaptor.getValue().getScheduleOrderProcessId());
+    }
+
+    @Test
+    void attributeImportRecord_shouldFailWhenSelectedProcessDoesNotMatchImportProcess() {
+        scheduleOrderProcess.setProcessId(9999L);
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        lenient().when(processMapper.selectByCode("PROC-001"))
+                .thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(2000L).code("PROC-001").build());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.attributeImportRecord(
+                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L)
+                        .setScheduleOrderProcessId(20L).setFeedbackQuantity(new BigDecimal("8"))));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH.getCode(), ex.getCode());
+    }
+
+    @Test
+    void attributeImportRecord_shouldFailWhenSelectedOrderProductDoesNotMatchImportItem() {
+        scheduleOrder.setProductId(1001L);
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        lenient().when(processMapper.selectByCode("PROC-001"))
+                .thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(2000L).code("PROC-001").build());
+        lenient().when(itemMapper.selectById(1001L))
+                .thenReturn(MesMdItemDO.builder().id(1001L).code("ITEM-OTHER").name("产品B").specification("SPEC-B").build());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.attributeImportRecord(
+                new MesProFeedbackImportAttributeReqVO().setImportRecordId(1L).setScheduleOrderId(10L)
+                        .setScheduleOrderProcessId(20L).setFeedbackQuantity(new BigDecimal("8"))));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH.getCode(), ex.getCode());
     }
 
     @Test
@@ -288,6 +379,10 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
         when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        when(processMapper.selectByCode("PROC-001"))
+                .thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(2000L).code("PROC-001").build());
+        when(itemMapper.selectById(1000L)).thenReturn(item);
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -318,6 +413,10 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
         when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        when(processMapper.selectByCode("PROC-001"))
+                .thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(2000L).code("PROC-001").build());
+        when(itemMapper.selectById(1000L)).thenReturn(item);
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));

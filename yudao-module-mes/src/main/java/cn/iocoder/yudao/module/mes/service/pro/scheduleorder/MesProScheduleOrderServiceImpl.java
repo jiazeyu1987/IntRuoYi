@@ -945,7 +945,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     public void syncFeedbackProgress(Long scheduleOrderId) {
         MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(scheduleOrderId);
         List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
-        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderId(scheduleOrderId);
+        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
         Map<Long, BigDecimal> reportedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList);
 
         for (MesProScheduleOrderProcessDO process : processes) {
@@ -988,7 +988,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     public List<MesProScheduleOrderDailyCompareDO> getDailyCompare(Long scheduleOrderId, LocalDate startDate, LocalDate endDate) {
         validateScheduleOrderExists(scheduleOrderId);
         List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
-        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderId(scheduleOrderId);
+        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
         Map<DailyCompareKey, BigDecimal> plannedByKey = buildPlannedQuantityByDate(processes, startDate, endDate);
         Map<DailyCompareKey, BigDecimal> actualByKey = new LinkedHashMap<>();
         for (MesProFeedbackDO feedback : feedbackList) {

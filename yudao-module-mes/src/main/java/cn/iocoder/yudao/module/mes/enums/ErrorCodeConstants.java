@@ -213,6 +213,8 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS = new ErrorCode(1_040_272_002, "排产工单工序不存在或不属于当前排产工单");
     ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH = new ErrorCode(1_040_272_003, "排产工单工序剩余数量不足，不能归属");
     ErrorCode PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS = new ErrorCode(1_040_272_004, "排产工单工序尚未生成活动任务，不能归属正式报工");
+    ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH = new ErrorCode(1_040_272_005, "所选排产工序与导入行工序不匹配，不能归属");
+    ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH = new ErrorCode(1_040_272_006, "所选排产工单产品与导入行产品不匹配，不能归属");
 
     // ========== MES 工艺路线用途配置（1-040-271-000） ==========
     ErrorCode PRO_ROUTE_USE_TYPE_INVALID = new ErrorCode(1_040_271_000, "工艺路线用途类型不正确");

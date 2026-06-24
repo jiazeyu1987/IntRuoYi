@@ -60,7 +60,7 @@ class MesProScheduleOrderProgressServiceTest {
                 LocalDate.of(2026, 6, 10));
         when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
         when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first, second));
-        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 feedback(9001L, 501L, 701L, 11L, "30.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
                 feedback(9002L, 501L, 701L, 11L, "20.000000", LocalDateTime.of(2026, 6, 10, 10, 0)),
                 feedback(9003L, 501L, 702L, 12L, "25.000000", LocalDateTime.of(2026, 6, 10, 11, 0))
@@ -74,6 +74,28 @@ class MesProScheduleOrderProgressServiceTest {
                 new BigDecimal("75.000000"), new BigDecimal("25.000000"));
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
                 new BigDecimal("25.000000"), new BigDecimal("75.000000"), new BigDecimal("25.000000"),
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+    }
+
+    @Test
+    void syncFeedbackProgress_shouldIncludeApprovingFeedbackCreatedByImportAttribution() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("100.000000")).build();
+        MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(process));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "12.000000", LocalDateTime.of(2026, 6, 10, 9, 0))
+                        .setStatus(MesProFeedbackStatusEnum.APPROVING.getStatus())
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("12.000000"),
+                new BigDecimal("88.000000"), new BigDecimal("12.000000"));
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
+                new BigDecimal("12.000000"), new BigDecimal("88.000000"), new BigDecimal("12.000000"),
                 MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
@@ -98,7 +120,7 @@ class MesProScheduleOrderProgressServiceTest {
                 task(8002L, "40.000000", LocalDateTime.of(2026, 6, 11, 20, 0),
                         LocalDateTime.of(2026, 6, 12, 4, 0))
         ));
-        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 feedback(9001L, 501L, 701L, 11L, "60.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
                 feedback(9002L, 501L, 702L, 12L, "25.000000", LocalDateTime.of(2026, 6, 11, 22, 0)),
                 feedback(9003L, 501L, 702L, 12L, "10.000000", LocalDateTime.of(2026, 6, 12, 2, 0)),
@@ -129,7 +151,7 @@ class MesProScheduleOrderProgressServiceTest {
                 MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), "100.000000", LocalDate.of(2026, 6, 10));
         when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
         when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first, second));
-        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 feedback(9003L, 501L, 702L, 12L, "100.000000", LocalDateTime.of(2026, 6, 10, 11, 0))
         ));
 
@@ -158,7 +180,7 @@ class MesProScheduleOrderProgressServiceTest {
         when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
         when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
                 keyProcess, infiniteProcess, ordinaryProcess));
-        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 feedback(9001L, 501L, 701L, 11L, "80.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
                 feedback(9002L, 501L, 702L, 12L, "60.000000", LocalDateTime.of(2026, 6, 10, 10, 0))
         ));
@@ -183,7 +205,7 @@ class MesProScheduleOrderProgressServiceTest {
                 LocalDate.of(2026, 6, 10));
         when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
         when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first, second));
-        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of(
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
                 feedback(9001L, 501L, 701L, 11L, "100.000000", LocalDateTime.of(2026, 6, 10, 9, 0)),
                 feedback(9002L, 501L, 702L, 12L, "100.000000", LocalDateTime.of(2026, 6, 10, 11, 0))
         ));
@@ -203,7 +225,7 @@ class MesProScheduleOrderProgressServiceTest {
                 LocalDate.of(2026, 6, 10));
         when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
         when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(process));
-        when(feedbackMapper.selectFinishedListByScheduleOrderId(501L)).thenReturn(List.of());
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(argThat(ids -> ids != null && ids.contains(701L))))
                 .thenReturn(List.of(taskExt(8001L, 501L, 701L)));
         when(taskMapper.selectListByIds(argThat(ids -> ids != null && ids.contains(8001L)))).thenReturn(List.of(
