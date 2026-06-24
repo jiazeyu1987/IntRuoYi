@@ -172,45 +172,79 @@ public class DccControlledFileViewMatrixAccessService {
     }
 
     private List<ViewMatrixAccessSubject> resolveDepartmentRule(ViewMatrixRuleInput rule, String scopeType,
-                                                               List<ViewMatrixAccessRisk> risks) {
+                                                                List<ViewMatrixAccessRisk> risks) {
         if (SCOPE_MANAGER_AND_ABOVE.equals(scopeType)) {
             return resolveDepartmentLeaderRule(rule, scopeType, risks);
         }
-        List<AdminUserRespDTO> users = adminUserApi.getUserListByDeptIds(List.of(rule.subjectId()));
+        List<Long> deptIds = resolveDepartmentTreeIds(rule, risks);
+        if (deptIds.isEmpty()) {
+            return List.of();
+        }
+        List<AdminUserRespDTO> users = adminUserApi.getUserListByDeptIds(deptIds);
         if (users == null || users.stream().noneMatch(user -> user.getId() != null)) {
             risks.add(risk("VIEW_MATRIX_SUBJECT_EMPTY",
-                    "规则“" + describeRule(rule) + "”映射的部门没有任何有效用户。", "ERROR", true));
+                    "规则“" + describeRule(rule) + "”映射的部门及子部门没有任何有效用户。", "ERROR", true));
             return List.of();
         }
         return users.stream()
                 .filter(user -> user.getId() != null)
                 .map(user -> toSubject(rule, scopeType, user.getId(), displayUser(user),
-                        "当前查看矩阵通过部门全员解析"))
+                        "当前查看矩阵通过部门及子部门全员解析"))
                 .toList();
     }
 
     private List<ViewMatrixAccessSubject> resolveDepartmentLeaderRule(ViewMatrixRuleInput rule, String scopeType,
-                                                                     List<ViewMatrixAccessRisk> risks) {
-        DeptRespDTO dept = deptApi.getDept(rule.subjectId());
-        if (dept == null || dept.getId() == null) {
+                                                                      List<ViewMatrixAccessRisk> risks) {
+        List<Long> deptIds = resolveDepartmentTreeIds(rule, risks);
+        if (deptIds.isEmpty()) {
+            return List.of();
+        }
+        List<DeptRespDTO> departments = deptApi.getDeptList(deptIds);
+        if (departments == null || departments.size() != deptIds.size()
+                || departments.stream().anyMatch(dept -> dept == null || dept.getId() == null)) {
             risks.add(risk("VIEW_MATRIX_DEPT_NOT_FOUND",
-                    "规则“" + describeRule(rule) + "”映射的部门不存在或不可用。", "ERROR", true));
+                    "规则“" + describeRule(rule) + "”映射的部门或子部门不存在或不可用。", "ERROR", true));
             return List.of();
         }
-        if (dept.getLeaderUserId() == null) {
+        List<DeptRespDTO> missingLeaderDepartments = departments.stream()
+                .filter(dept -> dept.getLeaderUserId() == null)
+                .toList();
+        if (!missingLeaderDepartments.isEmpty()) {
             risks.add(risk("VIEW_MATRIX_DEPT_LEADER_MISSING",
-                    "规则“" + describeRule(rule) + "”映射的部门未配置负责人。", "ERROR", true));
+                    "规则“" + describeRule(rule) + "”映射的部门或子部门未配置负责人："
+                            + missingLeaderDepartments.stream().map(this::displayDept).collect(Collectors.joining("、")),
+                    "ERROR", true));
             return List.of();
         }
-        AdminUserRespDTO leader = adminUserApi.getUser(dept.getLeaderUserId());
-        if (leader == null || leader.getId() == null) {
-            risks.add(risk("VIEW_MATRIX_DEPT_LEADER_USER_NOT_FOUND",
-                    "规则“" + describeRule(rule) + "”映射的部门负责人用户不存在或不可用。", "ERROR", true));
+        List<ViewMatrixAccessSubject> subjects = new ArrayList<>();
+        for (DeptRespDTO dept : departments) {
+            AdminUserRespDTO leader = adminUserApi.getUser(dept.getLeaderUserId());
+            if (leader == null || leader.getId() == null) {
+                risks.add(risk("VIEW_MATRIX_DEPT_LEADER_USER_NOT_FOUND",
+                        "规则“" + describeRule(rule) + "”映射的部门负责人用户不存在或不可用："
+                                + displayDept(dept), "ERROR", true));
+                return List.of();
+            }
+            subjects.add(toSubject(rule, scopeType, leader.getId(), displayUser(leader),
+                    "当前查看矩阵通过部门“" + displayDept(dept) + "”负责人解析"));
+        }
+        return subjects;
+    }
+
+    private List<Long> resolveDepartmentTreeIds(ViewMatrixRuleInput rule, List<ViewMatrixAccessRisk> risks) {
+        List<DeptRespDTO> childDepartments = deptApi.getChildDeptList(rule.subjectId());
+        if (childDepartments == null) {
+            risks.add(risk("VIEW_MATRIX_DEPT_TREE_UNAVAILABLE",
+                    "规则“" + describeRule(rule) + "”无法读取子部门树，不能确认递归查阅主体。", "ERROR", true));
             return List.of();
         }
-        String deptName = StrUtil.blankToDefault(dept.getName(), describeRule(rule));
-        return List.of(toSubject(rule, scopeType, leader.getId(), displayUser(leader),
-                "当前查看矩阵通过部门“" + deptName + "”负责人解析"));
+        List<Long> deptIds = new ArrayList<>();
+        deptIds.add(rule.subjectId());
+        deptIds.addAll(childDepartments.stream()
+                .map(DeptRespDTO::getId)
+                .filter(Objects::nonNull)
+                .toList());
+        return deptIds.stream().distinct().toList();
     }
 
     private List<ViewMatrixAccessSubject> resolvePostRule(ViewMatrixRuleInput rule, String scopeType,
@@ -342,6 +376,10 @@ public class DccControlledFileViewMatrixAccessService {
 
     private String displayUser(AdminUserRespDTO user) {
         return user == null ? null : StrUtil.blankToDefault(user.getNickname(), "用户#" + user.getId());
+    }
+
+    private String displayDept(DeptRespDTO dept) {
+        return dept == null ? "-" : StrUtil.blankToDefault(dept.getName(), "部门#" + dept.getId());
     }
 
     private String describeRule(ViewMatrixRuleInput rule) {
