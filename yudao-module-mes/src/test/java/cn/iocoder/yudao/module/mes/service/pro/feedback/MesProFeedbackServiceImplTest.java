@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback;
 
 import cn.hutool.core.collection.ListUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
@@ -36,6 +37,7 @@ import java.time.LocalDateTime;
 
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -140,6 +142,72 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         MesProFeedbackDO feedback = feedbackMapper.selectById(feedbackId);
         assertEquals(scheduleOrder.getId(), feedback.getScheduleOrderId());
         assertEquals(scheduleOrderProcess.getId(), feedback.getScheduleOrderProcessId());
+    }
+
+    @Test
+    public void testCreateFeedback_shouldRejectWhenExceedScheduleOrderProcessRemainingQuantity() {
+        Long workOrderId = randomLongId();
+        Long taskId = randomLongId();
+        Long routeId = randomLongId();
+        Long processId = randomLongId();
+        Long itemId = randomLongId();
+        Long workstationId = randomLongId();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(randomLongId())
+                .code("SCH-FB-OVER-001")
+                .workOrderId(workOrderId)
+                .productId(itemId)
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(randomLongId())
+                .scheduleOrderId(scheduleOrder.getId())
+                .processId(processId)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("100.000000"))
+                .reportedQuantity(new BigDecimal("95.000000"))
+                .remainingQuantity(new BigDecimal("5.000000"))
+                .build();
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrderId)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()))
+                .thenReturn(ListUtil.of(scheduleOrderProcess));
+
+        MesProFeedbackSaveReqVO reqVO = new MesProFeedbackSaveReqVO();
+        reqVO.setCode("FB-OVER-001");
+        reqVO.setType(1);
+        reqVO.setWorkstationId(workstationId);
+        reqVO.setRouteId(routeId);
+        reqVO.setProcessId(processId);
+        reqVO.setWorkOrderId(workOrderId);
+        reqVO.setTaskId(taskId);
+        reqVO.setItemId(itemId);
+        reqVO.setFeedbackQuantity(new BigDecimal("6.000000"));
+        reqVO.setQualifiedQuantity(new BigDecimal("6.000000"));
+        reqVO.setUnqualifiedQuantity(BigDecimal.ZERO);
+        reqVO.setFeedbackUserId(randomLongId());
+        reqVO.setFeedbackTime(LocalDateTime.of(2026, 6, 24, 10, 0));
+        reqVO.setApproveUserId(randomLongId());
+
+        when(workstationService.validateWorkstationExists(workstationId))
+                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(processId).build());
+        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId))
+                .thenReturn(MesProRouteProcessDO.builder().routeId(routeId).processId(processId)
+                        .checkFlag(Boolean.FALSE).build());
+        when(workOrderService.validateWorkOrderConfirmed(workOrderId))
+                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId).productId(itemId).build());
+        when(taskService.validateTaskNotFinished(taskId)).thenReturn(MesProTaskDO.builder()
+                .id(taskId)
+                .workOrderId(workOrderId)
+                .workstationId(workstationId)
+                .routeId(routeId)
+                .processId(processId)
+                .itemId(itemId)
+                .build());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> feedbackService.createFeedback(reqVO));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH.getCode(), ex.getCode());
     }
 
     @Test

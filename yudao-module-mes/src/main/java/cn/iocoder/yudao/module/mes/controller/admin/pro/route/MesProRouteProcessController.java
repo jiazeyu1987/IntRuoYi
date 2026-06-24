@@ -74,8 +74,6 @@ import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.
 @Validated
 public class MesProRouteProcessController {
 
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
-    private static final int DEFAULT_WORKER_QUANTITY = 5;
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
@@ -275,9 +273,13 @@ public class MesProRouteProcessController {
             throw new IllegalStateException("Invalid finite route schedule hourly capacity: routeProcessId="
                     + config.getRouteProcessId());
         }
-        BigDecimal shiftHours = vo.getShiftHours() == null ? DEFAULT_SHIFT_HOURS : vo.getShiftHours();
+        if (vo.getShiftHours() == null) {
+            vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
+            vo.setResourceStatusReason("班次小时未配置");
+            return;
+        }
         vo.setProcessHourlyCapacityTotal(config.getHourlyCapacity());
-        vo.setProcessShiftCapacityTotal(config.getHourlyCapacity().multiply(shiftHours));
+        vo.setProcessShiftCapacityTotal(config.getHourlyCapacity().multiply(vo.getShiftHours()));
     }
 
     private Map<Long, List<MesMdWorkstationWorkerDO>> buildWorkerBindingMap(List<MesMdWorkstationDO> workstations) {
@@ -328,11 +330,14 @@ public class MesProRouteProcessController {
             vo.setCapacitySource(CAPACITY_SOURCE_MACHINE);
             vo.setWorkerQuantityTotal(0);
             vo.setProcessHourlyCapacityTotal(hourlyCapacity);
-            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(shiftHours));
+            vo.setProcessShiftCapacityTotal(multiplyByShiftHours(hourlyCapacity, shiftHours));
             vo.setTodayAvailableResourceQuantityTotal(todayAvailableQuantity);
             vo.setTodayHourlyCapacityTotal(todayHourlyCapacity);
-            vo.setTodayShiftCapacityTotal(todayHourlyCapacity.multiply(shiftHours));
-            if (hasAdjustment) {
+            vo.setTodayShiftCapacityTotal(multiplyByShiftHours(todayHourlyCapacity, shiftHours));
+            if (shiftHours == null) {
+                vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
+                vo.setResourceStatusReason("班次小时未配置");
+            } else if (hasAdjustment) {
                 vo.setResourceStatus(RESOURCE_STATUS_ADJUSTED);
                 vo.setResourceStatusReason(String.join("；", statusReasons));
             } else if (hasRepair) {
@@ -379,12 +384,15 @@ public class MesProRouteProcessController {
             vo.setWorkerQuantityTotal(workerQuantityTotal);
             vo.setWorkstationWorkerId(resolvePrimaryWorkstationWorkerId(primaryWorkstation, workerBindingMap));
             vo.setProcessHourlyCapacityTotal(hourlyCapacity);
-            vo.setProcessShiftCapacityTotal(hourlyCapacity.multiply(shiftHours));
+            vo.setProcessShiftCapacityTotal(multiplyByShiftHours(hourlyCapacity, shiftHours));
             vo.setWorkerSingleStandardHourlyCapacity(workerSingleHourlyCapacity);
             vo.setTodayAvailableResourceQuantityTotal(workerQuantityTotal);
             vo.setTodayHourlyCapacityTotal(hourlyCapacity);
-            vo.setTodayShiftCapacityTotal(hourlyCapacity.multiply(shiftHours));
-            if (hasCapacityMissing) {
+            vo.setTodayShiftCapacityTotal(multiplyByShiftHours(hourlyCapacity, shiftHours));
+            if (shiftHours == null) {
+                vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
+                vo.setResourceStatusReason("班次小时未配置");
+            } else if (hasCapacityMissing) {
                 vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
                 vo.setResourceStatusReason("人工单人产能未配置");
             } else if (workerAdjustment != null) {
@@ -428,7 +436,14 @@ public class MesProRouteProcessController {
                         + workstation.getProcessId());
             }
         }
-        return shiftHours == null ? DEFAULT_SHIFT_HOURS : shiftHours;
+        return shiftHours;
+    }
+
+    private BigDecimal multiplyByShiftHours(BigDecimal hourlyCapacity, BigDecimal shiftHours) {
+        if (hourlyCapacity == null || shiftHours == null) {
+            return null;
+        }
+        return hourlyCapacity.multiply(shiftHours);
     }
 
     private Long resolvePrimaryWorkstationWorkerId(MesMdWorkstationDO primaryWorkstation,
@@ -444,7 +459,7 @@ public class MesProRouteProcessController {
 
     private int resolveWorkerQuantity(MesMdWorkstationDO workstation, List<MesMdWorkstationWorkerDO> workers) {
         if (CollUtil.isEmpty(workers)) {
-            return DEFAULT_WORKER_QUANTITY;
+            return 0;
         }
         int workerQuantityTotal = 0;
         for (MesMdWorkstationWorkerDO worker : workers) {
@@ -543,9 +558,8 @@ public class MesProRouteProcessController {
         }
         vo.setAvailableHourlyCapacityTotal(standardHourlyCapacity == null ? null
                 : standardHourlyCapacity.multiply(BigDecimal.valueOf(availableQuantity)));
-        BigDecimal shiftHours = workstation.getShiftHours() == null ? DEFAULT_SHIFT_HOURS : workstation.getShiftHours();
-        vo.setAvailableShiftCapacityTotal(vo.getAvailableHourlyCapacityTotal() == null ? null
-                : vo.getAvailableHourlyCapacityTotal().multiply(shiftHours));
+        BigDecimal shiftHours = workstation.getShiftHours();
+        vo.setAvailableShiftCapacityTotal(multiplyByShiftHours(vo.getAvailableHourlyCapacityTotal(), shiftHours));
         return vo;
     }
 

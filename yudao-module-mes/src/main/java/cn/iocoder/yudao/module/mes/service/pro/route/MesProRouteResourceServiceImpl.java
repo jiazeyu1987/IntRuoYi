@@ -63,9 +63,6 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     public static final String RESOURCE_TYPE_UNCONFIGURED = "UNCONFIGURED";
 
     private static final BigDecimal DEFAULT_EFFECTIVE_HOURS = BigDecimal.valueOf(8);
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
-    private static final Integer DEFAULT_WORKER_QUANTITY = 5;
-
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
@@ -201,9 +198,12 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         }
         if (saveReqVO.getMachineryStandardHourlyCapacity() != null) {
             MesMdWorkstationDO workstation = workstationService.validateWorkstationExists(binding.getWorkstationId());
+            if (workstation.getShiftHours() == null || workstation.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalStateException("排产资源缺少班次小时，workstationId=" + workstation.getId());
+            }
             machineryProcessMapper.updateCapacityByMachineryIdAndProcessId(binding.getMachineryId(),
                     workstation.getProcessId(), saveReqVO.getMachineryStandardHourlyCapacity(),
-                    saveReqVO.getMachineryStandardHourlyCapacity().multiply(DEFAULT_SHIFT_HOURS)
+                    saveReqVO.getMachineryStandardHourlyCapacity().multiply(workstation.getShiftHours())
                             .setScale(2, RoundingMode.HALF_UP));
         }
     }
@@ -219,10 +219,13 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
             if (saveReqVO.getWorkstationId() == null) {
                 throw new IllegalArgumentException("Missing workstationId for worker resource creation");
             }
+            if (saveReqVO.getWorkerQuantity() == null) {
+                throw new IllegalArgumentException("Missing workerQuantity for worker resource creation");
+            }
             workstationWorkerMapper.insert(MesMdWorkstationWorkerDO.builder()
                     .workstationId(saveReqVO.getWorkstationId())
                     .postId(saveReqVO.getPostId())
-                    .quantity(Objects.requireNonNullElse(saveReqVO.getWorkerQuantity(), DEFAULT_WORKER_QUANTITY))
+                    .quantity(saveReqVO.getWorkerQuantity())
                     .remark(saveReqVO.getRemark())
                     .build());
             updateWorkerCapacity(saveReqVO.getWorkstationId(), saveReqVO);
@@ -249,13 +252,13 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     }
 
     private void updateWorkerCapacity(Long workstationId, MesProRouteResourceSaveReqVO saveReqVO) {
-        if (saveReqVO.getSingleStandardHourlyCapacity() == null) {
+        if (saveReqVO.getSingleStandardHourlyCapacity() == null && saveReqVO.getShiftHours() == null) {
             return;
         }
         if (workstationId == null) {
             throw new IllegalArgumentException("Missing workstationId for worker capacity update");
         }
-        workstationMapper.updateSingleStandardHourlyCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity());
+        workstationMapper.updateWorkerCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity(), saveReqVO.getShiftHours());
     }
 
     private MesProRouteResourceRespVO buildUnconfiguredRow(MesProRouteProductDO routeProduct,
@@ -282,9 +285,8 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         MesMdWorkstationWorkerDO worker = workers.stream()
                 .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .orElse(null);
-        Integer workerQuantity = worker != null && worker.getQuantity() != null
-                ? worker.getQuantity() : DEFAULT_WORKER_QUANTITY;
-        BigDecimal hourlyCapacity = workstation.getSingleStandardHourlyCapacity() == null
+        Integer workerQuantity = worker == null ? null : worker.getQuantity();
+        BigDecimal hourlyCapacity = workstation.getSingleStandardHourlyCapacity() == null || workerQuantity == null
                 ? BigDecimal.ZERO
                 : workstation.getSingleStandardHourlyCapacity().multiply(BigDecimal.valueOf(workerQuantity));
 
@@ -298,7 +300,7 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         row.setSingleStandardHourlyCapacity(workstation.getSingleStandardHourlyCapacity());
         row.setBudgetHourlyCapacity(hourlyCapacity);
         row.setBudgetDailyCapacity(hourlyCapacity.multiply(DEFAULT_EFFECTIVE_HOURS));
-        row.setCapacitySource("人工人数");
+        row.setCapacitySource(workerQuantity == null ? "人工人数缺失" : "人工人数");
         return row;
     }
 

@@ -37,7 +37,7 @@ public class MesProAutoScheduleController {
 
     @PostMapping("/preview")
     @Operation(summary = "生成自动排产预览")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:preview')")
     public CommonResult<MesProAutoSchedulePreviewRespVO> preview(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
         validateScope(reqVO);
         return success(autoScheduleService.preview(reqVO));
@@ -45,7 +45,7 @@ public class MesProAutoScheduleController {
 
     @PostMapping("/apply")
     @Operation(summary = "发布当前自动排产")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:apply')")
     public CommonResult<MesProAutoScheduleApplyRespVO> apply(@Valid @RequestBody MesProAutoSchedulePreviewReqVO reqVO) {
         validateScope(reqVO);
         return success(autoScheduleService.apply(reqVO));
@@ -53,7 +53,7 @@ public class MesProAutoScheduleController {
 
     @PostMapping("/replan/preview")
     @Operation(summary = "生成当前范围重排预览")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:replan')")
     public CommonResult<MesProAutoScheduleReplanPreviewRespVO> replanPreview(
             @Valid @RequestBody MesProAutoScheduleReplanReqVO reqVO) {
         validateScope(reqVO);
@@ -62,7 +62,7 @@ public class MesProAutoScheduleController {
 
     @PostMapping("/replan/apply")
     @Operation(summary = "执行当前范围重排")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:create', 'mes:pro-schedule-order:create')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-auto-schedule:replan')")
     public CommonResult<MesProAutoScheduleApplyRespVO> replanApply(
             @Valid @RequestBody MesProAutoScheduleReplanReqVO reqVO) {
         validateScope(reqVO);
@@ -74,6 +74,21 @@ public class MesProAutoScheduleController {
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:query', 'mes:pro-schedule-order:query')")
     public CommonResult<List<MesProAutoScheduleIssueRespVO>> getIssues(@Valid MesProAutoScheduleIssueQueryReqVO reqVO) {
         return success(autoScheduleService.getIssues(reqVO));
+    }
+
+    @PostMapping("/issues")
+    @Operation(summary = "登记生产异常回流问题")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:update', 'mes:pro-schedule-order:update')")
+    public CommonResult<Long> createIssue(@Valid @RequestBody MesProAutoScheduleIssueCreateReqVO reqVO) {
+        return success(autoScheduleService.createIssue(reqVO));
+    }
+
+    @PutMapping("/issues/resolve")
+    @Operation(summary = "关闭生产异常回流问题")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:update', 'mes:pro-schedule-order:update')")
+    public CommonResult<Boolean> resolveIssue(@Valid @RequestBody MesProAutoScheduleIssueResolveReqVO reqVO) {
+        autoScheduleService.resolveIssue(reqVO);
+        return success(true);
     }
 
     @GetMapping("/dependencies")

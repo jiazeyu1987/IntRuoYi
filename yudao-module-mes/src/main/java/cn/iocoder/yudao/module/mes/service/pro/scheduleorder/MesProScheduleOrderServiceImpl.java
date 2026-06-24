@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
@@ -73,6 +74,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderDiffStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
@@ -124,8 +126,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDE
 public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderService {
 
     private static final DateTimeFormatter CODE_DATE_FORMATTER = DateTimeFormatter.BASIC_ISO_DATE;
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
-    private static final Integer DEFAULT_WORKER_QUANTITY = 5;
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
@@ -239,6 +239,32 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public List<Long> createFromWorkOrders(MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO) {
+        if (reqVO.getPromiseDate() == null) {
+            throw exception(PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED);
+        }
+        if (CollUtil.isEmpty(reqVO.getWorkOrderIds())) {
+            throw exception(PRO_SCHEDULE_ORDER_BATCH_REQUIRED);
+        }
+        List<Long> workOrderIds = reqVO.getWorkOrderIds().stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (CollUtil.isEmpty(workOrderIds)) {
+            throw exception(PRO_SCHEDULE_ORDER_BATCH_REQUIRED);
+        }
+        List<Long> scheduleOrderIds = new ArrayList<>();
+        for (Long workOrderId : workOrderIds) {
+            MesProScheduleOrderCreateFromWorkOrderReqVO singleReqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+            singleReqVO.setWorkOrderId(workOrderId);
+            singleReqVO.setPromiseDate(reqVO.getPromiseDate());
+            scheduleOrderIds.add(createFromWorkOrder(singleReqVO));
+        }
+        return scheduleOrderIds;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updatePriority(Long id, Integer priorityNo) {
         if (priorityNo == null || priorityNo < 1) {
             throw exception(PRO_SCHEDULE_ORDER_PRIORITY_INVALID);
@@ -307,6 +333,30 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             after.setFrozenBy(operatorId);
             after.setFreezeReason(reqVO.getReason());
             insertOperationLog(scheduleOrder, after, "FREEZE", reqVO.getReason());
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void unfreezeScheduleOrders(MesProScheduleOrderBatchReqVO reqVO) {
+        validateBatchRequest(reqVO);
+        List<MesProScheduleOrderDO> scheduleOrders = getRequiredScheduleOrders(reqVO.getIds());
+        List<String> unfrozenCodes = scheduleOrders.stream()
+                .filter(item -> !Boolean.TRUE.equals(item.getFrozen()))
+                .map(this::getScheduleOrderCode)
+                .toList();
+        if (CollUtil.isNotEmpty(unfrozenCodes)) {
+            throw exception0(PRO_SCHEDULE_ORDER_FROZEN.getCode(), "排产工单未冻结，不能解冻: {}", unfrozenCodes);
+        }
+        for (MesProScheduleOrderDO scheduleOrder : scheduleOrders) {
+            scheduleOrderMapper.clearFrozen(scheduleOrder.getId());
+
+            MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
+            after.setFrozen(Boolean.FALSE);
+            after.setFrozenTime(null);
+            after.setFrozenBy(null);
+            after.setFreezeReason(null);
+            insertOperationLog(scheduleOrder, after, "UNFREEZE", reqVO.getReason());
         }
     }
 
@@ -946,26 +996,51 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(scheduleOrderId);
         List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
         List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
-        Map<Long, BigDecimal> reportedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList);
+        Map<Long, BigDecimal> completedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(MesProFeedbackStatusEnum.FINISHED.getStatus()));
+        Map<Long, BigDecimal> approvingByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(MesProFeedbackStatusEnum.APPROVING.getStatus()));
+        Map<Long, BigDecimal> pendingInspectionByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(MesProFeedbackStatusEnum.UNCHECK.getStatus()));
+        List<Map<String, Object>> processProgressMetrics = new ArrayList<>();
 
         for (MesProScheduleOrderProcessDO process : processes) {
             BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
-            BigDecimal reportedQuantity = reportedByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
-            if (reportedQuantity.compareTo(plannedQuantity) > 0) {
-                reportedQuantity = plannedQuantity;
-            }
+            BigDecimal reportedQuantity = completedByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
             BigDecimal remainingQuantity = plannedQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6);
+            BigDecimal overReportedQuantity = reportedQuantity.subtract(plannedQuantity).max(BigDecimal.ZERO).setScale(6);
             process.setReportedQuantity(reportedQuantity);
             process.setRemainingQuantity(remainingQuantity);
             process.setProgressPercent(calculateProgressPercent(reportedQuantity, plannedQuantity));
             scheduleOrderProcessMapper.updateProgress(process.getId(), reportedQuantity, remainingQuantity,
                     process.getProgressPercent());
+            Map<String, Object> metrics = new LinkedHashMap<>();
+            metrics.put("scheduleOrderProcessId", process.getId());
+            metrics.put("processId", process.getProcessId());
+            metrics.put("plannedQuantity", plannedQuantity);
+            metrics.put("effectiveCompletedQuantity", reportedQuantity.min(plannedQuantity).setScale(6));
+            metrics.put("reportedQuantity", reportedQuantity);
+            metrics.put("pendingApprovalQuantity", approvingByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6));
+            metrics.put("pendingInspectionQuantity", pendingInspectionByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6));
+            metrics.put("overReportedQuantity", overReportedQuantity);
+            metrics.put("remainingQuantity", remainingQuantity);
+            processProgressMetrics.add(metrics);
         }
 
         ProgressSummary summary = calculateSerialProgressSummary(scheduleOrder.getQuantity(), processes);
+        Integer progressStatus = resolveProgressStatus(scheduleOrder, summary, feedbackList);
         scheduleOrderMapper.updateProgressSummary(scheduleOrderId, summary.totalQuantity(), summary.completedQuantity(),
-                summary.uncompletedQuantity(), summary.progressPercent(),
-                resolveProgressStatus(scheduleOrder, summary, feedbackList));
+                summary.uncompletedQuantity(), summary.progressPercent(), progressStatus);
+        Map<String, Object> auditPayload = new LinkedHashMap<>();
+        auditPayload.put("scheduleOrderId", scheduleOrderId);
+        auditPayload.put("operationType", "SYNC_PROGRESS");
+        auditPayload.put("totalQuantity", summary.totalQuantity());
+        auditPayload.put("completedQuantity", summary.completedQuantity());
+        auditPayload.put("uncompletedQuantity", summary.uncompletedQuantity());
+        auditPayload.put("progressPercent", summary.progressPercent());
+        auditPayload.put("status", progressStatus);
+        auditPayload.put("processes", processProgressMetrics);
+        insertOperationLog(scheduleOrder, auditPayload, "SYNC_PROGRESS", "同步报工进度");
     }
 
     private Integer resolveProgressStatus(MesProScheduleOrderDO scheduleOrder,
@@ -992,6 +1067,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Map<DailyCompareKey, BigDecimal> plannedByKey = buildPlannedQuantityByDate(processes, startDate, endDate);
         Map<DailyCompareKey, BigDecimal> actualByKey = new LinkedHashMap<>();
         for (MesProFeedbackDO feedback : feedbackList) {
+            if (!ObjUtil.equal(feedback.getStatus(), MesProFeedbackStatusEnum.FINISHED.getStatus())) {
+                continue;
+            }
             if (feedback.getFeedbackTime() == null) {
                 continue;
             }
@@ -1092,6 +1170,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .build());
     }
 
+    private void insertOperationLog(MesProScheduleOrderDO before, Object afterSnapshot,
+                                    String operationType, String reason) {
+        scheduleOrderOperationLogMapper.insert(MesProScheduleOrderOperationLogDO.builder()
+                .scheduleOrderId(before.getId())
+                .scheduleOrderCode(before.getCode())
+                .operationType(operationType)
+                .beforeSnapshotJson(JsonUtils.toJsonString(before))
+                .afterSnapshotJson(afterSnapshot == null ? null : JsonUtils.toJsonString(afterSnapshot))
+                .reason(reason)
+                .operatorId(SecurityFrameworkUtils.getLoginUserId())
+                .operatorName(SecurityFrameworkUtils.getLoginUserNickname())
+                .build());
+    }
+
     private MesProScheduleOrderDO copyForSnapshot(MesProScheduleOrderDO source) {
         return MesProScheduleOrderDO.builder()
                 .id(source.getId())
@@ -1181,10 +1273,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 || MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(process.getCapacityMode());
     }
 
-    private Map<Long, BigDecimal> sumFeedbackByScheduleOrderProcessId(List<MesProFeedbackDO> feedbackList) {
+    private Map<Long, BigDecimal> sumFeedbackByScheduleOrderProcessId(List<MesProFeedbackDO> feedbackList,
+                                                                       Set<Integer> statuses) {
         Map<Long, BigDecimal> result = new LinkedHashMap<>();
         for (MesProFeedbackDO feedback : feedbackList) {
             if (feedback.getScheduleOrderProcessId() == null) {
+                continue;
+            }
+            if (!statuses.contains(feedback.getStatus())) {
                 continue;
             }
             result.merge(feedback.getScheduleOrderProcessId(), normalizeQuantity(feedback.getFeedbackQuantity()),
@@ -1541,7 +1637,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         List<Map<String, Object>> resources = new ArrayList<>();
         BigDecimal hourlyTotal = BigDecimal.ZERO;
-        BigDecimal shiftHours = DEFAULT_SHIFT_HOURS;
+        BigDecimal shiftHours = null;
         boolean hasMachine = false;
         boolean hasWorker = false;
         for (MesMdWorkstationDO workstation : workstations) {
@@ -1571,15 +1667,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 continue;
             }
             hasWorker = true;
-            BigDecimal workstationShiftHours = workstation.getShiftHours() == null
-                    ? DEFAULT_SHIFT_HOURS : workstation.getShiftHours();
+            BigDecimal workstationShiftHours = requireShiftHours(workstation, routeProcess);
             shiftHours = workstationShiftHours;
             MesMdWorkstationWorkerDO worker = workersByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList())
                     .stream()
                     .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
                     .orElse(null);
-            Integer workerQuantity = worker == null || worker.getQuantity() == null
-                    ? DEFAULT_WORKER_QUANTITY : worker.getQuantity();
+            Integer workerQuantity = requireWorkerQuantity(worker, workstation, routeProcess);
             BigDecimal singleHourly = nullToZero(workstation.getSingleStandardHourlyCapacity());
             BigDecimal hourly = singleHourly.multiply(BigDecimal.valueOf(workerQuantity));
             hourlyTotal = hourlyTotal.add(hourly);
@@ -1590,6 +1684,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             resource.put("shiftHours", workstationShiftHours);
             resource.put("hourlyCapacity", hourly);
             resources.add(resource);
+        }
+        if (shiftHours == null) {
+            throw new IllegalStateException("排产资源缺少班次小时，routeProcessId=" + routeProcess.getId());
         }
         String capacitySource = hasMachine ? CAPACITY_SOURCE_MACHINE : hasWorker ? CAPACITY_SOURCE_WORKER : CAPACITY_SOURCE_UNCONFIGURED;
         BigDecimal shiftCapacity = hourlyTotal.multiply(shiftHours);
@@ -1602,6 +1699,23 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         payload.put("shiftCapacityTotal", shiftCapacity);
         payload.put("resources", resources);
         return new ResourceSnapshot(capacitySource, hourlyTotal, shiftHours, shiftCapacity, payload);
+    }
+
+    private BigDecimal requireShiftHours(MesMdWorkstationDO workstation, MesProRouteProcessDO routeProcess) {
+        if (workstation.getShiftHours() == null || workstation.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalStateException("排产资源缺少班次小时，routeProcessId=" + routeProcess.getId()
+                    + ", workstationId=" + workstation.getId());
+        }
+        return workstation.getShiftHours();
+    }
+
+    private Integer requireWorkerQuantity(MesMdWorkstationWorkerDO worker, MesMdWorkstationDO workstation,
+                                          MesProRouteProcessDO routeProcess) {
+        if (worker == null || worker.getQuantity() == null || worker.getQuantity() <= 0) {
+            throw new IllegalStateException("排产资源缺少人员数量，routeProcessId=" + routeProcess.getId()
+                    + ", workstationId=" + workstation.getId());
+        }
+        return worker.getQuantity();
     }
 
     private Map<String, Object> baseResourcePayload(String resourceType, MesMdWorkstationDO workstation) {
@@ -1671,10 +1785,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             payload.put("routeProcessId", routeProcessId);
             payload.put("capacitySource", CAPACITY_SOURCE_UNCONFIGURED);
             payload.put("hourlyCapacityTotal", BigDecimal.ZERO);
-            payload.put("shiftHours", DEFAULT_SHIFT_HOURS);
+            payload.put("shiftHours", null);
             payload.put("shiftCapacityTotal", BigDecimal.ZERO);
             payload.put("resources", List.of());
-            return new ResourceSnapshot(CAPACITY_SOURCE_UNCONFIGURED, BigDecimal.ZERO, DEFAULT_SHIFT_HOURS,
+            return new ResourceSnapshot(CAPACITY_SOURCE_UNCONFIGURED, BigDecimal.ZERO, BigDecimal.ZERO,
                     BigDecimal.ZERO, payload);
         }
     }

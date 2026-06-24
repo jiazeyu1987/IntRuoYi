@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.*;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
@@ -25,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
@@ -35,6 +37,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
@@ -96,6 +99,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_LINE = "LINE";
     private static final String ISSUE_TYPE_CALENDAR = "CALENDAR";
     private static final String ISSUE_TYPE_CAPACITY = "CAPACITY";
+    private static final String ISSUE_STATUS_OPEN = "OPEN";
+    private static final String ISSUE_STATUS_RESOLVED = "RESOLVED";
     private static final String ISSUE_TYPE_PROTECTED = "PROTECTED_TASK";
     private static final String ISSUE_TYPE_LATEST_START = "LATEST_START";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
@@ -110,6 +115,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String CALENDAR_CONTEXT_TIME_ZONE = ZoneId.systemDefault().getId();
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
+    private static final String OPERATION_AUTO_APPLY = "AUTO_APPLY";
+    private static final String OPERATION_REPLAN_APPLY = "REPLAN_APPLY";
 
     @Resource
     private MesProWorkOrderService workOrderService;
@@ -166,6 +173,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
+    private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
+    @Resource
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
@@ -187,6 +196,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO apply(MesProAutoSchedulePreviewReqVO reqVO) {
+        return applyInternal(reqVO, OPERATION_AUTO_APPLY);
+    }
+
+    private MesProAutoScheduleApplyRespVO applyInternal(MesProAutoSchedulePreviewReqVO reqVO, String operationType) {
         validateApplyCalendarContextTokenProvided(reqVO);
         ScheduleComputation computation = computeSchedule(reqVO);
         validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
@@ -312,6 +325,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         respVO.setDeletedTaskIds(deleteTaskIds);
         respVO.setPreservedTaskIds(computation.preservedTasks.stream().map(MesProTaskDO::getId).toList());
         respVO.setIssues(Collections.emptyList());
+        insertScheduleApplyEventLogs(operationType, reqVO, computation, respVO, requestId);
         return respVO;
     }
 
@@ -360,7 +374,37 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProAutoScheduleApplyRespVO replanApply(MesProAutoScheduleReplanReqVO reqVO) {
-        return apply(reqVO);
+        return applyInternal(reqVO, OPERATION_REPLAN_APPLY);
+    }
+
+    private void insertScheduleApplyEventLogs(String operationType, MesProAutoSchedulePreviewReqVO reqVO,
+                                              ScheduleComputation computation,
+                                              MesProAutoScheduleApplyRespVO respVO,
+                                              String requestId) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("operationType", operationType);
+        payload.put("requestId", requestId);
+        payload.put("scheduleOrderIds", reqVO.getScheduleOrderIds());
+        payload.put("workOrderIds", reqVO.getWorkOrderIds());
+        payload.put("capacityMode", reqVO.getCapacityMode());
+        payload.put("createdTaskIds", respVO.getCreatedTaskIds());
+        payload.put("deletedTaskIds", respVO.getDeletedTaskIds());
+        payload.put("preservedTaskIds", respVO.getPreservedTaskIds());
+        payload.put("issueCount", computation.issues == null ? 0 : computation.issues.size());
+        payload.put("summary", respVO.getSummary());
+        String afterSnapshotJson = JsonUtils.toJsonString(payload);
+        for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
+            scheduleOrderOperationLogMapper.insert(MesProScheduleOrderOperationLogDO.builder()
+                    .scheduleOrderId(scheduleOrder.getId())
+                    .scheduleOrderCode(scheduleOrder.getCode())
+                    .operationType(operationType)
+                    .beforeSnapshotJson(JsonUtils.toJsonString(scheduleOrder))
+                    .afterSnapshotJson(afterSnapshotJson)
+                    .reason("自动排产事件级审计")
+                    .operatorId(SecurityFrameworkUtils.getLoginUserId())
+                    .operatorName(SecurityFrameworkUtils.getLoginUserNickname())
+                    .build());
+        }
     }
 
     @Override
@@ -368,6 +412,44 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         List<MesProScheduleIssueDO> issues = scheduleIssueMapper.selectList(
                 reqVO.getWorkOrderId(), reqVO.getTaskId(), reqVO.getIssueType(), reqVO.getSeverity());
         return buildIssueRespList(issues);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long createIssue(MesProAutoScheduleIssueCreateReqVO reqVO) {
+        MesProScheduleIssueDO issue = MesProScheduleIssueDO.builder()
+                .issueType(reqVO.getIssueType())
+                .severity(reqVO.getSeverity())
+                .workOrderId(reqVO.getWorkOrderId())
+                .taskId(reqVO.getTaskId())
+                .processId(reqVO.getProcessId())
+                .workstationId(reqVO.getWorkstationId())
+                .calendarDate(reqVO.getOccurredAt())
+                .message(reqVO.getMessage())
+                .resolved(Boolean.FALSE)
+                .status(ISSUE_STATUS_OPEN)
+                .sourceType(reqVO.getSourceType())
+                .sourceId(reqVO.getSourceId())
+                .build();
+        scheduleIssueMapper.insert(issue);
+        return issue.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resolveIssue(MesProAutoScheduleIssueResolveReqVO reqVO) {
+        MesProScheduleIssueDO existing = scheduleIssueMapper.selectById(reqVO.getId());
+        if (existing == null) {
+            throw new IllegalStateException("排产问题不存在，id=" + reqVO.getId());
+        }
+        MesProScheduleIssueDO updateObj = new MesProScheduleIssueDO();
+        updateObj.setId(reqVO.getId());
+        updateObj.setResolved(Boolean.TRUE);
+        updateObj.setStatus(ISSUE_STATUS_RESOLVED);
+        updateObj.setResolutionReason(reqVO.getResolutionReason());
+        updateObj.setResolvedBy(SecurityFrameworkUtils.getLoginUserId());
+        updateObj.setResolvedAt(LocalDateTime.now());
+        scheduleIssueMapper.updateById(updateObj);
     }
 
     @Override
@@ -402,7 +484,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private void resolveScheduleOrderScope(ScheduleComputation computation, MesProAutoSchedulePreviewReqVO reqVO) {
         List<MesProScheduleOrderDO> scheduleOrders;
         if (CollUtil.isNotEmpty(reqVO.getScheduleOrderIds())) {
-            scheduleOrders = scheduleOrderMapper.selectAutoSchedulableByIds(reqVO.getScheduleOrderIds());
+            List<Long> requestedIds = reqVO.getScheduleOrderIds().stream()
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            List<MesProScheduleOrderDO> requestedOrders = scheduleOrderMapper.selectByIds(requestedIds);
+            scheduleOrders = scheduleOrderMapper.selectAutoSchedulableByIds(requestedIds);
+            validateRequestedScheduleOrderScope(requestedIds, requestedOrders, scheduleOrders);
         } else {
             scheduleOrders = Collections.emptyList();
         }
@@ -434,6 +522,50 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             processMap.put(scheduleOrder.getId(), scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()));
         }
         computation.scheduleOrderProcessesByOrderId = processMap;
+    }
+
+    private void validateRequestedScheduleOrderScope(List<Long> requestedIds,
+                                                     List<MesProScheduleOrderDO> requestedOrders,
+                                                     List<MesProScheduleOrderDO> schedulableOrders) {
+        if (CollUtil.isEmpty(requestedIds)) {
+            return;
+        }
+        Map<Long, MesProScheduleOrderDO> requestedMap = Optional.ofNullable(requestedOrders)
+                .orElse(Collections.emptyList())
+                .stream()
+                .filter(order -> order.getId() != null)
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getId, order -> order, (left, right) -> left));
+        Set<Long> schedulableIds = Optional.ofNullable(schedulableOrders)
+                .orElse(Collections.emptyList())
+                .stream()
+                .map(MesProScheduleOrderDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        List<String> blockedOrders = requestedIds.stream()
+                .filter(id -> !schedulableIds.contains(id))
+                .map(id -> describeBlockedScheduleOrder(id, requestedMap.get(id)))
+                .toList();
+        if (CollUtil.isNotEmpty(blockedOrders)) {
+            throw new IllegalStateException("排产范围包含不可自动排产、已冻结或不存在的排产工单：" + String.join("；", blockedOrders));
+        }
+    }
+
+    private String describeBlockedScheduleOrder(Long id, MesProScheduleOrderDO order) {
+        if (order == null) {
+            return "ID=" + id + "（不存在或已删除）";
+        }
+        List<String> reasons = new ArrayList<>();
+        if (Boolean.TRUE.equals(order.getFrozen())) {
+            reasons.add("已冻结");
+        }
+        if (Boolean.FALSE.equals(order.getAutoSchedulable())) {
+            reasons.add("不可自动排产");
+        }
+        if (CollUtil.isEmpty(reasons)) {
+            reasons.add("不满足自动排产筛选条件");
+        }
+        String code = StrUtil.blankToDefault(order.getCode(), "ID=" + id);
+        return code + "（" + String.join("、", reasons) + "）";
     }
 
     private ScheduleComputation computeSchedule(MesProAutoSchedulePreviewReqVO reqVO) {
@@ -1027,15 +1159,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             availableFrom = maxTime(availableFrom, computation.lineProcessAvailableFrom.get(lineProcessKey(lineId, routeProcess.getProcessId())));
             availableFrom = maxTime(availableFrom, candidate.processAvailableUntilByKey.get(lineProcessKey(lineId, routeProcess.getProcessId())));
             List<ShiftWindow> processWindows = filterWindowsForScheduleProcess(computation, windows, scheduleOrderProcess);
+            List<ScheduleIssueDraft> missingShiftIssues = buildMissingShiftCapacityIssues(
+                    computation, workOrder, routeProcess, scheduleOrderProcess, lineId, availableFrom, requiredMinutes);
+            if (CollUtil.isNotEmpty(missingShiftIssues)) {
+                return CandidateLinePlan.failed(missingShiftIssues);
+            }
             List<PlannedTask> processPlans = infiniteCapacity
                     ? allocateInfiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct, routeProcess, pool, lineId, line.getName(), scheduleOrderProcess)
                     : allocateFiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct, routeProcess, pool, lineId, line.getName(), scheduleOrderProcess);
             if (CollUtil.isEmpty(processPlans)) {
-                List<ScheduleIssueDraft> missingShiftIssues = buildMissingShiftCapacityIssues(
-                        computation, workOrder, routeProcess, scheduleOrderProcess, lineId, availableFrom, requiredMinutes);
-                if (CollUtil.isNotEmpty(missingShiftIssues)) {
-                    return CandidateLinePlan.failed(missingShiftIssues);
-                }
                 return CandidateLinePlan.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(), routeProcess.getProcessId(), null, null,
                         "产线可用班次产能不足"));
             }
@@ -1089,7 +1221,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .filter(window -> isWindowAllowedByCalendarMode(
                         resolveCalendarShiftMode(computation, window.calendarDate, scheduleOrderProcess),
                         window.shift, nightShiftEnabled))
-                .filter(window -> nightShiftEnabled || !isNightShift(window.shift))
                 .toList();
     }
 
@@ -1122,13 +1253,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         boolean nightShiftEnabled = scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
         LocalDateTime cursor = availableFrom;
         int remainingMinutes = requiredMinutes;
-        boolean dayWindowCovered = !nightShiftEnabled;
         boolean nightWindowCovered = !nightShiftEnabled;
         Set<String> seenKeys = new LinkedHashSet<>();
         List<ScheduleIssueDraft> issues = new ArrayList<>();
         for (LocalDate date = availableFrom.toLocalDate();
              !date.isAfter(endDate)
-                     && (remainingMinutes > 0 || !dayWindowCovered || !nightWindowCovered)
+                     && (remainingMinutes > 0 || !nightWindowCovered)
                      && issues.size() < MAX_SHIFT_CAPACITY_ISSUES;
              date = date.plusDays(1)) {
             int issueCountBeforeDate = issues.size();
@@ -1137,7 +1267,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 if (!isWindowAllowedByCalendarMode(dateShiftMode, shift, nightShiftEnabled)) {
                     continue;
                 }
-                if (!nightShiftEnabled && isNightShift(shift)) {
+                boolean nightWindow = isNightShift(shift);
+                if (!nightShiftEnabled && nightWindow) {
                     continue;
                 }
                 LocalDateTime shiftStart = buildShiftDateTime(date, shift.getStartTime());
@@ -1151,26 +1282,26 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 LocalDateTime segmentStart = shiftStart.isAfter(cursor) ? shiftStart : cursor;
                 ShiftWindow window = windowMap.get(buildShiftCapacityKey(date, shift.getId()));
                 if (window == null || !window.usableEnd.isAfter(segmentStart)) {
-                    if (seenKeys.add(buildShiftCapacityKey(date, shift.getId()))) {
+                    if (seenKeys.add(buildShiftCapacityKey(date, shift.getId()))
+                            && shouldReportMissingShiftCapacity(nightShiftEnabled, nightWindow)) {
                         issues.add(buildMissingShiftCapacityIssue(workOrder, routeProcess, shift, date));
                     }
                     continue;
                 }
                 long usableMinutes = Duration.between(segmentStart, window.usableEnd).toMinutes();
                 if (usableMinutes <= 0) {
-                    if (seenKeys.add(buildShiftCapacityKey(date, shift.getId()))) {
+                    if (seenKeys.add(buildShiftCapacityKey(date, shift.getId()))
+                            && shouldReportMissingShiftCapacity(nightShiftEnabled, nightWindow)) {
                         issues.add(buildMissingShiftCapacityIssue(workOrder, routeProcess, shift, date));
                     }
                     continue;
                 }
-                if (isNightShift(shift)) {
+                if (nightWindow) {
                     nightWindowCovered = true;
-                } else {
-                    dayWindowCovered = true;
                 }
                 remainingMinutes -= (int) Math.min(usableMinutes, remainingMinutes);
                 cursor = window.usableEnd;
-                if (remainingMinutes <= 0 && dayWindowCovered && nightWindowCovered) {
+                if (remainingMinutes <= 0 && nightWindowCovered) {
                     break;
                 }
             }
@@ -1179,6 +1310,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
         }
         return issues;
+    }
+
+    private boolean shouldReportMissingShiftCapacity(boolean nightShiftEnabled, boolean nightWindow) {
+        return nightShiftEnabled ? nightWindow : !nightWindow;
     }
 
     private ScheduleIssueDraft buildMissingShiftCapacityIssue(MesProWorkOrderDO workOrder,
@@ -1221,16 +1356,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private boolean isWindowAllowedByCalendarMode(String dateShiftMode, MesCalPlanShiftDO shift,
                                                   boolean nightShiftEnabled) {
-        if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_BOTH.equals(dateShiftMode)) {
-            return true;
-        }
         if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(dateShiftMode)) {
             return false;
         }
-        if (nightShiftEnabled && MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(dateShiftMode)) {
+        if (nightShiftEnabled) {
             return true;
         }
-        return MesProScheduleCalendarRuleSupport.isShiftAvailable(dateShiftMode, shift);
+        return !isNightShift(shift);
     }
 
     private boolean isNightShift(MesCalPlanShiftDO shift) {
@@ -1481,6 +1613,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             respVO.setAvailableQty(issue.getAvailableQty());
             respVO.setShortageQty(issue.getShortageQty());
             respVO.setMessage(issue.getMessage());
+            respVO.setResolved(issue.getResolved());
+            respVO.setStatus(issue.getStatus());
+            respVO.setSourceType(issue.getSourceType());
+            respVO.setSourceId(issue.getSourceId());
+            respVO.setResolutionReason(issue.getResolutionReason());
+            respVO.setResolvedBy(issue.getResolvedBy());
+            respVO.setResolvedAt(issue.getResolvedAt());
 
             MesProWorkOrderDO workOrder = workOrderMap.get(issue.getWorkOrderId());
             if (workOrder != null) {
@@ -1779,95 +1918,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                          MesProWorkOrderDO workOrder, MesProRouteProductDO routeProduct,
                                                          MesProRouteProcessDO routeProcess, ProcessResourcePool pool,
                                                          Long lineId, String lineName, MesProScheduleOrderProcessDO scheduleOrderProcess) {
-        boolean nightShiftEnabled = scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
         List<ShiftWindow> filteredWindows = windows.stream()
                 .filter(window -> window.usableEnd.isAfter(availableFrom))
                 .toList();
         if (CollUtil.isEmpty(filteredWindows)) {
             return Collections.emptyList();
         }
-        if (!nightShiftEnabled) {
-            return allocateSegmentedProcessPlans(availableFrom, requiredMinutes, filteredWindows, workOrder,
-                    routeProduct, routeProcess, pool, lineId, lineName);
-        }
-        boolean hasDayWindow = filteredWindows.stream()
-                .anyMatch(window -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(MesProScheduleCalendarRuleSupport.resolveShiftCode(window.shift)));
-        boolean hasNightWindow = filteredWindows.stream()
-                .anyMatch(window -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT.equals(MesProScheduleCalendarRuleSupport.resolveShiftCode(window.shift)));
-        if (!hasDayWindow || !hasNightWindow || requiredMinutes < 2) {
-            return Collections.emptyList();
-        }
-        List<PlannedTask> plans = new ArrayList<>();
-        LocalDateTime cursor = availableFrom;
-        int remainingMinutes = requiredMinutes;
-        boolean nightReserved = true;
-        boolean dayAllocated = false;
-        boolean nightAllocated = false;
-        for (int i = 0; i < filteredWindows.size() && remainingMinutes > 0; i++) {
-            ShiftWindow window = filteredWindows.get(i);
-            if (!window.usableEnd.isAfter(cursor)) {
-                continue;
-            }
-            boolean nightWindow = MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT.equals(
-                    MesProScheduleCalendarRuleSupport.resolveShiftCode(window.shift));
-            LocalDateTime segmentStart = window.startTime.isAfter(cursor) ? window.startTime : cursor;
-            if (!window.usableEnd.isAfter(segmentStart)) {
-                continue;
-            }
-            long usableMinutes = Duration.between(segmentStart, window.usableEnd).toMinutes();
-            if (usableMinutes <= 0) {
-                continue;
-            }
-            int segmentMinutes;
-            if (nightWindow) {
-                segmentMinutes = (int) Math.min(usableMinutes, remainingMinutes);
-                if (nightReserved && remainingMinutes - segmentMinutes < 1 && remainingMinutes > 1) {
-                    segmentMinutes = Math.max(1, remainingMinutes - 1);
-                }
-                nightReserved = false;
-            } else {
-                LocalDateTime futureCursor = cursor;
-                long futureNightMinutes = filteredWindows.stream()
-                        .skip(i + 1L)
-                        .filter(nextWindow -> MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT.equals(
-                                MesProScheduleCalendarRuleSupport.resolveShiftCode(nextWindow.shift)))
-                        .mapToLong(nextWindow -> Duration.between(
-                                nextWindow.startTime.isAfter(futureCursor) ? nextWindow.startTime : futureCursor, nextWindow.usableEnd).toMinutes())
-                        .filter(value -> value > 0)
-                        .sum();
-                if (nightReserved && futureNightMinutes > 0 && remainingMinutes > 1) {
-                    segmentMinutes = (int) Math.min(usableMinutes, remainingMinutes - 1);
-                } else {
-                    segmentMinutes = (int) Math.min(usableMinutes, remainingMinutes);
-                }
-            }
-            if (segmentMinutes <= 0) {
-                continue;
-            }
-            LocalDateTime segmentEnd = segmentStart.plusMinutes(segmentMinutes);
-            BigDecimal segmentQuantity = workOrder.getQuantity()
-                    .multiply(BigDecimal.valueOf(segmentMinutes))
-                    .divide(BigDecimal.valueOf(requiredMinutes), 4, RoundingMode.HALF_UP);
-            plans.add(buildPlannedTask(workOrder, routeProduct, routeProcess, pool, lineId, lineName, segmentStart, segmentEnd, segmentMinutes, segmentQuantity));
-            dayAllocated = dayAllocated || !nightWindow;
-            nightAllocated = nightAllocated || nightWindow;
-            remainingMinutes -= segmentMinutes;
-            cursor = segmentEnd;
-        }
-        if (remainingMinutes > 0 || nightReserved || !dayAllocated || !nightAllocated) {
-            return Collections.emptyList();
-        }
-        BigDecimal quantityDiff = workOrder.getQuantity().subtract(plans.stream()
-                .map(plan -> plan.quantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add));
-        if (quantityDiff.compareTo(BigDecimal.ZERO) != 0 && !plans.isEmpty()) {
-            PlannedTask lastPlan = plans.get(plans.size() - 1);
-            lastPlan.quantity = lastPlan.quantity.add(quantityDiff);
-        }
-        for (int i = 0; i < plans.size(); i++) {
-            plans.get(i).segmentIndex = i + 1;
-        }
-        return plans;
+        return allocateSegmentedProcessPlans(availableFrom, requiredMinutes, filteredWindows, workOrder,
+                routeProduct, routeProcess, pool, lineId, lineName);
     }
 
     private List<PlannedTask> allocateSegmentedProcessPlans(LocalDateTime availableFrom, int requiredMinutes,

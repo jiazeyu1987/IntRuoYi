@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
@@ -72,6 +73,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -134,6 +136,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProScheduleIssueMapper scheduleIssueMapper;
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock
+    private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
@@ -263,7 +267,7 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(processService.getProcessMap(any())).thenReturn(Map.of());
         lenient().when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
         lenient().when(feedbackMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
-        lenient().when(scheduleOrderMapper.selectByIds(any())).thenReturn(Collections.emptyList());
+        lenient().when(scheduleOrderMapper.selectByIds(any())).thenReturn(List.of(scheduleOrder));
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(any())).thenReturn(List.of(scheduleOrder));
         lenient().when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder));
         lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenReturn(List.of(scheduleOrderProcess));
@@ -478,7 +482,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldRejectNightOnlyCalendarWhenNightShiftRequiresDayAndNight() {
+    void preview_shouldRejectLegacyNightCalendarRule() {
         MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
                 .id(12L)
                 .planId(50L)
@@ -501,19 +505,12 @@ class MesProAutoScheduleServiceImplTest {
         when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift, nightShift));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan, nightCapacityPlan));
-        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
         scheduleOrderProcess.setNightShiftEnabled(Boolean.TRUE);
-        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-13", Map.of("2026-05-14", "DAY")));
-
-        MesProAutoSchedulePreviewRespVO dayPreview = autoScheduleService.preview(buildReq());
-
         when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-13", Map.of("2026-05-14", "NIGHT")));
 
-        MesProAutoSchedulePreviewRespVO nightPreview = autoScheduleService.preview(buildReq());
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.preview(buildReq()));
 
-        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), dayPreview.getSummary().getStartTime());
-        assertNull(nightPreview.getSummary().getStartTime());
-        assertEquals(0, nightPreview.getSummary().getGeneratedTaskCount());
+        assertEquals(PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE.getCode(), ex.getCode());
     }
 
     @Test
@@ -1244,6 +1241,26 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(501L, extCaptor.getValue().getScheduleOrderId());
         assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
         assertEquals(List.of(1L), previewReq.getWorkOrderIds());
+    }
+
+    @Test
+    void preview_shouldFailFastWhenRequestedScheduleOrderIsFilteredOut() {
+        MesProScheduleOrderDO filteredOut = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .workOrderId(2L)
+                .code("SCH-FROZEN")
+                .erpWorkOrderCode("WO-FROZEN")
+                .frozen(Boolean.TRUE)
+                .autoSchedulable(Boolean.TRUE)
+                .build();
+        when(scheduleOrderMapper.selectByIds(List.of(501L, 502L))).thenReturn(List.of(scheduleOrder, filteredOut));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L, 502L))).thenReturn(List.of(scheduleOrder));
+
+        MesProAutoSchedulePreviewReqVO reqVO = buildReq();
+        reqVO.setScheduleOrderIds(List.of(501L, 502L));
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> autoScheduleService.preview(reqVO));
+        assertTrue(ex.getMessage().contains("SCH-FROZEN") || ex.getMessage().contains("502"));
     }
 
     @Test
