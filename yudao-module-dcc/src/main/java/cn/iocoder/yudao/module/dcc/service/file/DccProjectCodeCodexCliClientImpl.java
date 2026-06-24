@@ -141,20 +141,23 @@ public class DccProjectCodeCodexCliClientImpl implements DccProjectCodeRecogniti
         return """
                 你是 DCC 基础信息识别助手。请读取当前目录下的源文件，并且只能从 dcc-project-code-candidates.json 中选择一个启用的 DCC 基础数据候选。
 
-                源文件名：%s
+                源文件上下文：%s
+                工作目录中的实际文件名：%s
                 文件 MIME 类型：%s
                 受控文件 ID：%s
                 候选文件：dcc-project-code-candidates.json
 
                 要求：
                 1. 优先根据源文件内容判断；如果内容不足，但源文件名中存在可验证的项目编码或项目名称，也可以结合源文件名判断。
-                2. 只能返回候选文件中已经存在的 id，禁止自由生成产品名称或编码。
-                3. 如果通过项目名称识别，matchType 必须为 PROJECT_NAME，matchText 必须等于候选 projectName。
-                4. 如果通过项目代码识别，matchType 必须为 PROJECT_CODE，matchText 必须等于候选 projectCode。
-                5. 无法确认时输出 {"projectCodeId":null,"matchType":null,"matchText":""}。
-                6. 只输出严格 JSON，格式必须是 {"projectCodeId":123,"matchType":"PROJECT_NAME","matchText":"..."}。
-                7. 禁止输出 Markdown、代码块、解释文字或额外字段。
-                """.formatted(sourceFileName,
+                2. 当源文件内容是通用检验记录、附录或模板时，目录路径也属于有效证据。
+                3. 只能返回候选文件中已经存在的 id，禁止自由生成产品名称或编码。
+                4. 如果通过项目名称识别，matchType 必须为 PROJECT_NAME，matchText 必须等于候选 projectName。
+                5. 如果通过项目代码识别，matchType 必须为 PROJECT_CODE，matchText 必须等于候选 projectCode。
+                6. 无法确认时输出 {"projectCodeId":null,"matchType":null,"matchText":""}。
+                7. 只输出严格 JSON，格式必须是 {"projectCodeId":123,"matchType":"PROJECT_NAME","matchText":"..."}。
+                8. 禁止输出 Markdown、代码块、解释文字或额外字段。
+                """.formatted(StrUtil.blankToDefault(command.sourceFileName(), sourceFileName),
+                sourceFileName,
                 StrUtil.blankToDefault(command.contentType(), "-"),
                 command.controlledFileId());
     }

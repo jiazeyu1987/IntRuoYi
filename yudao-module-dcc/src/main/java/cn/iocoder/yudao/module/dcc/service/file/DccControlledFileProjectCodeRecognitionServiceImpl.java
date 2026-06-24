@@ -4,9 +4,11 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ArrayUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
@@ -18,6 +20,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -47,6 +51,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     @Resource
     private DccProjectCodeMapper projectCodeMapper;
     @Resource
+    private DccFileDirectoryMapper directoryMapper;
+    @Resource
     private FileService fileService;
     @Resource
     private PermissionApi permissionApi;
@@ -63,7 +69,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
         FileDO sourceFile = requireSourceFile(controlledFile);
-        List<DccProjectCodeDO> candidates = projectCodeMapper.selectEnabledList();
+        List<DccProjectCodeDO> candidates = normalizeRecognitionCandidates(projectCodeMapper.selectEnabledList());
         if (CollUtil.isEmpty(candidates)) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE);
         }
@@ -75,7 +81,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     new DccProjectCodeRecognitionCommand(
                             controlledFile.getId(),
                             sourceFile.getId(),
-                            sourceFile.getName(),
+                            buildSourceFileContext(controlledFile.getDirectoryId(), sourceFile.getName()),
                             sourceFile.getType(),
                             sourceContent,
                             candidates.stream().map(this::toCandidate).toList()));
@@ -137,6 +143,26 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 projectCode.getPriority());
     }
 
+    private List<DccProjectCodeDO> normalizeRecognitionCandidates(List<DccProjectCodeDO> candidates) {
+        if (CollUtil.isEmpty(candidates)) {
+            return List.of();
+        }
+        Map<String, DccProjectCodeDO> uniqueCandidates = new LinkedHashMap<>();
+        for (DccProjectCodeDO candidate : candidates) {
+            if (candidate == null || candidate.getId() == null) {
+                continue;
+            }
+            uniqueCandidates.putIfAbsent(buildCandidateDedupKey(candidate), candidate);
+        }
+        return new ArrayList<>(uniqueCandidates.values());
+    }
+
+    private String buildCandidateDedupKey(DccProjectCodeDO candidate) {
+        return StrUtil.nullToEmpty(StrUtil.trim(candidate.getProjectCode()))
+                + "\u0001"
+                + StrUtil.nullToEmpty(StrUtil.trim(candidate.getProjectName()));
+    }
+
     private DccProjectCodeRecognitionResult recognizeProjectCodeFromSourceFileName(String sourceFileName,
                                                                                    List<DccProjectCodeDO> candidates) {
         String normalizedSourceFileName = StrUtil.trimToNull(sourceFileName);
@@ -169,6 +195,35 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 matchedCandidate.getId(),
                 DccProjectCodeRecognitionMatchType.PROJECT_CODE,
                 StrUtil.trim(matchedCandidate.getProjectCode()));
+    }
+
+    private String buildSourceFileContext(Long directoryId, String sourceFileName) {
+        String normalizedFileName = StrUtil.blankToDefault(StrUtil.trim(sourceFileName), "source-file");
+        String directoryPath = buildDirectoryPathSnapshot(directoryId);
+        if (directoryPath == null) {
+            return normalizedFileName;
+        }
+        return directoryPath + "/" + normalizedFileName;
+    }
+
+    private String buildDirectoryPathSnapshot(Long directoryId) {
+        if (directoryId == null) {
+            return null;
+        }
+        List<String> segments = new ArrayList<>();
+        Long currentId = directoryId;
+        while (currentId != null) {
+            DccFileDirectoryDO current = directoryMapper.selectById(currentId);
+            if (current == null) {
+                break;
+            }
+            String name = StrUtil.trimToNull(current.getName());
+            if (name != null) {
+                segments.add(0, name);
+            }
+            currentId = current.getParentId();
+        }
+        return CollUtil.isEmpty(segments) ? null : String.join("/", segments);
     }
 
     private boolean isHighConfidenceProjectCodeShortcut(String projectCode) {

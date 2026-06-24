@@ -68,6 +68,32 @@ class DccProjectCodeCodexCliClientImplTest {
         assertFalse(prompt.contains("禁止从文件名猜测"));
     }
 
+    @Test
+    void buildPrompt_surfacesDirectoryContextFromCommandSourceFileName() throws Exception {
+        DccProjectCodeRecognitionProperties properties = new DccProjectCodeRecognitionProperties();
+        DccProjectCodeCodexCliClientImpl client = new DccProjectCodeCodexCliClientImpl(properties);
+        Method method = DccProjectCodeCodexCliClientImpl.class.getDeclaredMethod(
+                "buildPrompt", DccProjectCodeRecognitionCommand.class, String.class);
+        method.setAccessible(true);
+        DccProjectCodeRecognitionCommand command = new DccProjectCodeRecognitionCommand(
+                900L,
+                321L,
+                "质量管理/一次性使用导管鞘套装（FDA) IKFDA/包装运输/"
+                        + "Appendix 3 Raw Data of All Performance Tests/"
+                        + "07 Compatibility (RE-VER-CR-43).pdf",
+                "application/pdf",
+                "正文".getBytes(StandardCharsets.UTF_8),
+                List.of(new DccProjectCodeRecognitionCommand.Candidate(
+                        700L, "一次性使用导管鞘套装（FDA)", "IKFDA", "导管鞘类", "高")));
+
+        String prompt = (String) method.invoke(client, command, "07 Compatibility (RE-VER-CR-43).pdf");
+
+        assertTrue(prompt.contains("质量管理/一次性使用导管鞘套装（FDA) IKFDA/包装运输/"
+                + "Appendix 3 Raw Data of All Performance Tests/"
+                + "07 Compatibility (RE-VER-CR-43).pdf"));
+        assertTrue(prompt.contains("目录路径也属于有效证据"));
+    }
+
     private DccProjectCodeRecognitionCommand command() {
         return new DccProjectCodeRecognitionCommand(
                 900L,
