@@ -116,7 +116,11 @@ class ApprovalModuleIntegrationGuardTest {
                                 ApprovalTaskViewType.MY_INITIATED, ApprovalTaskViewType.SIGNATURE_PENDING),
                         Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.NOTIFICATION,
                                 ApprovalTaskCapability.AUDIT, ApprovalTaskCapability.SIGNATURE_AUTHORIZATION,
-                                ApprovalTaskCapability.EVIDENCE_LEDGER))));
+                                ApprovalTaskCapability.EVIDENCE_LEDGER)),
+                provider(ApprovalModuleCode.SRM,
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED),
+                        Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT))));
         ApprovalModuleIntegrationGuard guard = new ApprovalModuleIntegrationGuard(registry,
                 new ApprovalModuleIntegrationDeclarations());
 

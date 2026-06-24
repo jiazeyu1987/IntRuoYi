@@ -72,4 +72,27 @@ class ApprovalTaskProviderGovernanceTest {
             assertTrue(inventory.contains(item), "retirement inventory must include " + item);
         }
     }
+
+    @Test
+    void phase6OperationalizationArtifactsCoverSrmAndNoMockEvidenceRule() throws Exception {
+        String standard = Files.readString(Path.of(
+                "../docs/engineering/unified-approval-platform-adapter-standard.md"), StandardCharsets.UTF_8);
+        String template = Files.readString(Path.of(
+                "../docs/engineering/unified-approval-platform-adapter-template.md"), StandardCharsets.UTF_8);
+        Path operationsRunbook = Path.of(
+                "../docs/engineering/unified-approval-platform-operations-runbook.md");
+
+        assertTrue(Files.exists(operationsRunbook),
+                "Phase6 must provide a unified approval operations runbook");
+        String runbook = Files.readString(operationsRunbook, StandardCharsets.UTF_8);
+
+        for (String item : List.of("SRM", "供应商门户审核", "applicationId", "srm:supplier-portal:review")) {
+            assertTrue(standard.contains(item), "adapter standard must include SRM requirement " + item);
+            assertTrue(template.contains(item), "adapter template must include SRM onboarding example " + item);
+        }
+        for (String item : List.of("监控", "审计", "告警", "SLA", "超时", "催办", "不得声明 REMINDER",
+                "不得 mock 成功")) {
+            assertTrue(runbook.contains(item), "operations runbook must include " + item);
+        }
+    }
 }

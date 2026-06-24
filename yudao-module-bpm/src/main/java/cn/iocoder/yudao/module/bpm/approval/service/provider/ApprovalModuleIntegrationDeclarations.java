@@ -47,7 +47,13 @@ public class ApprovalModuleIntegrationDeclarations {
                         Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.NOTIFICATION,
                                 ApprovalTaskCapability.AUDIT, ApprovalTaskCapability.SIGNATURE_AUTHORIZATION,
                                 ApprovalTaskCapability.EVIDENCE_LEDGER),
-                        "/showroom/approval")
+                        "/showroom/approval"),
+                ApprovalModuleIntegrationDeclaration.required(ApprovalModuleCode.SRM, "SRM 供应商门户审核",
+                        "srm-supplier-portal-approval",
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED),
+                        Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT),
+                        "/srm/supplier-portal-review")
         ));
     }
 

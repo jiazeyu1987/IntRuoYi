@@ -44,6 +44,21 @@ ApprovalModuleIntegrationDeclaration.required(
         "/my-module/approval")
 ```
 
+Phase 6 的真实新模块样例：
+
+```java
+ApprovalModuleIntegrationDeclaration.required(
+        ApprovalModuleCode.SRM,
+        "SRM 供应商门户审核",
+        "srm-supplier-portal-approval",
+        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                ApprovalTaskViewType.MY_INITIATED),
+        Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT),
+        "/srm/supplier-portal-review")
+```
+
+SRM 样例的处理页参数是 `applicationId`，provider 必须把它映射为真实 `srm_supplier_portal_application.id`。待办查询必须校验 `srm:supplier-portal:review` 或 `srm:supplier-portal:audit`，不得仅按状态返回所有待审核记录。
+
 ## 4. Provider 骨架
 
 ```java
@@ -86,6 +101,12 @@ public class MyModuleApprovalTaskAdapter implements ApprovalTaskProvider {
 - `detailRoute` 指向模块正式页。
 - `detailQuery` 传递真实业务标识。
 - 不在统一中心新增模块审批通过、驳回、发布、归档等业务按钮。
+
+SRM 供应商门户审核示例：
+
+- `detailRoute`: `/srm/supplier-portal-review`
+- `detailQuery.applicationId`: 真实门户申请 ID
+- 正式处理页保留 `通过`、`驳回`、主档生成和准入档案生成逻辑
 
 ## 6. GREEN 与回归
 

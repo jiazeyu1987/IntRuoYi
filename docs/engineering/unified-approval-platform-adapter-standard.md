@@ -40,6 +40,19 @@
 
 不得使用 fallback、mock 成功、空成功或静默降级掩盖接入缺口。
 
+## Phase 6 新模块接入基线
+
+Phase 6 已将 `SRM` 纳入统一审批平台。SRM 的接入样例是 `供应商门户审核`：
+
+- 模块码：`ApprovalModuleCode.SRM`。
+- provider：`srm-supplier-portal-approval`。
+- 正式处理页：`/srm/supplier-portal-review`。
+- 路由参数：`applicationId` 必须定位真实 `srm_supplier_portal_application.id`。
+- 权限边界：SRM 待办列表必须校验 `srm:supplier-portal:review` 或 `srm:supplier-portal:audit`，不得把角色审核任务暴露给任意统一中心用户。
+- 审批动作：通过、驳回、ERP 供应商主档创建、准入基础档案生成仍由 SRM 正式处理页和 SRM 服务负责，不进入统一审批中心。
+
+后续任何新模块都必须按同样路径接入：先声明模块码和 provider，再用真实领域数据输出 `ApprovalTaskSummary`，最后由统一中心跳转模块正式处理页。未完成声明、provider、契约测试、真实 E2E 或运营化证据的模块不得上线审批能力。
+
 ## Provider 输出要求
 
 `ApprovalTaskProvider.page(...)` 必须返回真实领域数据生成的 `ApprovalTaskSummary`：
@@ -81,3 +94,4 @@
 - `DCC`：受控文件审批摘要、轨迹、正式页跳转。
 - `EDHR`：工作任务审批摘要、轨迹、正式页跳转。
 - `SHOWROOM`：变更单审批摘要、轨迹、`/showroom/approval` 跳转。
+- `SRM`：供应商门户审核摘要、轨迹、`/srm/supplier-portal-review?applicationId=...` 跳转。

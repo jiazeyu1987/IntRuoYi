@@ -5,5 +5,6 @@ public enum ApprovalModuleCode {
     BPM,
     DCC,
     EDHR,
-    SHOWROOM
+    SHOWROOM,
+    SRM
 }
