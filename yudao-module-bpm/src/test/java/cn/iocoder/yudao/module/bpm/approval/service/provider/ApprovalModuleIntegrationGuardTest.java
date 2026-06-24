@@ -95,7 +95,9 @@ class ApprovalModuleIntegrationGuardTest {
     @Test
     void baselineProvidersSatisfyPhase4Declarations() {
         ApprovalTaskProviderRegistry registry = new ApprovalTaskProviderRegistry(List.of(
-                provider(ApprovalModuleCode.BPM, Set.of(ApprovalTaskViewType.MY_INITIATED, ApprovalTaskViewType.CC),
+                provider(ApprovalModuleCode.BPM,
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED, ApprovalTaskViewType.CC),
                         Set.of(ApprovalTaskCapability.NOTIFICATION, ApprovalTaskCapability.AUDIT)),
                 provider(ApprovalModuleCode.DCC,
                         Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,

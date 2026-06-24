@@ -7,10 +7,14 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstanceCopyPageReqVO;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmProcessInstancePageReqVO;
+import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.task.BpmProcessInstanceCopyDO;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceCopyService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
+import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import org.flowable.engine.history.HistoricProcessInstance;
+import org.flowable.task.api.Task;
+import org.flowable.task.api.history.HistoricTaskInstance;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -27,7 +31,11 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
 
     private static final String PROCESS_INSTANCE_SOURCE = "BPM_PROCESS_INSTANCE";
     private static final String COPY_SOURCE = "BPM_PROCESS_INSTANCE_COPY";
+    private static final String TODO_SOURCE = "BPM_TASK_TODO";
+    private static final String DONE_SOURCE = "BPM_TASK_DONE";
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
+            ApprovalTaskViewType.TODO,
+            ApprovalTaskViewType.DONE,
             ApprovalTaskViewType.MY_INITIATED,
             ApprovalTaskViewType.CC
     );
@@ -38,11 +46,14 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
 
     private final BpmProcessInstanceService processInstanceService;
     private final BpmProcessInstanceCopyService copyService;
+    private final BpmTaskService taskService;
 
     public BpmNativeApprovalTaskProvider(BpmProcessInstanceService processInstanceService,
-                                         BpmProcessInstanceCopyService copyService) {
+                                         BpmProcessInstanceCopyService copyService,
+                                         BpmTaskService taskService) {
         this.processInstanceService = processInstanceService;
         this.copyService = copyService;
+        this.taskService = taskService;
     }
 
     @Override
@@ -78,6 +89,8 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
     @Override
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
         return switch (context.getViewType()) {
+            case TODO -> pageTodo(context);
+            case DONE -> pageDone(context);
             case MY_INITIATED -> pageMyInitiated(context);
             case CC -> pageCopied(context);
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: BPM does not support "
@@ -88,6 +101,28 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
     @Override
     public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
         throw new IllegalArgumentException("APPROVAL_TIMELINE_UNSUPPORTED: BPM does not support timeline in phase2");
+    }
+
+    private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
+        BpmTaskPageReqVO reqVO = buildTaskPageReqVO(context);
+        PageResult<Task> page = taskService.getTaskTodoPage(context.getLoginUserId(), reqVO);
+        Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: BPM todo");
+        Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: BPM todo");
+        List<ApprovalTaskSummary> summaries = page.getList().stream()
+                .map(this::toTodoSummary)
+                .toList();
+        return new PageResult<>(summaries, page.getTotal());
+    }
+
+    private PageResult<ApprovalTaskSummary> pageDone(ApprovalTaskQueryContext context) {
+        BpmTaskPageReqVO reqVO = buildTaskPageReqVO(context);
+        PageResult<HistoricTaskInstance> page = taskService.getTaskDonePage(context.getLoginUserId(), reqVO);
+        Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: BPM done");
+        Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: BPM done");
+        List<ApprovalTaskSummary> summaries = page.getList().stream()
+                .map(this::toDoneSummary)
+                .toList();
+        return new PageResult<>(summaries, page.getTotal());
     }
 
     private PageResult<ApprovalTaskSummary> pageMyInitiated(ApprovalTaskQueryContext context) {
@@ -118,6 +153,57 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
                 .map(this::toCopySummary)
                 .toList();
         return new PageResult<>(summaries, page.getTotal());
+    }
+
+    private ApprovalTaskSummary toTodoSummary(Task task) {
+        requireTaskIdentity(task.getId(), task.getProcessInstanceId(), "BPM todo");
+        Map<String, String> detailQuery = new LinkedHashMap<>();
+        detailQuery.put("id", task.getProcessInstanceId());
+        detailQuery.put("taskId", task.getId());
+        return ApprovalTaskSummary.builder()
+                .id("BPM:" + TODO_SOURCE + ":" + task.getId())
+                .moduleCode(ApprovalModuleCode.BPM)
+                .sourceTaskType(TODO_SOURCE)
+                .sourceTaskId(task.getId())
+                .businessKey(task.getProcessInstanceId())
+                .businessTitle(task.getName())
+                .businessStatus("TODO")
+                .currentNodeCode(task.getTaskDefinitionKey())
+                .currentNodeName(task.getName())
+                .processInstanceId(task.getProcessInstanceId())
+                .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
+                .requiresSignature(Boolean.FALSE)
+                .detailRoute("/bpm/process-instance/detail")
+                .detailQuery(detailQuery)
+                .availableActions(Set.of("OPEN_DETAIL"))
+                .capabilities(CAPABILITIES)
+                .build();
+    }
+
+    private ApprovalTaskSummary toDoneSummary(HistoricTaskInstance task) {
+        requireTaskIdentity(task.getId(), task.getProcessInstanceId(), "BPM done");
+        Map<String, String> detailQuery = new LinkedHashMap<>();
+        detailQuery.put("id", task.getProcessInstanceId());
+        detailQuery.put("taskId", task.getId());
+        return ApprovalTaskSummary.builder()
+                .id("BPM:" + DONE_SOURCE + ":" + task.getId())
+                .moduleCode(ApprovalModuleCode.BPM)
+                .sourceTaskType(DONE_SOURCE)
+                .sourceTaskId(task.getId())
+                .businessKey(task.getProcessInstanceId())
+                .businessTitle(task.getName())
+                .businessStatus("DONE")
+                .currentNodeCode(task.getTaskDefinitionKey())
+                .currentNodeName(task.getName())
+                .processInstanceId(task.getProcessInstanceId())
+                .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
+                .taskCompletedAt(toLocalDateTime(task.getEndTime()))
+                .requiresSignature(Boolean.FALSE)
+                .detailRoute("/bpm/process-instance/detail")
+                .detailQuery(detailQuery)
+                .availableActions(Set.of("OPEN_DETAIL"))
+                .capabilities(CAPABILITIES)
+                .build();
     }
 
     private ApprovalTaskSummary toProcessInstanceSummary(HistoricProcessInstance instance) {
@@ -186,6 +272,23 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
             return null;
         }
         return Long.valueOf(value);
+    }
+
+    private static BpmTaskPageReqVO buildTaskPageReqVO(ApprovalTaskQueryContext context) {
+        BpmTaskPageReqVO reqVO = new BpmTaskPageReqVO();
+        reqVO.setPageNo(context.getPageNo() == null ? 1 : context.getPageNo());
+        reqVO.setPageSize(context.getPageSize() == null ? 10 : context.getPageSize());
+        reqVO.setName(context.getKeyword());
+        return reqVO;
+    }
+
+    private static void requireTaskIdentity(String taskId, String processInstanceId, String source) {
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalStateException("APPROVAL_TASK_ID_REQUIRED: " + source);
+        }
+        if (processInstanceId == null || processInstanceId.isBlank()) {
+            throw new IllegalStateException("APPROVAL_PROCESS_INSTANCE_ID_REQUIRED: " + source);
+        }
     }
 
     private static LocalDateTime toLocalDateTime(Date date) {
