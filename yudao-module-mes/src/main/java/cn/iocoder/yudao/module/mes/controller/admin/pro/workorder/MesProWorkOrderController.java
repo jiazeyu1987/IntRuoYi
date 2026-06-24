@@ -9,6 +9,11 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeProductionOrderSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeProductionOrderCreateRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesKingdeeWorkOrderBomSyncRespVO;
@@ -45,7 +50,9 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -71,6 +78,8 @@ public class MesProWorkOrderController {
     private MesMdUnitMeasureService unitMeasureService;
     @Resource
     private MesKingdeeProductionOrderSyncService kingdeeProductionOrderSyncService;
+    @Resource
+    private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
     @Resource
     private MesKingdeeProductionOrderCreateService kingdeeProductionOrderCreateService;
     @Resource
@@ -183,7 +192,21 @@ public class MesProWorkOrderController {
     @Operation(summary = "从 Kingdee K3Cloud 同步生产工单")
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')")
     public CommonResult<MesKingdeeProductionOrderSyncRespVO> syncKingdeeWorkOrders() {
-        MesKingdeeProductionOrderSyncResult result = kingdeeProductionOrderSyncService.syncWorkOrders();
+        LocalDateTime windowEnd = LocalDateTime.now();
+        AtomicReference<MesKingdeeProductionOrderSyncResult> resultReference = new AtomicReference<>();
+        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+                .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
+                .initialWindowStart(windowEnd.toLocalDate().minusYears(1).atStartOfDay())
+                .windowEnd(windowEnd)
+                .build(), context -> {
+            MesKingdeeProductionOrderSyncResult result = kingdeeProductionOrderSyncService.syncWorkOrders(context);
+            resultReference.set(result);
+            return ErpKingdeeSyncRunResult.success(windowEnd, result.getCreatedCount(),
+                    result.getUpdatedCount() + result.getFinishedCount() + result.getCanceledCount(),
+                    result.getSkippedCount(), 0);
+        });
+        MesKingdeeProductionOrderSyncResult result = resultReference.get();
         return success(BeanUtils.toBean(result, MesKingdeeProductionOrderSyncRespVO.class));
     }
 

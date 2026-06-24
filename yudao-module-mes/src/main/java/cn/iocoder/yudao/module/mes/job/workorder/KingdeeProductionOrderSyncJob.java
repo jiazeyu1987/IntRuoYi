@@ -30,9 +30,10 @@ public class KingdeeProductionOrderSyncJob implements JobHandler {
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
+                .initialWindowStart(windowEnd.toLocalDate().minusYears(1).atStartOfDay())
                 .windowEnd(windowEnd)
                 .build(), context -> {
-            MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+            MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders(context);
             resultReference.set(result);
             return ErpKingdeeSyncRunResult.success(windowEnd, result.getCreatedCount(),
                     result.getUpdatedCount() + result.getFinishedCount() + result.getCanceledCount(),

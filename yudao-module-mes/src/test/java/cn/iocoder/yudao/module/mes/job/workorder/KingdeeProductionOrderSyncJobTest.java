@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.job.workorder;
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
 import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncContext;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncResult;
@@ -30,11 +31,15 @@ class KingdeeProductionOrderSyncJobTest {
         result.addUpdated(101L);
         result.addFinished(102L);
         result.addCanceled(103L);
-        when(syncService.syncWorkOrders()).thenReturn(result);
+        when(syncService.syncWorkOrders(any(ErpKingdeeSyncContext.class))).thenReturn(result);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> {
                     ErpKingdeeSyncTask task = invocation.getArgument(1);
-                    return task.run(null);
+                    return task.run(ErpKingdeeSyncContext.builder()
+                            .initialSync(false)
+                            .windowStart(java.time.LocalDateTime.of(2026, 6, 23, 10, 0))
+                            .windowEnd(java.time.LocalDateTime.of(2026, 6, 24, 10, 0))
+                            .build());
                 });
         KingdeeProductionOrderSyncJob job = new KingdeeProductionOrderSyncJob(syncService, runtimeService);
 
@@ -45,12 +50,13 @@ class KingdeeProductionOrderSyncJobTest {
         assertTrue(output.contains("finished=1"));
         assertTrue(output.contains("canceled=1"));
         assertTrue(output.contains("skipped=0"));
-        verify(syncService).syncWorkOrders();
+        verify(syncService).syncWorkOrders(any(ErpKingdeeSyncContext.class));
         ArgumentCaptor<ErpKingdeeSyncCommand> commandCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncCommand.class);
         ArgumentCaptor<ErpKingdeeSyncTask> taskCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncTask.class);
         verify(runtimeService).executeSync(commandCaptor.capture(), taskCaptor.capture());
         assertEquals(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER, commandCaptor.getValue().getSyncType());
         assertEquals(ErpKingdeeSyncTriggerTypeEnum.AUTO, commandCaptor.getValue().getTriggerType());
+        assertNotNull(commandCaptor.getValue().getInitialWindowStart());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
     }
 

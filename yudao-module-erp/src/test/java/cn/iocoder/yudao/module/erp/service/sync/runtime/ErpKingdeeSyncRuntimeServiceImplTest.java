@@ -69,6 +69,7 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
                 context -> {
                     assertEquals(previousWatermark, context.getWindowStart());
                     assertEquals(windowEnd, context.getWindowEnd());
+                    assertEquals(false, context.isInitialSync());
                     return ErpKingdeeSyncRunResult.success(windowEnd, 2, 3, 1, 0);
                 });
 
@@ -105,6 +106,7 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
                 context -> {
                     assertEquals(windowEnd.minusSeconds(1), context.getWindowStart());
                     assertEquals(windowEnd, context.getWindowEnd());
+                    assertEquals(true, context.isInitialSync());
                     return ErpKingdeeSyncRunResult.success(windowEnd, 0, 0, 0, 0);
                 });
 
@@ -119,6 +121,30 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
         verify(watermarkMapper).insert(watermarkInsertCaptor.capture());
         assertEquals(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER.getType(), watermarkInsertCaptor.getValue().getSyncType());
         assertEquals(windowEnd, watermarkInsertCaptor.getValue().getLastSuccessTime());
+    }
+
+    @Test
+    void executeSync_usesRequestedInitialWindowWhenWatermarkMissing() {
+        LocalDateTime windowStart = LocalDateTime.of(2025, 6, 24, 0, 0);
+        LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 24, 9, 30);
+        when(watermarkMapper.selectBySyncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER.getType())).thenReturn(null);
+
+        runtimeService.executeSync(ErpKingdeeSyncCommand.builder()
+                .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
+                .initialWindowStart(windowStart)
+                .windowEnd(windowEnd)
+                .build(), context -> {
+            assertEquals(windowStart, context.getWindowStart());
+            assertEquals(windowEnd, context.getWindowEnd());
+            assertEquals(true, context.isInitialSync());
+            return ErpKingdeeSyncRunResult.success(windowEnd, 0, 0, 0, 0);
+        });
+
+        ArgumentCaptor<ErpKingdeeSyncRunDO> runInsertCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncRunDO.class);
+        verify(runMapper).insert(runInsertCaptor.capture());
+        assertEquals(windowStart, runInsertCaptor.getValue().getWindowStartTime());
+        assertEquals(windowEnd, runInsertCaptor.getValue().getWindowEndTime());
     }
 
     @Test
