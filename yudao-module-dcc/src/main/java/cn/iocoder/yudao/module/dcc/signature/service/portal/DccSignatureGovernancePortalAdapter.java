@@ -33,32 +33,32 @@ public class DccSignatureGovernancePortalAdapter implements SignatureGovernanceP
 
     @Override
     public String getModuleName() {
-        return "DCC 电子签名";
+        return "文件签名";
     }
 
     @Override
     public String getModuleDescription() {
-        return "DCC 受控文件签名、审批待办与授权管理";
+        return "受控文件签名记录、审批待办与用户授权管理";
     }
 
     @Override
     public String getPrimaryRouteLabel() {
-        return "签名管理";
+        return "文件签名记录";
     }
 
     @Override
     public String getPrimaryRoute() {
-        return "/dcc/controlled-file/signatures";
+        return "/signature-governance?tab=file-signatures";
     }
 
     @Override
     public String getSecondaryRouteLabel() {
-        return "审批待办";
+        return "用户授权";
     }
 
     @Override
     public String getSecondaryRoute() {
-        return "/dcc/controlled-file/approval-tasks";
+        return "/signature-governance?tab=authorizations";
     }
 
     @Override
