@@ -75,6 +75,18 @@ public interface MesMdWorkstationMapper extends BaseMapperX<MesMdWorkstationDO> 
                 .orderByAsc(MesMdWorkstationDO::getId));
     }
 
+    default List<MesMdWorkstationDO> selectListForShiftHours() {
+        return selectList(new LambdaQueryWrapperX<MesMdWorkstationDO>()
+                .select(MesMdWorkstationDO::getId, MesMdWorkstationDO::getShiftHours)
+                .orderByAsc(MesMdWorkstationDO::getId));
+    }
+
+    default int updateAllShiftHours(BigDecimal shiftHours) {
+        LambdaUpdateWrapper<MesMdWorkstationDO> updateWrapper = new LambdaUpdateWrapper<MesMdWorkstationDO>()
+                .set(MesMdWorkstationDO::getShiftHours, shiftHours);
+        return update(null, updateWrapper);
+    }
+
     default void updateSingleStandardHourlyCapacity(Long id, BigDecimal singleStandardHourlyCapacity) {
         updateWorkerCapacity(id, singleStandardHourlyCapacity, null);
     }

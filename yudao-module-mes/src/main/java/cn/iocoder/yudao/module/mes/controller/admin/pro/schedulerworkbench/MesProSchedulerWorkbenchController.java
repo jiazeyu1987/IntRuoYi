@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStartReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStatusRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
@@ -10,11 +12,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -43,6 +47,21 @@ public class MesProSchedulerWorkbenchController {
     public CommonResult<MesProSchedulerWorkbenchSummaryRespVO> getSummary(
             @RequestParam("date") @DateTimeFormat(iso = DATE) LocalDate date) {
         return success(schedulerWorkbenchService.getSummary(date));
+    }
+
+    @GetMapping("/shift-hours")
+    @Operation(summary = "获得排产员工作台班次小时设置")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchShiftHoursRespVO> getShiftHoursSetting() {
+        return success(schedulerWorkbenchService.getShiftHoursSetting());
+    }
+
+    @PutMapping("/shift-hours")
+    @Operation(summary = "保存排产员工作台班次小时设置")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public CommonResult<MesProSchedulerWorkbenchShiftHoursRespVO> saveShiftHoursSetting(
+            @Valid @RequestBody MesProSchedulerWorkbenchShiftHoursSaveReqVO reqVO) {
+        return success(schedulerWorkbenchService.saveShiftHoursSetting(reqVO.getShiftHours()));
     }
 
     @GetMapping("/smoke-test/status")

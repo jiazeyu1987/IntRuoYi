@@ -249,14 +249,13 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     }
 
     private void updateWorkerCapacity(Long workstationId, MesProRouteResourceSaveReqVO saveReqVO) {
-        if (saveReqVO.getSingleStandardHourlyCapacity() == null && saveReqVO.getShiftHours() == null) {
+        if (saveReqVO.getSingleStandardHourlyCapacity() == null) {
             return;
         }
         if (workstationId == null) {
             throw new IllegalArgumentException("Missing workstationId for worker capacity update");
         }
-        workstationMapper.updateWorkerCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity(),
-                saveReqVO.getShiftHours());
+        workstationMapper.updateSingleStandardHourlyCapacity(workstationId, saveReqVO.getSingleStandardHourlyCapacity());
     }
 
     private MesProRouteResourceRespVO buildUnconfiguredRow(MesProRouteProductDO routeProduct,

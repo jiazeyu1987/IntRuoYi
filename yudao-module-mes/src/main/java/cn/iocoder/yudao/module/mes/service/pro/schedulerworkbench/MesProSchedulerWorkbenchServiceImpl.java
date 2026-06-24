@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -9,12 +12,16 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkbenchService {
 
     @Resource
     private MesProSchedulerWorkbenchMapper schedulerWorkbenchMapper;
+    @Resource
+    private MesMdWorkstationMapper workstationMapper;
 
     @Override
     public MesProSchedulerWorkbenchSummaryRespVO getSummary(LocalDate date) {
@@ -45,6 +52,17 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setSteps(buildSteps(summary));
         summary.setBottlenecks(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime));
         return summary;
+    }
+
+    @Override
+    public MesProSchedulerWorkbenchShiftHoursRespVO getShiftHoursSetting() {
+        return buildShiftHoursSetting(workstationMapper.selectListForShiftHours(), 0);
+    }
+
+    @Override
+    public MesProSchedulerWorkbenchShiftHoursRespVO saveShiftHoursSetting(BigDecimal shiftHours) {
+        int updatedCount = workstationMapper.updateAllShiftHours(shiftHours);
+        return buildShiftHoursSetting(workstationMapper.selectListForShiftHours(), updatedCount);
     }
 
     private String buildDeviationText(BigDecimal deviationQuantity) {
@@ -97,6 +115,29 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         step.setPrimaryMetricName(metricName);
         step.setPrimaryMetricValue(String.valueOf(metricValue));
         return step;
+    }
+
+    private MesProSchedulerWorkbenchShiftHoursRespVO buildShiftHoursSetting(List<MesMdWorkstationDO> workstations,
+                                                                            int updatedCount) {
+        long workstationCount = workstations.size();
+        List<BigDecimal> configuredShiftHours = workstations.stream()
+                .map(MesMdWorkstationDO::getShiftHours)
+                .filter(value -> value != null)
+                .toList();
+        Set<BigDecimal> distinctShiftHours = configuredShiftHours.stream()
+                .map(BigDecimal::stripTrailingZeros)
+                .collect(Collectors.toSet());
+
+        MesProSchedulerWorkbenchShiftHoursRespVO respVO = new MesProSchedulerWorkbenchShiftHoursRespVO();
+        respVO.setWorkstationCount(workstationCount);
+        respVO.setConfiguredWorkstationCount((long) configuredShiftHours.size());
+        respVO.setMissingWorkstationCount(workstationCount - configuredShiftHours.size());
+        respVO.setDistinctShiftHoursCount((long) distinctShiftHours.size());
+        respVO.setUpdatedWorkstationCount(updatedCount);
+        if (distinctShiftHours.size() == 1) {
+            respVO.setShiftHours(configuredShiftHours.get(0));
+        }
+        return respVO;
     }
 
     private Long nvl(Long value) {

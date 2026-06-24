@@ -1,6 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,6 +31,9 @@ class MesProSchedulerWorkbenchServiceImplTest {
 
     @Mock
     private MesProSchedulerWorkbenchMapper schedulerWorkbenchMapper;
+
+    @Mock
+    private MesMdWorkstationMapper workstationMapper;
 
     @Test
     void getSummary_shouldAggregateTodayStatsAndFixedSchedulerSteps() {
@@ -101,6 +107,49 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("B060", summary.getBottlenecks().get(0).getProcessCode());
 
         verify(schedulerWorkbenchMapper).selectBottlenecks(beginTime, endTime);
+    }
+
+    @Test
+    void saveShiftHoursSetting_shouldUpdateAllWorkstationsAndReturnUnifiedSetting() {
+        BigDecimal shiftHours = new BigDecimal("10.50");
+        when(workstationMapper.updateAllShiftHours(shiftHours)).thenReturn(21);
+        when(workstationMapper.selectListForShiftHours()).thenReturn(List.of(
+                workstation(1L, shiftHours),
+                workstation(2L, shiftHours)));
+
+        MesProSchedulerWorkbenchShiftHoursRespVO setting = service.saveShiftHoursSetting(shiftHours);
+
+        assertEquals(shiftHours, setting.getShiftHours());
+        assertEquals(2L, setting.getWorkstationCount());
+        assertEquals(2L, setting.getConfiguredWorkstationCount());
+        assertEquals(0L, setting.getMissingWorkstationCount());
+        assertEquals(1L, setting.getDistinctShiftHoursCount());
+        assertEquals(21, setting.getUpdatedWorkstationCount());
+        verify(workstationMapper).updateAllShiftHours(shiftHours);
+    }
+
+    @Test
+    void getShiftHoursSetting_shouldExposeInconsistentExistingValuesWithoutChoosingFallback() {
+        when(workstationMapper.selectListForShiftHours()).thenReturn(List.of(
+                workstation(1L, new BigDecimal("8.00")),
+                workstation(2L, new BigDecimal("10.50")),
+                workstation(3L, null)));
+
+        MesProSchedulerWorkbenchShiftHoursRespVO setting = service.getShiftHoursSetting();
+
+        assertEquals(null, setting.getShiftHours());
+        assertEquals(3L, setting.getWorkstationCount());
+        assertEquals(2L, setting.getConfiguredWorkstationCount());
+        assertEquals(1L, setting.getMissingWorkstationCount());
+        assertEquals(2L, setting.getDistinctShiftHoursCount());
+        assertEquals(0, setting.getUpdatedWorkstationCount());
+    }
+
+    private MesMdWorkstationDO workstation(Long id, BigDecimal shiftHours) {
+        MesMdWorkstationDO workstation = new MesMdWorkstationDO();
+        workstation.setId(id);
+        workstation.setShiftHours(shiftHours);
+        return workstation;
     }
 
     private void assertSchedulerSummaryHasNoLegacyBlockingLabel(MesProSchedulerWorkbenchSummaryRespVO summary) {

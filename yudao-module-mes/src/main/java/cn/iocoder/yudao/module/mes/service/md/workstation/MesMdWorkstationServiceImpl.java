@@ -77,6 +77,7 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
     @Override
     public Long createWorkstation(MesMdWorkstationSaveReqVO createReqVO) {
         validateWorkstationSaveData(null, createReqVO);
+        createReqVO.setShiftHours(null);
 
         MesMdWorkstationDO workstation = BeanUtils.toBean(createReqVO, MesMdWorkstationDO.class);
         workstationMapper.insert(workstation);
@@ -89,6 +90,7 @@ public class MesMdWorkstationServiceImpl implements MesMdWorkstationService {
     public void updateWorkstation(MesMdWorkstationSaveReqVO updateReqVO) {
         validateWorkstationExists(updateReqVO.getId());
         validateWorkstationSaveData(updateReqVO.getId(), updateReqVO);
+        updateReqVO.setShiftHours(null);
 
         MesMdWorkstationDO updateObj = BeanUtils.toBean(updateReqVO, MesMdWorkstationDO.class);
         workstationMapper.updateById(updateObj);
