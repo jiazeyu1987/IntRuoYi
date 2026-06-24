@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitio
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
@@ -48,6 +50,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private static final Long EXECUTOR_ID = 611L;
     private static final Long APPROVER_ID = 916L;
     private static final Long ARCHIVER_ID = 1161L;
+    private static final Long ROUTE_ARCHIVER_ID = 1162L;
     private static final String BPM_PROCESS_KEY = "mes-edhr-approval-v1";
     private static final List<String> EXECUTOR_REQUIRED_PERMISSIONS = List.of(
             "mes:pro-work-order:query",
@@ -86,6 +89,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
+    private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
+    @Resource
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
     private NotifyTemplateMapper notifyTemplateMapper;
@@ -104,6 +109,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         seedRequiredMenus(EXECUTOR_ID, 7001L, 901000L, "执行人", EXECUTOR_REQUIRED_PERMISSIONS);
         seedRequiredMenus(APPROVER_ID, 7002L, 902000L, "审批人", APPROVER_REQUIRED_PERMISSIONS);
         seedRequiredMenus(ARCHIVER_ID, 7003L, 903000L, "归档人", ARCHIVER_REQUIRED_PERMISSIONS);
+        insertArchiveAssignmentRule(ARCHIVER_ID);
         insertRouteRecord(8001L, 1001L);
         insertPermissionScope(1001L);
         insertReport("RPT-1");
@@ -132,6 +138,25 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_PASS, result.getOverallStatus());
         assertTrue(result.getItems().stream().noneMatch(item ->
                 MesProEdhrRehearsalReadinessResult.ITEM_STATUS_BLOCKER.equals(item.getStatus())));
+    }
+
+    @Test
+    void preflight_reportsArchiverThatDoesNotMatchRouteArchiveRuleBeforeRealClose() {
+        seedHappyPathMenusSignaturesAndTemplate();
+        seedRequiredMenus(ROUTE_ARCHIVER_ID, 7004L, 904000L, "路线归档人", ARCHIVER_REQUIRED_PERMISSIONS);
+        insertArchiveAssignmentRule(ROUTE_ARCHIVER_ID);
+        when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
+                .thenReturn(Map.of(EXECUTOR_ID, true, APPROVER_ID, true, ARCHIVER_ID, true));
+        seedBpmStartAllowed();
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "ARCHIVE_RULE_ASSIGNEE_MISMATCH", "archiver");
     }
 
     @Test
@@ -358,6 +383,20 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         seedBpmNotifyTemplates();
     }
 
+    private void seedBpmStartAllowed() {
+        ProcessDefinition definition = Mockito.mock(ProcessDefinition.class);
+        when(definition.getId()).thenReturn("mes-edhr-approval-v1:1:definition");
+        when(bpmProcessDefinitionService.getActiveProcessDefinition(BPM_PROCESS_KEY)).thenReturn(definition);
+        BpmProcessDefinitionInfoDO definitionInfo = new BpmProcessDefinitionInfoDO()
+                .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
+                .setStartUserIds(List.of(EXECUTOR_ID));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(definitionInfo));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfo("mes-edhr-approval-v1:1:definition"))
+                .thenReturn(definitionInfo);
+        when(bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, EXECUTOR_ID)).thenReturn(true);
+    }
+
     private void seedRequiredMenus(Long userId,
                                    Long roleId,
                                    long firstPermissionMenuId,
@@ -409,6 +448,33 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
                 .setStatus("ENABLED")
                 .setVersion(1));
         mockRecordScopeAbilitiesAllowed();
+    }
+
+    private void insertArchiveAssignmentRule(Long archiverUserId) {
+        MesProEdhrWorkTaskAssignmentRuleDO rule = assignmentRuleMapper.selectByScopeAndType(
+                "ROUTE", ROUTE_ID, MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE);
+        if (rule == null) {
+            assignmentRuleMapper.insert(new MesProEdhrWorkTaskAssignmentRuleDO()
+                    .setId(980000L + archiverUserId)
+                    .setScopeType("ROUTE")
+                    .setScopeId(ROUTE_ID)
+                    .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE)
+                    .setAssigneeUserId(archiverUserId)
+                    .setCandidateSourceType("USER")
+                    .setCandidateSourceId(archiverUserId)
+                    .setDueMinutes(1440)
+                    .setEnabled(true)
+                    .setRemark("演练归档责任规则"));
+            return;
+        }
+        assignmentRuleMapper.updateById(new MesProEdhrWorkTaskAssignmentRuleDO()
+                .setId(rule.getId())
+                .setAssigneeUserId(archiverUserId)
+                .setCandidateSourceType("USER")
+                .setCandidateSourceId(archiverUserId)
+                .setDueMinutes(1440)
+                .setEnabled(true)
+                .setRemark("演练归档责任规则"));
     }
 
     private void mockRecordScopeAbilitiesAllowed() {

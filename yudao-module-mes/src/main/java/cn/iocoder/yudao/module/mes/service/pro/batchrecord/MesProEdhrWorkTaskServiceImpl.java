@@ -166,6 +166,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setTaskType(TASK_TYPE_ARCHIVE)
                 .setReviewUserId(null)
                 .setAssigneeUserId(reqVO.getAssigneeUserId())
+                .setCandidateSourceType(CANDIDATE_SOURCE_TYPE_USER)
+                .setCandidateSourceId(reqVO.getAssigneeUserId())
                 .setDueMinutes(reqVO.getDueMinutes())
                 .setEnabled(reqVO.getEnabled())
                 .setRemark(reqVO.getRemark());
@@ -181,6 +183,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                         .setTaskType(rule.getTaskType())
                         .setReviewUserId(rule.getReviewUserId())
                         .setAssigneeUserId(rule.getAssigneeUserId())
+                        .setCandidateSourceType(rule.getCandidateSourceType())
+                        .setCandidateSourceId(rule.getCandidateSourceId())
                         .setDueMinutes(rule.getDueMinutes())
                         .setEnabled(rule.getEnabled())
                         .setRemark(rule.getRemark()));

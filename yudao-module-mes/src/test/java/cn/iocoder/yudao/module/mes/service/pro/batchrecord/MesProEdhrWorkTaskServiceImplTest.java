@@ -623,6 +623,8 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals(4103L, created.getScopeId());
         assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE, created.getTaskType());
         assertEquals(188L, created.getAssigneeUserId());
+        assertEquals("USER", created.getCandidateSourceType());
+        assertEquals(188L, created.getCandidateSourceId());
         assertEquals(240, created.getDueMinutes());
         assertEquals(true, created.getEnabled());
         assertEquals("最终归档责任人", created.getRemark());
@@ -632,6 +634,8 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(created.getId(), updated.getId());
         assertEquals(189L, updated.getAssigneeUserId());
+        assertEquals("USER", updated.getCandidateSourceType());
+        assertEquals(189L, updated.getCandidateSourceId());
         assertEquals(360, updated.getDueMinutes());
         assertEquals(false, updated.getEnabled());
         assertEquals("暂停最终归档", updated.getRemark());

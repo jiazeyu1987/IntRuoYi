@@ -572,9 +572,14 @@ function Start-Backend {
     Assert-LocalDockerRuntimePortRoute -Name 'Redis' -Port 26379
     Stop-MatchingProcesses 'backend' $RuntimeDir
     Stop-Port $BackendPort
-    & mvn -pl yudao-server -am -DskipTests package
-    if ($LASTEXITCODE -ne 0) {
-        Fail 'Backend package failed'
+    Push-Location -LiteralPath $RepoRoot
+    try {
+        & mvn -pl yudao-server -am -DskipTests package
+        if ($LASTEXITCODE -ne 0) {
+            Fail 'Backend package failed'
+        }
+    } finally {
+        Pop-Location
     }
     $sourceJar = Join-Path $BackendDir 'target\yudao-server-exec.jar'
     if (-not (Test-Path -LiteralPath $sourceJar)) {
