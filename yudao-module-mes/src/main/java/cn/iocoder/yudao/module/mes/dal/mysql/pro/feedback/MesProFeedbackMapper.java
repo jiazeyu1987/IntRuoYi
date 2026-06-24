@@ -67,4 +67,17 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
                 .orderByAsc(MesProFeedbackDO::getId));
     }
 
+    default List<MesProFeedbackDO> selectUnifiedApprovalList(Long approveUserId, Long feedbackUserId,
+                                                             Collection<Integer> statuses, String keyword) {
+        if (statuses == null || statuses.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .eqIfPresent(MesProFeedbackDO::getApproveUserId, approveUserId)
+                .eqIfPresent(MesProFeedbackDO::getFeedbackUserId, feedbackUserId)
+                .in(MesProFeedbackDO::getStatus, statuses)
+                .likeIfPresent(MesProFeedbackDO::getCode, keyword)
+                .orderByDesc(MesProFeedbackDO::getId));
+    }
+
 }

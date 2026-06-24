@@ -2,7 +2,7 @@
 
 ## 结论
 
-统一审批平台已经具备组织级唯一正式标准的基础：`BPM`、`DCC`、`EDHR`、`SHOWROOM`、`SRM` 均已进入 `ApprovalModuleCode`、`ApprovalModuleIntegrationDeclarations` 和 provider 启动期门禁。`/approval-center` 是跨模块审批任务列表的唯一正式入口，业务模块保留正式处理页和领域动作。
+统一审批平台已经具备组织级唯一正式标准的基础：`BPM`、`DCC`、`EDHR`、`SHOWROOM`、`SRM`、`MES_FEEDBACK` 均已进入 `ApprovalModuleCode`、`ApprovalModuleIntegrationDeclarations` 和 provider 启动期门禁。`/approval-center` 是跨模块审批任务列表的唯一正式入口，业务模块保留正式处理页和领域动作。
 
 Phase7 的治理重点不是继续扩功能，而是防止后续模块绕过统一平台重新自建审批中心、私有待办或私有审批状态机。
 
@@ -15,12 +15,12 @@ Phase7 的治理重点不是继续扩功能，而是防止后续模块绕过统�
 | EDHR | `edhr-work-task-approval` | `/mes/pro/edhr-work-task` | 已合规 |
 | SHOWROOM | `showroom-approval` | `/showroom/approval` | 已合规 |
 | SRM | `srm-supplier-portal-approval` | `/srm/supplier-portal-review` | 已合规 |
+| MES_FEEDBACK（MES 报工审批） | `mes-feedback-approval` | `/mes/pro/feedback` | 已合规 |
 
 ## 待整改模块
 
 | 模块 | 风险级别 | 当前证据 | 整改要求 |
 | --- | --- | --- | --- |
-| MES 报工审批 | HIGH | `unified-approval-platform-migration-inventory.md` 标记为 P0 候选，代码仍有报工审批语义。 | 梳理 sourceTaskType、审批人、状态流和正式处理页后接入 `ApprovalTaskProvider`。 |
 | CRM 待办 | MEDIUM | 前端存在 `src/views/crm/backlog/index.vue` 待办语义。 | 产品确认是否包含审批任务；若包含审批任务，必须进入统一审批中心。 |
 | ERP/CRM 审核动作 | MEDIUM | 迁移清单仍要求区分审批任务和普通业务状态动作。 | 先完成业务分类，不得直接新建审批中心。 |
 

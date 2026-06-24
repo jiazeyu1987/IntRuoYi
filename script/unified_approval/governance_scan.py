@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Iterable
 
 
-COMPLIANT_MODULES = ["BPM", "DCC", "EDHR", "SHOWROOM", "SRM"]
+COMPLIANT_MODULES = ["BPM", "DCC", "EDHR", "SHOWROOM", "SRM", "MES_FEEDBACK"]
 
 
 @dataclass(frozen=True)
@@ -144,7 +144,9 @@ def scan_risk_inventory(backend_root: Path, frontend_root: Path) -> list[Finding
         backend_root / "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/feedback/MesProFeedbackController.java",
         frontend_root / "src/views/mes/pro/feedback/index.vue",
     ]
-    if "MES 报工审批" in migration_inventory and any(path.exists() for path in feedback_paths):
+    mes_feedback_provider = backend_root / "yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/approval/MesProFeedbackApprovalTaskAdapter.java"
+    if "MES 报工审批" in migration_inventory and any(path.exists() for path in feedback_paths) \
+            and not mes_feedback_provider.exists():
         risks.append(Finding(
             module="MES_FEEDBACK",
             rule="APPROVAL_CANDIDATE_NOT_ONBOARDED",
@@ -237,7 +239,7 @@ def build_operations_checks(backend_root: Path, frontend_root: Path) -> list[Ope
         OperationCheck(
             "sla-reminder-capability-boundary",
             "PASS",
-            "Modules may declare REMINDER only after real SLA/reminder implementation exists; SRM is intentionally not declaring REMINDER.",
+            "Modules may declare REMINDER only after real SLA/reminder implementation exists; SRM and MES_FEEDBACK intentionally do not declare REMINDER.",
         ),
     ]
 

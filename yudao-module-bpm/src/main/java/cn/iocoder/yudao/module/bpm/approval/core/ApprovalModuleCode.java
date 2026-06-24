@@ -6,5 +6,6 @@ public enum ApprovalModuleCode {
     DCC,
     EDHR,
     SHOWROOM,
-    SRM
+    SRM,
+    MES_FEEDBACK
 }

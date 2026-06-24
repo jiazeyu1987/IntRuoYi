@@ -51,6 +51,18 @@ $flatBackendName = ConvertTo-IntRuoyiWorktreeName `
     -RepoFolder 'ruoyi-vue-pro'
 Assert-Equal $flatBackendName 'dcc-nas-transfer-mirror-verify-20260525' 'Flat backend worktree path should derive the task name when branch is unavailable.'
 
+$detachedBackendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\IntRuoyiWorktrees\20260623-dcc-batch-recognition-test\ruoyi-vue-pro' `
+    -Branch '' `
+    -RepoFolder 'ruoyi-vue-pro'
+Assert-Equal $detachedBackendName '20260623-dcc-batch-recognition-test' 'Detached backend worktree under IntRuoyiWorktrees should derive the task name from its parent directory.'
+
+$releaseBackendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\release-worktrees\IntRuoyi-backend-20260624-bdf2e35\ruoyi-vue-pro' `
+    -Branch '' `
+    -RepoFolder 'ruoyi-vue-pro'
+Assert-Equal $releaseBackendName 'IntRuoyi-backend-20260624-bdf2e35' 'Detached backend worktree under release-worktrees should derive the task name from its parent directory.'
+
 $frontend = @(
     New-FakeWorktree -Name 'int_main' -Kind 'frontend'
     New-FakeWorktree -Name '20260524-doc-readiness-worktree-check' -Kind 'frontend'

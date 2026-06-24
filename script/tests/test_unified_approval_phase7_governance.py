@@ -36,10 +36,10 @@ def test_phase7_governance_scanner_reports_current_repository_state():
     assert result.returncode == 0, result.stderr or result.stdout
     payload = json.loads(result.stdout)
 
-    assert payload["summary"]["compliant_modules"] == ["BPM", "DCC", "EDHR", "SHOWROOM", "SRM"]
+    assert payload["summary"]["compliant_modules"] == ["BPM", "DCC", "EDHR", "SHOWROOM", "SRM", "MES_FEEDBACK"]
     assert payload["summary"]["blocking_violations"] == 0
     assert payload["summary"]["risk_items"] >= 1
-    assert any(item["module"] == "MES_FEEDBACK" for item in payload["risk_items"])
+    assert not any(item["module"] == "MES_FEEDBACK" for item in payload["risk_items"])
     assert any(item["module"] == "CRM_BACKLOG" for item in payload["risk_items"])
     assert payload["operations"]["checks"]
     assert all(check["status"] in {"PASS", "RISK"} for check in payload["operations"]["checks"])
