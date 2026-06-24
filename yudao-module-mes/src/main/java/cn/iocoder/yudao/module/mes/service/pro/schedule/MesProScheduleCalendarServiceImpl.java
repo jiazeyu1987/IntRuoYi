@@ -362,12 +362,13 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                             .scheduledUsageQty(row.scheduledUsageQty)
                             .remainingAvailableQty(row.remainingAvailableQty)
                             .affectedWorkOrderCount(row.affectedWorkOrderCount)
-                            .requiredQty(row.scheduledUsageQty)
-                            .availableQty(row.remainingAvailableQty)
+                            .requiredQty(row.cumulativeRequiredQty)
+                            .availableQty(row.totalAvailableQty)
                             .shortageQty(row.shortageQty)
                             .message(buildMaterialSummaryMessage(row))
                             .build();
                 })
+                .filter(item -> hasPositive(item.getShortageQty()))
                 .toList();
 
         MesProScheduleCalendarDayDetailRespVO response = new MesProScheduleCalendarDayDetailRespVO();
@@ -944,36 +945,57 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return Collections.emptyMap();
         }
 
-        Map<Long, BigDecimal> consumedBeforeByMaterialId = new HashMap<>();
+        LocalDate firstDemandDate = accumulatorsByDate.keySet().stream().min(LocalDate::compareTo).orElse(rangeStart);
+        if (firstDemandDate.isAfter(rangeEnd)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, BigDecimal> cumulativeRequiredByMaterialId = new LinkedHashMap<>();
+        Map<Long, Set<Long>> cumulativeWorkOrderIdsByMaterialId = new LinkedHashMap<>();
         Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate = new LinkedHashMap<>();
-        for (Map.Entry<LocalDate, Map<Long, DailyMaterialAccumulator>> dateEntry : accumulatorsByDate.entrySet()) {
-            LocalDate date = dateEntry.getKey();
-            for (DailyMaterialAccumulator accumulator : dateEntry.getValue().values()) {
-                BigDecimal totalStock = availableStockByItemId.getOrDefault(accumulator.materialId, BigDecimal.ZERO);
-                BigDecimal consumedBefore = consumedBeforeByMaterialId.getOrDefault(accumulator.materialId, BigDecimal.ZERO);
-                BigDecimal remainingAvailableQty = totalStock.subtract(consumedBefore);
+        for (LocalDate date = firstDemandDate; !date.isAfter(rangeEnd); date = date.plusDays(1)) {
+            Map<Long, DailyMaterialAccumulator> todayAccumulators = accumulatorsByDate.getOrDefault(date, Collections.emptyMap());
+            for (DailyMaterialAccumulator accumulator : todayAccumulators.values()) {
+                cumulativeRequiredByMaterialId.merge(accumulator.materialId, accumulator.scheduledUsageQty, BigDecimal::add);
+                cumulativeWorkOrderIdsByMaterialId
+                        .computeIfAbsent(accumulator.materialId, ignored -> new LinkedHashSet<>())
+                        .addAll(accumulator.workOrderIds);
+            }
+            if (date.isBefore(rangeStart)) {
+                continue;
+            }
+            for (Map.Entry<Long, BigDecimal> cumulativeEntry : cumulativeRequiredByMaterialId.entrySet()) {
+                Long materialId = cumulativeEntry.getKey();
+                DailyMaterialAccumulator todayAccumulator = todayAccumulators.get(materialId);
+                BigDecimal todayScheduledUsageQty = todayAccumulator != null ? todayAccumulator.scheduledUsageQty : BigDecimal.ZERO;
+                BigDecimal totalStock = availableStockByItemId.getOrDefault(materialId, BigDecimal.ZERO);
+                BigDecimal cumulativeRequiredQty = cumulativeEntry.getValue();
+                BigDecimal requiredBeforeToday = cumulativeRequiredQty.subtract(todayScheduledUsageQty);
+                BigDecimal remainingAvailableQty = totalStock.subtract(requiredBeforeToday);
                 if (remainingAvailableQty.compareTo(BigDecimal.ZERO) < 0) {
                     remainingAvailableQty = BigDecimal.ZERO;
                 }
-                BigDecimal shortageQty = accumulator.scheduledUsageQty.subtract(remainingAvailableQty);
+                BigDecimal shortageQty = cumulativeRequiredQty.subtract(totalStock);
                 if (shortageQty.compareTo(BigDecimal.ZERO) < 0) {
                     shortageQty = BigDecimal.ZERO;
                 }
-                if (!date.isBefore(rangeStart) && !date.isAfter(rangeEnd)) {
-                    DailyMaterialSummaryRow.DailyMaterialSummaryRowBuilder rowBuilder = DailyMaterialSummaryRow.builder()
-                            .date(date.toString())
-                            .materialId(accumulator.materialId)
-                            .scheduledUsageQty(accumulator.scheduledUsageQty)
-                            .remainingAvailableQty(remainingAvailableQty)
-                            .shortageQty(shortageQty)
-                            .affectedWorkOrderCount(accumulator.workOrderIds.size());
-                    if (accumulator.workOrderIds.size() == 1) {
-                        Long singleWorkOrderId = accumulator.workOrderIds.iterator().next();
-                        rowBuilder.singleWorkOrderId(singleWorkOrderId);
-                    }
-                    materialRowsByDate.computeIfAbsent(date.toString(), key -> new ArrayList<>()).add(rowBuilder.build());
+                if (!hasPositive(shortageQty)) {
+                    continue;
                 }
-                consumedBeforeByMaterialId.merge(accumulator.materialId, accumulator.scheduledUsageQty, BigDecimal::add);
+                Set<Long> cumulativeWorkOrderIds = cumulativeWorkOrderIdsByMaterialId.getOrDefault(materialId, Collections.emptySet());
+                DailyMaterialSummaryRow.DailyMaterialSummaryRowBuilder rowBuilder = DailyMaterialSummaryRow.builder()
+                        .date(date.toString())
+                        .materialId(materialId)
+                        .scheduledUsageQty(todayScheduledUsageQty)
+                        .remainingAvailableQty(remainingAvailableQty)
+                        .cumulativeRequiredQty(cumulativeRequiredQty)
+                        .totalAvailableQty(totalStock)
+                        .shortageQty(shortageQty)
+                        .affectedWorkOrderCount(cumulativeWorkOrderIds.size());
+                if (todayAccumulator != null && todayAccumulator.workOrderIds.size() == 1) {
+                    Long singleWorkOrderId = todayAccumulator.workOrderIds.iterator().next();
+                    rowBuilder.singleWorkOrderId(singleWorkOrderId);
+                }
+                materialRowsByDate.computeIfAbsent(date.toString(), key -> new ArrayList<>()).add(rowBuilder.build());
             }
         }
         return materialRowsByDate;
@@ -988,9 +1010,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return "";
         }
         if (hasPositive(row.shortageQty)) {
-            return "鐗╂枡搴撳瓨涓嶈冻";
+            return "物料库存不足";
         }
-        return "鐗╂枡搴撳瓨鍏呰冻";
+        return "物料库存充足";
     }
 
     private void validateCapacityPlanCoverage(LocalDateTime startDateTime, LocalDateTime endDateTime, List<TaskCalendarRow> taskRows) {
@@ -1189,6 +1211,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private Long singleWorkOrderId;
         private BigDecimal scheduledUsageQty;
         private BigDecimal remainingAvailableQty;
+        private BigDecimal cumulativeRequiredQty;
+        private BigDecimal totalAvailableQty;
         private BigDecimal shortageQty;
         private Integer affectedWorkOrderCount;
     }
