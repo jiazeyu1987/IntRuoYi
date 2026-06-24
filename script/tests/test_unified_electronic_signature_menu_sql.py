@@ -14,6 +14,7 @@ def test_unified_electronic_signature_menu_sql_exists_and_declares_first_level_m
     assert "'/signature-governance'" in sql
     assert "'signature-governance/index'" in sql
     assert "'SignatureGovernanceWorkbench'" in sql
+    assert "`parent_id` = 0" in sql
 
 
 def test_legacy_signature_menus_become_permission_items_under_unified_menu():
@@ -45,3 +46,4 @@ def test_signature_governance_permissions_are_moved_to_unified_parent():
         assert permission in sql
     assert "UPDATE `system_menu`" in sql
     assert "WHERE `permission` IN" in sql
+    assert "`id` <> @unified_signature_menu_id" in sql

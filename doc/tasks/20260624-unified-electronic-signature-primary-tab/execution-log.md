@@ -23,3 +23,7 @@ GREEN: pytest script/tests/test_unified_electronic_signature_menu_sql.py -> PASS
 GREEN: mvn -pl yudao-module-dcc "-Dtest=SignatureGovernancePortalServiceTest,DccSignatureGovernancePortalAdapterTest,SignatureGovernanceControllerTest" test -> PASS。
 
 GREEN: mvn -pl yudao-module-mes -am "-Dtest=MesEdhrSignatureGovernancePortalAdapterTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS。
+
+RED: post-merge menu preflight -> FAIL，本机测试库执行首版迁移后 `system_menu.id=900218` 被 `signature-governance:policy:query` 权限父级迁移更新为 `parent_id=900218` 自引用。
+
+GREEN: post-merge menu sql self-parent regression -> PASS，SQL 增加 `parent_id=0` 幂等修复并在权限迁移中排除 `@unified_signature_menu_id`。
