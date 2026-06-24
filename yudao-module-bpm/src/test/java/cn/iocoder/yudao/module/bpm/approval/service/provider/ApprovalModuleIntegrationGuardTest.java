@@ -120,6 +120,10 @@ class ApprovalModuleIntegrationGuardTest {
                 provider(ApprovalModuleCode.SRM,
                         Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
                                 ApprovalTaskViewType.MY_INITIATED),
+                        Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT)),
+                provider(ApprovalModuleCode.MES_FEEDBACK,
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED),
                         Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT))));
         ApprovalModuleIntegrationGuard guard = new ApprovalModuleIntegrationGuard(registry,
                 new ApprovalModuleIntegrationDeclarations());

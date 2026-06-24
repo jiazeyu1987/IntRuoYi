@@ -53,7 +53,13 @@ public class ApprovalModuleIntegrationDeclarations {
                         Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
                                 ApprovalTaskViewType.MY_INITIATED),
                         Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT),
-                        "/srm/supplier-portal-review")
+                        "/srm/supplier-portal-review"),
+                ApprovalModuleIntegrationDeclaration.required(ApprovalModuleCode.MES_FEEDBACK, "MES 报工审批",
+                        "mes-feedback-approval",
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED),
+                        Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT),
+                        "/mes/pro/feedback")
         ));
     }
 

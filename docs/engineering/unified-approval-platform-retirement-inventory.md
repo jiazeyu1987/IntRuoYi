@@ -2,7 +2,7 @@
 
 ## 唯一正式入口
 
-Phase5 后，`/approval-center` 是 BPM、DCC、eDHR、Showroom 审批任务列表的唯一正式入口。业务模块仍保留自己的详情页、业务校验、特殊签名、发布、归档、生效回调和历史处理页面。统一审批中心只负责聚合、筛选、摘要、轨迹和跳转，不替代模块处理页。
+Phase8 后，`/approval-center` 是 BPM、DCC、eDHR、Showroom、SRM、MES 报工审批任务列表的唯一正式入口。业务模块仍保留自己的详情页、业务校验、特殊签名、发布、归档、生效回调和历史处理页面。统一审批中心只负责聚合、筛选、摘要、轨迹和跳转，不替代模块处理页。
 
 后续新模块上线前必须完成 `ApprovalTaskProvider` 与 `ApprovalModuleIntegrationDeclarations` 接入，并通过 `ApprovalModuleIntegrationGuard` 启动门禁。不得再自建审批中心、私有待办中心或临时兼容桥接。
 
@@ -15,6 +15,7 @@ Phase5 后，`/approval-center` 是 BPM、DCC、eDHR、Showroom 审批任务列�
 | eDHR | `edhr-work-task-approval` | `/mes/pro/edhr-work-task` | 工作任务继续由模块页面处理；旧 `feedback/edhr-approval` 列表菜单隐藏。 |
 | Showroom | `showroom-approval` | `/showroom/approval` | 统一中心可按 Showroom 来源筛选并进入正式处理页；Showroom 内部审批中心菜单隐藏。 |
 | SRM | `srm-supplier-portal-approval` | `/srm/supplier-portal-review` | 供应商门户审核进入统一审批中心；SRM 正式页保留通过、驳回、主档生成和准入档案生成。 |
+| MES 报工审批 | `mes-feedback-approval` | `/mes/pro/feedback` | 报工审批待办、已办和我发起的进入统一审批中心；MES 正式页保留报工审批、检验和工单状态流转。 |
 
 ## 退休入口
 
@@ -32,7 +33,6 @@ Phase5 后，`/approval-center` 是 BPM、DCC、eDHR、Showroom 审批任务列�
 
 | 候选 | 当前状态 | 阻塞 |
 | --- | --- | --- |
-| MES 报工审批 | 仍属于模块内审批动作候选 | 需要明确 sourceTaskType、业务主键、任务归属人和正式处理页，不允许用临时桥接。 |
 | ERP | 多数为审核/反审核状态动作 | 需要产品确认哪些动作属于审批任务，哪些只是业务状态操作。 |
 | CRM | 合同、回款等审核入口存在审批语义 | 需要梳理真实任务来源、权限边界和模块详情页。 |
 

@@ -27,12 +27,16 @@ function ConvertTo-IntRuoyiWorktreeName {
     }
 
     $normalizedPath = ([System.IO.Path]::GetFullPath($Path.Replace('/', '\'))).TrimEnd('\')
-    $pattern = '\\worktrees\\([^\\]+)\\' + [regex]::Escape($RepoFolder) + '$'
+    $pattern = '(?:\\worktrees\\|\\IntRuoyiWorktrees\\|\\release-worktrees\\)([^\\]+)\\' + [regex]::Escape($RepoFolder) + '$'
     if ($normalizedPath -match $pattern) {
         return $Matches[1]
     }
     $flatPattern = '\\worktrees\\' + [regex]::Escape($RepoFolder) + '-([^\\]+)$'
     if ($normalizedPath -match $flatPattern) {
+        return $Matches[1]
+    }
+    $releasePattern = '\\release-worktrees\\IntRuoyi-(?:backend|frontend)-(.+)$'
+    if ($normalizedPath -match $releasePattern) {
         return $Matches[1]
     }
 
@@ -90,6 +94,9 @@ function Get-IntRuoyiGitWorktrees {
         $fullPath = [System.IO.Path]::GetFullPath($entry.Path.Replace('/', '\'))
         if (-not (Test-Path -LiteralPath $fullPath)) {
             throw "Stale $Kind worktree path listed by git. Prune or repair it first: $fullPath"
+        }
+        if ($fullPath -match '\\release-worktrees\\') {
+            continue
         }
         $entries += [PSCustomObject]@{
             Name = ConvertTo-IntRuoyiWorktreeName -Path $fullPath -Branch $entry.Branch -RepoFolder $repoFolder
