@@ -33,6 +33,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.cal.MesCalHolidayTypeEnum;
@@ -86,6 +87,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesCalHolidayService holidayService;
     @Resource
     private MesProTaskMapper taskMapper;
+    @Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Resource
@@ -520,6 +523,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
         List<MesProTaskDO> tasksBeforeEnd = taskMapper.selectListByStartTimeRange(null, endDateTime);
+        Set<Long> historicalWorkOrderIds = tasksBeforeEnd.stream()
+                .map(MesProTaskDO::getWorkOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         Long currentTaskCount = ObjUtil.defaultIfNull(taskMapper.selectCurrentScheduleCount(), 0L);
         MesProTaskDO latestUpdatedTask = taskMapper.selectLatestUpdatedTask();
         if (tasksBeforeEnd.isEmpty() && currentTaskCount <= 0) {
@@ -531,12 +538,26 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                     currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, true);
         }
-        List<MesProTaskDO> visibleTasks = tasksBeforeEnd.stream()
+        Set<Long> activeWorkOrderIds = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(historicalWorkOrderIds).stream()
+                .map(item -> item.getWorkOrderId())
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<MesProTaskDO> activeTasksBeforeEnd = tasksBeforeEnd.stream()
+                .filter(task -> task.getWorkOrderId() != null && activeWorkOrderIds.contains(task.getWorkOrderId()))
+                .toList();
+        if (activeTasksBeforeEnd.isEmpty()) {
+            throw exception(PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED);
+        }
+        currentTaskCount = (long) activeTasksBeforeEnd.size();
+        latestUpdatedTask = activeTasksBeforeEnd.stream()
+                .filter(task -> task.getUpdateTime() != null)
+                .max(Comparator.comparing(MesProTaskDO::getUpdateTime).thenComparing(MesProTaskDO::getId))
+                .orElse(activeTasksBeforeEnd.stream().max(Comparator.comparing(MesProTaskDO::getId)).orElse(null));
+        List<MesProTaskDO> visibleTasks = activeTasksBeforeEnd.stream()
                 .filter(task -> overlapsRange(task, startDateTime, endDateTime))
                 .toList();
-        Set<Long> workOrderIds = tasksBeforeEnd.stream().map(MesProTaskDO::getWorkOrderId).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesProWorkOrderDO> workOrderMap = workOrderService.getWorkOrderMap(workOrderIds);
-        validateIdsFound(workOrderIds, workOrderMap, PRO_WORK_ORDER_NOT_EXISTS);
+        Map<Long, MesProWorkOrderDO> workOrderMap = workOrderService.getWorkOrderMap(activeWorkOrderIds);
+        validateIdsFound(activeWorkOrderIds, workOrderMap, PRO_WORK_ORDER_NOT_EXISTS);
 
         Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(workOrderMap.keySet());
         Set<Long> materialIds = materialDemandByWorkOrderId.values().stream()
@@ -551,7 +572,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                         LinkedHashMap::new,
                         Collectors.reducing(BigDecimal.ZERO, MesWmMaterialStockDO::getQuantity, BigDecimal::add)));
         Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate = buildMaterialRowsByDate(
-                startDate, endDate, tasksBeforeEnd, workOrderMap, materialDemandByWorkOrderId, availableStockByItemId);
+                startDate, endDate, activeTasksBeforeEnd, workOrderMap, materialDemandByWorkOrderId, availableStockByItemId);
 
         if (visibleTasks.isEmpty()) {
             Map<Long, MesMdItemDO> itemMap = materialIds.isEmpty()
@@ -628,7 +649,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(itemIds);
         Map<String, List<MesProScheduleIssueDO>> issuesByDate = new LinkedHashMap<>();
         for (MesProScheduleIssueDO issue : issues) {
-            String issueDate = resolveIssueDate(issue, workOrderMap, tasksBeforeEnd);
+            String issueDate = resolveIssueDate(issue, workOrderMap, activeTasksBeforeEnd);
             if (issueDate == null) {
                 continue;
             }
@@ -789,6 +810,11 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProScheduleCalendarSimulationDO simulation = scheduleCalendarSimulationMapper.selectByTenantId(tenantId);
         if (simulation != null) {
+            LocalDate today = LocalDate.now();
+            if (simulation.getCurrentDate() == null || simulation.getCurrentDate().toLocalDate().isBefore(today)) {
+                simulation.setCurrentDate(today.atStartOfDay());
+                scheduleCalendarSimulationMapper.updateById(simulation);
+            }
             return simulation;
         }
         MesProScheduleCalendarSimulationDO create = MesProScheduleCalendarSimulationDO.builder()
