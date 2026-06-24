@@ -46,6 +46,29 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private static final Long APPROVER_ID = 916L;
     private static final Long ARCHIVER_ID = 1161L;
     private static final String BPM_PROCESS_KEY = "mes-edhr-approval-v1";
+    private static final List<String> EXECUTOR_REQUIRED_PERMISSIONS = List.of(
+            "mes:pro-work-order:query",
+            "mes:pro-edhr-batch-execution:query",
+            "mes:pro-edhr-batch-execution:create",
+            "mes:pro-edhr-batch-execution:update",
+            "mes:pro-edhr-batch-execution:close",
+            "mes:pro-edhr-work-task:query",
+            "mes:pro-batch-record-execution:track",
+            "mes:pro-batch-record-execution:domain-trace-query");
+    private static final List<String> APPROVER_REQUIRED_PERMISSIONS = List.of(
+            "mes:pro-edhr-batch-execution:query",
+            "mes:pro-edhr-work-task:query",
+            "mes:pro-batch-record-execution:approve",
+            "mes:pro-batch-record-execution:track",
+            "mes:pro-batch-record-execution:domain-trace-query");
+    private static final List<String> ARCHIVER_REQUIRED_PERMISSIONS = List.of(
+            "mes:pro-edhr-batch-execution:query",
+            "mes:pro-edhr-work-task:query",
+            "mes:pro-edhr-batch-execution-archive:create",
+            "mes:pro-edhr-batch-execution-archive:query",
+            "mes:pro-edhr-batch-execution-archive:download",
+            "mes:pro-batch-record-execution:track",
+            "mes:pro-batch-record-execution:domain-trace-query");
 
     @Resource
     private MesProEdhrRehearsalReadinessService readinessService;
@@ -73,12 +96,9 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
 
     @Test
     void preflight_passesWhenAllRehearsalPrerequisitesArePresent() {
-        seedMenu(EXECUTOR_ID, 7001L, 900220L, "eDHR批记录", null);
-        seedMenu(EXECUTOR_ID, 7001L, 900230L, "eDHR工作任务", "mes:pro-edhr-work-task:query");
-        seedMenu(APPROVER_ID, 7002L, 900220L, "eDHR批记录", null);
-        seedMenu(APPROVER_ID, 7002L, 900240L, "eDHR审批", "mes:pro-batch-record-execution:approve");
-        seedMenu(ARCHIVER_ID, 7003L, 900220L, "eDHR批记录", null);
-        seedMenu(ARCHIVER_ID, 7003L, 900250L, "eDHR归档", "mes:pro-batch-record-execution-archive:create");
+        seedRequiredMenus(EXECUTOR_ID, 7001L, 901000L, "执行人", EXECUTOR_REQUIRED_PERMISSIONS);
+        seedRequiredMenus(APPROVER_ID, 7002L, 902000L, "审批人", APPROVER_REQUIRED_PERMISSIONS);
+        seedRequiredMenus(ARCHIVER_ID, 7003L, 903000L, "归档人", ARCHIVER_REQUIRED_PERMISSIONS);
         insertRouteRecord(8001L, 1001L);
         insertPermissionScope(1001L);
         insertReport("RPT-1");
@@ -173,6 +193,44 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void preflight_reportsAllMissingPermissionsForRoleMenuReadiness() {
+        seedMenu(EXECUTOR_ID, 7001L, 900220L, "eDHR批记录", null);
+        seedMenu(EXECUTOR_ID, 7001L, 901000L, "执行人工单查询", "mes:pro-work-order:query");
+        seedRequiredMenus(APPROVER_ID, 7002L, 902000L, "审批人", APPROVER_REQUIRED_PERMISSIONS);
+        seedRequiredMenus(ARCHIVER_ID, 7003L, 903000L, "归档人", ARCHIVER_REQUIRED_PERMISSIONS);
+        insertRouteRecord(8001L, 1001L);
+        insertPermissionScope(1001L);
+        insertReport("RPT-1");
+        seedBpmNotifyTemplates();
+        when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
+        when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
+                .thenReturn(Map.of(EXECUTOR_ID, true, APPROVER_ID, true, ARCHIVER_ID, true));
+        ProcessDefinition definition = Mockito.mock(ProcessDefinition.class);
+        when(definition.getId()).thenReturn("mes-edhr-approval-v1:1:definition");
+        when(bpmProcessDefinitionService.getActiveProcessDefinition(BPM_PROCESS_KEY)).thenReturn(definition);
+        BpmProcessDefinitionInfoDO definitionInfo = new BpmProcessDefinitionInfoDO()
+                .setProcessDefinitionId("mes-edhr-approval-v1:1:definition")
+                .setStartUserIds(List.of(EXECUTOR_ID));
+        when(bpmProcessDefinitionService.getProcessDefinitionInfoList(List.of("mes-edhr-approval-v1:1:definition")))
+                .thenReturn(List.of(definitionInfo));
+        when(bpmProcessDefinitionService.canUserStartProcessDefinition(definitionInfo, EXECUTOR_ID)).thenReturn(true);
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        MesProEdhrRehearsalReadinessResult.Item menuBlocker = result.getItems().stream()
+                .filter(item -> "MENU_MISSING".equals(item.getCode()) && "executor".equals(item.getRoleKey()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(menuBlocker.getMessage().contains("mes:pro-edhr-batch-execution:create"));
+        assertTrue(menuBlocker.getMessage().contains("mes:pro-batch-record-execution:domain-trace-query"));
+    }
+
+    @Test
     void preflight_reportsUnreviewedTemplateCellRulesWithoutWritingReportJson() {
         seedHappyPathMenusAndSignatures();
         insertRouteRecord(8001L, 1001L);
@@ -258,15 +316,23 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     private void seedHappyPathMenusAndSignatures() {
-        seedMenu(EXECUTOR_ID, 7001L, 900220L, "eDHR批记录", null);
-        seedMenu(EXECUTOR_ID, 7001L, 900230L, "eDHR工作任务", "mes:pro-edhr-work-task:query");
-        seedMenu(APPROVER_ID, 7002L, 900220L, "eDHR批记录", null);
-        seedMenu(APPROVER_ID, 7002L, 900240L, "eDHR审批", "mes:pro-batch-record-execution:approve");
-        seedMenu(ARCHIVER_ID, 7003L, 900220L, "eDHR批记录", null);
-        seedMenu(ARCHIVER_ID, 7003L, 900250L, "eDHR归档", "mes:pro-batch-record-execution-archive:create");
+        seedRequiredMenus(EXECUTOR_ID, 7001L, 901000L, "执行人", EXECUTOR_REQUIRED_PERMISSIONS);
+        seedRequiredMenus(APPROVER_ID, 7002L, 902000L, "审批人", APPROVER_REQUIRED_PERMISSIONS);
+        seedRequiredMenus(ARCHIVER_ID, 7003L, 903000L, "归档人", ARCHIVER_REQUIRED_PERMISSIONS);
         when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
                 .thenReturn(Map.of(EXECUTOR_ID, true, APPROVER_ID, true, ARCHIVER_ID, true));
         seedBpmNotifyTemplates();
+    }
+
+    private void seedRequiredMenus(Long userId,
+                                   Long roleId,
+                                   long firstPermissionMenuId,
+                                   String roleName,
+                                   List<String> permissions) {
+        seedMenu(userId, roleId, 900220L, "eDHR批记录", null);
+        for (int index = 0; index < permissions.size(); index++) {
+            seedMenu(userId, roleId, firstPermissionMenuId + index, roleName + "权限" + index, permissions.get(index));
+        }
     }
 
     private void seedBpmNotifyTemplates() {
