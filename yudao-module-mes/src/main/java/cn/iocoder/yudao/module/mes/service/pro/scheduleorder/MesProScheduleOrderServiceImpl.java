@@ -997,7 +997,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
         List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
         Map<Long, BigDecimal> completedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
-                Set.of(MesProFeedbackStatusEnum.FINISHED.getStatus()));
+                Set.of(
+                        MesProFeedbackStatusEnum.FINISHED.getStatus(),
+                        MesProFeedbackStatusEnum.APPROVING.getStatus(),
+                        MesProFeedbackStatusEnum.UNCHECK.getStatus()
+                ));
         Map<Long, BigDecimal> approvingByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
                 Set.of(MesProFeedbackStatusEnum.APPROVING.getStatus()));
         Map<Long, BigDecimal> pendingInspectionByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,

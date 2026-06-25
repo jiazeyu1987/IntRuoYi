@@ -81,7 +81,7 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
-    void syncFeedbackProgress_shouldIgnoreApprovingFeedbackCreatedByImportAttributionForCompletedQuantity() {
+    void syncFeedbackProgress_shouldCountApprovingFeedbackCreatedByImportAttributionForCompletedQuantity() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();
         MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
@@ -95,10 +95,10 @@ class MesProScheduleOrderProgressServiceTest {
 
         scheduleOrderService.syncFeedbackProgress(501L);
 
-        verify(scheduleOrderProcessMapper).updateProgress(701L, BigDecimal.ZERO.setScale(6),
-                new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6));
+        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("12.000000"),
+                new BigDecimal("88.000000"), new BigDecimal("12.000000"));
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6),
+                new BigDecimal("12.000000"), new BigDecimal("88.000000"), new BigDecimal("12.000000"),
                 MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 

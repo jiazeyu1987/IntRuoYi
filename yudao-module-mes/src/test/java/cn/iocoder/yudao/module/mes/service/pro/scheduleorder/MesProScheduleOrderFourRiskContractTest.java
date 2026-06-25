@@ -48,7 +48,7 @@ class MesProScheduleOrderFourRiskContractTest {
     private MesProTaskMapper taskMapper;
 
     @Test
-    void syncFeedbackProgress_shouldOnlyUseFinishedFeedbackAndKeepOverReportedQuantityVisible() {
+    void syncFeedbackProgress_shouldUseAttributedFeedbackAndKeepOverReportedQuantityVisible() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L)
                 .code("SCH-RISK-001")
@@ -74,8 +74,8 @@ class MesProScheduleOrderFourRiskContractTest {
 
         scheduleOrderService.syncFeedbackProgress(501L);
 
-        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("120.000000"),
-                BigDecimal.ZERO.setScale(6), new BigDecimal("120.000000"));
+        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("170.000000"),
+                BigDecimal.ZERO.setScale(6), new BigDecimal("170.000000"));
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
                 new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"),
                 MesProScheduleOrderStatusEnum.FINISHED.getStatus());
