@@ -68,8 +68,11 @@ class ApprovalTaskProviderGovernanceTest {
                 "retirement SQL must hide legacy menu entries instead of leaving them visible");
 
         for (String item : List.of("唯一正式入口", "BPM", "DCC", "eDHR", "Showroom",
-                "MES 报工审批", "ERP", "CRM", "阻塞")) {
+                "MES 报工审批", "ERP", "CRM", "Phase Final 分类结果")) {
             assertTrue(inventory.contains(item), "retirement inventory must include " + item);
+        }
+        for (String removed : List.of("阻塞", "半完成", "仍需分类", "产品未分类")) {
+            assertTrue(!inventory.contains(removed), "retirement inventory must not contain stale word " + removed);
         }
     }
 

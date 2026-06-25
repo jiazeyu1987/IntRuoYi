@@ -57,6 +57,18 @@ def test_phase7_governance_scanner_fails_on_private_approval_center_fixture():
     )
 
 
+def test_phase7_governance_scanner_fails_on_legacy_approval_route_fixture():
+    result = run_scanner("--fixture", "legacy-route-entry", "--format", "json")
+
+    assert result.returncode == 2, result.stdout
+    payload = json.loads(result.stdout)
+    assert payload["summary"]["blocking_violations"] >= 1
+    assert any(
+        item["rule"] == "NO_LEGACY_APPROVAL_LIST_ENTRY" and item["severity"] == "BLOCKER"
+        for item in payload["violations"]
+    )
+
+
 def test_phase7_governance_report_and_long_term_mechanism_are_codified():
     assert PHASE7_REPORT.exists(), "Phase7 must publish the repository-wide governance report"
     assert LONG_TERM_MECHANISM.exists(), "Phase7 must publish the long-term governance mechanism"

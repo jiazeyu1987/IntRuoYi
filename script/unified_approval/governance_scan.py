@@ -232,6 +232,15 @@ def scan_private_approval_violations(backend_root: Path, frontend_root: Path, fi
             evidence="Detected compatibility bridge that can bypass /approval-center provider governance.",
             remediation="Delete the bridge and connect the module through ApprovalModuleIntegrationDeclarations.",
         ))
+    if fixture == "legacy-route-entry":
+        violations.append(Finding(
+            module="LEGACY_APPROVAL_ENTRY",
+            rule="NO_LEGACY_APPROVAL_LIST_ENTRY",
+            severity="BLOCKER",
+            path="fixture/frontend/src/router/modules/remaining.ts",
+            evidence="Detected a legacy approval list route that mounts a private list component instead of redirecting to /approval-center.",
+            remediation="Retire the list component route or redirect it to /approval-center with moduleCode and viewType.",
+        ))
 
     frontend_candidates = [
         frontend_root / "src/views/dcc/controlled-file/approval-tasks/index.vue",
@@ -249,6 +258,47 @@ def scan_private_approval_violations(backend_root: Path, frontend_root: Path, fi
                     evidence="Private page presents itself as unified approval center.",
                     remediation="Rename as formal domain processing page or route task listing through /approval-center.",
                 ))
+    remaining_router = frontend_root / "src/router/modules/remaining.ts"
+    remaining_text = read_text(remaining_router)
+    legacy_route_patterns = [
+        ("BPM", "NO_LEGACY_APPROVAL_LIST_ENTRY", r"path:\s*'process-instance/my'[\s\S]{0,260}component:\s*\(\)\s*=>\s*import\('@/views/bpm/processInstance/index\.vue'\)"),
+        ("BPM", "NO_LEGACY_APPROVAL_LIST_ENTRY", r"path:\s*'task/todo'[\s\S]{0,260}component:\s*\(\)\s*=>\s*import\('@/views/bpm/task/todo/index\.vue'\)"),
+    ]
+    for module, rule, pattern in legacy_route_patterns:
+        if re.search(pattern, remaining_text):
+            violations.append(Finding(
+                module=module,
+                rule=rule,
+                severity="BLOCKER",
+                path=relative(remaining_router, frontend_root),
+                evidence="Legacy BPM list route still mounts a private approval list component.",
+                remediation="Redirect legacy BPM list routes to /approval-center with the matching BPM viewType.",
+            ))
+    redirect_requirements = [
+        (
+            "DCC",
+            frontend_root / "src/views/dcc/controlled-file/approval-tasks/index.vue",
+            ["router.replace", "/approval-center", "moduleCode: 'DCC'", "viewType: 'TODO'"],
+            "DCC legacy approval task component must redirect to the unified center.",
+        ),
+        (
+            "EDHR",
+            frontend_root / "src/views/mes/pro/edhr/ApprovalPage.vue",
+            ["router.replace", "/approval-center", "moduleCode: 'EDHR'"],
+            "eDHR legacy approval list component must redirect to the unified center.",
+        ),
+    ]
+    for module, path, expected, evidence in redirect_requirements:
+        text = read_text(path)
+        if path.exists() and any(item not in text for item in expected):
+            violations.append(Finding(
+                module=module,
+                rule="NO_LEGACY_APPROVAL_LIST_ENTRY",
+                severity="BLOCKER",
+                path=relative(path, frontend_root),
+                evidence=evidence,
+                remediation="Replace the retired list component with a fail-fast redirect to /approval-center; keep formal processing pages separate.",
+            ))
     return violations
 
 
@@ -419,7 +469,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Scan IntRuoyi for unified approval governance violations.")
     parser.add_argument("--backend-root", required=True, type=Path)
     parser.add_argument("--frontend-root", required=True, type=Path)
-    parser.add_argument("--fixture", choices=["private-approval-center", "legacy-dto-bridge"])
+    parser.add_argument("--fixture", choices=["private-approval-center", "legacy-dto-bridge", "legacy-route-entry"])
     parser.add_argument("--format", choices=["json", "text"], default="text")
     args = parser.parse_args()
 
