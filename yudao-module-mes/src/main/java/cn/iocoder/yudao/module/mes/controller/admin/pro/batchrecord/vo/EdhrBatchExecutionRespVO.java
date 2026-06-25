@@ -48,7 +48,13 @@ public class EdhrBatchExecutionRespVO {
 
     private List<EdhrBatchExecutionTaskRespVO> tasks;
 
+    private Long closedBy;
+
     private LocalDateTime closedAt;
+
+    private Long closeSignatureId;
+
+    private Long rejectSignatureId;
 
     private Long rejectedBy;
 

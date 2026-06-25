@@ -20,6 +20,8 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
 
     private List<ApprovalRecord> approvalRecords;
 
+    private List<FlowEvent> flowEvents;
+
     private List<EdhrBatchExecutionArchiveRespVO> archiveVersions;
 
     private List<DossierItem> dossierItems;
@@ -38,7 +40,19 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
 
         private String aggregateHash;
 
+        private Long closedBy;
+
         private LocalDateTime closedAt;
+
+        private Long closeSignatureId;
+
+        private Long rejectSignatureId;
+
+        private Long rejectedBy;
+
+        private LocalDateTime rejectedAt;
+
+        private String rejectReason;
 
         private LocalDateTime createTime;
     }
@@ -74,6 +88,12 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private String blockerCode;
 
         private String blockerMessage;
+
+        private Long skippedBy;
+
+        private LocalDateTime skippedAt;
+
+        private String specialPayloadJson;
 
         private LocalDateTime openedAt;
 
@@ -179,6 +199,47 @@ public class EdhrBatchExecutionReviewTimelineRespVO {
         private String approvalResult;
 
         private LocalDateTime signedAt;
+    }
+
+    @Data
+    @Accessors(chain = true)
+    public static class FlowEvent {
+
+        private Long id;
+
+        private Long interventionId;
+
+        private String taskId;
+
+        private String nodeKey;
+
+        private String eventType;
+
+        private String action;
+
+        private String fromStatus;
+
+        private String toStatus;
+
+        private Long actorUserId;
+
+        private Long targetUserId;
+
+        private String permissionCode;
+
+        private String permissionDecision;
+
+        private String reason;
+
+        private String signoffEvidenceHash;
+
+        private String integrityCheckResult;
+
+        private String eventSnapshotJson;
+
+        private String evidenceHash;
+
+        private LocalDateTime occurredAt;
     }
 
     @Data

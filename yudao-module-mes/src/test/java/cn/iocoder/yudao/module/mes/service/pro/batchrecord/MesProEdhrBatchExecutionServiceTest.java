@@ -309,10 +309,59 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
         assertTrue(serviceContract.contains("skipSpecialNode"),
                 "T3 必须提供特殊节点跳过 API；普通 ROUTE_FORM 调用该 API 时要 fail fast。");
+        assertTrue(serviceContract.contains("String reason, String password"),
+                "T3 特殊节点跳过必须显式要求原因和签名密码。");
         assertTrue(serviceImpl.contains("普通模板表单不允许跳过"),
                 "普通模板表单被跳过时必须失败并提示“普通模板表单不允许跳过”。");
+        assertTrue(serviceImpl.contains("特殊节点跳过必须填写原因和签名密码"),
+                "特殊节点跳过缺少原因或密码时必须失败并提示。");
         assertTrue(serviceImpl.contains("ROUTE_FORM"),
                 "跳过逻辑必须显式区分普通 ROUTE_FORM 与四类允许跳过的特殊节点。");
+    }
+
+    @Test
+    void specialNodeSkip_requiresReasonAndPasswordAndRecordsSignature() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SPECIAL-SKIP-AUDIT")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO specialNode = batch.getTasks().stream()
+                .filter(task -> task.getBatchRecordReportId() == null)
+                .findFirst()
+                .orElseThrow();
+        markBatchOwner(batch.getId(), 188L);
+        doThrow(new ServiceException(USER_PASSWORD_FAILED))
+                .when(adminUserApi).validatePassword(188L, "wrong-pass");
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            ServiceException reasonException = assertThrows(ServiceException.class,
+                    () -> batchExecutionService.skipSpecialNode(specialNode.getId(), "", "wrong-pass", List.of()));
+            assertEquals(BAD_REQUEST.getCode(), reasonException.getCode());
+
+            ServiceException passwordException = assertThrows(ServiceException.class,
+                    () -> batchExecutionService.skipSpecialNode(specialNode.getId(), "现场确认后跳过", "wrong-pass", List.of()));
+            assertEquals(USER_PASSWORD_FAILED.getCode(), passwordException.getCode());
+        }
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(188L);
+            EdhrBatchExecutionRespVO skipped = batchExecutionService.skipSpecialNode(
+                    specialNode.getId(), "现场确认后跳过", "secret", List.of());
+            assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED,
+                    skipped.getTasks().stream()
+                            .filter(task -> task.getId().equals(specialNode.getId()))
+                            .findFirst()
+                            .orElseThrow()
+                            .getStatus());
+            MesProEdhrBatchExecutionTaskDO updatedTask = batchTaskMapper.selectById(specialNode.getId());
+            assertTrue(updatedTask.getSpecialPayloadJson().contains("\"skipReason\":\"现场确认后跳过\""));
+            assertTrue(updatedTask.getSpecialPayloadJson().contains("\"skipSignatureId\":"));
+            assertEquals(1, batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).stream()
+                    .filter(signature -> "SPECIAL_NODE_SKIP".equals(signature.getActionType()))
+                    .count());
+        }
     }
 
     @Test
@@ -1648,7 +1697,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private void skipAllSpecialNodes(EdhrBatchExecutionRespVO batch) {
         batch.getTasks().stream()
                 .filter(task -> task.getBatchRecordReportId() == null)
-                .forEach(task -> batchExecutionService.skipSpecialNode(task.getId()));
+                .forEach(task -> batchExecutionService.skipSpecialNode(
+                        task.getId(), "批次演练跳过无模板特殊节点", "secret", List.of()));
     }
 
     private Fixture insertRouteFixture(boolean firstReport, boolean secondReport) {

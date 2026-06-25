@@ -16,8 +16,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrFlowInterventionWithdrawReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowInterventionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrFlowEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrFlowInterventionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import com.alibaba.fastjson.JSON;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -36,6 +39,8 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_FLOW_INTERVENTION_IDEMPOTENCY_KEY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_FLOW_INTERVENTION_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_FLOW_INTERVENTION_SIGNOFF_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_STATUS_INVALID;
 
 @Service
 public class MesProEdhrFlowInterventionServiceImpl implements MesProEdhrFlowInterventionService {
@@ -49,8 +54,10 @@ public class MesProEdhrFlowInterventionServiceImpl implements MesProEdhrFlowInte
     public static final String STATUS_RECORDED = "RECORDED";
     public static final String EVENT_TYPE_FLOW_INTERVENTION = "FLOW_INTERVENTION";
     public static final String INTEGRITY_RECHECK_REQUIRED = "RECHECK_REQUIRED";
+    public static final String INTEGRITY_PASS = "PASS";
     public static final String PERMISSION_ALLOW_RECORDED = "ALLOW_RECORDED";
 
+    private static final String BUSINESS_OBJECT_TYPE_WORK_TASK = "WORK_TASK";
     private static final String SOURCE_SQL = "SQL";
     private static final String SOURCE_MANUAL_SQL = "MANUAL_SQL";
     private static final String SOURCE_BACKEND_MUTATION = "BACKEND_MUTATION";
@@ -60,6 +67,8 @@ public class MesProEdhrFlowInterventionServiceImpl implements MesProEdhrFlowInte
     private MesProEdhrFlowInterventionMapper flowInterventionMapper;
     @Resource
     private MesProEdhrFlowEventMapper flowEventMapper;
+    @Resource
+    private MesProEdhrWorkTaskMapper workTaskMapper;
 
     @Override
     public PageResult<MesProEdhrFlowInterventionRespVO> getPage(MesProEdhrFlowInterventionPageReqVO reqVO) {
@@ -154,9 +163,18 @@ public class MesProEdhrFlowInterventionServiceImpl implements MesProEdhrFlowInte
             return BeanUtils.toBean(existing, MesProEdhrFlowInterventionRespVO.class);
         }
 
+        MesProEdhrWorkTaskDO changedWorkTask = applyWorkTaskTransferIfRequired(action, businessObjectType,
+                businessObjectId, taskId, targetUserId, reason);
+        MesProEdhrWorkTaskDO addSignTask = applyWorkTaskAddSignIfRequired(action, businessObjectType,
+                businessObjectId, taskId, targetUserId, reason);
+        if (addSignTask != null) {
+            targetTaskId = String.valueOf(addSignTask.getId());
+            changedWorkTask = addSignTask;
+        }
         LocalDateTime occurredAt = now();
         Long actorUserId = SecurityFrameworkUtils.getLoginUserId();
-        String integrityCheckResult = runIntegrityRecheck(action, businessObjectType, businessObjectId, flowInstanceId, taskId);
+        String integrityCheckResult = resolveIntegrityCheckResult(action, changedWorkTask, businessObjectType,
+                businessObjectId, flowInstanceId, taskId);
         String integrityCheckSnapshotJson = buildIntegritySnapshot(action, businessObjectType, businessObjectId,
                 flowInstanceId, taskId, integrityCheckResult, occurredAt);
         String interventionCode = "EDHR-FLOW-" + action + "-" + occurredAt.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
@@ -192,6 +210,103 @@ public class MesProEdhrFlowInterventionServiceImpl implements MesProEdhrFlowInte
         flowInterventionMapper.insert(intervention);
         recordFlowEvent(intervention, permissionCode, PERMISSION_ALLOW_RECORDED, occurredAt);
         return BeanUtils.toBean(intervention, MesProEdhrFlowInterventionRespVO.class);
+    }
+
+    private MesProEdhrWorkTaskDO applyWorkTaskTransferIfRequired(String action,
+                                                                 String businessObjectType,
+                                                                 String businessObjectId,
+                                                                 String taskId,
+                                                                 Long targetUserId,
+                                                                 String reason) {
+        if (!ACTION_TRANSFER.equals(action) || !Objects.equals(StrUtil.trim(businessObjectType), BUSINESS_OBJECT_TYPE_WORK_TASK)) {
+            return null;
+        }
+        Long workTaskId = parseWorkTaskId(StrUtil.blankToDefault(taskId, businessObjectId));
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        if (workTask == null) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        if (!isActiveWorkTask(workTask.getStatus())) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        workTaskMapper.updateById(new MesProEdhrWorkTaskDO()
+                .setId(workTask.getId())
+                .setAssigneeUserId(targetUserId)
+                .setSourceUserId(workTask.getAssigneeUserId())
+                .setCandidateSourceType("USER")
+                .setCandidateSourceId(targetUserId)
+                .setCandidateUserSnapshot(String.valueOf(targetUserId))
+                .setReason(reason)
+                .setRemark("TRANSFER: " + workTask.getAssigneeUserId() + " -> " + targetUserId + "; " + reason));
+        return workTask;
+    }
+
+    private MesProEdhrWorkTaskDO applyWorkTaskAddSignIfRequired(String action,
+                                                                String businessObjectType,
+                                                                String businessObjectId,
+                                                                String taskId,
+                                                                Long targetUserId,
+                                                                String reason) {
+        if (!ACTION_ADD_SIGN.equals(action) || !Objects.equals(StrUtil.trim(businessObjectType), BUSINESS_OBJECT_TYPE_WORK_TASK)) {
+            return null;
+        }
+        Long workTaskId = parseWorkTaskId(StrUtil.blankToDefault(taskId, businessObjectId));
+        MesProEdhrWorkTaskDO sourceTask = workTaskMapper.selectById(workTaskId);
+        if (sourceTask == null) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        if (!isActiveWorkTask(sourceTask.getStatus())) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        MesProEdhrWorkTaskDO addSignTask = new MesProEdhrWorkTaskDO()
+                .setTaskCode("EDHR-AS-" + sourceTask.getId() + "-" + targetUserId)
+                .setTaskType(sourceTask.getTaskType())
+                .setBatchExecutionId(sourceTask.getBatchExecutionId())
+                .setBatchTaskId(sourceTask.getBatchTaskId())
+                .setBusinessScopeType(sourceTask.getBusinessScopeType())
+                .setBusinessScopeId(sourceTask.getBusinessScopeId())
+                .setExecutionId(sourceTask.getExecutionId())
+                .setSourceExecutionId(sourceTask.getSourceExecutionId())
+                .setWorkOrderId(sourceTask.getWorkOrderId())
+                .setWorkOrderCode(sourceTask.getWorkOrderCode())
+                .setBatchCode(sourceTask.getBatchCode())
+                .setRouteId(sourceTask.getRouteId())
+                .setRouteProcessId(sourceTask.getRouteProcessId())
+                .setProcessId(sourceTask.getProcessId())
+                .setProcessName(sourceTask.getProcessName())
+                .setAssigneeUserId(targetUserId)
+                .setCandidateSourceType("USER")
+                .setCandidateSourceId(targetUserId)
+                .setCandidateUserSnapshot(String.valueOf(targetUserId))
+                .setSourceUserId(sourceTask.getAssigneeUserId())
+                .setSignatureCellKey(sourceTask.getSignatureCellKey())
+                .setSignatureRowIndex(sourceTask.getSignatureRowIndex())
+                .setSignatureColumnIndex(sourceTask.getSignatureColumnIndex())
+                .setReviewSourceType(sourceTask.getReviewSourceType())
+                .setReviewSourceId(sourceTask.getReviewSourceId())
+                .setReviewSourceName(sourceTask.getReviewSourceName())
+                .setBpmTaskId(sourceTask.getBpmTaskId())
+                .setStatus(MesProEdhrWorkTaskStatus.TODO)
+                .setDueTime(sourceTask.getDueTime())
+                .setActionUrl(sourceTask.getActionUrl())
+                .setReason(reason)
+                .setRemark("ADD_SIGN:" + sourceTask.getId());
+        workTaskMapper.insert(addSignTask);
+        return addSignTask;
+    }
+
+    private Long parseWorkTaskId(String rawWorkTaskId) {
+        try {
+            return Long.valueOf(StrUtil.trim(rawWorkTaskId));
+        } catch (NumberFormatException ex) {
+            throw exception(PRO_EDHR_FLOW_INTERVENTION_ACTION_INVALID);
+        }
+    }
+
+    private boolean isActiveWorkTask(String status) {
+        return Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
+                || Objects.equals(status, MesProEdhrWorkTaskStatus.DOING)
+                || Objects.equals(status, MesProEdhrWorkTaskStatus.OVERDUE);
     }
 
     private void requireActionContext(String action, String businessObjectType, String businessObjectId,
@@ -257,6 +372,15 @@ public class MesProEdhrFlowInterventionServiceImpl implements MesProEdhrFlowInte
             return INTEGRITY_RECHECK_REQUIRED;
         }
         return INTEGRITY_RECHECK_REQUIRED;
+    }
+
+    private String resolveIntegrityCheckResult(String action, MesProEdhrWorkTaskDO changedWorkTask,
+                                               String businessObjectType, String businessObjectId,
+                                               String flowInstanceId, String taskId) {
+        if ((ACTION_TRANSFER.equals(action) || ACTION_ADD_SIGN.equals(action)) && changedWorkTask != null) {
+            return INTEGRITY_PASS;
+        }
+        return runIntegrityRecheck(action, businessObjectType, businessObjectId, flowInstanceId, taskId);
     }
 
     private String buildIntegritySnapshot(String action, String businessObjectType, String businessObjectId,

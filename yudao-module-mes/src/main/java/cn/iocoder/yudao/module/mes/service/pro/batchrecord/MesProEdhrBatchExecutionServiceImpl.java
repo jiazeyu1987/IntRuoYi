@@ -34,6 +34,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchDossierItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
@@ -55,6 +56,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchDossierItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrFlowEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
@@ -134,6 +136,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public static final int TASK_STATUS_APPROVED = 40;
     public static final int TASK_STATUS_SKIPPED = 45;
     public static final int TASK_STATUS_BLOCKED = 50;
+    private static final String FLOW_EVENT_TYPE_FLOW_INTERVENTION = "FLOW_INTERVENTION";
 
     public static final String NODE_TYPE_ROUTE_FORM = "ROUTE_FORM";
     public static final String NODE_TYPE_INCOMING_INSPECTION_REPORT = "INCOMING_INSPECTION_REPORT";
@@ -199,6 +202,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
+    @Resource
+    private MesProEdhrFlowEventMapper flowEventMapper;
     @Resource
     private MesProEdhrBatchExecutionSignatureMapper batchSignatureMapper;
     @Resource
@@ -464,33 +469,52 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public EdhrBatchExecutionRespVO skipSpecialNode(Long taskId) {
-        return skipSpecialNode(taskId, List.of());
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public EdhrBatchExecutionRespVO skipSpecialNode(Long taskId, List<MesProEdhrSpecialNodeAttachment> attachments) {
-        // 普通模板表单不允许跳过；只有 T1-v2 定义的无模板特殊节点可跳过。
+    public EdhrBatchExecutionRespVO skipSpecialNode(Long taskId, String reason, String password,
+                                                    List<MesProEdhrSpecialNodeAttachment> attachments) {
         MesProEdhrBatchExecutionTaskDO task = validateTaskForSpecialAction(taskId);
         if (!SKIPPABLE_SPECIAL_NODE_TYPES.contains(resolveNodeType(task))) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID);
         }
+        if (StrUtil.isBlank(reason) || StrUtil.isBlank(password)) {
+            throw exception(BAD_REQUEST, "特殊节点跳过必须填写原因和签名密码");
+        }
+        // 普通模板表单不允许跳过；只有 T1-v2 定义的无模板特殊节点可跳过。
+        MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
+        Long actorId = currentUserId();
+        validateBatchSignaturePassword(batch, actorId, password, "SPECIAL_NODE_SKIP",
+                "跳过 eDHR 特殊工序", "mes:pro-edhr-batch-execution:update");
         LocalDateTime operatedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         List<MesProBatchRecordExecutionAttachmentDO> persistedAttachments =
                 persistSpecialNodeAttachments(task, attachments, operatedAt);
+        String skipReason = StrUtil.trim(reason);
+        String aggregateHash = DigestUtil.sha256Hex(task.getBatchExecutionId() + ":" + task.getId() + ":"
+                + skipReason + ":" + password);
+        MesProEdhrBatchExecutionSignatureDO signature = new MesProEdhrBatchExecutionSignatureDO()
+                .setBatchExecutionId(task.getBatchExecutionId())
+                .setActorId(actorId)
+                .setActorName(String.valueOf(actorId))
+                .setActionType("SPECIAL_NODE_SKIP")
+                .setSignatureMode("PASSWORD")
+                .setPasswordVerified(true)
+                .setComment(skipReason)
+                .setSignedAt(operatedAt)
+                .setSignatureChallengeHash(DigestUtil.sha256Hex(task.getBatchExecutionId() + ":" + password))
+                .setAggregateHash(aggregateHash);
+        batchSignatureMapper.insert(signature);
         JSONObject payload = new JSONObject();
-        payload.put("skippedBy", currentUserId());
+        payload.put("skippedBy", actorId);
         payload.put("skippedAt", operatedAt.toString());
+        payload.put("skipReason", skipReason);
+        payload.put("skipSignatureId", signature.getId());
+        payload.put("skipSignatureHash", signature.getAggregateHash());
         if (!persistedAttachments.isEmpty()) {
             payload.put("attachments", persistedAttachments.stream().map(this::toSpecialNodeAttachmentPayload).toList());
         }
         task.setStatus(TASK_STATUS_SKIPPED)
-                .setSkippedBy(currentUserId())
+                .setSkippedBy(actorId)
                 .setSkippedAt(operatedAt)
                 .setSpecialPayloadJson(payload.toJSONString());
         batchTaskMapper.updateById(task);
-        MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
         syncBatchStatus(batch);
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(task.getBatchExecutionId());
         recordOperationAudit("BATCH_EXECUTION_TASK", String.valueOf(task.getId()), "SKIP",
@@ -990,6 +1014,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         List<MesProEdhrBatchDossierItemDO> dossierItems =
                 dossierItemMapper.selectListByBatchExecutionId(batch.getId());
         Map<Long, TaskGate> taskGateMap = buildTaskGateMap(tasks);
+        List<String> taskIds = tasks.stream()
+                .map(MesProEdhrBatchExecutionTaskDO::getId)
+                .filter(Objects::nonNull)
+                .map(String::valueOf)
+                .toList();
+        List<MesProEdhrFlowEventDO> flowEvents =
+                flowEventMapper.selectListByTaskIds(taskIds, FLOW_EVENT_TYPE_FLOW_INTERVENTION);
         List<EdhrBatchExecutionReviewTimelineRespVO.ExecutionReview> executionReviews = tasks.stream()
                 .map(this::toExecutionReview)
                 .filter(Objects::nonNull)
@@ -1007,11 +1038,18 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         .setBatchExecutionCode(batch.getBatchExecutionCode())
                         .setStatus(batch.getStatus())
                         .setAggregateHash(batch.getAggregateHash())
+                        .setClosedBy(batch.getClosedBy())
                         .setClosedAt(batch.getClosedAt())
+                        .setCloseSignatureId(batch.getCloseSignatureId())
+                        .setRejectSignatureId(batch.getRejectSignatureId())
+                        .setRejectedBy(batch.getRejectedBy())
+                        .setRejectedAt(batch.getRejectedAt())
+                        .setRejectReason(batch.getRejectReason())
                         .setCreateTime(batch.getCreateTime())))
                 .setTaskEvents(tasks.stream().map(task -> toTaskEvent(task, taskGateMap.get(task.getId()))).toList())
                 .setSignatureRecords(signatures.stream().map(this::toSignatureRecord).toList())
                 .setApprovalRecords(approvalRecords)
+                .setFlowEvents(flowEvents.stream().map(this::toFlowEvent).toList())
                 .setArchiveVersions(archives.stream().map(this::toArchiveResp).toList())
                 .setDossierItems(dossierItems.stream().map(this::toTimelineDossierItem).toList())
                 .setExecutionReviews(executionReviews);
@@ -1617,7 +1655,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                         || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED))
                 .setCloseBlockers(blockers)
                 .setTasks(tasks.stream().map(task -> toTaskResp(task, taskGateMap.get(task.getId()))).toList())
+                .setClosedBy(latest.getClosedBy())
                 .setClosedAt(latest.getClosedAt())
+                .setCloseSignatureId(latest.getCloseSignatureId())
+                .setRejectSignatureId(latest.getRejectSignatureId())
                 .setRejectedBy(latest.getRejectedBy())
                 .setRejectedAt(latest.getRejectedAt())
                 .setRejectReason(latest.getRejectReason())
@@ -1695,6 +1736,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setStatus(task.getStatus())
                 .setBlockerCode(task.getBlockerCode())
                 .setBlockerMessage(task.getBlockerMessage())
+                .setSkippedBy(task.getSkippedBy())
+                .setSkippedAt(task.getSkippedAt())
+                .setSpecialPayloadJson(task.getSpecialPayloadJson())
                 .setOpenedAt(task.getOpenedAt())
                 .setSubmittedAt(task.getSubmittedAt())
                 .setApprovedAt(task.getApprovedAt());
@@ -1738,6 +1782,39 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setSelectedTimeReason(signature.getSelectedTimeReason())
                 .setSelectedTimePolicyVersion(signature.getSelectedTimePolicyVersion())
                 .setSelectedTimeAuditHash(signature.getSelectedTimeAuditHash());
+    }
+
+    private EdhrBatchExecutionReviewTimelineRespVO.FlowEvent toFlowEvent(MesProEdhrFlowEventDO event) {
+        return new EdhrBatchExecutionReviewTimelineRespVO.FlowEvent()
+                .setId(event.getId())
+                .setInterventionId(event.getInterventionId())
+                .setTaskId(event.getTaskId())
+                .setNodeKey(event.getNodeKey())
+                .setEventType(event.getEventType())
+                .setAction(resolveFlowEventAction(event))
+                .setFromStatus(event.getFromStatus())
+                .setToStatus(event.getToStatus())
+                .setActorUserId(event.getActorUserId())
+                .setTargetUserId(event.getTargetUserId())
+                .setPermissionCode(event.getPermissionCode())
+                .setPermissionDecision(event.getPermissionDecision())
+                .setReason(event.getReason())
+                .setSignoffEvidenceHash(event.getSignoffEvidenceHash())
+                .setIntegrityCheckResult(event.getIntegrityCheckResult())
+                .setEventSnapshotJson(event.getEventSnapshotJson())
+                .setEvidenceHash(event.getEvidenceHash())
+                .setOccurredAt(event.getOccurredAt());
+    }
+
+    private String resolveFlowEventAction(MesProEdhrFlowEventDO event) {
+        if (StrUtil.isBlank(event.getEventSnapshotJson())) {
+            return null;
+        }
+        try {
+            return JSON.parseObject(event.getEventSnapshotJson()).getString("action");
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private EdhrBatchExecutionReviewTimelineRespVO.SignatureRecord toExecutionSignatureRecord(

@@ -78,7 +78,8 @@ public class MesProEdhrBatchExecutionController {
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:update')")
     public CommonResult<EdhrBatchExecutionRespVO> skipSpecialNode(
             @Valid @RequestBody EdhrBatchExecutionSpecialNodeSkipReqVO reqVO) {
-        return success(batchExecutionService.skipSpecialNode(reqVO.getTaskId(), toServiceAttachments(reqVO.getAttachments())));
+        return success(batchExecutionService.skipSpecialNode(reqVO.getTaskId(), reqVO.getReason(), reqVO.getPassword(),
+                toServiceAttachments(reqVO.getAttachments())));
     }
 
     @PostMapping("/task/special-node/complete")
