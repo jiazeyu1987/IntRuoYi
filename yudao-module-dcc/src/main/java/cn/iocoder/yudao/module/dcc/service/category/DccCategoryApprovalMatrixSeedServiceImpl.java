@@ -70,8 +70,8 @@ public class DccCategoryApprovalMatrixSeedServiceImpl implements DccCategoryAppr
             List<Long> signoffPositionIds = resolvePositionIds(item.getSignoffPositionNames(), positionByName);
             List<Long> approvalPositionIds = resolvePositionIds(item.getApprovalPositionNames(), positionByName);
             DccCategoryApprovalMatrixRespVO currentMatrix = approvalMatrixAdminService.getApprovalMatrix(category.getId());
-            if (Objects.equals(currentMatrix.getSignoffPositionIds(), signoffPositionIds)
-                    && Objects.equals(currentMatrix.getApprovalPositionIds(), approvalPositionIds)) {
+            if (Objects.equals(extractStageSubjectIds(currentMatrix, "SIGNOFF"), signoffPositionIds)
+                    && Objects.equals(extractStageSubjectIds(currentMatrix, "APPROVAL"), approvalPositionIds)) {
                 skippedCount++;
                 continue;
             }
@@ -79,8 +79,10 @@ public class DccCategoryApprovalMatrixSeedServiceImpl implements DccCategoryAppr
             DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
             reqVO.setEffectiveTime(effectiveTime);
             reqVO.setRemark(item.getRemark());
-            reqVO.setSignoffPositionIds(signoffPositionIds);
-            reqVO.setApprovalPositionIds(approvalPositionIds);
+            reqVO.setRules(List.of(
+                    buildSeedRule("SIGNOFF", signoffPositionIds, item.getSignoffPositionNames()),
+                    buildSeedRule("APPROVAL", approvalPositionIds, item.getApprovalPositionNames())
+            ));
             approvalMatrixAdminService.saveApprovalMatrix(category.getId(), reqVO);
             seededCount++;
         }
@@ -113,6 +115,32 @@ public class DccCategoryApprovalMatrixSeedServiceImpl implements DccCategoryAppr
     private String normalizePositionName(String rawName) {
         String normalized = StrUtil.blankToDefault(rawName, "").trim();
         return POSITION_NAME_ALIASES.getOrDefault(normalized, normalized);
+    }
+
+    private List<Long> extractStageSubjectIds(DccCategoryApprovalMatrixRespVO matrix, String stageType) {
+        if (matrix == null || matrix.getRules() == null) {
+            return List.of();
+        }
+        return matrix.getRules().stream()
+                .filter(rule -> stageType.equals(rule.getStageType()))
+                .map(DccCategoryApprovalMatrixRespVO.Rule::getSubjectId)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private DccCategoryApprovalMatrixSaveReqVO.Rule buildSeedRule(String stageType, List<Long> subjectIds,
+                                                                  List<String> subjectNames) {
+        DccCategoryApprovalMatrixSaveReqVO.Rule rule = new DccCategoryApprovalMatrixSaveReqVO.Rule();
+        rule.setStageType(stageType);
+        rule.setActive(true);
+        rule.setSubjectType("DCC_POSITION");
+        rule.setSubjectId(subjectIds.isEmpty() ? null : subjectIds.get(0));
+        rule.setSubjectLabel(subjectNames == null || subjectNames.isEmpty()
+                ? stageType
+                : String.join(" / ", subjectNames));
+        rule.setSubjectName(rule.getSubjectLabel());
+        rule.setMarker("▲");
+        return rule;
     }
 
     public static class SeededCategoryApprovalMatrix {
