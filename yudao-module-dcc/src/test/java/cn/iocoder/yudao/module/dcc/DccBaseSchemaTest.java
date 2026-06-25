@@ -262,6 +262,22 @@ class DccBaseSchemaTest {
                 "DCC runtime repair schema must add the controlled-file master reference");
         assertTrue(schema.contains("'dcc_category_approval_route_node'"),
                 "DCC runtime repair schema must patch legacy route-node columns");
+        assertTrue(schema.contains("'stage_type'"),
+                "DCC runtime repair schema must add the route-node stage_type metadata column");
+        assertTrue(schema.contains("'subject_label'"),
+                "DCC runtime repair schema must add the route-node subject_label metadata column");
+        assertTrue(schema.contains("'marker'"),
+                "DCC runtime repair schema must add the route-node marker metadata column");
+        assertTrue(schema.contains("'subject_type'"),
+                "DCC runtime repair schema must add the route-node subject_type metadata column");
+        assertTrue(schema.contains("'subject_id'"),
+                "DCC runtime repair schema must add the route-node subject_id metadata column");
+        assertTrue(schema.contains("'subject_name'"),
+                "DCC runtime repair schema must add the route-node subject_name metadata column");
+        assertTrue(schema.contains("'subject_department_path'"),
+                "DCC runtime repair schema must add the route-node subject_department_path metadata column");
+        assertTrue(schema.contains("'rule_remark'"),
+                "DCC runtime repair schema must add the route-node rule_remark metadata column");
         assertTrue(schema.contains("'dcc_controlled_file_route_snapshot'"),
                 "DCC runtime repair schema must patch legacy route-snapshot columns");
         assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS `dcc_controlled_file_master`"),
