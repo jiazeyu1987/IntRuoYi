@@ -130,6 +130,46 @@ CALL ensure_dcc_column(
   'require_all_approvals',
   'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `require_all_approvals` tinyint NOT NULL DEFAULT 0 AFTER `approve_ratio`'
 );
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'stage_type',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `stage_type` varchar(32) DEFAULT NULL COMMENT ''规则阶段类型：DOC_CONTROL/SIGNOFF/APPROVAL'' AFTER `sort`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'subject_label',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `subject_label` varchar(255) DEFAULT NULL COMMENT ''主体标签'' AFTER `stage_type`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'marker',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `marker` varchar(32) DEFAULT NULL COMMENT ''标记'' AFTER `subject_label`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'subject_type',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `subject_type` varchar(32) DEFAULT NULL COMMENT ''主体类型'' AFTER `marker`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'subject_id',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `subject_id` bigint DEFAULT NULL COMMENT ''主体ID'' AFTER `subject_type`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'subject_name',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `subject_name` varchar(255) DEFAULT NULL COMMENT ''主体名称'' AFTER `subject_id`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'subject_department_path',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `subject_department_path` varchar(500) DEFAULT NULL COMMENT ''对应部门路径'' AFTER `subject_name`'
+);
+CALL ensure_dcc_column(
+  'dcc_category_approval_route_node',
+  'rule_remark',
+  'ALTER TABLE `dcc_category_approval_route_node` ADD COLUMN `rule_remark` varchar(255) DEFAULT NULL COMMENT ''规则备注'' AFTER `subject_department_path`'
+);
 
 UPDATE `dcc_category_approval_route_node`
 SET `stage_code` = CASE `stage_no`
