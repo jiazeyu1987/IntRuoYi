@@ -29,7 +29,9 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileCategoryPermiss
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileReviewMatrixAccessService;
 import cn.iocoder.yudao.module.dcc.service.position.DccApprovalPositionRuntimeResolver;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
@@ -46,12 +48,14 @@ import java.util.Set;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Import({
@@ -88,7 +92,98 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
     @MockitoBean
     private DeptApi deptApi;
     @MockitoBean
+    private RoleApi roleApi;
+    @MockitoBean
     private DccDirectoryAccessPermissionService directoryAccessPermissionService;
+
+    @Test
+    void getApprovalMatrix_returnsRuleRowsInsteadOfLegacyPositionArrays() {
+        DccFileCategoryDO category = createCategory("INTAUTH-RULE-1", "规则行受控文件");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC-RULE", "文控");
+        DccCategoryApprovalRouteDO route = DccCategoryApprovalRouteDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .versionNo(2)
+                .active(Boolean.TRUE)
+                .effectiveTime(LocalDateTime.of(2026, 6, 25, 15, 0))
+                .remark("rule-editor")
+                .build();
+        routeMapper.insert(route);
+        routeNodeMapper.insert(createRouteNode(route.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核",
+                docControl.getId(), List.of(docControl.getId()), "ANY", false));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "审核",
+                2001L, List.of(2001L), "ALL", true));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "批准",
+                3001L, List.of(3001L), "ANY", false));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 4, "DOC_CONTROL_APPROVAL", "文控批准",
+                docControl.getId(), List.of(docControl.getId()), "ANY", false));
+
+        DccCategoryApprovalMatrixRespVO respVO = matrixAdminService.getApprovalMatrix(category.getId());
+
+        assertNotNull(respVO.getRules(), "审阅矩阵读取必须返回规则行集合");
+        assertEquals(2, respVO.getRules().size(), "审阅矩阵只应暴露审核/批准两类可编辑规则");
+        assertTrue(respVO.getRules().stream().anyMatch(rule -> "SIGNOFF".equals(rule.getStageType())));
+        assertTrue(respVO.getRules().stream().anyMatch(rule -> "APPROVAL".equals(rule.getStageType())));
+    }
+
+    @Test
+    void saveApprovalMatrix_persistsRuleMetadataIntoRouteNodes() {
+        DccFileCategoryDO category = createCategory("INTAUTH-RULE-2", "规则元数据文件");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC-RULE-2", "文控");
+        positionAssignmentMapper.insert(createUserAssignment(docControl.getId(), 9001L));
+        stubNonUploaderPositions();
+        stubUserNames(9001L, 9002L, 9003L, 9004L);
+        when(deptApi.getDeptList(List.of(122L))).thenReturn(List.of(
+                new DeptRespDTO().setId(122L).setName("质量体系中心").setLeaderUserId(9002L)));
+        when(adminUserApi.getUser(9002L)).thenReturn(new AdminUserRespDTO().setId(9002L).setNickname("QMS负责人"));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(233L))).thenReturn(Set.of(9003L, 9004L));
+        when(adminUserApi.getUserList(anyList())).thenReturn(List.of(
+                new AdminUserRespDTO().setId(9001L).setNickname("文控"),
+                new AdminUserRespDTO().setId(9002L).setNickname("QMS负责人"),
+                new AdminUserRespDTO().setId(9003L).setNickname("角色成员A"),
+                new AdminUserRespDTO().setId(9004L).setNickname("角色成员B")));
+
+        DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
+        reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 25, 15, 30));
+        reqVO.setRemark("rule-editor-save");
+        reqVO.setRules(List.of(
+                new DccCategoryApprovalMatrixSaveReqVO.Rule()
+                        .setStageType("SIGNOFF")
+                        .setActive(true)
+                        .setSubjectLabel("QMS")
+                        .setMarker("▲")
+                        .setSubjectType("DEPT")
+                        .setSubjectId(122L)
+                        .setSubjectDepartmentPath("瑛泰医疗-质量体系中心-QMS")
+                        .setRemark("审核部门"),
+                new DccCategoryApprovalMatrixSaveReqVO.Rule()
+                        .setStageType("APPROVAL")
+                        .setActive(true)
+                        .setSubjectLabel("技术委员会")
+                        .setMarker("▲")
+                        .setSubjectType("ROLE")
+                        .setSubjectId(233L)
+                        .setSubjectName("技术委员会")
+                        .setRemark("批准部门")));
+
+        DccCategoryApprovalRouteDO route = matrixAdminService.saveApprovalMatrix(category.getId(), reqVO);
+
+        List<DccCategoryApprovalRouteNodeDO> nodes = routeNodeMapper.selectListByRouteId(route.getId()).stream()
+                .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getStageOrder))
+                .toList();
+        assertEquals("DEPT", nodes.get(1).getCandidateSourceType());
+        assertEquals("122", nodes.get(1).getCandidateSourceIds());
+        assertEquals("ROLE", nodes.get(2).getCandidateSourceType());
+        assertEquals("233", nodes.get(2).getCandidateSourceIds());
+        assertEquals("▲", nodes.get(1).getMarker(), "审核节点必须统一持久化 ▲ 标记");
+        assertEquals("▲", nodes.get(2).getMarker(), "批准节点必须统一持久化 ▲ 标记");
+        assertTrue(nodes.get(1).getRuleRemark() == null || nodes.get(1).getRuleRemark().isEmpty(),
+                "审核节点不应继续持久化行备注");
+        assertTrue(nodes.get(2).getRuleRemark() == null || nodes.get(2).getRuleRemark().isEmpty(),
+                "批准节点不应继续持久化行备注");
+        assertNotNull(nodes.get(2).getSubjectLabel(), "批准节点必须持久化主体标签元数据");
+        verify(roleApi).validRoleList(List.of(233L));
+    }
 
     @Test
     void saveApprovalMatrix_persistsDerivedFixedFourStages() {
@@ -109,25 +204,32 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 5, 15, 20, 0));
         reqVO.setRemark("seed");
-        reqVO.setSignoffPositionIds(List.of(qa.getId(), qms.getId()));
-        reqVO.setApprovalPositionIds(List.of(deptOwner.getId(), delegate.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA"),
+                dccPositionRule("SIGNOFF", "QMS", qms.getId(), "QMS"),
+                dccPositionRule("APPROVAL", "编制部门负责人", deptOwner.getId(), "编制部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
 
         DccCategoryApprovalRouteDO route = matrixAdminService.saveApprovalMatrix(category.getId(), reqVO);
 
         List<DccCategoryApprovalRouteNodeDO> nodes = routeNodeMapper.selectListByRouteId(route.getId()).stream()
                 .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getStageOrder))
                 .toList();
-        assertEquals(4, nodes.size());
-        assertIterableEquals(List.of("DOC_CONTROL_REVIEW", "MATRIX_REVIEW", "MATRIX_APPROVAL", "DOC_CONTROL_APPROVAL"),
+        assertEquals(6, nodes.size());
+        assertIterableEquals(List.of("DOC_CONTROL_REVIEW", "MATRIX_REVIEW", "MATRIX_REVIEW", "MATRIX_APPROVAL",
+                        "MATRIX_APPROVAL", "DOC_CONTROL_APPROVAL"),
                 nodes.stream().map(DccCategoryApprovalRouteNodeDO::getStageCode).toList());
-        assertIterableEquals(List.of("ANY", "ALL", "ANY", "ANY"),
+        assertIterableEquals(List.of("ANY", "ALL", "ALL", "ANY", "ANY", "ANY"),
                 nodes.stream().map(DccCategoryApprovalRouteNodeDO::getApproveMethod).toList());
-        assertIterableEquals(List.of(Boolean.FALSE, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE),
+        assertIterableEquals(List.of(Boolean.FALSE, Boolean.TRUE, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE,
+                        Boolean.FALSE),
                 nodes.stream().map(DccCategoryApprovalRouteNodeDO::getRequireAllApprovals).toList());
         assertEquals(String.valueOf(docControl.getId()), nodes.get(0).getCandidateSourceIds());
-        assertEquals(qa.getId() + "," + qms.getId(), nodes.get(1).getCandidateSourceIds());
-        assertEquals(deptOwner.getId() + "," + delegate.getId(), nodes.get(2).getCandidateSourceIds());
-        assertEquals(String.valueOf(docControl.getId()), nodes.get(3).getCandidateSourceIds());
+        assertEquals(String.valueOf(qa.getId()), nodes.get(1).getCandidateSourceIds());
+        assertEquals(String.valueOf(qms.getId()), nodes.get(2).getCandidateSourceIds());
+        assertEquals(String.valueOf(deptOwner.getId()), nodes.get(3).getCandidateSourceIds());
+        assertEquals(String.valueOf(delegate.getId()), nodes.get(4).getCandidateSourceIds());
+        assertEquals(String.valueOf(docControl.getId()), nodes.get(5).getCandidateSourceIds());
     }
 
     @Test
@@ -139,8 +241,9 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
 
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 5, 15, 20, 0));
-        reqVO.setSignoffPositionIds(List.of());
-        reqVO.setApprovalPositionIds(List.of(deptOwner.getId(), delegate.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("APPROVAL", "编制部门负责人", deptOwner.getId(), "编制部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
 
         assertServiceException(() -> matrixAdminService.saveApprovalMatrix(category.getId(), reqVO),
                 DccCategoryApprovalMatrixAdminServiceImpl.CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY);
@@ -155,8 +258,8 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
 
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 5, 15, 20, 0));
-        reqVO.setSignoffPositionIds(List.of(qa.getId()));
-        reqVO.setApprovalPositionIds(List.of(deptOwner.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA")));
 
         assertServiceException(() -> matrixAdminService.saveApprovalMatrix(category.getId(), reqVO),
                 DccCategoryApprovalMatrixAdminServiceImpl.CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID);
@@ -180,15 +283,74 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 .build();
         routeMapper.insert(route);
         routeNodeMapper.insert(createRouteNode(route.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核", docControl.getId(), List.of(docControl.getId()), "ANY", false));
-        routeNodeMapper.insert(createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "审核会签", qa.getId(), List.of(qa.getId(), qms.getId()), "ALL", true));
-        routeNodeMapper.insert(createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "批准", deptOwner.getId(), List.of(deptOwner.getId(), delegate.getId()), "ANY", false));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "审核会签", qa.getId(), List.of(qa.getId()), "ALL", true));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "审核会签", qms.getId(), List.of(qms.getId()), "ALL", true));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "批准", deptOwner.getId(), List.of(deptOwner.getId()), "ANY", false));
+        routeNodeMapper.insert(createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "批准", delegate.getId(), List.of(delegate.getId()), "ANY", false));
         routeNodeMapper.insert(createRouteNode(route.getId(), 4, "DOC_CONTROL_APPROVAL", "文控批准", docControl.getId(), List.of(docControl.getId()), "ANY", false));
 
         DccCategoryApprovalMatrixRespVO respVO = matrixAdminService.getApprovalMatrix(category.getId());
 
         assertEquals("2026-05-16T08:00", respVO.getEffectiveTime().toString());
-        assertEquals(List.of(qa.getId(), qms.getId()), respVO.getSignoffPositionIds());
-        assertEquals(List.of(deptOwner.getId(), delegate.getId()), respVO.getApprovalPositionIds());
+        assertEquals(2, respVO.getRules().stream().filter(rule -> "SIGNOFF".equals(rule.getStageType())).count());
+        assertEquals(2, respVO.getRules().stream().filter(rule -> "APPROVAL".equals(rule.getStageType())).count());
+    }
+
+    @Test
+    void getApprovalMatrix_normalizesLegacyCandidateSourceIdsIntoRuleRows() {
+        DccFileCategoryDO category = createCategory("INTAUTH-4B", "旧矩阵值回填");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC-LEGACY", "文控");
+        DccApprovalPositionDO qa = createPosition("POS-QA-LEGACY", "QA");
+        DccApprovalPositionDO qms = createPosition("POS-QMS-LEGACY", "QMS");
+        DccApprovalPositionDO owner = createPosition("POS-OWNER-LEGACY", "编制部门负责人");
+        DccApprovalPositionDO delegate = createPosition("POS-DELEGATE-LEGACY", "授权代表");
+        DccCategoryApprovalRouteDO route = DccCategoryApprovalRouteDO.builder()
+                .id(randomLongId())
+                .categoryId(category.getId())
+                .versionNo(1)
+                .active(Boolean.TRUE)
+                .effectiveTime(LocalDateTime.of(2026, 5, 16, 8, 0))
+                .remark("legacy")
+                .build();
+        routeMapper.insert(route);
+        DccCategoryApprovalRouteNodeDO docReviewNode = createRouteNode(route.getId(), 1, "DOC_CONTROL_REVIEW", "文控审核",
+                docControl.getId(), List.of(docControl.getId()), "ANY", false);
+        DccCategoryApprovalRouteNodeDO signoffNode = createRouteNode(route.getId(), 2, "MATRIX_REVIEW", "审核会签",
+                qa.getId(), List.of(qa.getId(), qms.getId()), "ALL", true);
+        DccCategoryApprovalRouteNodeDO approvalNode = createRouteNode(route.getId(), 3, "MATRIX_APPROVAL", "批准",
+                owner.getId(), List.of(owner.getId(), delegate.getId()), "ANY", false);
+        DccCategoryApprovalRouteNodeDO docApprovalNode = createRouteNode(route.getId(), 4, "DOC_CONTROL_APPROVAL", "文控批准",
+                docControl.getId(), List.of(docControl.getId()), "ANY", false);
+        routeNodeMapper.insert(docReviewNode);
+        routeNodeMapper.insert(signoffNode);
+        routeNodeMapper.insert(approvalNode);
+        routeNodeMapper.insert(docApprovalNode);
+        routeNodeMapper.updateById(DccCategoryApprovalRouteNodeDO.builder()
+                .id(signoffNode.getId())
+                .marker("●")
+                .ruleRemark("历史备注")
+                .build());
+        routeNodeMapper.updateById(DccCategoryApprovalRouteNodeDO.builder()
+                .id(approvalNode.getId())
+                .marker("●")
+                .ruleRemark("批准历史备注")
+                .build());
+
+        DccCategoryApprovalMatrixRespVO respVO = matrixAdminService.getApprovalMatrix(category.getId());
+
+        assertEquals(List.of("QA", "QMS"), respVO.getRules().stream()
+                .filter(rule -> "SIGNOFF".equals(rule.getStageType()))
+                .map(DccCategoryApprovalMatrixRespVO.Rule::getSubjectName)
+                .toList());
+        assertEquals(List.of("编制部门负责人", "授权代表"), respVO.getRules().stream()
+                .filter(rule -> "APPROVAL".equals(rule.getStageType()))
+                .map(DccCategoryApprovalMatrixRespVO.Rule::getSubjectName)
+                .toList());
+        assertTrue(respVO.getRules().stream().allMatch(rule -> "DCC_POSITION".equals(rule.getSubjectType())));
+        assertTrue(respVO.getRules().stream().allMatch(rule -> "▲".equals(rule.getMarker())),
+                "旧 marker=● 读取时必须统一回显为 ▲");
+        assertTrue(respVO.getRules().stream().allMatch(rule -> rule.getRemark() == null || rule.getRemark().isEmpty()),
+                "旧行备注读取时必须清空，不再回显到规则行");
     }
 
     @Test
@@ -210,8 +372,11 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 22, 9, 0));
         reqVO.setRemark("matrix");
-        reqVO.setSignoffPositionIds(List.of(qa.getId(), qms.getId()));
-        reqVO.setApprovalPositionIds(List.of(owner.getId(), delegate.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA"),
+                dccPositionRule("SIGNOFF", "QMS", qms.getId(), "QMS"),
+                dccPositionRule("APPROVAL", "编制部门负责人", owner.getId(), "编制部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
         matrixAdminService.saveApprovalMatrix(configured.getId(), reqVO);
 
         List<DccCategoryReviewMatrixRowRespVO> rows = matrixAdminService.getReviewMatrixRows("INTAUTH", null, null,
@@ -227,12 +392,11 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 .findFirst()
                 .orElseThrow();
         assertTrue(Boolean.TRUE.equals(configuredRow.getConfigured()));
-        assertEquals(List.of("QA", "QMS"), configuredRow.getSignoffPositionNames());
-        assertEquals(List.of("编制部门负责人", "授权代表"), configuredRow.getApprovalPositionNames());
+        assertEquals(2, configuredRow.getRules().stream().filter(rule -> "SIGNOFF".equals(rule.getStageType())).count());
+        assertEquals(2, configuredRow.getRules().stream().filter(rule -> "APPROVAL".equals(rule.getStageType())).count());
         assertEquals(1, configuredRow.getRouteVersionNo());
         assertFalse(Boolean.TRUE.equals(unconfiguredRow.getConfigured()));
-        assertEquals(List.of(), unconfiguredRow.getSignoffPositionIds());
-        assertEquals(List.of(), unconfiguredRow.getApprovalPositionIds());
+        assertEquals(List.of(), unconfiguredRow.getRules());
     }
 
     @Test
@@ -345,8 +509,11 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 23, 9, 0));
         reqVO.setRemark("preview");
-        reqVO.setSignoffPositionIds(List.of(qa.getId(), qms.getId()));
-        reqVO.setApprovalPositionIds(List.of(owner.getId(), delegate.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA"),
+                dccPositionRule("SIGNOFF", "QMS", qms.getId(), "QMS"),
+                dccPositionRule("APPROVAL", "编制部门负责人", owner.getId(), "编制部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
 
         DccCategoryReviewMatrixEffectivePreviewRespVO preview = matrixAdminService
                 .previewApprovalMatrix(category.getId(), reqVO);
@@ -357,10 +524,60 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(List.of("文控A", "会签A", "批准A"), preview.getViewSubjects().stream()
                 .map(DccCategoryReviewMatrixEffectivePreviewRespVO.Subject::getUserName)
                 .toList());
+        assertTrue(preview.getStages().stream().anyMatch(stage -> "按 DCC 岗位解析".equals(stage.getSourceRule())));
         assertTrue(preview.getRisks().stream().anyMatch(risk ->
                 "POSITION_EMPTY".equals(risk.getCode()) && Boolean.TRUE.equals(risk.getBlocking())));
         assertTrue(preview.getRisks().stream().anyMatch(risk ->
                 "SNAPSHOT_DRIFT".equals(risk.getCode()) && "WARNING".equals(risk.getSeverity())));
+    }
+
+    @Test
+    void previewApprovalMatrix_usesDeptLeaderAndRoleSourceRules() {
+        DccFileCategoryDO category = createCategory("INTAUTH-9B", "负责人角色预览");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC-9B", "文控");
+        positionAssignmentMapper.insert(createUserAssignment(docControl.getId(), 210L));
+        when(positionRuntimeResolver.isUploaderDerivedPosition(anyLong())).thenReturn(false);
+        when(deptApi.getDeptList(List.of(321L))).thenReturn(List.of(
+                new DeptRespDTO().setId(321L).setName("新品开发部").setLeaderUserId(211L)));
+        when(adminUserApi.getUser(211L)).thenReturn(new AdminUserRespDTO().setId(211L).setNickname("开发部负责人"));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(654L))).thenReturn(Set.of(212L));
+        when(adminUserApi.getUserList(anyList())).thenReturn(List.of(
+                new AdminUserRespDTO().setId(210L).setNickname("文控A"),
+                new AdminUserRespDTO().setId(211L).setNickname("开发部负责人"),
+                new AdminUserRespDTO().setId(212L).setNickname("角色成员A")));
+
+        DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
+        reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 25, 18, 0));
+        reqVO.setRemark("owner-role");
+        reqVO.setRules(List.of(
+                new DccCategoryApprovalMatrixSaveReqVO.Rule()
+                        .setStageType("SIGNOFF")
+                        .setActive(true)
+                        .setSubjectLabel("新品开发部")
+                        .setMarker("▲")
+                        .setSubjectType("DEPT")
+                        .setSubjectId(321L)
+                        .setSubjectDepartmentPath("瑛泰医疗-研发创新中心-新品开发部")
+                        .setRemark("负责人"),
+                new DccCategoryApprovalMatrixSaveReqVO.Rule()
+                        .setStageType("APPROVAL")
+                        .setActive(true)
+                        .setSubjectLabel("技术委员会")
+                        .setMarker("▲")
+                        .setSubjectType("ROLE")
+                        .setSubjectId(654L)
+                        .setSubjectName("技术委员会")
+                        .setRemark("角色")));
+
+        DccCategoryReviewMatrixEffectivePreviewRespVO preview = matrixAdminService
+                .previewApprovalMatrix(category.getId(), reqVO);
+
+        assertTrue(preview.getStages().stream().anyMatch(stage -> "按部门负责人解析".equals(stage.getSourceRule())));
+        assertTrue(preview.getStages().stream().anyMatch(stage -> "按系统角色解析".equals(stage.getSourceRule())));
+        assertTrue(preview.getStages().stream().anyMatch(stage ->
+                stage.getPositionNames() != null && stage.getPositionNames().contains("新品开发部 ▲")));
+        assertTrue(preview.getStages().stream().anyMatch(stage ->
+                stage.getPositionNames() != null && stage.getPositionNames().contains("技术委员会 ▲")));
     }
 
     @Test
@@ -377,8 +594,11 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 23, 10, 0));
         reqVO.setRemark("blocked");
-        reqVO.setSignoffPositionIds(List.of(qa.getId(), qms.getId()));
-        reqVO.setApprovalPositionIds(List.of(owner.getId(), delegate.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA"),
+                dccPositionRule("SIGNOFF", "QMS", qms.getId(), "QMS"),
+                dccPositionRule("APPROVAL", "编制部门负责人", owner.getId(), "编制部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> matrixAdminService.saveApprovalMatrix(category.getId(), reqVO));
@@ -386,6 +606,50 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 exception.getCode());
         assertTrue(exception.getMessage().contains("当前审阅矩阵未解析到任何实际用户")
                 || exception.getMessage().contains("未分配任何有效用户"));
+    }
+
+    @Test
+    void saveApprovalMatrix_blocksWhenDeptLeaderOrRoleUsersMissing() {
+        DccFileCategoryDO category = createCategory("INTAUTH-10B", "负责人阻塞");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC-10B", "文控");
+        positionAssignmentMapper.insert(createUserAssignment(docControl.getId(), 9101L));
+        stubNonUploaderPositions();
+        stubUserNames(9101L);
+        when(deptApi.getDeptList(List.of(7001L))).thenReturn(List.of(
+                new DeptRespDTO().setId(7001L).setName("质量体系中心").setLeaderUserId(null)));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(8001L))).thenReturn(Set.of());
+
+        DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
+        reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 25, 19, 0));
+        reqVO.setRemark("blocked-owner-role");
+        reqVO.setRules(List.of(
+                new DccCategoryApprovalMatrixSaveReqVO.Rule()
+                        .setStageType("SIGNOFF")
+                        .setActive(true)
+                        .setSubjectLabel("质量体系中心")
+                        .setMarker("▲")
+                        .setSubjectType("DEPT")
+                        .setSubjectId(7001L)
+                        .setSubjectDepartmentPath("瑛泰医疗-质量体系中心"),
+                new DccCategoryApprovalMatrixSaveReqVO.Rule()
+                        .setStageType("APPROVAL")
+                        .setActive(true)
+                        .setSubjectLabel("技术委员会")
+                        .setMarker("▲")
+                        .setSubjectType("ROLE")
+                        .setSubjectId(8001L)
+                        .setSubjectName("技术委员会")));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> matrixAdminService.saveApprovalMatrix(category.getId(), reqVO));
+
+        assertEquals(DccCategoryApprovalMatrixAdminServiceImpl.CATEGORY_APPROVAL_MATRIX_EFFECTIVE_ACCESS_BLOCKED.getCode(),
+                exception.getCode());
+        assertTrue(exception.getMessage().contains("部门未配置负责人")
+                || exception.getMessage().contains("负责人用户不存在")
+                || exception.getMessage().contains("角色")
+                || exception.getMessage().contains("DEPT_LEADER_MISSING")
+                || exception.getMessage().contains("ROLE_EMPTY"));
     }
 
     @Test
@@ -424,8 +688,10 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 23, 11, 0));
         reqVO.setRemark("lookup");
-        reqVO.setSignoffPositionIds(List.of(qa.getId()));
-        reqVO.setApprovalPositionIds(List.of(owner.getId(), delegate.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA"),
+                dccPositionRule("APPROVAL", "编制部门负责人", owner.getId(), "编制部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
         matrixAdminService.saveApprovalMatrix(category.getId(), reqVO);
 
         List<DccCategoryReviewMatrixUserLookupRespVO> items = matrixAdminService.getUserReviewMatrixAccess(201L);
@@ -460,8 +726,11 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
         DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
         reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 22, 10, 0));
         reqVO.setRemark("matrix");
-        reqVO.setSignoffPositionIds(List.of(qa.getId(), qms.getId()));
-        reqVO.setApprovalPositionIds(List.of(owner.getId(), delegate.getId()));
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA"),
+                dccPositionRule("SIGNOFF", "QMS", qms.getId(), "QMS"),
+                dccPositionRule("APPROVAL", "编制部门负责人", owner.getId(), "编制部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
         DccCategoryApprovalRouteDO route = matrixAdminService.saveApprovalMatrix(category.getId(), reqVO);
         permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
                 .id(randomLongId())
@@ -559,6 +828,19 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 .versionNo("1.0")
                 .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
                 .build();
+    }
+
+    private DccCategoryApprovalMatrixSaveReqVO.Rule dccPositionRule(String stageType, String label,
+                                                                    Long positionId, String positionName) {
+        return new DccCategoryApprovalMatrixSaveReqVO.Rule()
+                .setStageType(stageType)
+                .setActive(true)
+                .setSubjectLabel(label)
+                .setMarker("●")
+                .setSubjectType("DCC_POSITION")
+                .setSubjectId(positionId)
+                .setSubjectName(positionName)
+                .setRemark(label);
     }
 
     private void stubNonUploaderPositions() {

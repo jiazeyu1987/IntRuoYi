@@ -116,8 +116,7 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         DccCategoryApprovalRouteDO route = routeMapper.selectLatestActiveByCategoryId(categoryId);
         DccCategoryApprovalMatrixRespVO respVO = new DccCategoryApprovalMatrixRespVO();
         respVO.setCategoryId(categoryId);
-        respVO.setSignoffPositionIds(List.of());
-        respVO.setApprovalPositionIds(List.of());
+        respVO.setRules(List.of());
         if (route == null) {
             return respVO;
         }
@@ -130,8 +129,8 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         respVO.setRouteVersionNo(route.getVersionNo());
         respVO.setEffectiveTime(route.getEffectiveTime());
         respVO.setRemark(route.getRemark());
-        respVO.setSignoffPositionIds(readCandidateSourceIds(findNode(nodes, 2)));
-        respVO.setApprovalPositionIds(readCandidateSourceIds(findNode(nodes, 3)));
+        Map<Long, String> positionNameMap = buildActivePositionNameMap();
+        respVO.setRules(buildEditableRules(nodes, positionNameMap));
         return respVO;
     }
 
@@ -157,24 +156,22 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
     public DccCategoryReviewMatrixEffectivePreviewRespVO previewApprovalMatrix(Long categoryId,
                                                                                DccCategoryApprovalMatrixSaveReqVO reqVO) {
         validateCategoryExists(categoryId);
-        List<Long> signoffPositionIds = normalizePositionIds(reqVO.getSignoffPositionIds());
-        List<Long> approvalPositionIds = normalizePositionIds(reqVO.getApprovalPositionIds());
-        if (signoffPositionIds.isEmpty()) {
+        List<DccCategoryApprovalMatrixSaveReqVO.Rule> signoffRules = getStageRules(reqVO, "SIGNOFF");
+        List<DccCategoryApprovalMatrixSaveReqVO.Rule> approvalRules = getStageRules(reqVO, "APPROVAL");
+        if (signoffRules.isEmpty()) {
             throw exception(CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY);
         }
-        if (approvalPositionIds.size() != 2) {
+        if (approvalRules.isEmpty()) {
             throw exception(CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID);
         }
         DccApprovalPositionDO docControlPosition = resolveDocControlPosition();
-        validatePositionsExist(signoffPositionIds);
-        validatePositionsExist(approvalPositionIds);
         Map<Long, String> positionNameMap = buildActivePositionNameMap();
         Integer nextRouteVersionNo = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
                 .map(DccCategoryApprovalRouteDO::getVersionNo)
                 .max(Integer::compareTo)
                 .orElse(0) + 1;
         return buildMatrixPreview(categoryId, nextRouteVersionNo,
-                buildDerivedNodes(docControlPosition.getId(), signoffPositionIds, approvalPositionIds),
+                buildDerivedNodes(docControlPosition.getId(), signoffRules, approvalRules),
                 positionNameMap);
     }
 
@@ -199,23 +196,21 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
     @Transactional(rollbackFor = Exception.class)
     public DccCategoryApprovalRouteDO saveApprovalMatrix(Long categoryId, DccCategoryApprovalMatrixSaveReqVO reqVO) {
         validateCategoryExists(categoryId);
-        List<Long> signoffPositionIds = normalizePositionIds(reqVO.getSignoffPositionIds());
-        List<Long> approvalPositionIds = normalizePositionIds(reqVO.getApprovalPositionIds());
-        if (signoffPositionIds.isEmpty()) {
+        List<DccCategoryApprovalMatrixSaveReqVO.Rule> signoffRules = getStageRules(reqVO, "SIGNOFF");
+        List<DccCategoryApprovalMatrixSaveReqVO.Rule> approvalRules = getStageRules(reqVO, "APPROVAL");
+        if (signoffRules.isEmpty()) {
             throw exception(CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY);
         }
-        if (approvalPositionIds.size() != 2) {
+        if (approvalRules.isEmpty()) {
             throw exception(CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID);
         }
         DccApprovalPositionDO docControlPosition = resolveDocControlPosition();
-        validatePositionsExist(signoffPositionIds);
-        validatePositionsExist(approvalPositionIds);
         DccCategoryReviewMatrixEffectivePreviewRespVO preview = buildMatrixPreview(categoryId,
                 routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
                         .map(DccCategoryApprovalRouteDO::getVersionNo)
                         .max(Integer::compareTo)
                         .orElse(0) + 1,
-                buildDerivedNodes(docControlPosition.getId(), signoffPositionIds, approvalPositionIds),
+                buildDerivedNodes(docControlPosition.getId(), signoffRules, approvalRules),
                 buildActivePositionNameMap());
         if (Boolean.TRUE.equals(preview.getBlocking())) {
             throw exception(CATEGORY_APPROVAL_MATRIX_EFFECTIVE_ACCESS_BLOCKED,
@@ -247,7 +242,7 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
                         .active(Boolean.FALSE)
                         .build()));
 
-        buildDerivedNodes(docControlPosition.getId(), signoffPositionIds, approvalPositionIds).forEach(node -> {
+        buildDerivedNodes(docControlPosition.getId(), signoffRules, approvalRules).forEach(node -> {
             node.setRouteId(route.getId());
             routeNodeMapper.insert(node);
         });
@@ -276,10 +271,7 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         row.setName(category.getName());
         row.setActive(category.getActive());
         row.setConfigured(route != null);
-        row.setSignoffPositionIds(List.of());
-        row.setApprovalPositionIds(List.of());
-        row.setSignoffPositionNames(List.of());
-        row.setApprovalPositionNames(List.of());
+        row.setRules(List.of());
         row.setViewRuleSummary(VIEW_RULE_SUMMARY);
         row.setPendingPreviewRuleSummary(PENDING_PREVIEW_RULE_SUMMARY);
         row.setViewSubjects(List.of());
@@ -303,15 +295,10 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
                         .thenComparing(DccCategoryApprovalRouteNodeDO::getSort, Comparator.nullsLast(Integer::compareTo))
                         .thenComparing(DccCategoryApprovalRouteNodeDO::getStageNo))
                 .toList();
-        List<Long> signoffPositionIds = readCandidateSourceIds(findNode(nodes, 2));
-        List<Long> approvalPositionIds = readCandidateSourceIds(findNode(nodes, 3));
         row.setRouteVersionNo(route.getVersionNo());
         row.setEffectiveTime(route.getEffectiveTime());
         row.setRemark(route.getRemark());
-        row.setSignoffPositionIds(signoffPositionIds);
-        row.setApprovalPositionIds(approvalPositionIds);
-        row.setSignoffPositionNames(resolvePositionNames(signoffPositionIds, positionNameMap));
-        row.setApprovalPositionNames(resolvePositionNames(approvalPositionIds, positionNameMap));
+        row.setRules(buildRowRules(nodes, positionNameMap));
         DccCategoryReviewMatrixEffectivePreviewRespVO preview = buildMatrixPreview(category.getId(), route.getVersionNo(),
                 nodes, positionNameMap);
         row.setViewRuleSummary(preview.getViewRuleSummary());
@@ -352,6 +339,7 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         respVO.setDownloadRuleSummary(respVO.getDownloadRuleSubjects().isEmpty()
                 ? DOWNLOAD_RULE_SUMMARY
                 : "类别 DOWNLOAD 规则单独治理，当前配置 " + respVO.getDownloadRuleSubjects().size() + " 条主体");
+        respVO.setRules(buildRowRules(nodes, positionNameMap));
         respVO.setStages(buildStagePreviews(nodes, accessResolution.subjects(), positionNameMap));
         respVO.setViewSubjects(deduplicatePreviewSubjects(accessResolution.subjects()));
         List<DccCategoryReviewMatrixEffectivePreviewRespVO.Risk> risks = new ArrayList<>();
@@ -371,31 +359,54 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         if (nodes == null) {
             return List.of();
         }
-        return nodes.stream()
+        Map<Integer, List<DccCategoryApprovalRouteNodeDO>> stageNodeMap = nodes.stream()
                 .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getStageOrder,
                                 Comparator.nullsLast(Integer::compareTo))
                         .thenComparing(DccCategoryApprovalRouteNodeDO::getSort, Comparator.nullsLast(Integer::compareTo))
                         .thenComparing(DccCategoryApprovalRouteNodeDO::getStageNo))
-                .map(node -> {
-                    DccCategoryReviewMatrixEffectivePreviewRespVO.StagePreview preview = new DccCategoryReviewMatrixEffectivePreviewRespVO.StagePreview();
-                    preview.setStageNo(node.getStageNo());
-                    preview.setStageName(node.getStageName());
-                    preview.setApproveMethod(node.getApproveMethod());
-                    List<Long> positionIds = readCandidateSourceIds(node);
-                    preview.setPositionIds(positionIds);
-                    preview.setPositionNames(resolvePositionNames(positionIds, positionNameMap));
-                    preview.setSourceRule(positionIds.stream().anyMatch(id -> positionRuntimeResolver.isUploaderDerivedPosition(id))
-                            ? "上传人派生岗位解析"
-                            : "DCC 岗位分配解析");
-                    preview.setResolvedSubjects(subjects.stream()
-                            .filter(subject -> Objects.equals(subject.stageNo(), node.getStageNo()))
-                            .collect(Collectors.toMap(subject -> subject.userId() + "#" + subject.positionId(),
-                                    this::toPreviewSubject, (left, right) -> left, LinkedHashMap::new))
-                            .values().stream()
-                            .toList());
-                    return preview;
-                })
-                .toList();
+                .collect(Collectors.groupingBy(DccCategoryApprovalRouteNodeDO::getStageNo, LinkedHashMap::new,
+                        Collectors.toList()));
+        List<DccCategoryReviewMatrixEffectivePreviewRespVO.StagePreview> previews = new ArrayList<>();
+        stageNodeMap.forEach((stageNo, stageNodes) -> {
+            if (stageNodes == null || stageNodes.isEmpty()) {
+                return;
+            }
+            DccCategoryApprovalRouteNodeDO firstNode = stageNodes.get(0);
+            List<NormalizedRuleInput> normalizedRules = stageNodes.stream()
+                    .flatMap(node -> buildNormalizedRuleInputs(node, positionNameMap).stream())
+                    .toList();
+            DccCategoryReviewMatrixEffectivePreviewRespVO.StagePreview preview =
+                    new DccCategoryReviewMatrixEffectivePreviewRespVO.StagePreview();
+            preview.setStageNo(stageNo);
+            preview.setStageName(firstNode.getStageName());
+            preview.setStageType(normalizedRules.stream()
+                    .map(NormalizedRuleInput::stageType)
+                    .filter(StrUtil::isNotBlank)
+                    .findFirst()
+                    .orElse(null));
+            preview.setApproveMethod(firstNode.getApproveMethod());
+            List<Long> candidateIds = normalizedRules.stream()
+                    .map(NormalizedRuleInput::subjectId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            preview.setPositionIds(candidateIds);
+            preview.setPositionNames(normalizedRules.stream()
+                    .map(this::resolveNormalizedRuleDisplayName)
+                    .filter(StrUtil::isNotBlank)
+                    .map(name -> name + " ▲")
+                    .distinct()
+                    .toList());
+            preview.setSourceRule(resolveStageSourceRule(stageNodes));
+            preview.setResolvedSubjects(subjects.stream()
+                    .filter(subject -> Objects.equals(subject.stageNo(), stageNo))
+                    .collect(Collectors.toMap(subject -> subject.userId() + "#" + subject.positionId(),
+                            this::toPreviewSubject, (left, right) -> left, LinkedHashMap::new))
+                    .values().stream()
+                    .toList());
+            previews.add(preview);
+        });
+        return previews;
     }
 
     private List<DccCategoryReviewMatrixEffectivePreviewRespVO.Subject> deduplicatePreviewSubjects(
@@ -415,8 +426,13 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         respVO.setSource(subject.getSource());
         respVO.setStageNo(subject.getStageNo());
         respVO.setStageName(subject.getStageName());
+        respVO.setStageType(subject.getStageType());
         respVO.setPositionId(subject.getPositionId());
         respVO.setPositionName(subject.getPositionName());
+        respVO.setSubjectLabel(subject.getSubjectLabel());
+        respVO.setMarker(subject.getMarker());
+        respVO.setSubjectType(subject.getSubjectType());
+        respVO.setSubjectId(subject.getSubjectId());
         respVO.setReason(subject.getReason());
         return respVO;
     }
@@ -439,8 +455,13 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         respVO.setSource(subject.source());
         respVO.setStageNo(subject.stageNo());
         respVO.setStageName(subject.stageName());
+        respVO.setStageType(subject.stageType());
         respVO.setPositionId(subject.positionId());
         respVO.setPositionName(subject.positionName());
+        respVO.setSubjectLabel(subject.subjectLabel());
+        respVO.setMarker(subject.marker());
+        respVO.setSubjectType(subject.subjectType());
+        respVO.setSubjectId(subject.subjectId());
         respVO.setReason(subject.reason());
         return respVO;
     }
@@ -551,36 +572,250 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
     }
 
     private boolean isBlockingRisk(String code) {
-        return Set.of("MATRIX_NOT_CONFIGURED", "MATRIX_NO_RESOLVED_USER", "POSITION_EMPTY").contains(code);
+        return Set.of("MATRIX_NOT_CONFIGURED", "MATRIX_NO_RESOLVED_USER", "POSITION_EMPTY", "DEPT_LEADER_MISSING", "DEPT_LEADER_USER_NOT_FOUND", "ROLE_EMPTY").contains(code);
     }
 
     private List<DccCategoryApprovalRouteNodeDO> buildDerivedNodes(Long docControlPositionId,
-                                                                   List<Long> signoffPositionIds,
-                                                                   List<Long> approvalPositionIds) {
-        return List.of(
-                createDerivedNode(1, List.of(docControlPositionId)),
-                createDerivedNode(2, signoffPositionIds),
-                createDerivedNode(3, approvalPositionIds),
-                createDerivedNode(4, List.of(docControlPositionId))
-        );
+                                                                   List<DccCategoryApprovalMatrixSaveReqVO.Rule> signoffRules,
+                                                                   List<DccCategoryApprovalMatrixSaveReqVO.Rule> approvalRules) {
+        List<DccCategoryApprovalRouteNodeDO> nodes = new ArrayList<>();
+        nodes.add(createDerivedNode(1, "DOC_CONTROL", docControlPositionId, null, 1));
+        nodes.addAll(buildRuleStageNodes(2, "SIGNOFF", signoffRules));
+        nodes.addAll(buildRuleStageNodes(3, "APPROVAL", approvalRules));
+        nodes.add(createDerivedNode(4, "DOC_CONTROL", docControlPositionId, null, 1));
+        return nodes;
     }
 
-    private DccCategoryApprovalRouteNodeDO createDerivedNode(Integer stageNo, List<Long> candidateSourceIds) {
+    private List<DccCategoryApprovalRouteNodeDO> buildRuleStageNodes(Integer stageNo, String stageType,
+                                                                     List<DccCategoryApprovalMatrixSaveReqVO.Rule> rules) {
+        List<DccCategoryApprovalRouteNodeDO> nodes = new ArrayList<>();
+        for (int i = 0; i < rules.size(); i++) {
+            DccCategoryApprovalMatrixSaveReqVO.Rule rule = rules.get(i);
+            nodes.add(createDerivedNode(stageNo, stageType, resolveRuleSubjectId(rule), rule, i + 1));
+        }
+        return nodes;
+    }
+
+    private DccCategoryApprovalRouteNodeDO createDerivedNode(Integer stageNo, String stageType, Long candidateSourceId,
+                                                             DccCategoryApprovalMatrixSaveReqVO.Rule rule, int sort) {
         FixedStageDefinition stage = FIXED_STAGE_MAP.get(stageNo);
         return DccCategoryApprovalRouteNodeDO.builder()
                 .stageNo(stage.stageNo())
                 .stageCode(stage.stageCode())
                 .stageName(stage.stageName())
                 .stageOrder(stage.stageOrder())
-                .candidateSourceType("POSITION")
-                .candidateSourceId(candidateSourceIds.get(0))
-                .candidateSourceIds(joinIds(candidateSourceIds))
+                .candidateSourceType(rule == null ? "POSITION" : normalizeSourceType(rule.getSubjectType()))
+                .candidateSourceId(candidateSourceId)
+                .candidateSourceIds(candidateSourceId == null ? null : String.valueOf(candidateSourceId))
                 .approveMethod(stage.approveMethod())
                 .approveRatio("ALL".equals(stage.approveMethod()) ? 100 : null)
                 .requireAllApprovals(stage.requireAllApprovals())
                 .required(Boolean.TRUE)
-                .sort(stage.stageOrder())
+                .sort(sort)
+                .stageType(stageType)
+                .subjectLabel(rule == null ? "文控" : rule.getSubjectLabel())
+                .marker("▲")
+                .subjectType(rule == null ? "DCC_POSITION" : normalizeRuleValue(rule.getSubjectType()))
+                .subjectId(candidateSourceId)
+                .subjectName(rule == null ? "文控" : rule.getSubjectName())
+                .subjectDepartmentPath(rule == null ? null : rule.getSubjectDepartmentPath())
+                .ruleRemark(null)
                 .build();
+    }
+
+    private List<DccCategoryApprovalMatrixSaveReqVO.Rule> getStageRules(DccCategoryApprovalMatrixSaveReqVO reqVO,
+                                                                        String stageType) {
+        if (reqVO == null || reqVO.getRules() == null) {
+            return List.of();
+        }
+        return reqVO.getRules().stream()
+                .filter(rule -> Boolean.TRUE.equals(rule.getActive()))
+                .filter(rule -> stageType.equalsIgnoreCase(StrUtil.blankToDefault(rule.getStageType(), "")))
+                .filter(rule -> rule.getSubjectId() != null)
+                .toList();
+    }
+
+    private Long resolveRuleSubjectId(DccCategoryApprovalMatrixSaveReqVO.Rule rule) {
+        return rule == null ? null : rule.getSubjectId();
+    }
+
+    private String normalizeSourceType(String subjectType) {
+        if ("DCC_POSITION".equalsIgnoreCase(subjectType)) {
+            return "POSITION";
+        }
+        if (StrUtil.isBlank(subjectType)) {
+            return "POSITION";
+        }
+        return normalizeRuleValue(subjectType);
+    }
+
+    private String normalizeRuleValue(String value) {
+        return StrUtil.blankToDefault(value, "").trim().toUpperCase();
+    }
+
+    private List<DccCategoryApprovalMatrixRespVO.Rule> buildEditableRules(List<DccCategoryApprovalRouteNodeDO> nodes,
+                                                                          Map<Long, String> positionNameMap) {
+        if (nodes == null) {
+            return List.of();
+        }
+        return nodes.stream()
+                .filter(node -> node.getStageNo() != null && (node.getStageNo() == 2 || node.getStageNo() == 3))
+                .flatMap(node -> buildNormalizedRuleInputs(node, positionNameMap).stream())
+                .map(input -> {
+                    DccCategoryApprovalMatrixRespVO.Rule rule = new DccCategoryApprovalMatrixRespVO.Rule();
+                    rule.setStageType(input.stageType());
+                    rule.setActive(Boolean.TRUE);
+                    rule.setSubjectLabel(input.subjectLabel());
+                    rule.setMarker(input.marker());
+                    rule.setSubjectType(input.subjectType());
+                    rule.setSubjectId(input.subjectId());
+                    rule.setSubjectName(input.subjectName());
+                    rule.setSubjectDepartmentPath(input.subjectDepartmentPath());
+                    rule.setRemark(input.remark());
+                    return rule;
+                })
+                .toList();
+    }
+
+    private List<DccCategoryReviewMatrixRowRespVO.Rule> buildRowRules(List<DccCategoryApprovalRouteNodeDO> nodes,
+                                                                      Map<Long, String> positionNameMap) {
+        if (nodes == null) {
+            return List.of();
+        }
+        return nodes.stream()
+                .filter(node -> node.getStageNo() != null && (node.getStageNo() == 2 || node.getStageNo() == 3))
+                .flatMap(node -> buildNormalizedRuleInputs(node, positionNameMap).stream())
+                .map(input -> {
+                    DccCategoryReviewMatrixRowRespVO.Rule rule = new DccCategoryReviewMatrixRowRespVO.Rule();
+                    rule.setStageType(input.stageType());
+                    rule.setActive(Boolean.TRUE);
+                    rule.setSubjectLabel(input.subjectLabel());
+                    rule.setMarker(input.marker());
+                    rule.setSubjectType(input.subjectType());
+                    rule.setSubjectId(input.subjectId());
+                    rule.setSubjectName(input.subjectName());
+                    rule.setSubjectDepartmentPath(input.subjectDepartmentPath());
+                    rule.setRemark(input.remark());
+                    return rule;
+                })
+                .toList();
+    }
+
+    private List<NormalizedRuleInput> buildNormalizedRuleInputs(DccCategoryApprovalRouteNodeDO node,
+                                                               Map<Long, String> positionNameMap) {
+        String stageType = node.getStageNo() == 2 ? "SIGNOFF" : "APPROVAL";
+        String subjectType = normalizeLegacySubjectType(node);
+        List<Long> subjectIds = readCandidateSourceIds(node);
+        if (subjectIds.isEmpty() && node.getSubjectId() != null) {
+            subjectIds = List.of(node.getSubjectId());
+        }
+        if (subjectIds.isEmpty()) {
+            return List.of(new NormalizedRuleInput(stageType, normalizeSubjectLabel(node, null, positionNameMap),
+                    "▲", subjectType, node.getSubjectId(),
+                    resolveLegacySubjectName(node, null, positionNameMap), node.getSubjectDepartmentPath(),
+                    null));
+        }
+        return subjectIds.stream()
+                .map(subjectId -> new NormalizedRuleInput(stageType,
+                        normalizeSubjectLabel(node, subjectId, positionNameMap),
+                        "▲",
+                        subjectType,
+                        subjectId,
+                        resolveLegacySubjectName(node, subjectId, positionNameMap),
+                        node.getSubjectDepartmentPath(),
+                        null))
+                .toList();
+    }
+
+    private String normalizeLegacySubjectType(DccCategoryApprovalRouteNodeDO node) {
+        String subjectType = normalizeRuleValue(node.getSubjectType());
+        if (StrUtil.isNotBlank(subjectType)) {
+            return "POSITION".equals(subjectType) ? "DCC_POSITION" : subjectType;
+        }
+        String candidateSourceType = normalizeRuleValue(node.getCandidateSourceType());
+        return "POSITION".equals(candidateSourceType) ? "DCC_POSITION" : candidateSourceType;
+    }
+
+    private String normalizeSubjectLabel(DccCategoryApprovalRouteNodeDO node, Long subjectId,
+                                         Map<Long, String> positionNameMap) {
+        if (StrUtil.isNotBlank(node.getSubjectLabel())) {
+            return node.getSubjectLabel();
+        }
+        return resolveLegacySubjectName(node, subjectId, positionNameMap);
+    }
+
+    private String resolveLegacySubjectName(DccCategoryApprovalRouteNodeDO node, Long subjectId,
+                                            Map<Long, String> positionNameMap) {
+        if (subjectId == null) {
+            return resolveNodeDisplayName(node);
+        }
+        String subjectType = normalizeLegacySubjectType(node);
+        if ("DCC_POSITION".equals(subjectType)) {
+            return positionNameMap.getOrDefault(subjectId, "岗位#" + subjectId);
+        }
+        if (StrUtil.isNotBlank(node.getSubjectName())) {
+            return node.getSubjectName();
+        }
+        return "主体#" + subjectId;
+    }
+
+    private String resolveStageSourceRule(List<DccCategoryApprovalRouteNodeDO> nodes) {
+        Set<String> subjectTypes = nodes.stream()
+                .map(this::normalizeLegacySubjectType)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (subjectTypes.contains("DEPT")) {
+            return "按部门负责人解析";
+        }
+        if (subjectTypes.contains("ROLE")) {
+            return "按系统角色解析";
+        }
+        if (subjectTypes.contains("POST")) {
+            return "按系统岗位解析";
+        }
+        if (subjectTypes.contains("DCC_POSITION") || subjectTypes.contains("POSITION")) {
+            return "按 DCC 岗位解析";
+        }
+        if (subjectTypes.contains("USER")) {
+            return "按显式人员解析";
+        }
+        return "按规则解析";
+    }
+
+    private String resolveNodeDisplayName(DccCategoryApprovalRouteNodeDO node) {
+        if (node == null) {
+            return null;
+        }
+        if (StrUtil.isNotBlank(node.getSubjectLabel())) {
+            return node.getSubjectLabel();
+        }
+        if (StrUtil.isNotBlank(node.getSubjectName())) {
+            return node.getSubjectName();
+        }
+        if (StrUtil.isNotBlank(node.getSubjectDepartmentPath())) {
+            String path = node.getSubjectDepartmentPath();
+            int separator = Math.max(path.lastIndexOf('-'), path.lastIndexOf('/'));
+            return separator >= 0 && separator < path.length() - 1 ? path.substring(separator + 1) : path;
+        }
+        return node.getSubjectId() == null ? null : "主体#" + node.getSubjectId();
+    }
+
+    private String resolveNormalizedRuleDisplayName(NormalizedRuleInput input) {
+        if (input == null) {
+            return null;
+        }
+        if (StrUtil.isNotBlank(input.subjectLabel())) {
+            return input.subjectLabel();
+        }
+        if (StrUtil.isNotBlank(input.subjectName())) {
+            return input.subjectName();
+        }
+        if (StrUtil.isNotBlank(input.subjectDepartmentPath())) {
+            String path = input.subjectDepartmentPath();
+            int separator = Math.max(path.lastIndexOf('-'), path.lastIndexOf('/'));
+            return separator >= 0 && separator < path.length() - 1 ? path.substring(separator + 1) : path;
+        }
+        return input.subjectId() == null ? null : "主体#" + input.subjectId();
     }
 
     private DccCategoryReviewMatrixUserLookupRespVO buildUserLookup(DccFileCategoryDO category, Long userId,
@@ -767,5 +1002,10 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
 
     private record FixedStageDefinition(Integer stageNo, String stageCode, String stageName, Integer stageOrder,
                                         String approveMethod, boolean requireAllApprovals) {
+    }
+
+    private record NormalizedRuleInput(String stageType, String subjectLabel, String marker, String subjectType,
+                                       Long subjectId, String subjectName, String subjectDepartmentPath,
+                                       String remark) {
     }
 }

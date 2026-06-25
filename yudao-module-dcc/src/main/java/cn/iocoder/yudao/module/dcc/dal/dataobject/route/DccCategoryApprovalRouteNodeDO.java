@@ -37,5 +37,13 @@ public class DccCategoryApprovalRouteNodeDO extends BaseDO {
     private Boolean requireAllApprovals;
     private Boolean required;
     private Integer sort;
+    private String stageType;
+    private String subjectLabel;
+    private String marker;
+    private String subjectType;
+    private Long subjectId;
+    private String subjectName;
+    private String subjectDepartmentPath;
+    private String ruleRemark;
 
 }

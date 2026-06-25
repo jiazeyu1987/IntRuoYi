@@ -17,11 +17,13 @@ public class DccCategoryReviewMatrixEffectivePreviewRespVO {
     private List<StagePreview> stages;
     private List<Subject> viewSubjects;
     private List<Risk> risks;
+    private List<DccCategoryReviewMatrixRowRespVO.Rule> rules;
 
     @Data
     public static class StagePreview {
         private Integer stageNo;
         private String stageName;
+        private String stageType;
         private String approveMethod;
         private List<Long> positionIds;
         private List<String> positionNames;
@@ -36,8 +38,13 @@ public class DccCategoryReviewMatrixEffectivePreviewRespVO {
         private String source;
         private Integer stageNo;
         private String stageName;
+        private String stageType;
         private Long positionId;
         private String positionName;
+        private String subjectLabel;
+        private String marker;
+        private String subjectType;
+        private Long subjectId;
         private String reason;
     }
 
