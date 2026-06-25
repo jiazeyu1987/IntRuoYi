@@ -22,8 +22,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
+import cn.iocoder.yudao.module.system.api.permission.dto.RoleRespDTO;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,6 +77,10 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     private AdminUserApi adminUserApi;
     @MockitoBean
     private PermissionApi permissionApi;
+    @MockitoBean
+    private RoleApi roleApi;
+    @MockitoBean
+    private DeptApi deptApi;
 
     @BeforeEach
     void setTenant() {
@@ -218,6 +225,40 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
             ServiceException exception = assertThrows(ServiceException.class,
                     () -> workTaskService.validateWritableFillTaskForExecution(fillTask.getId(), 2001L));
             assertEquals(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH.getCode(), exception.getCode());
+        }
+    }
+
+    @Test
+    void getCandidateSignatureTodoPage_returnsResponsibilitySourceCandidatePoolAndInactionReason() {
+        MesProEdhrWorkTaskDO reviewTask = insertCandidateReviewTask(9001L, 9901L, "R1C1",
+                177L, "188,189", "candidate-readable")
+                .setCandidateSourceType("ROLE_GROUP")
+                .setCandidateSourceId(7001L)
+                .setSourceUserId(166L);
+        workTaskMapper.updateById(reviewTask);
+        when(adminUserApi.getUserMap(Set.of(166L, 177L, 188L, 189L))).thenReturn(java.util.Map.of(
+                166L, adminUser(166L, CommonStatusEnum.ENABLE.getStatus()).setNickname("提交人甲"),
+                177L, adminUser(177L, CommonStatusEnum.ENABLE.getStatus()).setNickname("主审核人丁"),
+                188L, adminUser(188L, CommonStatusEnum.ENABLE.getStatus()).setNickname("审核人乙"),
+                189L, adminUser(189L, CommonStatusEnum.ENABLE.getStatus()).setNickname("审核人丙")));
+        when(adminUserApi.getUserList(Set.of(166L, 177L))).thenReturn(List.of(
+                adminUser(166L, CommonStatusEnum.ENABLE.getStatus()).setNickname("提交人甲"),
+                adminUser(177L, CommonStatusEnum.ENABLE.getStatus()).setNickname("主审核人丁")));
+        RoleRespDTO role = new RoleRespDTO();
+        role.setId(7001L);
+        role.setName("QA 复核组");
+        when(roleApi.getRoleList(Set.of(7001L))).thenReturn(List.of(role));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(189L);
+            var page = workTaskService.getCandidateSignatureTodoPage(new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskPageReqVO());
+            assertEquals(1, page.getList().size());
+            var row = page.getList().get(0);
+            assertEquals("候选审核池派发", row.getResponsibilitySource());
+            assertEquals("QA 复核组", row.getCandidatePoolName());
+            assertEquals("提交人甲", row.getSourceUserName());
+            assertEquals("审核人乙(188)，审核人丙(189)", row.getCandidateSnapshotDisplay());
+            assertEquals("当前用户在候选池中，需按候选审核路径处理", row.getInactionReason());
         }
     }
 

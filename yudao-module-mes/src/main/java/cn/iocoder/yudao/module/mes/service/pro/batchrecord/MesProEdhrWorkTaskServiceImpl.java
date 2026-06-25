@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.core.util.ReflectUtil;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
@@ -24,8 +25,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,6 +86,10 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private AdminUserApi adminUserApi;
     @Resource
     private PermissionApi permissionApi;
+    @Resource
+    private RoleApi roleApi;
+    @Resource
+    private DeptApi deptApi;
 
     @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getMyPage(MesProEdhrWorkTaskPageReqVO reqVO) {
@@ -91,13 +99,13 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
         PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectMyPage(reqVO, requireLoginUserId(), status);
-        return BeanUtils.toBean(page, MesProEdhrWorkTaskRespVO.class);
+        return buildWorkTaskRespPage(page, requireLoginUserId());
     }
 
     @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getDonePage(MesProEdhrWorkTaskPageReqVO reqVO) {
         PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectDonePage(reqVO, requireLoginUserId());
-        return BeanUtils.toBean(page, MesProEdhrWorkTaskRespVO.class);
+        return buildWorkTaskRespPage(page, requireLoginUserId());
     }
 
     @Override
@@ -109,7 +117,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         }
         PageResult<MesProEdhrWorkTaskDO> page =
                 workTaskMapper.selectCandidateTodoPage(reqVO, requireLoginUserId(), status);
-        return BeanUtils.toBean(page, MesProEdhrWorkTaskRespVO.class);
+        return buildWorkTaskRespPage(page, requireLoginUserId());
     }
 
     @Override
@@ -271,6 +279,194 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (!Objects.equals(workTask.getTaskType(), expectedTaskType)) {
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
+    }
+
+    private PageResult<MesProEdhrWorkTaskRespVO> buildWorkTaskRespPage(PageResult<MesProEdhrWorkTaskDO> page,
+                                                                       Long currentUserId) {
+        List<MesProEdhrWorkTaskDO> list = page.getList();
+        if (list == null || list.isEmpty()) {
+            return new PageResult<>(List.of(), page.getTotal());
+        }
+        Set<Long> userIds = new LinkedHashSet<>();
+        Set<Long> roleIds = new LinkedHashSet<>();
+        Set<Long> deptIds = new LinkedHashSet<>();
+        list.forEach(task -> {
+            if (task.getAssigneeUserId() != null) {
+                userIds.add(task.getAssigneeUserId());
+            }
+            if (task.getSourceUserId() != null) {
+                userIds.add(task.getSourceUserId());
+            }
+            if (Objects.equals(task.getCandidateSourceType(), "USER") && task.getCandidateSourceId() != null) {
+                userIds.add(task.getCandidateSourceId());
+            }
+            collectCandidateSnapshotUserIds(task.getCandidateUserSnapshot(), userIds);
+            if (Objects.equals(task.getCandidateSourceType(), "ROLE_GROUP") && task.getCandidateSourceId() != null) {
+                roleIds.add(task.getCandidateSourceId());
+            }
+            if (Objects.equals(task.getCandidateSourceType(), "DEPT_GROUP") && task.getCandidateSourceId() != null) {
+                deptIds.add(task.getCandidateSourceId());
+            }
+        });
+        Map<Long, AdminUserRespDTO> userMap = userIds.isEmpty() ? Map.of() : adminUserApi.getUserMap(userIds);
+        Map<Long, String> roleNameMap = buildRoleNameMap(roleIds);
+        Map<Long, DeptRespDTO> deptMap = deptIds.isEmpty() ? Map.of() : deptApi.getDeptMap(deptIds);
+        List<MesProEdhrWorkTaskRespVO> rows = list.stream()
+                .map(task -> toWorkTaskResp(task, currentUserId, userMap, roleNameMap, deptMap))
+                .toList();
+        return new PageResult<>(rows, page.getTotal());
+    }
+
+    private MesProEdhrWorkTaskRespVO toWorkTaskResp(MesProEdhrWorkTaskDO task,
+                                                    Long currentUserId,
+                                                    Map<Long, AdminUserRespDTO> userMap,
+                                                    Map<Long, String> roleNameMap,
+                                                    Map<Long, DeptRespDTO> deptMap) {
+        MesProEdhrWorkTaskRespVO respVO = BeanUtils.toBean(task, MesProEdhrWorkTaskRespVO.class);
+        respVO.setAssigneeUserName(resolveUserName(userMap, task.getAssigneeUserId()));
+        respVO.setSourceUserName(resolveUserName(userMap, task.getSourceUserId()));
+        respVO.setCandidatePoolName(resolveCandidatePoolName(task, userMap, roleNameMap, deptMap));
+        respVO.setCandidateSnapshotDisplay(resolveCandidateSnapshotDisplay(task, userMap));
+        respVO.setResponsibilitySource(resolveResponsibilitySource(task));
+        respVO.setInactionReason(resolveInactionReason(task, currentUserId));
+        return respVO;
+    }
+
+    private void collectCandidateSnapshotUserIds(String candidateUserSnapshot, Set<Long> userIds) {
+        if (StrUtil.isBlank(candidateUserSnapshot)) {
+            return;
+        }
+        for (String item : candidateUserSnapshot.split(",")) {
+            Long userId = parseLongSafely(item);
+            if (userId != null) {
+                userIds.add(userId);
+            }
+        }
+    }
+
+    private String resolveUserName(Map<Long, AdminUserRespDTO> userMap, Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        AdminUserRespDTO user = userMap.get(userId);
+        if (user == null) {
+            return String.valueOf(userId);
+        }
+        return StrUtil.blankToDefault(user.getNickname(), String.valueOf(userId));
+    }
+
+    private Map<Long, String> buildRoleNameMap(Set<Long> roleIds) {
+        if (roleIds == null || roleIds.isEmpty()) {
+            return Map.of();
+        }
+        List<?> roles = roleApi.getRoleList(roleIds);
+        if (roles == null || roles.isEmpty()) {
+            return Map.of();
+        }
+        return roles.stream()
+                .filter(Objects::nonNull)
+                .map(role -> Map.entry(
+                        parseLongSafely(toDisplayString(ReflectUtil.getFieldValue(role, "id"))),
+                        toDisplayString(ReflectUtil.getFieldValue(role, "name"))))
+                .filter(entry -> entry.getKey() != null && StrUtil.isNotBlank(entry.getValue()))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (left, right) -> left));
+    }
+
+    private String toDisplayString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private String resolveCandidatePoolName(MesProEdhrWorkTaskDO task,
+                                            Map<Long, AdminUserRespDTO> userMap,
+                                            Map<Long, String> roleNameMap,
+                                            Map<Long, DeptRespDTO> deptMap) {
+        if (StrUtil.isBlank(task.getCandidateSourceType())) {
+            return null;
+        }
+        if (Objects.equals(task.getCandidateSourceType(), CANDIDATE_SOURCE_TYPE_USER)) {
+            return resolveUserName(userMap, task.getCandidateSourceId() != null
+                    ? task.getCandidateSourceId() : task.getAssigneeUserId());
+        }
+        if (Objects.equals(task.getCandidateSourceType(), "ROLE_GROUP")) {
+            String roleName = roleNameMap.get(task.getCandidateSourceId());
+            return StrUtil.blankToDefault(roleName, String.valueOf(task.getCandidateSourceId()));
+        }
+        if (Objects.equals(task.getCandidateSourceType(), "DEPT_GROUP")) {
+            DeptRespDTO dept = deptMap.get(task.getCandidateSourceId());
+            return dept == null ? String.valueOf(task.getCandidateSourceId()) : dept.getName();
+        }
+        return String.valueOf(task.getCandidateSourceId());
+    }
+
+    private String resolveCandidateSnapshotDisplay(MesProEdhrWorkTaskDO task,
+                                                   Map<Long, AdminUserRespDTO> userMap) {
+        if (StrUtil.isBlank(task.getCandidateUserSnapshot())) {
+            return null;
+        }
+        List<String> labels = new ArrayList<>();
+        for (String item : task.getCandidateUserSnapshot().split(",")) {
+            String token = item == null ? "" : item.trim();
+            if (token.isEmpty()) {
+                continue;
+            }
+            Long userId = parseLongSafely(token);
+            if (userId == null) {
+                labels.add(token);
+                continue;
+            }
+            String userName = resolveUserName(userMap, userId);
+            labels.add(Objects.equals(userName, token) ? token : userName + "(" + userId + ")");
+        }
+        return labels.isEmpty() ? null : String.join("，", labels);
+    }
+
+    private Long parseLongSafely(String value) {
+        if (StrUtil.isBlank(value)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private String resolveResponsibilitySource(MesProEdhrWorkTaskDO task) {
+        if (TASK_TYPE_ARCHIVE.equals(task.getTaskType())) {
+            return "路线归档规则";
+        }
+        if (TASK_TYPE_CLOSE.equals(task.getTaskType())) {
+            return "路线关闭规则";
+        }
+        if (TASK_TYPE_REWORK.equals(task.getTaskType())) {
+            return task.getSourceUserId() != null ? "驳回返工回退" : "返工修订任务";
+        }
+        if (TASK_TYPE_REVIEW.equals(task.getTaskType())) {
+            return task.getCandidateSourceId() != null ? "候选审核池派发" : "审核直派";
+        }
+        return "工序填写责任";
+    }
+
+    private String resolveInactionReason(MesProEdhrWorkTaskDO task, Long currentUserId) {
+        if (currentUserId == null) {
+            return "当前未登录，无法处理任务";
+        }
+        if (Objects.equals(task.getStatus(), MesProEdhrWorkTaskStatus.DONE)) {
+            return "任务已完成，当前用户不可重复处理";
+        }
+        if (Objects.equals(task.getAssigneeUserId(), currentUserId)) {
+            return "当前用户为直接责任人，可处理";
+        }
+        if (containsCandidate(task.getCandidateUserSnapshot(), currentUserId)) {
+            return "当前用户在候选池中，需按候选审核路径处理";
+        }
+        if (StrUtil.isNotBlank(task.getCandidateUserSnapshot())) {
+            return "当前用户不在候选池中，不能处理该任务";
+        }
+        if (task.getAssigneeUserId() != null) {
+            return "当前用户不是该任务责任人，不能处理";
+        }
+        return "任务责任归属缺失，当前用户不可处理";
     }
 
     private MesProEdhrWorkTaskDO requireTimelineSourceTask(Long workTaskId) {

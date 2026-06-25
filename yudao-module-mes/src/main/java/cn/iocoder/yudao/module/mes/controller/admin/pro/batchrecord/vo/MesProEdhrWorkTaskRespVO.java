@@ -35,13 +35,25 @@ public class MesProEdhrWorkTaskRespVO {
 
     private Long assigneeUserId;
 
+    private String assigneeUserName;
+
     private String candidateSourceType;
 
     private Long candidateSourceId;
 
+    private String candidatePoolName;
+
     private String candidateUserSnapshot;
 
+    private String candidateSnapshotDisplay;
+
     private Long sourceUserId;
+
+    private String sourceUserName;
+
+    private String responsibilitySource;
+
+    private String inactionReason;
 
     private String signatureCellKey;
 

@@ -27,9 +27,8 @@ public interface MesProEdhrBatchExecutionService {
 
     EdhrBatchExecutionTaskOpenRespVO openTask(EdhrBatchExecutionTaskOpenReqVO reqVO);
 
-    EdhrBatchExecutionRespVO skipSpecialNode(Long taskId);
-
-    EdhrBatchExecutionRespVO skipSpecialNode(Long taskId, List<MesProEdhrSpecialNodeAttachment> attachments);
+    EdhrBatchExecutionRespVO skipSpecialNode(Long taskId, String reason, String password,
+                                             List<MesProEdhrSpecialNodeAttachment> attachments);
 
     EdhrBatchExecutionRespVO completeSpecialNode(Long taskId, String sterilizationBatchNo);
 
