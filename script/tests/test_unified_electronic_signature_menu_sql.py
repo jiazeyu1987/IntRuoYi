@@ -45,6 +45,15 @@ def test_unified_electronic_signature_menu_declares_visible_child_menus():
     assert "tmp_unified_signature_child_menu_ids" in sql
     assert "INSERT INTO `system_menu`" in sql
     assert "ON DUPLICATE KEY UPDATE" in sql
+    assert "(@unified_signature_overview_menu_id)," not in sql
+    assert "(900410)," in sql
+    assert "(900411)," in sql
+    assert "(900412)," in sql
+    assert "(900413)," in sql
+    assert "(900414)," in sql
+    assert "(900415)," in sql
+    assert "(900416)," in sql
+    assert "(900417);" in sql
     for variable_name, menu_id, label, route_path, component_name in CHILD_MENUS:
         assert f"SET {variable_name} := {menu_id};" in sql
         assert f"'{label}'" in sql
@@ -111,6 +120,6 @@ def test_role_menu_bindings_are_copied_to_visible_child_menus():
     assert "SELECT DISTINCT" in sql
     assert "src.`role_id`" in sql
     assert "child.`menu_id`" in sql
-    assert "(@unified_signature_overview_menu_id)" in sql
-    assert "(@unified_signature_policy_menu_id)" in sql
+    assert "(900410)" in sql
+    assert "(900417)" in sql
     assert "existing.`menu_id` = child.`menu_id`" in sql

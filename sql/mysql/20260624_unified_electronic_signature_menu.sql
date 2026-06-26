@@ -96,14 +96,14 @@ CREATE TEMPORARY TABLE `tmp_unified_signature_child_menu_ids` (
 
 INSERT INTO `tmp_unified_signature_child_menu_ids` (`menu_id`)
 VALUES
-    (@unified_signature_overview_menu_id),
-    (@unified_signature_file_menu_id),
-    (@unified_signature_batch_menu_id),
-    (@unified_signature_authorization_menu_id),
-    (@unified_signature_retention_menu_id),
-    (@unified_signature_periodic_review_menu_id),
-    (@unified_signature_csv_package_menu_id),
-    (@unified_signature_policy_menu_id);
+    (900410),
+    (900411),
+    (900412),
+    (900413),
+    (900414),
+    (900415),
+    (900416),
+    (900417);
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`,
