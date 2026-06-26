@@ -76,6 +76,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_CATEGORY_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_REASON_REQUIRED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_BIND_FAILED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION;
@@ -1015,6 +1016,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             }
             ObjectNode cell = currentCells.get(cellKey(change.getRowIndex(), change.getColumnIndex()));
             validateSnapshotValueType(change, field);
+            validateNotSignatureCellValue(change, field);
             JsonNode oldNode = oldValueNode(cell == null ? field.defaultValue() : cell.get("value"),
                     change.getValueType());
             String oldValueJson = canonicalizeOldValue(change.getValueType(), oldNode);
@@ -1033,6 +1035,15 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                     newValueJson, StrUtil.trim(change.getNewValueDisplay()), newValueHash));
         }
         return result;
+    }
+
+    private void validateNotSignatureCellValue(MesProBatchRecordExecutionFieldAuditChange change,
+                                               SnapshotField field) {
+        if (change.getValueType() == MesProBatchRecordExecutionFieldAuditValueType.SIGNATURE
+                || field.valueType() == MesProBatchRecordExecutionFieldAuditValueType.SIGNATURE
+                || "signature".equalsIgnoreCase(StrUtil.trim(field.component()))) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN);
+        }
     }
 
     private void validateSnapshotValueType(MesProBatchRecordExecutionFieldAuditChange change, SnapshotField field) {

@@ -50,6 +50,26 @@ def test_local_restart_applies_edhr_flow_intervention_runtime_table_migration() 
     assert "TABLE_NAME = 'mes_pro_edhr_flow_intervention'" in text
 
 
+def test_local_restart_applies_mes_replan_operation_log_reason_nullable_migration() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "20260626_mes_replan_operation_log_reason_nullable.sql" in text
+    assert "MES replan operation log reason nullable" in text
+    assert "TABLE_NAME = 'mes_pro_schedule_order_operation_log'" in text
+    assert "COLUMN_NAME = 'reason'" in text
+
+
+def test_local_restart_applies_dcc_access_rule_manual_binding_migration() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "20260626_dcc_access_rule_manual_binding.sql" in text
+    assert "DCC access-rule manual binding marker" in text
+    assert "TABLE_NAME = 'dcc_file_directory'" in text
+    assert "COLUMN_NAME = 'access_rule_manually_bound'" in text
+
+
 def test_local_restart_repairs_system_nas_menu_titles() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")

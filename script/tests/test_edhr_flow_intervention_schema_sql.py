@@ -94,6 +94,36 @@ def test_flow_intervention_permissions_are_explicit() -> None:
         assert fragment in sql
 
 
+def test_flow_intervention_schema_uses_dedicated_menu_ids_and_normalizes_legacy_rows() -> None:
+    sql = read_sql()
+
+    for dedicated_menu_id in ["900356", "900357", "900358", "900359", "900360", "900361", "900362"]:
+        assert dedicated_menu_id in sql
+
+    for fragment in [
+        "tmp_mes_edhr_flow_intervention_legacy_menu_map",
+        "DELETE `legacy_menu` FROM `system_menu` AS `legacy_menu`",
+        "DELETE `role_menu` FROM `system_role_menu` AS `role_menu`",
+        "COALESCE(`legacy_map`.`new_menu_id`, CAST(`menu`.`menu_id` AS UNSIGNED))",
+        "WHEN `menu`.`path` = '/mes/pro/feedback/edhr-flow-intervention' THEN 900356",
+        "WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:event-query' THEN 900357",
+        "WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:return' THEN 900358",
+        "WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:withdraw' THEN 900359",
+        "WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:transfer' THEN 900360",
+        "WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:add-sign' THEN 900361",
+        "WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:admin-intervene' THEN 900362",
+    ]:
+        assert fragment in sql
+
+
+def test_flow_intervention_schema_avoids_conflicting_legacy_menu_ids() -> None:
+    sql = read_sql()
+
+    for conflicting_id in ["900286", "900287", "900288", "900289", "900290", "900291", "900292"]:
+        assert f"SELECT {conflicting_id}," not in sql
+        assert f"IN ({conflicting_id}" not in sql
+
+
 def test_flow_intervention_sql_has_no_shortcuts() -> None:
     sql = read_sql().upper()
 

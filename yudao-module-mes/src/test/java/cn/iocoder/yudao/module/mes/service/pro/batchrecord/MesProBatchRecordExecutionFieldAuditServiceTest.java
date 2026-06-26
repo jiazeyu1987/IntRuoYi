@@ -22,8 +22,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.permission.RoleApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Resource;
@@ -44,6 +46,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_OLD_VALUE_MISMATCH;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_TYPE_UNSUPPORTED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID;
@@ -104,6 +107,10 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
     private AdminUserApi adminUserApi;
     @MockitoBean
     private PermissionApi permissionApi;
+    @MockitoBean
+    private RoleApi roleApi;
+    @MockitoBean
+    private DeptApi deptApi;
 
     @BeforeEach
     void setUpTenant() {
@@ -459,6 +466,27 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
         assertEquals("NUMBER", savedCell.get("valueType").asText());
         assertEquals("37.5", savedCell.get("valueDisplay").asText());
         assertEquals(1, result.getChangedFieldCount());
+    }
+
+    @Test
+    void saveChanges_rejectsSignatureCellAsOrdinaryFieldValue() {
+        MesProBatchRecordExecutionDO execution = insertDraftExecutionWithTypedSnapshotDefault(
+                "[]", "SIGNATURE", "signature", "");
+        String beforeHash = MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]");
+        MesProBatchRecordExecutionFieldAuditSaveChangesCommand command =
+                saveCommand(execution, beforeHash, "idem-signature-cell-forbidden", null, null);
+        command.getChanges().get(0)
+                .setValueType(MesProBatchRecordExecutionFieldAuditValueType.SIGNATURE)
+                .setNewValueJson(Map.of("actorName", "admin", "signedAt", "2026-06-24 00:00:00"))
+                .setNewValueDisplay("admin\n2026-06-24 00:00:00");
+
+        assertServiceException(() -> fieldAuditService.saveChanges(command),
+                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN);
+        verify(signatureService, never()).recordFieldChangeSignature(any());
+
+        MesProBatchRecordExecutionDO unchanged = executionMapper.selectById(execution.getId());
+        assertEquals("[]", unchanged.getCellValuesJson());
+        assertEquals(beforeHash, unchanged.getCellValuesHash());
     }
 
     @Test

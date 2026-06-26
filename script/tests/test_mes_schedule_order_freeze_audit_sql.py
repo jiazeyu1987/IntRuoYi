@@ -51,3 +51,10 @@ def test_schedule_order_delete_permission_is_registered_and_granted():
         assert token in sql
 
     assert "WHERE `id` = 5586 OR `permission` = 'mes:pro-schedule-order:delete'" not in sql
+
+
+def test_schedule_order_operation_log_reason_allows_null_for_replan_apply() -> None:
+    sql = SQL_PATH.read_text(encoding="utf-8")
+
+    assert "`reason` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '操作原因'" in sql
+    assert "`reason` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '操作原因'" not in sql

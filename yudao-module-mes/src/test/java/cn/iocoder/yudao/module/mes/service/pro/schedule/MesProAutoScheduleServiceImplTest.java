@@ -72,6 +72,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE;
@@ -483,6 +484,18 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void apply_shouldRejectMissingReason() {
+        MesProAutoSchedulePreviewReqVO reqVO = buildReq();
+        reqVO.setReason("   ");
+        reqVO.setCalendarContextToken("token-1");
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_REASON_REQUIRED.getCode(), ex.getCode());
+        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
+    }
+
+    @Test
     void preview_shouldRejectInvalidLegacyCalendarRule() {
         MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
                 .id(12L)
@@ -820,6 +833,52 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(1, response.getPreservedTaskIds().size());
         assertEquals(20L, response.getPreservedTaskIds().get(0));
         verify(taskMapper, never()).deleteById(eq(20L));
+    }
+
+    @Test
+    void replanApply_shouldAllowMissingReason() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        MesProTaskDO lockedTask = MesProTaskDO.builder()
+                .id(21L)
+                .code("PT-LOCK-003")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 16, 0))
+                .status(0)
+                .build();
+        storedTasks.add(lockedTask);
+        MesProTaskScheduleExtDO lockedExt = MesProTaskScheduleExtDO.builder()
+                .taskId(21L)
+                .scheduleSource("AUTO")
+                .locked(Boolean.TRUE)
+                .lockedReason("browser-lock")
+                .riskStatus("NONE")
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(lockedExt));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setReason("   ");
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        var response = autoScheduleService.replanApply(reqVO);
+
+        assertTrue(response.getApplied());
+        assertEquals(0, response.getDeletedTaskIds().size());
+        assertEquals(1, response.getPreservedTaskIds().size());
+        assertEquals(21L, response.getPreservedTaskIds().get(0));
+        verify(taskMapper, never()).deleteById(eq(21L));
     }
 
     @Test

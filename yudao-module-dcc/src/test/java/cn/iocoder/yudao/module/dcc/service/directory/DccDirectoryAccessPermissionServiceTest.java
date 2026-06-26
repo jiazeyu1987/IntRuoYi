@@ -67,13 +67,30 @@ class DccDirectoryAccessPermissionServiceTest extends BaseMockitoUnitTest {
                 .setDeptId(11L)
                 .setPostIds(Set.of()));
         doReturn(List.of(
-                DccDirectoryAccessRuleDO.builder().directoryId(2L).subjectType("DEPT").subjectId(10L).canPreview(true).active(true).build()
+                DccDirectoryAccessRuleDO.builder().directoryId(2L).subjectType("DEPT").subjectId(10L)
+                        .canQuery(true).canPreview(false).active(true).build()
         )).when(accessRuleMapper).selectList(org.mockito.ArgumentMatchers.<SFunction<DccDirectoryAccessRuleDO, ?>>any(), eq(Boolean.TRUE));
         when(deptApi.getChildDeptList(10L)).thenReturn(List.of(childDept(11L, 10L)));
 
         Set<Long> actual = permissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.PREVIEW);
 
         assertEquals(Set.of(2L), actual);
+    }
+
+    @Test
+    void getAuthorizedDirectoryIds_queryTreatsLegacyPreviewOnlyRuleAsMergedReadPermission() {
+        when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO()
+                .setId(99L)
+                .setDeptId(10L)
+                .setPostIds(Set.of()));
+        doReturn(List.of(
+                DccDirectoryAccessRuleDO.builder().directoryId(8L).subjectType("1").subjectId(99L)
+                        .canQuery(false).canPreview(true).active(true).build()
+        )).when(accessRuleMapper).selectList(org.mockito.ArgumentMatchers.<SFunction<DccDirectoryAccessRuleDO, ?>>any(), eq(Boolean.TRUE));
+
+        Set<Long> actual = permissionService.getAuthorizedDirectoryIds(99L, DccAccessTypeEnum.QUERY);
+
+        assertEquals(Set.of(8L), actual);
     }
 
     @Test

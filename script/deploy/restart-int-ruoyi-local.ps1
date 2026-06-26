@@ -233,6 +233,37 @@ SELECT CASE WHEN
 THEN 1 ELSE 0 END;
 "@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260626_mes_edhr_flow_intervention_runtime.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'MES replan operation log reason nullable'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'mes_pro_schedule_order_operation_log'
+      AND COLUMN_NAME = 'reason'
+      AND IS_NULLABLE = 'YES'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260626_mes_replan_operation_log_reason_nullable.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'DCC access-rule manual binding marker'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'dcc_file_directory'
+      AND COLUMN_NAME = 'access_rule_manually_bound'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260626_dcc_access_rule_manual_binding.sql'
     }
 )
 $RequiredDccDownloadEncryptionEnv = @(

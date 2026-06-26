@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryAccessRuleDirectoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryActiveNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectoryDeleteSubtreeRespVO;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.directory.vo.DccDirectorySav
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAdminService;
+import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessRuleDirectorySummary;
 import cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryNasTransferGuardService;
 import cn.iocoder.yudao.module.dcc.service.directory.DccVisibleDirectoryNode;
 import io.swagger.v3.oas.annotations.Operation;
@@ -97,7 +99,7 @@ public class DccDirectoryController {
         return success(directoryAdminService.createDirectory(reqVO));
     }
 
-    @PutMapping("/{id}")
+    @PutMapping("/{id:\\d+}")
     @Operation(summary = "更新 DCC 目录")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:directory:manage')")
     public CommonResult<Boolean> updateDirectory(@PathVariable("id") Long id,
@@ -107,14 +109,14 @@ public class DccDirectoryController {
         return success(true);
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/{id:\\d+}")
     @Operation(summary = "获取 DCC 目录详情")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccDirectoryRespVO> getDirectory(@PathVariable("id") Long id) {
         return success(BeanUtils.toBean(directoryAdminService.getDirectory(id), DccDirectoryRespVO.class));
     }
 
-    @PostMapping("/{id}/delete-subtree")
+    @PostMapping("/{id:\\d+}/delete-subtree")
     @Operation(summary = "删除 DCC 目录子树")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:directory:manage')")
     public CommonResult<DccDirectoryDeleteSubtreeRespVO> deleteSubtree(@PathVariable("id") Long id,
@@ -123,29 +125,52 @@ public class DccDirectoryController {
                 directoryAdminService.deleteDirectorySubtree(id, reqVO.getConfirmText())));
     }
 
-    @GetMapping("/{id}/active-nas-transfer")
+    @GetMapping("/{id:\\d+}/active-nas-transfer")
     @Operation(summary = "获取目录删除前 active 后台收集任务")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:directory:manage')")
     public CommonResult<DccDirectoryActiveNasTransferRespVO> getActiveNasTransfer(@PathVariable("id") Long id) {
         return success(nasTransferGuardService.getActiveTransfer(id));
     }
 
-    @PostMapping("/{id}/active-nas-transfer/stop")
+    @PostMapping("/{id:\\d+}/active-nas-transfer/stop")
     @Operation(summary = "停止目录删除前 active 后台收集任务")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:directory:manage')")
     public CommonResult<DccDirectoryActiveNasTransferRespVO> stopActiveNasTransfer(@PathVariable("id") Long id) {
         return success(nasTransferGuardService.stopActiveTransfer(id));
     }
 
-    @GetMapping("/{id}/access-rules")
+    @GetMapping("/access-rule-directories")
+    @Operation(summary = "获取已绑定访问规则的目录列表")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:access-rule:manage')")
+    public CommonResult<List<DccDirectoryAccessRuleDirectoryRespVO>> listAccessRuleDirectories() {
+        List<DccDirectoryAccessRuleDirectorySummary> directories = directoryAdminService.listAccessRuleDirectories();
+        return success(convertList(directories, item -> {
+            DccDirectoryAccessRuleDirectoryRespVO respVO = new DccDirectoryAccessRuleDirectoryRespVO();
+            respVO.setId(item.id());
+            respVO.setName(item.name());
+            respVO.setDirectoryPath(item.directoryPath());
+            return respVO;
+        }));
+    }
+
+    @GetMapping("/{id:\\d+}/access-rules")
     @Operation(summary = "获取目录访问规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:access-rule:manage')")
     public CommonResult<List<DccDirectoryAccessRuleRespVO>> getAccessRules(@PathVariable("id") Long id) {
         List<DccDirectoryAccessRuleDO> rules = directoryAdminService.getAccessRules(id);
-        return success(convertList(rules, item -> BeanUtils.toBean(item, DccDirectoryAccessRuleRespVO.class)));
+        return success(convertList(rules, item -> normalizeMergedReadPermission(
+                BeanUtils.toBean(item, DccDirectoryAccessRuleRespVO.class))));
     }
 
-    @PutMapping("/{id}/access-rules")
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id:\\d+}/access-rules")
+    @Operation(summary = "删除目录整组访问规则")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:access-rule:manage')")
+    public CommonResult<Boolean> deleteAccessRules(@PathVariable("id") Long id) {
+        directoryAdminService.deleteAccessRules(id);
+        return success(true);
+    }
+
+    @PutMapping("/{id:\\d+}/access-rules")
     @Operation(summary = "替换目录访问规则")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:access-rule:manage')")
     public CommonResult<Boolean> replaceAccessRules(@PathVariable("id") Long id,
@@ -180,6 +205,13 @@ public class DccDirectoryController {
         DccDirectoryRespVO respVO = BeanUtils.toBean(node.directory(), DccDirectoryRespVO.class);
         respVO.setHasChildren(node.hasChildren());
         respVO.setDirectoryPath(node.directoryPath());
+        return respVO;
+    }
+
+    private DccDirectoryAccessRuleRespVO normalizeMergedReadPermission(DccDirectoryAccessRuleRespVO respVO) {
+        boolean mergedReadAllowed = Boolean.TRUE.equals(respVO.getCanQuery()) || Boolean.TRUE.equals(respVO.getCanPreview());
+        respVO.setCanQuery(mergedReadAllowed);
+        respVO.setCanPreview(mergedReadAllowed);
         return respVO;
     }
 }

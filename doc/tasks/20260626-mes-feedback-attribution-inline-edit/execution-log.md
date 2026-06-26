@@ -27,3 +27,9 @@
 - CHANGE: `buildLinkPlans` 过滤同工序相邻步骤的伪依赖，避免“旧受保护任务 + 新续排任务”并存时生成同工序自依赖。
 - GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest#replanPreview_shouldKeepFinishedTaskAndGenerateNewActiveTaskForRemainingQuantity+replanApply_shouldKeepFinishedTaskAndCreateNewActiveTaskForRemainingQuantity -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS。
 - GREEN: `mvn --% -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，33 个自动排产 / 重排后端回归全部通过。
+- RESUME: 用户反馈“仍然报错，怀疑后端未更新”；本轮先做本机 runtime 诊断，不新增业务代码。
+- INVESTIGATION: `Get-CimInstance Win32_Process ... ; netstat -ano | Select-String '48081'` -> PASS，确认本机实际服务端口 `48081` 由 PID `59992` 提供，启动时间为 `2026-06-26 15:47:51`。
+- INVESTIGATION: `git show -s --format='%H%n%ci%n%s' 08b8156677` -> PASS，确认“剩余报工量仍可重排续排”修复提交时间为 `2026-06-26 15:50:18 +0800`，晚于当时在线后端进程启动时间，根因确定为本地后端尚未加载本次修复。
+- GREEN: `D:\ProjectPackage\Int\IntRuoyi\restart-ruoyi-backend.bat` -> PASS，按项目标准脚本完成本机后端重启并重新打包最新 jar。
+- GREEN: `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*48081*' -and $_.Name -eq 'java.exe' }` -> PASS，重启后在线后端切换为 PID `57188`，启动时间 `2026-06-26 16:04:25`，运行 jar 为 `E:\Int\CacheData\IntRuoyi\runtime\backend-20260626-160303.jar`。
+- GREEN: `Invoke-WebRequest -UseBasicParsing http://localhost:48081/actuator/health` -> PASS，返回 `{\"status\":\"UP\"}`，确认本机后端已加载最新构建并恢复健康。

@@ -205,7 +205,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private MesProAutoScheduleApplyRespVO applyInternal(MesProAutoSchedulePreviewReqVO reqVO, String operationType) {
-        validateApplyReason(reqVO);
+        prepareApplyReason(reqVO, operationType);
         validateApplyCalendarContextTokenProvided(reqVO);
         ScheduleComputation computation = computeSchedule(reqVO);
         validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
@@ -336,11 +336,23 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return respVO;
     }
 
-    private void validateApplyReason(MesProAutoSchedulePreviewReqVO reqVO) {
+    private void prepareApplyReason(MesProAutoSchedulePreviewReqVO reqVO, String operationType) {
+        if (OPERATION_REPLAN_APPLY.equals(operationType)) {
+            normalizeOptionalApplyReason(reqVO);
+            return;
+        }
+        validateRequiredApplyReason(reqVO);
+    }
+
+    private void validateRequiredApplyReason(MesProAutoSchedulePreviewReqVO reqVO) {
         if (StrUtil.isBlank(reqVO.getReason())) {
             throw exception(PRO_SCHEDULE_ORDER_REASON_REQUIRED);
         }
         reqVO.setReason(StrUtil.trim(reqVO.getReason()));
+    }
+
+    private void normalizeOptionalApplyReason(MesProAutoSchedulePreviewReqVO reqVO) {
+        reqVO.setReason(StrUtil.emptyToNull(StrUtil.trim(reqVO.getReason())));
     }
 
     private String resolveShiftCodeForTask(MesProTaskDO task) {

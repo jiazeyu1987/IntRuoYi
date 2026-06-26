@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNas
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileNasTransferRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccDirectoryAccessRuleDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileLocalFolderUploadChunkDO;
@@ -969,6 +970,135 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
         verify(nasBrowserService, never()).readFile(anyString());
         verify(nasBrowserService, never()).readDirectoryAcl(anyString());
         verify(fileService, never()).createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void processWaitingTasks_createdChildDirectoryDoesNotBecomeManualAccessRuleBinding() {
+        ReflectionTestUtils.setField(transferService, "transactionManager", noopTransactionManager());
+        TenantContextHolder.setTenantId(1L);
+        when(categoryMapper.selectById(900250L)).thenReturn(templateCategory());
+
+        Map<Long, DccControlledFileNasTransferTaskDO> tasks = new LinkedHashMap<>();
+        Map<Long, DccControlledFileNasTransferTaskItemDO> items = new LinkedHashMap<>();
+        List<DccFileDirectoryDO> directories = new ArrayList<>(List.of(
+                directory(1L, null, "质量管理", 1)
+        ));
+        tasks.put(10L, DccControlledFileNasTransferTaskDO.builder()
+                .id(10L)
+                .operatorUserId(99L)
+                .templateCategoryId(900250L)
+                .productMasterId(5000L)
+                .effectiveDate(LocalDate.of(2026, 6, 26))
+                .selectedNasPathsJson("[\"质量管理/Sub\"]")
+                .sourceType(DccControlledFileNasTransferServiceImpl.SOURCE_TYPE_LOCAL_FOLDER)
+                .status(DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING)
+                .build());
+        items.put(100L, DccControlledFileNasTransferTaskItemDO.builder()
+                .id(100L)
+                .taskId(10L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_DIRECTORY)
+                .nasPath("质量管理/Sub")
+                .itemName("Sub")
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
+        items.put(101L, DccControlledFileNasTransferTaskItemDO.builder()
+                .id(101L)
+                .taskId(10L)
+                .parentItemId(100L)
+                .itemType(DccControlledFileNasTransferServiceImpl.ITEM_TYPE_FILE)
+                .nasPath("质量管理/Sub/Spec.pdf")
+                .itemName("Spec.pdf")
+                .sourceFileId(7001L)
+                .status(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING)
+                .attemptCount(0)
+                .build());
+
+        when(taskMapper.selectWaitingTasks(any(LocalDateTime.class))).thenAnswer(invocation -> tasks.values().stream()
+                .filter(task -> DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING.equals(task.getStatus()))
+                .map(DccControlledFileNasTransferServiceTest::copyTask)
+                .toList());
+        when(taskMapper.claimWaitingTask(eq(10L), any(LocalDateTime.class))).thenAnswer(invocation -> {
+            DccControlledFileNasTransferTaskDO task = tasks.get(10L);
+            if (task == null || !DccControlledFileNasTransferServiceImpl.TASK_STATUS_WAITING.equals(task.getStatus())) {
+                return 0;
+            }
+            task.setStatus(DccControlledFileNasTransferServiceImpl.TASK_STATUS_RUNNING);
+            task.setLastRunAt(invocation.getArgument(1));
+            return 1;
+        });
+        when(taskMapper.selectById(10L)).thenAnswer(invocation -> copyTask(tasks.get(10L)));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskDO task = invocation.getArgument(0);
+            tasks.put(task.getId(), copyTask(task));
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileNasTransferTaskDO.class));
+        when(taskItemMapper.selectListByTaskId(10L)).thenAnswer(invocation -> items.values().stream()
+                .sorted(Comparator.comparingLong(DccControlledFileNasTransferTaskItemDO::getId))
+                .map(DccControlledFileNasTransferServiceTest::copyItem)
+                .toList());
+        stubAggregatedTaskItemSummary(() -> items.values().stream().toList());
+        when(taskItemMapper.selectFirstWaitingItemByTaskId(10L)).thenAnswer(invocation -> items.values().stream()
+                .filter(item -> DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus()))
+                .sorted(Comparator.comparingLong(DccControlledFileNasTransferTaskItemDO::getId))
+                .map(DccControlledFileNasTransferServiceTest::copyItem)
+                .findFirst()
+                .orElse(null));
+        when(taskItemMapper.claimWaitingItem(anyLong())).thenAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = items.get(invocation.getArgument(0));
+            if (item == null || !DccControlledFileNasTransferServiceImpl.ITEM_STATUS_WAITING.equals(item.getStatus())) {
+                return 0;
+            }
+            item.setStatus(DccControlledFileNasTransferServiceImpl.ITEM_STATUS_RUNNING);
+            return 1;
+        });
+        when(taskItemMapper.selectById(anyLong())).thenAnswer(invocation ->
+                copyItem(items.get(invocation.getArgument(0))));
+        doAnswer(invocation -> {
+            DccControlledFileNasTransferTaskItemDO item = invocation.getArgument(0);
+            items.put(item.getId(), copyItem(item));
+            return 1;
+        }).when(taskItemMapper).updateById(any(DccControlledFileNasTransferTaskItemDO.class));
+
+        when(directoryMapper.selectList()).thenAnswer(invocation -> directories.stream()
+                .map(DccControlledFileNasTransferServiceTest::copyDirectory)
+                .toList());
+        lenient().doAnswer(invocation -> {
+            DccFileDirectoryDO directory = invocation.getArgument(0);
+            directory.setId(200L);
+            directories.add(copyDirectory(directory));
+            return 1;
+        }).when(directoryMapper).insert(any(DccFileDirectoryDO.class));
+        when(directoryAccessRuleMapper.selectList()).thenReturn(List.of(
+                DccDirectoryAccessRuleDO.builder()
+                        .id(1L)
+                        .directoryId(1L)
+                        .subjectType("ROLE")
+                        .subjectId(100L)
+                        .canQuery(Boolean.TRUE)
+                        .canPreview(Boolean.TRUE)
+                        .canDownload(Boolean.FALSE)
+                        .active(Boolean.TRUE)
+                        .changeReason("seed")
+                        .build()
+        ));
+        when(categoryMapper.selectList()).thenReturn(List.of(templateCategory()));
+        when(categoryDirectoryBindingMapper.selectList()).thenReturn(List.of(binding(900250L, 1L)));
+        when(permissionRuleMapper.selectList()).thenReturn(List.of());
+        when(distributionRuleMapper.selectList()).thenReturn(List.of());
+        when(trainingRuleMapper.selectList()).thenReturn(List.of());
+        when(routeMapper.selectList()).thenReturn(List.of());
+        when(routeNodeMapper.selectList()).thenReturn(List.of());
+        when(workflowService.submitControlledFileWithoutApproval(eq(99L), any(DccControlledFileSubmitReqVO.class)))
+                .thenReturn(6001L);
+
+        transferService.processWaitingTasks();
+
+        DccFileDirectoryDO createdDirectory = directories.stream()
+                .filter(directory -> Long.valueOf(200L).equals(directory.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(Boolean.FALSE, createdDirectory.getAccessRuleManuallyBound());
     }
 
     @Test
@@ -2110,6 +2240,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .active(Boolean.TRUE)
                 .sort(sort)
                 .remark("test")
+                .accessRuleManuallyBound(Boolean.FALSE)
                 .build();
     }
 
@@ -2229,6 +2360,7 @@ class DccControlledFileNasTransferServiceTest extends BaseMockitoUnitTest {
                 .active(source.getActive())
                 .sort(source.getSort())
                 .remark(source.getRemark())
+                .accessRuleManuallyBound(source.getAccessRuleManuallyBound())
                 .build();
     }
 

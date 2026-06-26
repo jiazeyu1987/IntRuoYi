@@ -46,6 +46,7 @@ import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_CONFIRM_TEXT_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_MASTER_OUT_OF_SCOPE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_DELETE_NAS_TRANSFER_ACTIVE;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_DIRECTORY_IMPORT_NOT_ALLOWED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -119,9 +120,12 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(2, roots.size());
         DccFileDirectoryDO dbRoot = directoryMapper.selectById(rootId);
-        assertPojoEquals(BeanUtils.toBean(rootReqVO, DccFileDirectoryDO.class), dbRoot,
+        DccFileDirectoryDO expectedRoot = BeanUtils.toBean(rootReqVO, DccFileDirectoryDO.class);
+        expectedRoot.setAccessRuleManuallyBound(Boolean.FALSE);
+        assertPojoEquals(expectedRoot, dbRoot,
                 "id", "createTime", "updateTime", "creator", "updater", "deleted");
         assertEquals("QUALITY_ROOT", roots.get(0).getCode());
+        assertEquals(Boolean.FALSE, dbRoot.getAccessRuleManuallyBound());
     }
 
     @Test
@@ -269,6 +273,131 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals("USER", rules.get(0).getSubjectType());
         assertEquals(Boolean.TRUE, rules.get(0).getCanPreview());
         assertEquals(Boolean.FALSE, rules.get(0).getCanDownload());
+        assertEquals(Boolean.TRUE, directoryMapper.selectById(directory.getId()).getAccessRuleManuallyBound());
+    }
+
+    @Test
+    void replaceAccessRules_mergesLegacyPreviewOnlyRuleIntoUnifiedReadPermission() {
+        DccFileDirectoryDO directory = insertDirectory("MERGED_RULE_DIR", "合并规则目录", null);
+
+        DccDirectoryAccessRuleSaveReqVO saveReqVO = new DccDirectoryAccessRuleSaveReqVO();
+        saveReqVO.setDirectoryId(directory.getId());
+        saveReqVO.setSubjectType(DccAccessSubjectTypeEnum.USER.name());
+        saveReqVO.setSubjectId(101L);
+        saveReqVO.setCanQuery(Boolean.FALSE);
+        saveReqVO.setCanPreview(Boolean.TRUE);
+        saveReqVO.setCanDownload(Boolean.FALSE);
+        saveReqVO.setActive(Boolean.TRUE);
+        saveReqVO.setChangeReason("merge read permission");
+
+        directoryAdminService.replaceAccessRules(directory.getId(), List.of(saveReqVO));
+
+        List<DccDirectoryAccessRuleDO> rules = accessRuleMapper.selectList(
+                DccDirectoryAccessRuleDO::getDirectoryId, directory.getId());
+        assertEquals(1, rules.size());
+        assertEquals(Boolean.TRUE, rules.get(0).getCanQuery());
+        assertEquals(Boolean.TRUE, rules.get(0).getCanPreview());
+        assertEquals(Boolean.FALSE, rules.get(0).getCanDownload());
+    }
+
+    @Test
+    void listAccessRuleDirectories_returnsOnlyManualBoundPreOrderPathSummaries() {
+        DccFileDirectoryDO root = insertDirectory("QMS_ROOT", "质量管理", null);
+        DccFileDirectoryDO qmsDocs = insertDirectory("QMS_DOC", "1.QMS documents", root.getId());
+        DccFileDirectoryDO target = insertDirectory("QMS_TARGET", "4 经营体系管理制度", qmsDocs.getId(), Boolean.TRUE);
+        DccFileDirectoryDO deptRoot = insertDirectory("DEPT_ROOT", "部门目录", root.getId());
+        DccFileDirectoryDO deptLeaf = insertDirectory("DEPT_LEAF", "生产制造中心", deptRoot.getId(), Boolean.FALSE);
+        insertDirectory("NO_RULE", "无规则目录", root.getId());
+
+        accessRuleMapper.insert(DccDirectoryAccessRuleDO.builder()
+                .id(randomLongId())
+                .directoryId(target.getId())
+                .subjectType("DEPT")
+                .subjectId(100L)
+                .canQuery(Boolean.TRUE)
+                .canPreview(Boolean.TRUE)
+                .canDownload(Boolean.FALSE)
+                .active(Boolean.TRUE)
+                .changeReason("seed")
+                .build());
+        accessRuleMapper.insert(DccDirectoryAccessRuleDO.builder()
+                .id(randomLongId())
+                .directoryId(deptLeaf.getId())
+                .subjectType("ROLE")
+                .subjectId(200L)
+                .canQuery(Boolean.TRUE)
+                .canPreview(Boolean.FALSE)
+                .canDownload(Boolean.FALSE)
+                .active(Boolean.TRUE)
+                .changeReason("seed")
+                .build());
+
+        List<DccDirectoryAccessRuleDirectorySummary> result = directoryAdminService.listAccessRuleDirectories();
+
+        assertEquals(List.of(target.getId()), result.stream().map(DccDirectoryAccessRuleDirectorySummary::id).toList());
+        assertEquals("质量管理/1.QMS documents/4 经营体系管理制度", result.get(0).directoryPath());
+    }
+
+    @Test
+    void listAccessRuleDirectories_whenRuleReferencesMissingDirectory_failFast() {
+        accessRuleMapper.insert(DccDirectoryAccessRuleDO.builder()
+                .id(randomLongId())
+                .directoryId(999999L)
+                .subjectType("USER")
+                .subjectId(100L)
+                .canQuery(Boolean.TRUE)
+                .canPreview(Boolean.TRUE)
+                .canDownload(Boolean.FALSE)
+                .active(Boolean.TRUE)
+                .changeReason("orphan")
+                .build());
+
+        assertServiceException(directoryAdminService::listAccessRuleDirectories, FILE_DIRECTORY_NOT_EXISTS);
+    }
+
+    @Test
+    void deleteAccessRules_removesWholeDirectoryRuleSet() {
+        DccFileDirectoryDO directory = insertDirectory("ACL_DIR", "访问目录", null, Boolean.TRUE);
+        DccFileDirectoryDO otherDirectory = insertDirectory("ACL_OTHER", "其他目录", null);
+        accessRuleMapper.insert(DccDirectoryAccessRuleDO.builder()
+                .id(randomLongId())
+                .directoryId(directory.getId())
+                .subjectType("USER")
+                .subjectId(100L)
+                .canQuery(Boolean.TRUE)
+                .canPreview(Boolean.TRUE)
+                .canDownload(Boolean.FALSE)
+                .active(Boolean.TRUE)
+                .changeReason("first")
+                .build());
+        accessRuleMapper.insert(DccDirectoryAccessRuleDO.builder()
+                .id(randomLongId())
+                .directoryId(directory.getId())
+                .subjectType("ROLE")
+                .subjectId(200L)
+                .canQuery(Boolean.TRUE)
+                .canPreview(Boolean.FALSE)
+                .canDownload(Boolean.FALSE)
+                .active(Boolean.TRUE)
+                .changeReason("second")
+                .build());
+        accessRuleMapper.insert(DccDirectoryAccessRuleDO.builder()
+                .id(randomLongId())
+                .directoryId(otherDirectory.getId())
+                .subjectType("DEPT")
+                .subjectId(300L)
+                .canQuery(Boolean.TRUE)
+                .canPreview(Boolean.FALSE)
+                .canDownload(Boolean.FALSE)
+                .active(Boolean.TRUE)
+                .changeReason("keep")
+                .build());
+
+        directoryAdminService.deleteAccessRules(directory.getId());
+
+        assertEquals(0, accessRuleMapper.selectCount(DccDirectoryAccessRuleDO::getDirectoryId, directory.getId()));
+        assertEquals(1, accessRuleMapper.selectCount(DccDirectoryAccessRuleDO::getDirectoryId, otherDirectory.getId()));
+        assertEquals(Boolean.FALSE, directoryMapper.selectById(directory.getId()).getAccessRuleManuallyBound());
     }
 
     @Test
@@ -515,6 +644,11 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     private DccFileDirectoryDO insertDirectory(String code, String name, Long parentId) {
+        return insertDirectory(code, name, parentId, Boolean.FALSE);
+    }
+
+    private DccFileDirectoryDO insertDirectory(String code, String name, Long parentId,
+                                               Boolean accessRuleManuallyBound) {
         DccFileDirectoryDO directory = DccFileDirectoryDO.builder()
                 .id(randomLongId())
                 .code(code)
@@ -523,6 +657,7 @@ class DccDirectoryAdminServiceImplTest extends BaseDbUnitTest {
                 .active(Boolean.TRUE)
                 .sort(1)
                 .remark("test")
+                .accessRuleManuallyBound(accessRuleManuallyBound)
                 .build();
         directoryMapper.insert(directory);
         return directory;

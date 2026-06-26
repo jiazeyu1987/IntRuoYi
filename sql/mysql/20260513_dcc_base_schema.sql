@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_directory` (
   `active` tinyint NOT NULL DEFAULT 1,
   `sort` int NOT NULL DEFAULT 0,
   `remark` varchar(255) DEFAULT NULL,
+  `access_rule_manually_bound` tinyint NOT NULL DEFAULT 0,
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
   `update_time` datetime DEFAULT NULL,
@@ -910,19 +911,24 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controll
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 990210, 'DCC基础数据', 'dcc:project-code:query', 2, 4, 6800, 'controlled-file/basic-data', 'ep:data-analysis', 'dcc/controlled-file/basic-data/index', 'DccProjectCodeBasicData', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990210 OR `path` = 'controlled-file/basic-data' OR `permission` = 'dcc:project-code:query');
+SELECT 990200, '基础数据', '', 1, 35, 0, '/mdm', 'ep:coin', NULL, NULL, 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990200 OR `path` = '/mdm');
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 990210, 'DCC项目代码', 'dcc:project-code:query', 2, 20, 990200, 'project-code', 'ep:data-analysis', 'dcc/controlled-file/basic-data/project-code/index', 'DccProjectCodeBasicDataPage', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990210 OR (`parent_id` = 990200 AND `path` = 'project-code') OR `permission` = 'dcc:project-code:query');
 
 UPDATE `system_menu`
-SET `name` = 'DCC基础数据',
-    `parent_id` = 6800,
-    `path` = 'controlled-file/basic-data',
+SET `name` = 'DCC项目代码',
+    `parent_id` = 990200,
+    `path` = 'project-code',
     `icon` = 'ep:data-analysis',
-    `component` = 'dcc/controlled-file/basic-data/index',
-    `component_name` = 'DccProjectCodeBasicData',
+    `component` = 'dcc/controlled-file/basic-data/project-code/index',
+    `component_name` = 'DccProjectCodeBasicDataPage',
     `permission` = 'dcc:project-code:query',
     `type` = 2,
-    `sort` = 4,
+    `sort` = 20,
     `status` = 0,
     `visible` = b'1',
     `keep_alive` = b'1',
@@ -932,10 +938,34 @@ SET `name` = 'DCC基础数据',
 WHERE `permission` = 'dcc:project-code:query'
   AND `deleted` = b'0';
 
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 990216, 'DCC产品目录', '', 2, 21, 990200, 'product-catalog', 'ep:goods', 'dcc/controlled-file/basic-data/product-catalog/index', 'DccProductCatalogBasicDataPage', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990216 OR (`parent_id` = 990200 AND `path` = 'product-catalog'));
+
+UPDATE `system_menu`
+SET `name` = 'DCC产品目录',
+    `permission` = '',
+    `parent_id` = 990200,
+    `path` = 'product-catalog',
+    `icon` = 'ep:goods',
+    `component` = 'dcc/controlled-file/basic-data/product-catalog/index',
+    `component_name` = 'DccProductCatalogBasicDataPage',
+    `type` = 2,
+    `sort` = 21,
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE `id` = 990216
+  AND `deleted` = b'0';
+
 SET @dcc_project_code_menu_id := (
     SELECT `id`
     FROM `system_menu`
-    WHERE `path` = 'controlled-file/basic-data'
+    WHERE `path` = 'project-code'
       AND `deleted` = b'0'
     LIMIT 1
 );
@@ -1074,7 +1104,7 @@ JOIN `system_menu` source_menu
  AND source_menu.`deleted` = b'0'
 JOIN `system_menu` target_menu
   ON (
-      target_menu.`path` = 'controlled-file/basic-data'
+      target_menu.`path` IN ('project-code', 'product-catalog')
       OR target_menu.`permission` IN (
           'dcc:project-code:create',
           'dcc:project-code:update',
@@ -1096,11 +1126,21 @@ WHERE src.`menu_id` = source_menu.`id`
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6804, 'DCC岗位分配', 'dcc:controlled-file:position:manage', 2, 5, 6800, 'controlled-file/positions', 'ep:user', 'dcc/controlled-file/positions/index', 'DccControlledFilePositions', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6804, '审批角色', 'dcc:controlled-file:position:manage', 2, 3, 101, 'approval-role', 'ep:user', 'dcc/controlled-file/positions/index', 'DccControlledFilePositions', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:position:manage');
 
 UPDATE `system_menu`
-SET `sort` = 5,
+SET `name` = '审批角色',
+    `type` = 2,
+    `sort` = 3,
+    `parent_id` = 101,
+    `path` = 'approval-role',
+    `icon` = 'ep:user',
+    `component` = 'dcc/controlled-file/positions/index',
+    `component_name` = 'DccControlledFilePositions',
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
     `updater` = '1',
     `update_time` = NOW()
 WHERE `permission` = 'dcc:controlled-file:position:manage'
@@ -1120,11 +1160,6 @@ INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 6807, 'DCC受控浏览', 'dcc:controlled-file:query', 2, 7, 6800, 'controlled-file/browser', 'ep:document', 'dcc/controlled-file/browser/index', 'DccControlledFileBrowser', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:query' AND `path` = 'controlled-file/browser');
-
-INSERT INTO `system_menu`
-(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6810, 'DCC受控预览', 'dcc:controlled-file:preview', 3, 1, 6807, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
-WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:preview');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)

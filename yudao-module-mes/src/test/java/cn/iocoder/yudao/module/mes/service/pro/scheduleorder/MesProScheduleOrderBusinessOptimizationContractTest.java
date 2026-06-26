@@ -32,14 +32,18 @@ class MesProScheduleOrderBusinessOptimizationContractTest {
     }
 
     @Test
-    void autoScheduleApply_shouldRequireBusinessReasonAndPersistItToAuditPayload() throws Exception {
+    void autoScheduleApply_shouldRequireBusinessReasonWhileReplanApplyCanOmitItAndPersistAuditPayload() throws Exception {
         String serviceSource = Files.readString(AUTO_SCHEDULE_SERVICE, StandardCharsets.UTF_8);
         String reqSource = Files.readString(AUTO_SCHEDULE_REQ, StandardCharsets.UTF_8);
 
         assertTrue(reqSource.contains("private String reason"),
-                "自动排产发布/重排请求必须携带业务原因字段");
-        assertTrue(serviceSource.contains("validateApplyReason(reqVO)"),
-                "自动排产发布/重排必须在写入前校验业务原因");
+                "自动排产发布/重排请求仍应保留可选业务原因字段");
+        assertTrue(serviceSource.contains("prepareApplyReason(reqVO, operationType)"),
+                "自动排产发布与手动重排必须先按操作类型统一整理 reason 字段");
+        assertTrue(serviceSource.contains("validateRequiredApplyReason(reqVO)"),
+                "自动排产发布仍必须在写入前校验业务原因");
+        assertTrue(serviceSource.contains("normalizeOptionalApplyReason(reqVO)"),
+                "手动重排发布缺少业务原因时必须允许继续并把空白 reason 规范化");
         assertTrue(serviceSource.contains("payload.put(\"reason\", reqVO.getReason())"),
                 "自动排产事件审计 payload 必须记录业务原因");
         assertTrue(serviceSource.contains(".reason(reqVO.getReason())"),

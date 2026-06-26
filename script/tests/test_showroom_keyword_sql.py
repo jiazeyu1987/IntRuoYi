@@ -34,6 +34,10 @@ KEYWORD_ROWS = [
     ("上海瑛泰医疗科技有限公司", "Shanghai INT Medical Technology Co., Ltd."),
 ]
 
+HEALING_GLOSSARY_ROWS = [
+    ("翰凌", "Healing"),
+]
+
 BU_KEYWORD_ROWS = [
     ("心脏电生理BU", "Cardiac Electrophysiology BU"),
     ("神经血管BU", "Neurovascular BU"),
@@ -45,6 +49,8 @@ BU_KEYWORD_ROWS = [
 
 SHOWROOM_BU_SEED_SQL = REPO_ROOT / "sql" / "showroom" / "20260626_showroom_keyword_bu_seed.sql"
 RUNTIME_BU_SEED_SQL = REPO_ROOT / "sql" / "mysql" / "20260626_showroom_keyword_bu_seed_runtime.sql"
+SHOWROOM_HEALING_SEED_SQL = REPO_ROOT / "sql" / "showroom" / "20260626_showroom_keyword_healing_seed.sql"
+RUNTIME_HEALING_SEED_SQL = REPO_ROOT / "sql" / "mysql" / "20260626_showroom_keyword_healing_seed_runtime.sql"
 
 
 def test_showroom_keyword_schema_seed_declares_table_constraints_and_rows() -> None:
@@ -182,3 +188,29 @@ def test_showroom_keyword_runtime_seed_extension_contains_bu_rows() -> None:
     for name_zh, name_en in BU_KEYWORD_ROWS:
         assert name_zh in text
         assert name_en in text
+
+
+def test_showroom_keyword_incremental_seed_contains_healing_subterm() -> None:
+    assert SHOWROOM_HEALING_SEED_SQL.exists()
+    showroom_text = SHOWROOM_HEALING_SEED_SQL.read_text(encoding="utf-8")
+    assert showroom_text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260626_showroom_keyword_bu_seed; type=seed; riskLevel=low"
+    )
+    assert "INSERT INTO `showroom_keyword`" in showroom_text
+    assert "showroom-keyword-healing-seed" in showroom_text
+    for name_zh, name_en in HEALING_GLOSSARY_ROWS:
+        assert name_zh in showroom_text
+        assert name_en in showroom_text
+
+    assert RUNTIME_HEALING_SEED_SQL.exists()
+    runtime_text = RUNTIME_HEALING_SEED_SQL.read_text(encoding="utf-8")
+    assert runtime_text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260626_showroom_keyword_bu_seed_runtime; type=seed; riskLevel=low"
+    )
+    assert "INSERT INTO `showroom_keyword`" in runtime_text
+    assert "showroom-keyword-healing-seed" in runtime_text
+    for name_zh, name_en in HEALING_GLOSSARY_ROWS:
+        assert name_zh in runtime_text
+        assert name_en in runtime_text

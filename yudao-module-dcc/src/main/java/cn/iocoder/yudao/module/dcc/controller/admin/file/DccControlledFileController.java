@@ -488,7 +488,7 @@ public class DccControlledFileController {
 
     @GetMapping("/{id:\\d+}/preview")
     @Operation(summary = "Preview controlled file")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public ResponseEntity<byte[]> previewControlledFile(@PathVariable("id") Long id,
                                                         @RequestHeader(VIEWER_TOKEN_HEADER) String viewerToken,
                                                         @RequestHeader(ACCESS_EVENT_CODE_HEADER) String accessEventCode,
@@ -511,7 +511,7 @@ public class DccControlledFileController {
 
     @GetMapping("/{id:\\d+}/preview-metadata")
     @Operation(summary = "Get controlled file preview metadata")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:preview')")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<DccControlledFilePreviewMetadataRespVO> getPreviewMetadata(@PathVariable("id") Long id,
                                                                                   HttpServletRequest request) {
         return success(queryService.getPreviewMetadata(getLoginUserId(), id, auditContext(request, null)));

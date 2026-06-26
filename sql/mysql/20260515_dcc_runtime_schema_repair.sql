@@ -22,6 +22,11 @@ END$$
 DELIMITER ;
 
 CALL ensure_dcc_column(
+  'dcc_file_directory',
+  'access_rule_manually_bound',
+  'ALTER TABLE `dcc_file_directory` ADD COLUMN `access_rule_manually_bound` tinyint NOT NULL DEFAULT 0 AFTER `remark`'
+);
+CALL ensure_dcc_column(
   'dcc_file_category',
   'description',
   'ALTER TABLE `dcc_file_category` ADD COLUMN `description` varchar(255) DEFAULT NULL AFTER `remark`'
@@ -54,6 +59,30 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_category_permission_subject` (`category_id`, `action_type`, `subject_type`, `subject_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC file category permission rule';
+
+CREATE TABLE IF NOT EXISTS `dcc_category_view_matrix_rule` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `category_id` bigint NOT NULL,
+  `excel_file_name` varchar(255) DEFAULT NULL,
+  `excel_row_no` int DEFAULT NULL,
+  `excel_column_letter` varchar(16) DEFAULT NULL,
+  `subject_label` varchar(255) DEFAULT NULL,
+  `subject_top_header` varchar(128) DEFAULT NULL,
+  `subject_sub_header` varchar(128) DEFAULT NULL,
+  `marker` varchar(8) DEFAULT NULL,
+  `scope_type` varchar(32) NOT NULL,
+  `subject_type` varchar(32) NOT NULL,
+  `subject_id` bigint DEFAULT NULL,
+  `active` tinyint NOT NULL DEFAULT 1,
+  `remark` varchar(255) DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC category view matrix rule';
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_distribution_rule` (
   `id` bigint NOT NULL AUTO_INCREMENT,

@@ -909,17 +909,27 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                 new ShowroomProductDraft(null, "YT-BI-001", "双语导管产品", "Bilingual Product",
                         Map.of(
                                 "target_market", "冠脉市场",
+                                "pipeline_layout", "心血管BU",
                                 "core_selling_points", "中国;欧盟",
-                                "registration_certificate", "注册证中文"))).revisionId(), 901L);
+                                "model_specification", "三通旋塞",
+                                "registration_certificate", "注册证中文",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/preview/product-cover.png")))
+                .revisionId(), 901L);
 
         when(productNarrationCodexService.translateZhToEn("双语导管产品"))
                 .thenReturn("Bilingual Product");
         when(productNarrationCodexService.translateZhToEn("冠脉市场"))
                 .thenReturn("Coronary market");
+        when(productNarrationCodexService.translateZhToEn("心血管BU"))
+                .thenReturn("Cardiovascular BU");
         when(productNarrationCodexService.translateZhToEn("中国;欧盟"))
                 .thenReturn("China; European Union");
+        when(productNarrationCodexService.translateZhToEn("三通旋塞"))
+                .thenReturn("Three-way stopcock");
         when(productNarrationCodexService.translateZhToEn("注册证中文"))
                 .thenReturn("Registration certificate in English");
+        when(productNarrationCodexService.translateZhToEn("翰凌讲解稿"))
+                .thenReturn("Healing narration script");
         when(productNarrationCodexService.translateZhToEn("中文讲解稿"))
                 .thenReturn("English narration script");
 
@@ -935,9 +945,12 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
                     "双语导管产品",
                     Map.of(
                             "target_market", "冠脉市场",
+                            "pipeline_layout", "心血管BU",
                             "core_selling_points", "中国;欧盟",
-                            "registration_certificate", "注册证中文"),
-                    "中文讲解稿");
+                            "model_specification", "三通旋塞",
+                            "registration_certificate", "注册证中文",
+                            "cover_image", "/admin-api/infra/file/28/get/showroom/preview/product-cover.png"),
+                    "翰凌讲解稿");
             @SuppressWarnings("unchecked")
             cn.iocoder.yudao.framework.common.pojo.CommonResult<Object> result =
                     (cn.iocoder.yudao.framework.common.pojo.CommonResult<Object>) translateMethod.invoke(adminController, reqVO);
@@ -955,9 +968,12 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
         assertEquals(liveRevision.productId(), productId);
         assertEquals("Bilingual Product", nameEn);
         assertEquals("Coronary market", translatedFields.get("target_market_en"));
+        assertEquals("Cardiovascular BU", translatedFields.get("pipeline_layout_en"));
         assertEquals("China; European Union", translatedFields.get("core_selling_points_en"));
+        assertEquals("Three-way stopcock", translatedFields.get("model_specification_en"));
         assertEquals("Registration certificate in English", translatedFields.get("registration_certificate_en"));
-        assertEquals("English narration script", narrationScriptEn);
+        assertFalse(translatedFields.containsKey("cover_image_en"));
+        assertEquals("Healing narration script", narrationScriptEn);
     }
 
     @Test
@@ -2728,6 +2744,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
     @Test
     void narrationSubmitShouldStayPendingUntilManualApprovalsAndPublish() {
         var liveRevision = publishBaselineProduct();
+        mockFile(99121L, 29L, "showroom/narration/pending-review-product-zh.wav", "audio/wav");
         var draft = adminController.saveNarrationDraft(new ShowroomAdminController.NarrationDraftReqVO(
                 "PRODUCT", liveRevision.productId(), liveRevision.revisionId(), "PUBLIC", "ZH",
                 "待人工审批的产品中文讲解", 99121L, 66, false)).getCheckedData();
@@ -2740,7 +2757,7 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         var latest = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
                 .getCheckedData();
-        assertEquals("PENDING_SUPERVISOR_REVIEW", latest.status().name());
+        assertEquals("PENDING_SUPERVISOR_REVIEW", latest.status());
         assertFalse(latest.live());
 
         assertTrue(narrationService.live(new ShowroomNarrationKey(
@@ -3417,6 +3434,10 @@ class ShowroomHttpApiIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(99211L, zhNarration.audioFileId());
         assertEquals(99212L, enNarration.audioFileId());
+        assertEquals("/admin-api/infra/file/29/get/showroom/narration/generated/product-zh-ruoxi.wav",
+                zhNarration.audioUrl());
+        assertEquals("/admin-api/infra/file/29/get/showroom/narration/generated/product-en-ruoxi.wav",
+                enNarration.audioUrl());
         assertEquals("Recorded English narration script", enNarration.scriptText());
         assertEquals("ruoxi", zhNarration.voice());
         assertEquals("ruoxi", enNarration.voice());

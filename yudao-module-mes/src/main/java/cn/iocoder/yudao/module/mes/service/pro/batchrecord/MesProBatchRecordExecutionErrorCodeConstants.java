@@ -74,6 +74,8 @@ public interface MesProBatchRecordExecutionErrorCodeConstants {
             new ErrorCode(1_040_750_244, "批记录模板填写规则无效：{}");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_VALUE_CONSTRAINT_VIOLATION =
             new ErrorCode(1_040_750_245, "字段值不符合模板填写规则：{}");
+    ErrorCode PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN =
+            new ErrorCode(1_040_750_263, "签名格必须通过电子签名完成，不能作为普通字段保存");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_SIGNATURE_CELL_MISSING =
             new ErrorCode(1_040_750_246, "eDHR 模板缺少审批签名单元格");
     ErrorCode PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID =

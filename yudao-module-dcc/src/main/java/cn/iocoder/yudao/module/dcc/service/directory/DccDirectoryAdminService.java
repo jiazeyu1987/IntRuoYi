@@ -24,7 +24,11 @@ public interface DccDirectoryAdminService {
 
     DccDirectoryDeleteSubtreeResult deleteDirectorySubtree(Long id, String confirmText);
 
+    List<DccDirectoryAccessRuleDirectorySummary> listAccessRuleDirectories();
+
     List<DccDirectoryAccessRuleDO> getAccessRules(Long directoryId);
+
+    void deleteAccessRules(Long directoryId);
 
     void replaceAccessRules(Long directoryId, List<DccDirectoryAccessRuleSaveReqVO> rules);
 }

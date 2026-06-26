@@ -30,5 +30,6 @@ public class DccFileDirectoryDO extends BaseDO {
     private Boolean active;
     private Integer sort;
     private String remark;
+    private Boolean accessRuleManuallyBound;
 
 }

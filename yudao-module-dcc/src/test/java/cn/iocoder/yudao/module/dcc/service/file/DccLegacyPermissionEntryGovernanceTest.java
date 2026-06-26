@@ -48,6 +48,14 @@ class DccLegacyPermissionEntryGovernanceTest {
                 "普通浏览/详情/已发布预览不得回退到旧 VIEW 类别权限。");
     }
 
+    @Test
+    void controlledFilePreviewApiMustNotReintroduceStandalonePreviewMenuGate() throws IOException {
+        String source = read("cn/iocoder/yudao/module/dcc/controller/admin/file/DccControlledFileController.java");
+
+        assertFalse(source.contains("dcc:controlled-file:preview"),
+                "查看与预览已收口为统一读权限，控制器不得重新要求独立 preview 菜单门禁。");
+    }
+
     private String read(String relativePath) throws IOException {
         return Files.readString(MAIN_JAVA.resolve(relativePath), StandardCharsets.UTF_8);
     }

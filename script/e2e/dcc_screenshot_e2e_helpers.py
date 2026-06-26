@@ -119,7 +119,6 @@ def clear_permission_cache() -> None:
     keys = [
         "permission_menu_ids:dcc:controlled-file:query",
         "permission_menu_ids:dcc:controlled-file:submit",
-        "permission_menu_ids:dcc:controlled-file:preview",
         "permission_menu_ids:dcc:controlled-file:download",
         "permission_menu_ids:dcc:controlled-file:review",
         "permission_menu_ids:dcc:controlled-file:approve",

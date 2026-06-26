@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardE
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
+import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationKey;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentDetail;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomAssignmentSubmitResult;
@@ -747,10 +748,10 @@ public class ShowroomAdminController {
     }
 
     @GetMapping("/narration/get")
-    public CommonResult<ShowroomNarrationVersion> getNarration(@RequestParam("targetType") String targetType,
-                                                               @RequestParam("targetId") Long targetId,
-                                                               @RequestParam("audienceType") String audienceType,
-                                                               @RequestParam("language") String language) {
+    public CommonResult<NarrationVersionRespVO> getNarration(@RequestParam("targetType") String targetType,
+                                                             @RequestParam("targetId") Long targetId,
+                                                             @RequestParam("audienceType") String audienceType,
+                                                             @RequestParam("language") String language) {
         return success(runtime.getNarration(targetType, targetId, audienceType, language));
     }
 
@@ -1208,6 +1209,23 @@ public class ShowroomAdminController {
     public record LatestNarrationRespVO(Long narrationVersionId, String language, String audienceType,
                                         String status, boolean live, boolean audioReady, String audioUrl,
                                         String voice) {
+    }
+
+    public record NarrationVersionRespVO(Long id,
+                                         ShowroomNarrationKey key,
+                                         Long sourceRevisionId,
+                                         Integer versionNo,
+                                         String scriptText,
+                                         Long audioFileId,
+                                         String audioUrl,
+                                         Integer audioDurationSeconds,
+                                         String voice,
+                                         String generationStatus,
+                                         String status,
+                                         boolean generatedByAi,
+                                         Instant generatedAt,
+                                         Instant publishedAt,
+                                         boolean live) {
     }
 
     public record ProductAssignmentRespVO(Long assignmentId, Long assigneeUserId, String status) {

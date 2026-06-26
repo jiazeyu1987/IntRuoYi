@@ -144,6 +144,7 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     public Long createDirectory(DccDirectorySaveReqVO reqVO) {
         validateParentExists(reqVO.getParentId());
         DccFileDirectoryDO directory = BeanUtils.toBean(reqVO, DccFileDirectoryDO.class);
+        directory.setAccessRuleManuallyBound(Boolean.FALSE);
         directoryMapper.insert(directory);
         return directory.getId();
     }
@@ -266,28 +267,84 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
     }
 
     @Override
+    public List<DccDirectoryAccessRuleDirectorySummary> listAccessRuleDirectories() {
+        List<DccDirectoryAccessRuleDO> rules = accessRuleMapper.selectList();
+        if (rules.isEmpty()) {
+            return List.of();
+        }
+        List<DccFileDirectoryDO> directories = directoryMapper.selectList();
+        Map<Long, DccFileDirectoryDO> directoryMap = directories.stream()
+                .collect(Collectors.toMap(DccFileDirectoryDO::getId, Function.identity()));
+        Set<Long> ruleDirectoryIds = rules.stream()
+                .map(DccDirectoryAccessRuleDO::getDirectoryId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        for (Long directoryId : ruleDirectoryIds) {
+            if (!directoryMap.containsKey(directoryId)) {
+                throw exception(FILE_DIRECTORY_NOT_EXISTS);
+            }
+        }
+        Set<Long> manualBoundDirectoryIds = ruleDirectoryIds.stream()
+                .filter(directoryId -> Boolean.TRUE.equals(directoryMap.get(directoryId).getAccessRuleManuallyBound()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (manualBoundDirectoryIds.isEmpty()) {
+            return List.of();
+        }
+        List<DccDirectoryAccessRuleDirectorySummary> result = new ArrayList<>();
+        appendAccessRuleDirectorySummaries(listRootDirectories(directories), directoryMap, manualBoundDirectoryIds, "", result);
+        return result;
+    }
+
+    @Override
     public List<DccDirectoryAccessRuleDO> getAccessRules(Long directoryId) {
         validateDirectoryExists(directoryId);
-        return accessRuleMapper.selectList(DccDirectoryAccessRuleDO::getDirectoryId, directoryId);
+        return accessRuleMapper.selectList(DccDirectoryAccessRuleDO::getDirectoryId, directoryId).stream()
+                .peek(this::normalizeMergedReadPermission)
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteAccessRules(Long directoryId) {
+        DccFileDirectoryDO directory = validateDirectoryExists(directoryId);
+        accessRuleMapper.delete(DccDirectoryAccessRuleDO::getDirectoryId, directoryId);
+        if (!Boolean.FALSE.equals(directory.getAccessRuleManuallyBound())) {
+            directory.setAccessRuleManuallyBound(Boolean.FALSE);
+            directoryMapper.updateById(directory);
+        }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void replaceAccessRules(Long directoryId, List<DccDirectoryAccessRuleSaveReqVO> rules) {
-        validateDirectoryExists(directoryId);
+        DccFileDirectoryDO directory = validateDirectoryExists(directoryId);
         accessRuleMapper.delete(DccDirectoryAccessRuleDO::getDirectoryId, directoryId);
         List<DccDirectoryAccessRuleDO> entities = convertList(rules, rule -> {
             DccDirectoryAccessRuleDO entity = BeanUtils.toBean(rule, DccDirectoryAccessRuleDO.class);
             entity.setDirectoryId(directoryId);
+            normalizeMergedReadPermission(entity);
             return entity;
         });
         entities.forEach(accessRuleMapper::insert);
+        if (!Boolean.TRUE.equals(directory.getAccessRuleManuallyBound())) {
+            directory.setAccessRuleManuallyBound(Boolean.TRUE);
+            directoryMapper.updateById(directory);
+        }
     }
 
     private void validateParentExists(Long parentId) {
         if (parentId != null && directoryMapper.selectById(parentId) == null) {
             throw exception(FILE_DIRECTORY_PARENT_NOT_EXISTS);
         }
+    }
+
+    private void normalizeMergedReadPermission(DccDirectoryAccessRuleDO rule) {
+        if (rule == null) {
+            return;
+        }
+        boolean mergedReadAllowed = Boolean.TRUE.equals(rule.getCanQuery()) || Boolean.TRUE.equals(rule.getCanPreview());
+        rule.setCanQuery(mergedReadAllowed);
+        rule.setCanPreview(mergedReadAllowed);
     }
 
     private DccFileDirectoryDO validateDirectoryExists(Long id) {
@@ -537,6 +594,7 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
                 .active(Boolean.TRUE)
                 .sort(sort)
                 .remark(INTAUTH_IMPORTED_REMARK)
+                .accessRuleManuallyBound(Boolean.FALSE)
                 .build();
         directoryMapper.insert(directory);
 
@@ -599,6 +657,33 @@ public class DccDirectoryAdminServiceImpl implements DccDirectoryAdminService {
         }
         java.util.Collections.reverse(segments);
         return String.join("/", segments);
+    }
+
+    private List<DccFileDirectoryDO> listRootDirectories(List<DccFileDirectoryDO> directories) {
+        return directories.stream()
+                .filter(item -> isRootParentId(item.getParentId()))
+                .sorted(Comparator.comparing(DccFileDirectoryDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(DccFileDirectoryDO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    private void appendAccessRuleDirectorySummaries(List<DccFileDirectoryDO> nodes,
+                                                    Map<Long, DccFileDirectoryDO> directoryMap,
+                                                    Set<Long> ruleDirectoryIds,
+                                                    String parentPath,
+                                                    List<DccDirectoryAccessRuleDirectorySummary> result) {
+        for (DccFileDirectoryDO node : nodes) {
+            String currentPath = parentPath.isEmpty() ? node.getName() : parentPath + "/" + node.getName();
+            if (ruleDirectoryIds.contains(node.getId())) {
+                result.add(new DccDirectoryAccessRuleDirectorySummary(node.getId(), node.getName(), currentPath));
+            }
+            List<DccFileDirectoryDO> children = directoryMap.values().stream()
+                    .filter(item -> Objects.equals(item.getParentId(), node.getId()))
+                    .sorted(Comparator.comparing(DccFileDirectoryDO::getSort, Comparator.nullsLast(Integer::compareTo))
+                            .thenComparing(DccFileDirectoryDO::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+            appendAccessRuleDirectorySummaries(children, directoryMap, ruleDirectoryIds, currentPath, result);
+        }
     }
 
     private boolean isDirectChildOf(DccFileDirectoryDO directory, Long parentId) {

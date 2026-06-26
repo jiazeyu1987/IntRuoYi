@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -73,6 +74,18 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
         assertHeaderParameter(parameters[3], WATERMARK_TRACE_CODE_HEADER);
         assertHeaderParameter(parameters[4], VIEWER_TOKEN_ID_HEADER);
         assertHeaderParameter(parameters[5], VIEWER_TOKEN_NONCE_HEADER);
+    }
+
+    @Test
+    void previewEndpoints_reuseQueryPermissionInsteadOfStandalonePreviewPermission() throws NoSuchMethodException {
+        Method previewMethod = DccControlledFileController.class.getMethod("previewControlledFile",
+                Long.class, String.class, String.class, String.class, String.class, String.class,
+                HttpServletRequest.class);
+        Method previewMetadataMethod = DccControlledFileController.class.getMethod("getPreviewMetadata",
+                Long.class, HttpServletRequest.class);
+
+        assertUsesMergedReadPermission(previewMethod);
+        assertUsesMergedReadPermission(previewMetadataMethod);
     }
 
     @Test
@@ -284,6 +297,13 @@ class DccControlledFilePreviewDownloadApiTest extends BaseMockitoUnitTest {
         assertNotNull(requestHeader);
         assertEquals(headerName, requestHeader.value());
         assertFalse(parameter.isAnnotationPresent(RequestParam.class));
+    }
+
+    private void assertUsesMergedReadPermission(Method method) {
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize);
+        assertTrue(preAuthorize.value().contains("dcc:controlled-file:query"));
+        assertFalse(preAuthorize.value().contains("dcc:controlled-file:preview"));
     }
 
     @Test

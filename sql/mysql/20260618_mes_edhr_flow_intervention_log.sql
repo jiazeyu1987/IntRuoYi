@@ -72,59 +72,155 @@ CREATE TABLE IF NOT EXISTS `mes_pro_edhr_flow_intervention` (
   KEY `idx_mes_pro_edhr_flow_intervention_object` (`tenant_id`, `business_object_type`, `business_object_id`, `requested_at`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MES eDHR 流程干预';
 
+DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_legacy_menu_map`;
+CREATE TEMPORARY TABLE `tmp_mes_edhr_flow_intervention_legacy_menu_map` (
+  `old_menu_id` bigint NOT NULL,
+  `new_menu_id` bigint NOT NULL,
+  PRIMARY KEY (`old_menu_id`)
+) ENGINE=Memory;
+
+INSERT INTO `tmp_mes_edhr_flow_intervention_legacy_menu_map` (`old_menu_id`, `new_menu_id`)
+SELECT `menu`.`id`,
+       CASE
+         WHEN `menu`.`path` = '/mes/pro/feedback/edhr-flow-intervention' THEN 900356
+         WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:event-query' THEN 900357
+         WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:return' THEN 900358
+         WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:withdraw' THEN 900359
+         WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:transfer' THEN 900360
+         WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:add-sign' THEN 900361
+         WHEN `menu`.`permission` = 'mes:pro-edhr-flow-intervention:admin-intervene' THEN 900362
+       END AS `new_menu_id`
+FROM `system_menu` AS `menu`
+WHERE `menu`.`deleted` = b'0'
+  AND (
+    (`menu`.`id` = 900286 AND `menu`.`path` = '/mes/pro/feedback/edhr-flow-intervention')
+    OR (`menu`.`id` = 900287 AND `menu`.`permission` = 'mes:pro-edhr-flow-intervention:event-query')
+    OR (`menu`.`id` = 900288 AND `menu`.`permission` = 'mes:pro-edhr-flow-intervention:return')
+    OR (`menu`.`id` = 900289 AND `menu`.`permission` = 'mes:pro-edhr-flow-intervention:withdraw')
+    OR (`menu`.`id` = 900290 AND `menu`.`permission` = 'mes:pro-edhr-flow-intervention:transfer')
+    OR (`menu`.`id` = 900291 AND `menu`.`permission` = 'mes:pro-edhr-flow-intervention:add-sign')
+    OR (`menu`.`id` = 900292 AND `menu`.`permission` = 'mes:pro-edhr-flow-intervention:admin-intervene')
+  );
+
+DELETE `legacy_menu` FROM `system_menu` AS `legacy_menu`
+JOIN `tmp_mes_edhr_flow_intervention_legacy_menu_map` AS `legacy_map`
+  ON `legacy_map`.`old_menu_id` = `legacy_menu`.`id`;
+
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900286, 'eDHR流程干预管理', 'mes:pro-edhr-flow-intervention:query', 2, 286, 900220,
+SELECT 900356, 'eDHR流程干预管理', 'mes:pro-edhr-flow-intervention:query', 2, 356, 900220,
        '/mes/pro/feedback/edhr-flow-intervention', 'ep:connection', 'mes/pro/edhr-flow-intervention/FlowInterventionPage', 'MesProEdhrFlowIntervention', 0, b'1', b'0', b'1', 'edhr-flow-intervention', NOW(), 'edhr-flow-intervention', NOW(), b'0'
 WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900220 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900286 OR `permission` = 'mes:pro-edhr-flow-intervention:query');
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900356 OR (`permission` = 'mes:pro-edhr-flow-intervention:query' AND `type` = 2));
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900287, 'eDHR流程日志查询', 'mes:pro-edhr-flow-intervention:event-query', 3, 1, 900286,
+SELECT 900357, 'eDHR流程日志查询', 'mes:pro-edhr-flow-intervention:event-query', 3, 1, 900356,
        '', '', '', '', 0, b'1', b'0', b'1', 'edhr-flow-intervention', NOW(), 'edhr-flow-intervention', NOW(), b'0'
-WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900286 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900287 OR `permission` = 'mes:pro-edhr-flow-intervention:event-query');
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900356 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900357 OR `permission` = 'mes:pro-edhr-flow-intervention:event-query');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900288, 'eDHR流程退回', 'mes:pro-edhr-flow-intervention:return', 3, 2, 900286,
+SELECT 900358, 'eDHR流程退回', 'mes:pro-edhr-flow-intervention:return', 3, 2, 900356,
        '', '', '', '', 0, b'1', b'0', b'1', 'edhr-flow-intervention', NOW(), 'edhr-flow-intervention', NOW(), b'0'
-WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900286 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900288 OR `permission` = 'mes:pro-edhr-flow-intervention:return');
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900356 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900358 OR `permission` = 'mes:pro-edhr-flow-intervention:return');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900289, 'eDHR流程撤回', 'mes:pro-edhr-flow-intervention:withdraw', 3, 3, 900286,
+SELECT 900359, 'eDHR流程撤回', 'mes:pro-edhr-flow-intervention:withdraw', 3, 3, 900356,
        '', '', '', '', 0, b'1', b'0', b'1', 'edhr-flow-intervention', NOW(), 'edhr-flow-intervention', NOW(), b'0'
-WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900286 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900289 OR `permission` = 'mes:pro-edhr-flow-intervention:withdraw');
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900356 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900359 OR `permission` = 'mes:pro-edhr-flow-intervention:withdraw');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900290, 'eDHR流程转办', 'mes:pro-edhr-flow-intervention:transfer', 3, 4, 900286,
+SELECT 900360, 'eDHR流程转办', 'mes:pro-edhr-flow-intervention:transfer', 3, 4, 900356,
        '', '', '', '', 0, b'1', b'0', b'1', 'edhr-flow-intervention', NOW(), 'edhr-flow-intervention', NOW(), b'0'
-WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900286 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900290 OR `permission` = 'mes:pro-edhr-flow-intervention:transfer');
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900356 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900360 OR `permission` = 'mes:pro-edhr-flow-intervention:transfer');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900291, 'eDHR流程加签', 'mes:pro-edhr-flow-intervention:add-sign', 3, 5, 900286,
+SELECT 900361, 'eDHR流程加签', 'mes:pro-edhr-flow-intervention:add-sign', 3, 5, 900356,
        '', '', '', '', 0, b'1', b'0', b'1', 'edhr-flow-intervention', NOW(), 'edhr-flow-intervention', NOW(), b'0'
-WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900286 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900291 OR `permission` = 'mes:pro-edhr-flow-intervention:add-sign');
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900356 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900361 OR `permission` = 'mes:pro-edhr-flow-intervention:add-sign');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 900292, 'eDHR管理员干预', 'mes:pro-edhr-flow-intervention:admin-intervene', 3, 6, 900286,
+SELECT 900362, 'eDHR管理员干预', 'mes:pro-edhr-flow-intervention:admin-intervene', 3, 6, 900356,
        '', '', '', '', 0, b'1', b'0', b'1', 'edhr-flow-intervention', NOW(), 'edhr-flow-intervention', NOW(), b'0'
-WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900286 AND `deleted` = b'0')
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900292 OR `permission` = 'mes:pro-edhr-flow-intervention:admin-intervene');
+WHERE EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900356 AND `deleted` = b'0')
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900362 OR `permission` = 'mes:pro-edhr-flow-intervention:admin-intervene');
+
+UPDATE `system_menu`
+SET `name` = 'eDHR流程干预管理',
+    `permission` = 'mes:pro-edhr-flow-intervention:query',
+    `type` = 2,
+    `sort` = 356,
+    `parent_id` = 900220,
+    `path` = '/mes/pro/feedback/edhr-flow-intervention',
+    `icon` = 'ep:connection',
+    `component` = 'mes/pro/edhr-flow-intervention/FlowInterventionPage',
+    `component_name` = 'MesProEdhrFlowIntervention',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'0',
+    `always_show` = b'1',
+    `updater` = 'edhr-flow-intervention',
+    `update_time` = NOW(),
+    `deleted` = b'0'
+WHERE `id` = 900356
+  AND `path` = '/mes/pro/feedback/edhr-flow-intervention';
+
+UPDATE `system_menu`
+SET `name` = CASE `id`
+      WHEN 900357 THEN 'eDHR流程日志查询'
+      WHEN 900358 THEN 'eDHR流程退回'
+      WHEN 900359 THEN 'eDHR流程撤回'
+      WHEN 900360 THEN 'eDHR流程转办'
+      WHEN 900361 THEN 'eDHR流程加签'
+      WHEN 900362 THEN 'eDHR管理员干预'
+    END,
+    `type` = 3,
+    `sort` = CASE `id`
+      WHEN 900357 THEN 1
+      WHEN 900358 THEN 2
+      WHEN 900359 THEN 3
+      WHEN 900360 THEN 4
+      WHEN 900361 THEN 5
+      WHEN 900362 THEN 6
+    END,
+    `parent_id` = 900356,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'0',
+    `always_show` = b'1',
+    `updater` = 'edhr-flow-intervention',
+    `update_time` = NOW(),
+    `deleted` = b'0'
+WHERE (`id` = 900357 AND `permission` = 'mes:pro-edhr-flow-intervention:event-query')
+   OR (`id` = 900358 AND `permission` = 'mes:pro-edhr-flow-intervention:return')
+   OR (`id` = 900359 AND `permission` = 'mes:pro-edhr-flow-intervention:withdraw')
+   OR (`id` = 900360 AND `permission` = 'mes:pro-edhr-flow-intervention:transfer')
+   OR (`id` = 900361 AND `permission` = 'mes:pro-edhr-flow-intervention:add-sign')
+   OR (`id` = 900362 AND `permission` = 'mes:pro-edhr-flow-intervention:admin-intervene');
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_flow_intervention_menus;
 DELIMITER $$
 CREATE PROCEDURE ensure_mes_edhr_flow_intervention_menus()
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 900220 AND `deleted` = b'0') THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Missing eDHR root system_menu row; cannot merge eDHR flow intervention menus';
+  END IF;
+
   IF EXISTS (
       SELECT 1 FROM `system_tenant_package` AS `package`
       WHERE `package`.`deleted` = b'0'
@@ -134,9 +230,43 @@ BEGIN
       SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR flow intervention menus';
   END IF;
 
-  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900286, 900287, 900288, 900289, 900290, 900291, 900292)) <> 7 THEN
+  IF (SELECT COUNT(*) FROM `system_menu` WHERE `deleted` = b'0' AND `id` IN (900356, 900357, 900358, 900359, 900360, 900361, 900362)) <> 7 THEN
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'Missing eDHR flow intervention system_menu rows; cannot merge tenant package menu_ids';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `system_menu`
+    WHERE `id` = 900356
+      AND `name` = 'eDHR流程干预管理'
+      AND `path` = '/mes/pro/feedback/edhr-flow-intervention'
+      AND `component` = 'mes/pro/edhr-flow-intervention/FlowInterventionPage'
+      AND `component_name` = 'MesProEdhrFlowIntervention'
+      AND `parent_id` = 900220
+      AND `deleted` = b'0'
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Invalid eDHR flow intervention page menu definition; cannot merge tenant package menu_ids';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM `system_menu`
+    WHERE `id` IN (900357, 900358, 900359, 900360, 900361, 900362)
+      AND (
+        `parent_id` <> 900356
+        OR (`id` = 900357 AND (`name` <> 'eDHR流程日志查询' OR `permission` <> 'mes:pro-edhr-flow-intervention:event-query'))
+        OR (`id` = 900358 AND (`name` <> 'eDHR流程退回' OR `permission` <> 'mes:pro-edhr-flow-intervention:return'))
+        OR (`id` = 900359 AND (`name` <> 'eDHR流程撤回' OR `permission` <> 'mes:pro-edhr-flow-intervention:withdraw'))
+        OR (`id` = 900360 AND (`name` <> 'eDHR流程转办' OR `permission` <> 'mes:pro-edhr-flow-intervention:transfer'))
+        OR (`id` = 900361 AND (`name` <> 'eDHR流程加签' OR `permission` <> 'mes:pro-edhr-flow-intervention:add-sign'))
+        OR (`id` = 900362 AND (`name` <> 'eDHR管理员干预' OR `permission` <> 'mes:pro-edhr-flow-intervention:admin-intervene'))
+        OR `deleted` <> b'0'
+      )
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Invalid eDHR flow intervention button menu definition; cannot merge tenant package menu_ids';
   END IF;
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_target_packages`;
@@ -151,64 +281,54 @@ BEGIN
   CREATE TEMPORARY TABLE `tmp_mes_edhr_flow_intervention_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
-  WHERE `id` IN (900286, 900287, 900288, 900289, 900290, 900291, 900292)
+  WHERE `id` IN (900356, 900357, 900358, 900359, 900360, 900361, 900362)
     AND `deleted` = b'0';
 
-  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_package_menu_ids`;
-  CREATE TEMPORARY TABLE `tmp_mes_edhr_flow_intervention_package_menu_ids` (
-    `package_id` bigint NOT NULL,
-    `menu_id` bigint NOT NULL,
-    PRIMARY KEY (`package_id`, `menu_id`)
-  );
-
-  INSERT INTO `tmp_mes_edhr_flow_intervention_package_menu_ids` (`package_id`, `menu_id`)
-  SELECT DISTINCT
-    `target_package`.`package_id`,
-    CAST(`existing_menu`.`menu_id` AS UNSIGNED)
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_package_existing_menu_ids`;
+  CREATE TEMPORARY TABLE `tmp_mes_edhr_flow_intervention_package_existing_menu_ids` AS
+  SELECT `package`.`id` AS `package_id`,
+         COALESCE(`legacy_map`.`new_menu_id`, CAST(`menu`.`menu_id` AS UNSIGNED)) AS `menu_id`
   FROM `tmp_mes_edhr_flow_intervention_target_packages` AS `target_package`
   JOIN `system_tenant_package` AS `package`
     ON `package`.`id` = `target_package`.`package_id`
    AND `package`.`deleted` = b'0'
    AND JSON_VALID(`package`.`menu_ids`)
-  JOIN JSON_TABLE(
-    `package`.`menu_ids`,
-    '$[*]' COLUMNS (`menu_id` bigint PATH '$')
-  ) AS `existing_menu`;
+  JOIN JSON_TABLE(CAST(`package`.`menu_ids` AS JSON), '$[*]' COLUMNS (`menu_id` BIGINT PATH '$')) AS `menu`
+  LEFT JOIN `tmp_mes_edhr_flow_intervention_legacy_menu_map` AS `legacy_map`
+    ON `legacy_map`.`old_menu_id` = CAST(`menu`.`menu_id` AS UNSIGNED);
 
-  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_missing_package_menu_ids`;
-  CREATE TEMPORARY TABLE `tmp_mes_edhr_flow_intervention_missing_package_menu_ids` AS
-  SELECT
-    `target_package`.`package_id`,
-    `menu`.`id`
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_package_merged_menu_ids`;
+  CREATE TEMPORARY TABLE `tmp_mes_edhr_flow_intervention_package_merged_menu_ids` AS
+  SELECT DISTINCT `package_id`, `menu_id`
+  FROM `tmp_mes_edhr_flow_intervention_package_existing_menu_ids`
+  UNION
+  SELECT DISTINCT `target_package`.`package_id`, `menu`.`id`
   FROM `tmp_mes_edhr_flow_intervention_target_packages` AS `target_package`
-  CROSS JOIN `tmp_mes_edhr_flow_intervention_menu_ids` AS `menu`
-  WHERE NOT EXISTS (
-    SELECT 1
-    FROM `tmp_mes_edhr_flow_intervention_package_menu_ids` AS `existing`
-    WHERE `existing`.`package_id` = `target_package`.`package_id`
-      AND `existing`.`menu_id` = `menu`.`id`
-  );
-
-  INSERT INTO `tmp_mes_edhr_flow_intervention_package_menu_ids` (`package_id`, `menu_id`)
-  SELECT `package_id`, `id`
-  FROM `tmp_mes_edhr_flow_intervention_missing_package_menu_ids`;
+  CROSS JOIN `tmp_mes_edhr_flow_intervention_menu_ids` AS `menu`;
 
   UPDATE `system_tenant_package` AS `package`
   JOIN (
-    SELECT
-      `ordered`.`package_id`,
-      JSON_ARRAYAGG(`ordered`.`menu_id`) AS `menu_ids`
+    SELECT `package_id`, JSON_ARRAYAGG(`menu_id`) AS `menu_ids`
     FROM (
-      SELECT `package_id`, `menu_id`
-      FROM `tmp_mes_edhr_flow_intervention_package_menu_ids`
-      ORDER BY `package_id`, `menu_id`
-    ) AS `ordered`
-    GROUP BY `ordered`.`package_id`
+      SELECT DISTINCT `package_id`, `menu_id`
+      FROM `tmp_mes_edhr_flow_intervention_package_merged_menu_ids`
+    ) AS `deduplicated`
+    GROUP BY `package_id`
   ) AS `merged`
     ON `merged`.`package_id` = `package`.`id`
   SET `package`.`menu_ids` = `merged`.`menu_ids`,
       `package`.`updater` = 'edhr-flow-intervention',
       `package`.`update_time` = NOW();
+
+  DELETE `role_menu` FROM `system_role_menu` AS `role_menu`
+  JOIN `system_tenant` AS `tenant`
+    ON `tenant`.`id` = `role_menu`.`tenant_id`
+   AND `tenant`.`deleted` = b'0'
+  JOIN `tmp_mes_edhr_flow_intervention_target_packages` AS `target_package`
+    ON `target_package`.`package_id` = `tenant`.`package_id`
+  JOIN `tmp_mes_edhr_flow_intervention_legacy_menu_map` AS `legacy_map`
+    ON `legacy_map`.`old_menu_id` = `role_menu`.`menu_id`
+  WHERE `role_menu`.`deleted` = b'0';
 
   INSERT INTO `system_role_menu`
   (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
@@ -228,7 +348,7 @@ BEGIN
   JOIN `tmp_mes_edhr_flow_intervention_target_packages` AS `target_package`
     ON `target_package`.`package_id` = `tenant`.`package_id`
   JOIN `system_menu` AS `menu`
-    ON `menu`.`id` IN (900286, 900287, 900288, 900289, 900290, 900291, 900292)
+    ON `menu`.`id` IN (900356, 900357, 900358, 900359, 900360, 900361, 900362)
    AND `menu`.`deleted` = b'0'
   WHERE `role`.`deleted` = b'0'
     AND `role`.`code` = 'tenant_admin'
@@ -241,8 +361,8 @@ BEGIN
         AND `existing`.`deleted` = b'0'
     );
 
-  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_missing_package_menu_ids`;
-  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_package_menu_ids`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_package_merged_menu_ids`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_package_existing_menu_ids`;
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_menu_ids`;
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_target_packages`;
 END$$
@@ -251,3 +371,4 @@ DELIMITER ;
 CALL ensure_mes_edhr_flow_intervention_menus();
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_flow_intervention_menus;
+DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_flow_intervention_legacy_menu_map`;

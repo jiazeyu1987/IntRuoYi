@@ -1635,6 +1635,7 @@ public class DccControlledFileNasTransferServiceImpl implements DccControlledFil
                 .active(Boolean.TRUE)
                 .sort(snapshot.nextDirectorySort(parentDirectoryId))
                 .remark(createdRemark)
+                .accessRuleManuallyBound(Boolean.FALSE)
                 .build();
         directoryMapper.insert(created);
         cloneDirectoryAccessRules(parentDirectoryId, created.getId(), snapshot);

@@ -189,8 +189,7 @@ public class ShowroomApiRuntime {
             "model_specification",
             "registration_certificate",
             "clinical_effect",
-            "fim_status",
-            "cover_image"
+            "fim_status"
     );
 
     private record ProductBatchCoverTaskResult(boolean succeeded,
@@ -1661,12 +1660,13 @@ public class ShowroomApiRuntime {
                 .toList();
     }
 
-    public ShowroomNarrationVersion getNarration(String targetType, Long targetId, String audienceType,
-                                                 String language) {
-        return narrationService.latest(new ShowroomNarrationKey(
+    public ShowroomAdminController.NarrationVersionRespVO getNarration(String targetType, Long targetId,
+                                                                       String audienceType, String language) {
+        ShowroomNarrationVersion version = narrationService.latest(new ShowroomNarrationKey(
                         ShowroomNarrationTargetType.valueOf(targetType), targetId,
                         ShowroomNarrationAudienceType.valueOf(audienceType), ShowroomNarrationLanguage.valueOf(language)))
                 .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: narration not found"));
+        return toNarrationVersionResp(version);
     }
 
     public ShowroomProductComment createComment(ShowroomAdminController.ProductCommentCreateReqVO req) {
@@ -3587,6 +3587,27 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.CompanyNarrationVersionRespVO(narration.id(),
                 narration.key().language().name(), narration.scriptText(), narration.audioFileId(),
                 narration.audioDurationSeconds(), fileUrl(narration.audioFileId()), nullToEmpty(narration.voice()));
+    }
+
+    private ShowroomAdminController.NarrationVersionRespVO toNarrationVersionResp(ShowroomNarrationVersion narration) {
+        String audioUrl = narration.audioFileId() == null ? null : fileUrl(narration.audioFileId());
+        return new ShowroomAdminController.NarrationVersionRespVO(
+                narration.id(),
+                narration.key(),
+                narration.sourceRevisionId(),
+                narration.versionNo(),
+                narration.scriptText(),
+                narration.audioFileId(),
+                audioUrl,
+                narration.audioDurationSeconds(),
+                narration.voice(),
+                narration.generationStatus().name(),
+                narration.status().name(),
+                narration.generatedByAi(),
+                narration.generatedAt(),
+                narration.publishedAt(),
+                narration.live()
+        );
     }
 
     private ShowroomAdminController.CompanyCurrentRespVO toCompanyCurrentResp(ShowroomCompanySnapshot snapshot,
