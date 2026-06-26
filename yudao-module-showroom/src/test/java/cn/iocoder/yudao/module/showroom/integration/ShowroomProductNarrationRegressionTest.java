@@ -780,16 +780,16 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     private ShowroomProductRevision publishBaselineProduct() {
         var baseline = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "YT-GW-001", "导管鞘组 V1", "Introducer Sheath Set",
-                Map.of("target_market", "旧市场", "registration_certificate", "注册证 V1",
-                        "core_selling_points", "旧在售国家")));
+                Map.of("target_market", "旧国家", "registration_certificate", "注册证 V1",
+                        "core_selling_points", "旧卖点")));
         return contentService.publishProductRevision(baseline.revisionId(), 901L);
     }
 
     private ShowroomProductRevision publishProduct(String productCode, String nameCn) {
         var draft = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, productCode, nameCn, productCode + "-EN",
-                Map.of("target_market", "中国", "registration_certificate", "注册证",
-                        "core_selling_points", nameCn + "在售国家")));
+                Map.of("target_market", nameCn + "在售国家", "registration_certificate", "注册证",
+                        "core_selling_points", nameCn + "卖点")));
         return contentService.publishProductRevision(draft.revisionId(), 901L);
     }
 

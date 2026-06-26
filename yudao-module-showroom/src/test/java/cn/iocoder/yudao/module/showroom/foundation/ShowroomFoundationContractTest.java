@@ -298,11 +298,14 @@ class ShowroomFoundationContractTest {
         assertEquals("BU(英文)", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "pipeline_layout_en"));
         assertEquals("BU", ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "pipeline_layout"));
         assertEquals("BU (English)", ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "pipeline_layout_en"));
-        assertEquals("在售国家", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "core_selling_points"));
-        assertEquals("在售国家(英文)", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "core_selling_points_en"));
-        assertEquals("Countries on Sale", ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "core_selling_points"));
+        assertEquals("在售国家", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "target_market"));
+        assertEquals("在售国家(英文)", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "target_market_en"));
+        assertEquals("Countries on Sale", ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "target_market"));
         assertEquals("Countries on Sale (English)",
-                ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "core_selling_points_en"));
+                ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "target_market_en"));
+        assertEquals("卖点文案", ShowroomFieldDisplaySupport.fieldLabel("PRODUCT", "core_selling_points"));
+        assertEquals("Selling Points Copy",
+                ShowroomFieldDisplaySupport.fieldLabelEn("PRODUCT", "core_selling_points"));
     }
 
     @Test
