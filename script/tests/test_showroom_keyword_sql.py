@@ -69,7 +69,7 @@ def test_showroom_menu_seed_places_keyword_between_product_and_prompt() -> None:
     text = seed_path.read_text(encoding="utf-8")
 
     product_row = "(980102, '产品管理'"
-    keyword_row = "(980120, '关键词中英对照'"
+    keyword_row = "(980122, '关键词中英对照'"
     prompt_row = "(980119, '提示管理'"
     hall_row = "(980103, '展厅管理'"
 
@@ -90,11 +90,14 @@ def test_showroom_keyword_menu_visibility_patch_copies_product_role_bindings() -
     required_snippets = [
         "-- release-migration:",
         "20260625_showroom_keyword_menu_visibility",
-        "980120",
+        "980122",
         "关键词中英对照",
         "keyword",
         "ShowroomAdminKeyword",
         "WHERE `source`.`menu_id` = 980102",
+        "AND `target_menu`.`parent_id` = 980100",
+        "AND `target_menu`.`path` = 'keyword'",
+        "AND `target_menu`.`component_name` = 'ShowroomAdminKeyword'",
         "`system_role_menu`",
         "`tenant_id`",
         "NOT EXISTS",
@@ -103,3 +106,15 @@ def test_showroom_keyword_menu_visibility_patch_copies_product_role_bindings() -
 
     for snippet in required_snippets:
         assert snippet in text
+
+
+def test_showroom_keyword_menu_id_avoids_known_runtime_conflict() -> None:
+    seed_path = REPO_ROOT / "sql" / "showroom" / "20260519_showroom_menu_seed.sql"
+    visibility_path = REPO_ROOT / "sql" / "mysql" / "20260625_showroom_keyword_menu_visibility.sql"
+    seed_text = seed_path.read_text(encoding="utf-8")
+    visibility_text = visibility_path.read_text(encoding="utf-8")
+
+    assert "(980120, '关键词中英对照'" not in seed_text
+    assert "980120,\n    '关键词中英对照'" not in visibility_text
+    assert "(980122, '关键词中英对照'" in seed_text
+    assert "980122" in visibility_text

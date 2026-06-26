@@ -102,10 +102,10 @@ public class ShowroomProductNarrationCodexService {
         appendLine(builder, "英文名称", revision.nameEn());
         appendLine(builder, "产品归属/类型", mapOwnerType(revision.fields().get("product_owner_type")));
         appendLine(builder, "生命周期", mapLifecycleStage(revision.fields().get("lifecycle_stage")));
-        appendLine(builder, "目标市场", revision.fields().get("target_market"));
+        appendLine(builder, "在售国家", revision.fields().get("target_market"));
         appendLine(builder, "BU", revision.fields().get("pipeline_layout"));
         appendLine(builder, "适应症", revision.fields().get("indication_content"));
-        appendLine(builder, "在售国家", revision.fields().get("core_selling_points"));
+        appendLine(builder, "卖点文案", revision.fields().get("core_selling_points"));
         appendLine(builder, "型号规格", revision.fields().get("model_specification"));
         appendLine(builder, "注册证", revision.fields().get("registration_certificate"));
         appendLine(builder, "临床效果", revision.fields().get("clinical_effect"));
@@ -122,9 +122,9 @@ public class ShowroomProductNarrationCodexService {
         appendLine(builder, "英文名称", revision.nameEn());
         appendLine(builder, "产品归属/类型", mapOwnerType(revision.fields().get("product_owner_type")));
         appendLine(builder, "生命周期", mapLifecycleStage(revision.fields().get("lifecycle_stage")));
-        appendLine(builder, "目标市场", revision.fields().get("target_market"));
+        appendLine(builder, "在售国家", revision.fields().get("target_market"));
         appendLine(builder, "BU", revision.fields().get("pipeline_layout"));
-        appendLine(builder, "在售国家", revision.fields().get("core_selling_points"));
+        appendLine(builder, "卖点文案", revision.fields().get("core_selling_points"));
         appendLine(builder, "适应症", revision.fields().get("indication_content"));
         appendLine(builder, "型号规格", revision.fields().get("model_specification"));
         appendLine(builder, "注册证", revision.fields().get("registration_certificate"));

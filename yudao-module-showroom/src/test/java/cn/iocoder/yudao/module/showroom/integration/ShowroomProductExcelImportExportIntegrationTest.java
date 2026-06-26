@@ -228,8 +228,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
                         "lifecycle_stage", "REGISTERED",
-                        "core_selling_points", "中国\n操作顺畅",
-                        "target_market", "市场一",
+                        "core_selling_points", "操作顺畅",
+                        "target_market", "中国",
                         "cover_image", "/admin-api/infra/file/28/get/showroom/product/cover-1.png")))
                 .revisionId(), 901L);
         when(fileService.getFileContent(eq(28L), eq("showroom/product/cover-1.png")))
@@ -695,10 +695,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
                         Map.entry("product_owner_type", "YINGTAI"),
                         Map.entry("lifecycle_stage", "REGISTERED"),
-                        Map.entry("target_market", "旧目标市场"),
+                        Map.entry("target_market", "旧在售国家"),
                         Map.entry("pipeline_layout", "旧BU"),
                         Map.entry("indication_content", "旧适应症"),
-                        Map.entry("core_selling_points", "旧在售国家"),
+                        Map.entry("core_selling_points", "旧卖点文案"),
                         Map.entry("model_specification", "旧型号"),
                         Map.entry("registration_certificate", "旧注册证"),
                         Map.entry("clinical_effect", "旧临床效果"),
@@ -729,10 +729,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(String.valueOf(ownerCompany.companyId()), current.fields().get("owner_company_id"));
         assertEquals("YINGTAI", current.fields().get("product_owner_type"));
         assertEquals("R_AND_D", current.fields().get("lifecycle_stage"));
-        assertEquals("旧目标市场", current.fields().get("target_market"));
+        assertEquals("中国;欧盟", current.fields().get("target_market"));
         assertEquals("心内介入BU", current.fields().get("pipeline_layout"));
         assertEquals("新适应症", current.fields().get("indication_content"));
-        assertEquals("中国;欧盟", current.fields().get("core_selling_points"));
+        assertEquals("旧卖点文案", current.fields().get("core_selling_points"));
         assertEquals("新型号", current.fields().get("model_specification"));
         assertEquals("新注册证信息", current.fields().get("registration_certificate"));
         assertEquals("旧临床效果", current.fields().get("clinical_effect"));
@@ -761,7 +761,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("lifecycle_stage", "REGISTERED"),
                         Map.entry("pipeline_layout", "旧BU"),
                         Map.entry("indication_content", "旧适应症"),
-                        Map.entry("core_selling_points", "旧在售国家"),
+                        Map.entry("target_market", "旧在售国家"),
+                        Map.entry("core_selling_points", "旧卖点文案"),
                         Map.entry("model_specification", "旧型号"),
                         Map.entry("registration_certificate", "旧注册证"),
                         Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
@@ -785,7 +786,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("Import Image Product", current.nameEn());
         assertEquals("新BU", current.fields().get("pipeline_layout"));
         assertEquals("新适应症", current.fields().get("indication_content"));
-        assertEquals("中国\n卖点第一行\n卖点第二行", current.fields().get("core_selling_points"));
+        assertEquals("中国", current.fields().get("target_market"));
+        assertEquals("卖点第一行\n卖点第二行", current.fields().get("core_selling_points"));
         assertEquals("/admin-api/infra/file/28/get/showroom/product/imported-cover.png",
                 current.fields().get("cover_image"));
         verify(productCoverImageService).uploadImportedCoverImage(eq("IMPORT-IMAGE"), any(byte[].class),
@@ -1295,6 +1297,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
                         Map.entry("product_owner_type", "YINGTAI"),
                         Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("target_market", "旧国家"),
                         Map.entry("core_selling_points", "旧卖点"),
                         Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
                 .revisionId(), 905L);
@@ -1307,8 +1310,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(1, response.successCount(), response.failures().toString());
         assertEquals(0, response.failureCount());
-        assertEquals("中国\n新的卖点文案",
-                contentService.requireCurrentProductRevision(product.productId()).fields().get("core_selling_points"));
+        var sellingCurrent = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals("中国", sellingCurrent.fields().get("target_market"));
+        assertEquals("新的卖点文案", sellingCurrent.fields().get("core_selling_points"));
     }
 
     @Test
@@ -1320,6 +1324,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
                         Map.entry("product_owner_type", "YINGTAI"),
                         Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("target_market", "旧国家"),
                         Map.entry("core_selling_points", "旧卖点"),
                         Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
                 .revisionId(), 906L);
@@ -1332,8 +1337,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(1, response.successCount(), response.failures().toString());
         assertEquals(0, response.failureCount());
-        assertEquals("中国;欧盟",
-                contentService.requireCurrentProductRevision(product.productId()).fields().get("core_selling_points"));
+        var blankSellingCurrent = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals("中国;欧盟", blankSellingCurrent.fields().get("target_market"));
+        assertEquals("旧卖点", blankSellingCurrent.fields().get("core_selling_points"));
     }
 
     @Test
@@ -1345,7 +1351,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
                         Map.entry("product_owner_type", "YINGTAI"),
                         Map.entry("lifecycle_stage", "REGISTERED"),
-                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("target_market", "旧国家"),
+                        Map.entry("core_selling_points", "旧卖点"),
                         Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-country-cover.png"))))
                 .revisionId(), 907L);
         mockProductPublishNarrations(blankSalesCountry.productId(), blankSalesCountry.revisionId());
@@ -1355,7 +1362,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
                         Map.entry("product_owner_type", "YINGTAI"),
                         Map.entry("lifecycle_stage", "REGISTERED"),
-                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("target_market", "旧国家"),
+                        Map.entry("core_selling_points", "旧卖点"),
                         Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-copy-cover.png"))))
                 .revisionId(), 908L);
         mockProductPublishNarrations(blankCopy.productId(), blankCopy.revisionId());
@@ -1371,10 +1379,12 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(2, response.successCount(), response.failures().toString());
         assertEquals(0, response.failureCount());
-        assertEquals("旧国家\n新卖点",
-                contentService.requireCurrentProductRevision(blankSalesCountry.productId()).fields().get("core_selling_points"));
-        assertEquals("新国家\n旧卖点",
-                contentService.requireCurrentProductRevision(blankCopy.productId()).fields().get("core_selling_points"));
+        var blankCountryCurrent = contentService.requireCurrentProductRevision(blankSalesCountry.productId());
+        assertEquals("旧国家", blankCountryCurrent.fields().get("target_market"));
+        assertEquals("新卖点", blankCountryCurrent.fields().get("core_selling_points"));
+        var blankCopyCurrent = contentService.requireCurrentProductRevision(blankCopy.productId());
+        assertEquals("新国家", blankCopyCurrent.fields().get("target_market"));
+        assertEquals("旧卖点", blankCopyCurrent.fields().get("core_selling_points"));
     }
 
     @Test

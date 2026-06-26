@@ -2023,8 +2023,6 @@ public class ShowroomApiRuntime {
 
     private ShowroomProductExcelVO toProductExcelRow(ShowroomAdminController.ProductPageRespVO row, String hallName) {
         Map<String, String> fields = row.displayRevision().fields();
-        ProductExcelSellingPointsSplit sellingPoints =
-                splitProductSalesCountryAndSellingPoints(fields.get("core_selling_points"));
         return ShowroomProductExcelVO.builder()
                 .productCode(row.productCode())
                 .nameCn(row.displayRevision().nameCn())
@@ -2033,11 +2031,11 @@ public class ShowroomApiRuntime {
                 .ownerCompanyName(resolveOwnerCompanyExcelTextForExport(fields))
                 .lifecycleStage(resolveLifecycleStageExcelText(fields.get("lifecycle_stage")))
                 .pipelineLayout(nullToEmpty(fields.get("pipeline_layout")))
-                .coreSellingPoints(sellingPoints.salesCountry())
+                .coreSellingPoints(nullToEmpty(fields.get("target_market")))
                 .indicationContent(nullToEmpty(fields.get("indication_content")))
                 .modelSpecification(nullToEmpty(fields.get("model_specification")))
                 .registrationCertificate(nullToEmpty(fields.get("registration_certificate")))
-                .sellingPointsCopy(sellingPoints.sellingPointsCopy())
+                .sellingPointsCopy(nullToEmpty(fields.get("core_selling_points")))
                 .productImage("")
                 .coverImage(nullToEmpty(fields.get("cover_image")))
                 .awards("")
@@ -2056,7 +2054,7 @@ public class ShowroomApiRuntime {
         fields.put("owner_company_id", importedOwnerCompany.ownerCompanyId());
         fields.put("product_owner_type", importedOwnerCompany.productOwnerType());
         fields.put("lifecycle_stage", resolveImportLifecycleStage(row, currentDetail));
-        fields.put("target_market", normalizeExcelCell(currentDetail.fields().get("target_market")));
+        fields.put("target_market", resolveImportCell(row.getCoreSellingPoints(), currentDetail.fields().get("target_market")));
         fields.put("pipeline_layout", resolveImportCell(row.getPipelineLayout(), currentDetail.fields().get("pipeline_layout")));
         fields.put("indication_content", resolveImportCell(row.getIndicationContent(), currentDetail.fields().get("indication_content")));
         fields.put("core_selling_points", resolveImportSellingPoints(row, rowExtra, currentDetail));
@@ -2159,24 +2157,13 @@ public class ShowroomApiRuntime {
 
     private String resolveImportSellingPoints(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra,
                                               ShowroomAdminController.ProductDetailRespVO currentDetail) {
-        ProductExcelSellingPointsSplit current = splitProductSalesCountryAndSellingPoints(
-                currentDetail.fields().get("core_selling_points"));
-        String salesCountry = hasText(row.getCoreSellingPoints())
-                ? normalizeExcelCell(row.getCoreSellingPoints())
-                : current.salesCountry();
         String sellingPointsCopy = normalizeExcelCell(rowExtra == null ? null : rowExtra.sellingPointsCopy());
         if (!hasText(sellingPointsCopy) && hasText(row.getSellingPointsCopy())) {
             sellingPointsCopy = normalizeExcelCell(row.getSellingPointsCopy());
         } else if (!hasText(sellingPointsCopy)) {
-            sellingPointsCopy = current.sellingPointsCopy();
+            sellingPointsCopy = normalizeExcelCell(currentDetail.fields().get("core_selling_points"));
         }
-        if (!hasText(sellingPointsCopy)) {
-            return salesCountry;
-        }
-        if (!hasText(salesCountry)) {
-            return sellingPointsCopy;
-        }
-        return salesCountry + "\n" + sellingPointsCopy;
+        return sellingPointsCopy;
     }
 
     private String resolveImportLifecycleStage(ShowroomProductExcelVO row,
@@ -2193,17 +2180,6 @@ public class ShowroomApiRuntime {
             return normalizedImportedValue;
         }
         return normalizeExcelCell(currentValue);
-    }
-
-    private ProductExcelSellingPointsSplit splitProductSalesCountryAndSellingPoints(String value) {
-        String normalized = normalizeExcelCell(value);
-        if (!hasText(normalized)) {
-            return new ProductExcelSellingPointsSplit("", "");
-        }
-        String[] lines = normalized.split("\\R+", 2);
-        String salesCountry = lines[0].trim();
-        String sellingPointsCopy = lines.length > 1 ? lines[1].trim() : "";
-        return new ProductExcelSellingPointsSplit(salesCountry, sellingPointsCopy);
     }
 
     private boolean hasImportChanges(ShowroomAdminController.ProductDetailRespVO currentDetail,
@@ -2996,8 +2972,8 @@ public class ShowroomApiRuntime {
         ShowroomAdminController.ProductDetailRespVO latestRevision = row.revision();
         ShowroomProductRevision revision = contentService.getProductRevision(latestRevision.revisionId());
         LinkedHashMap<String, String> fields = new LinkedHashMap<>(revision.fields());
-        String zhSalesCountries = nullToEmpty(fields.get("core_selling_points")).trim();
-        String enSalesCountries = nullToEmpty(fields.get("core_selling_points_en")).trim();
+        String zhSalesCountries = nullToEmpty(fields.get("target_market")).trim();
+        String enSalesCountries = nullToEmpty(fields.get("target_market_en")).trim();
         if (hasText(zhSalesCountries) && hasText(enSalesCountries)) {
             return 0;
         }
@@ -3007,14 +2983,14 @@ public class ShowroomApiRuntime {
             zhSalesCountries = requireText(
                     productNarrationCodexService.generateSalesCountries(snapshot, revision),
                     "SHOWROOM_SALES_COUNTRIES_GENERATION_FAILED: generated zh sales countries is required");
-            fields.put("core_selling_points", zhSalesCountries);
+            fields.put("target_market", zhSalesCountries);
             generatedLanguageCount++;
         }
         if (!hasText(enSalesCountries)) {
             enSalesCountries = requireText(
                     productNarrationCodexService.translateZhToEn(zhSalesCountries),
                     "SHOWROOM_TRANSLATION_FAILED: generated en sales countries is required");
-            fields.put("core_selling_points_en", enSalesCountries);
+            fields.put("target_market_en", enSalesCountries);
             generatedLanguageCount++;
         }
         contentService.saveProductDraft(new ShowroomProductDraft(

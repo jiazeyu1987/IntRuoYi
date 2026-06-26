@@ -7,7 +7,7 @@ UPDATE `system_menu`
 SET `sort` = 4,
     `updater` = 'showroom-menu-fix',
     `update_time` = NOW()
-WHERE `id` = 980120
+WHERE `id` = 980122
   AND `parent_id` = 980100
   AND `deleted` = b'0';
 
@@ -79,7 +79,7 @@ INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`,
  `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT
-    980120,
+    980122,
     '关键词中英对照',
     '',
     2,
@@ -104,7 +104,7 @@ WHERE `source`.`id` = 980102
   AND NOT EXISTS (
     SELECT 1
     FROM `system_menu` AS `existing`
-    WHERE `existing`.`id` = 980120
+    WHERE `existing`.`id` = 980122
       AND `existing`.`deleted` = b'0'
   )
   AND NOT EXISTS (
@@ -132,14 +132,14 @@ SET `name` = '关键词中英对照',
     `updater` = 'showroom-menu-fix',
     `update_time` = NOW(),
     `deleted` = b'0'
-WHERE `id` = 980120
+WHERE `id` = 980122
   AND `parent_id` = 980100;
 
 INSERT INTO `system_role_menu`
 (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
 SELECT
     `source`.`role_id`,
-    980120,
+    980122,
     'showroom-menu-fix',
     NOW(),
     'showroom-menu-fix',
@@ -152,7 +152,7 @@ WHERE `source`.`menu_id` = 980102
   AND EXISTS (
     SELECT 1
     FROM `system_menu` AS `target_menu`
-    WHERE `target_menu`.`id` = 980120
+    WHERE `target_menu`.`id` = 980122
       AND `target_menu`.`parent_id` = 980100
       AND `target_menu`.`path` = 'keyword'
       AND `target_menu`.`component_name` = 'ShowroomAdminKeyword'
@@ -162,7 +162,7 @@ WHERE `source`.`menu_id` = 980102
     SELECT 1
     FROM `system_role_menu` AS `target`
     WHERE `target`.`role_id` = `source`.`role_id`
-      AND `target`.`menu_id` = 980120
+      AND `target`.`menu_id` = 980122
       AND `target`.`tenant_id` = `source`.`tenant_id`
       AND `target`.`deleted` = b'0'
   );
