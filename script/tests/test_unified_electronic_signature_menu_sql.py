@@ -56,6 +56,15 @@ def test_unified_electronic_signature_menu_declares_visible_child_menus():
     assert "'DCC电子签名管理'" not in sql
     assert "'eDHR签名记录'" not in sql
     assert "OR `parent_id` <> @unified_signature_menu_id" not in sql
+    assert "(@unified_signature_overview_menu_id, '总览'" not in sql
+    assert "(900410, '总览'" in sql
+    assert "(900411, '文件签名记录'" in sql
+    assert "(900412, '批记录签名记录'" in sql
+    assert "(900413, '用户授权'" in sql
+    assert "(900414, '长期留存'" in sql
+    assert "(900415, '周期复核'" in sql
+    assert "(900416, 'CSV质量包'" in sql
+    assert "(900417, '统一策略'" in sql
 
 
 def test_legacy_signature_menus_become_permission_items_under_matching_child_menus():
