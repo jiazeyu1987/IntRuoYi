@@ -9,6 +9,11 @@ def test_dcc_directory_access_rule_manual_binding_migration_is_idempotent() -> N
         REPO_ROOT / "sql/mysql/20260626_dcc_access_rule_manual_binding.sql"
     ).read_text(encoding="utf-8")
 
+    assert migration.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260515_dcc_runtime_schema_repair; type=schema; riskLevel=medium\n"
+    )
+
     upper = migration.upper()
     assert "DROP TABLE" not in upper
     assert "TRUNCATE TABLE" not in upper

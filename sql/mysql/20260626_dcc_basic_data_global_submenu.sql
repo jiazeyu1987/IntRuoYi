@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema.sql; type=data; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=data; riskLevel=medium
 -- DCC 基础数据迁入全局基础数据子菜单
 
 BEGIN;

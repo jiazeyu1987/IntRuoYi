@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260624_mes_feedback_surplus_pool.sql; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260624_mes_feedback_surplus_pool; type=schema; riskLevel=medium
 -- MES 报工归属：正式报工补充来源导入记录关联
 
 SET @feedback_source_import_record_id_exists = (

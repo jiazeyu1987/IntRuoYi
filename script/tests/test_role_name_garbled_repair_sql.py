@@ -16,6 +16,10 @@ def test_role_name_garbled_repair_sql_exists():
 def test_role_name_garbled_repair_sql_contract():
     source = read(MIGRATION_SQL)
 
+    assert source.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=data; riskLevel=low\n"
+    )
+
     for token in [
         "UPDATE `system_role`",
         "WHERE `id` = 910208",

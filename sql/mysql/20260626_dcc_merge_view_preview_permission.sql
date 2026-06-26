@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema.sql; type=data; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=data; riskLevel=low
 -- Merge DCC view and preview into one read permission concept.
 -- Safe to run repeatedly: only upgrades legacy read rules and retires the obsolete preview menu row.
 

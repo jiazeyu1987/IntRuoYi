@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260515_dcc_runtime_schema_repair.sql; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260515_dcc_runtime_schema_repair; type=schema; riskLevel=medium
 -- Add explicit directory-level source tracking for access-rule directories manually saved from the access-rule page.
 -- Safe to run repeatedly: only adds the missing column when absent and does not backfill historical rows.
 

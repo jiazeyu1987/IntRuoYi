@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- Add showroom product one-click translate and publish task persistence tables.
 
 CREATE TABLE IF NOT EXISTS `showroom_product_translate_publish_batch_task` (

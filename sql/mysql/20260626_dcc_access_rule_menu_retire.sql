@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema.sql; type=data; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=data; riskLevel=low
 -- 退役独立 DCC访问规则 菜单入口，保留历史菜单记录与旧路由兼容壳层
 
 BEGIN;

@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=mes-auto-schedule-first-loop.sql; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260610_mes_schedule_order_p1; type=schema; riskLevel=medium
 -- MES 智能排产：生产异常结构化回流字段。
 
 ALTER TABLE `mes_pro_schedule_issue`

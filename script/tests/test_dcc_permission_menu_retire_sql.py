@@ -30,7 +30,7 @@ def test_dcc_permission_menu_rename_sql_is_non_destructive_and_targets_6803() ->
 
     assert text.splitlines()[0] == (
         "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260513_dcc_base_schema.sql; type=data; riskLevel=low"
+        "dependsOn=20260513_dcc_base_schema; type=data; riskLevel=low"
     )
     assert "SET `name` = '文控权限'" in text
     assert "`id` = 6803" in text
@@ -46,7 +46,7 @@ def test_dcc_access_rule_menu_retire_sql_is_non_destructive_and_targets_6802() -
 
     assert text.splitlines()[0] == (
         "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260513_dcc_base_schema.sql; type=data; riskLevel=low"
+        "dependsOn=20260513_dcc_base_schema; type=data; riskLevel=low"
     )
     assert "SET `visible` = b'0'" in text
     assert "`status` = 1" in text

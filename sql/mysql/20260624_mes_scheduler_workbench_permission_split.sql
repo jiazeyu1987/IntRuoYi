@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260610_mes_scheduler_workbench_p7.sql; type=data; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260610_mes_scheduler_workbench_p7; type=data; riskLevel=medium
 -- MES 排产员工作台：查询、设置写入、冒烟测试权限拆分。
 
 INSERT INTO `system_menu` (

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260623_dcc_view_matrix_independent_source; type=schema; riskLevel=medium
 -- DCC review matrix rule editor metadata columns.
 -- Idempotent for local/test/prod MySQL 8 deployments.
 

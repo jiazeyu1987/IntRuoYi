@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260610_mes_feedback_import_attribution_p6.sql; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260610_mes_feedback_import_attribution_p6; type=schema; riskLevel=medium
 -- MES 报工超产余量池与系统外其他订单分配
 
 SET @feedback_import_target_type_exists = (

@@ -39,6 +39,11 @@ def test_role_management_split_dcc_seed_contract():
 def test_role_management_split_increment_contract():
     source = read(MIGRATION_SQL)
 
+    assert source.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260513_dcc_base_schema; type=data; riskLevel=medium\n"
+    )
+
     for token in [
         "INSERT INTO `system_menu`",
         "SELECT 900183, '权限角色'",

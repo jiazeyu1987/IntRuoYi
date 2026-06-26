@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=data; riskLevel=low
 -- 修复角色管理页因错误编码写入导致的乱码角色名称。
 -- 范围仅限已确认目标值明确的损坏记录，不修改权限码、菜单绑定和其他业务数据。
 

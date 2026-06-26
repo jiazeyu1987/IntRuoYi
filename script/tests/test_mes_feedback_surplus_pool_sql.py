@@ -12,6 +12,10 @@ SQL_PATH = (
 def test_feedback_surplus_pool_sql_creates_pool_and_allocation_tables():
     sql = SQL_PATH.read_text(encoding="utf-8")
 
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260610_mes_feedback_import_attribution_p6; type=schema; riskLevel=medium\n"
+    )
     assert "CREATE TABLE IF NOT EXISTS `mes_pro_feedback_surplus_pool`" in sql
     assert "CREATE TABLE IF NOT EXISTS `mes_pro_feedback_surplus_allocation`" in sql
     assert "`source_type` varchar(64) NOT NULL" in sql

@@ -14,6 +14,10 @@ def test_completion_sql_retains_other_and_does_not_touch_historical_files() -> N
     sql = read_sql()
     upper = sql.upper()
 
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260624_dcc_view_matrix_independent_seed; type=data; riskLevel=medium\n"
+    )
     assert "DCC_OTHER_TEMPLATE_900250" in sql
     assert "DCC_FVM_RETAIN_OTHER_COMPLETION_OTHER_MISSING" in sql
     assert "DCC_FVM_RETAIN_OTHER_COMPLETION_OTHER_NOT_RETAINED" in sql

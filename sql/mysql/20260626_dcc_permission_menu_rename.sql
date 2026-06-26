@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema.sql; type=data; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema; type=data; riskLevel=low
 -- 将 DCC 文件类别 菜单统一改名为 文控权限
 
 BEGIN;
