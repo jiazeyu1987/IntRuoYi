@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.controller;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
@@ -49,6 +50,10 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAsse
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.translate.ShowroomProductTranslatePublishBatchTaskDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.translate.ShowroomProductTranslatePublishBatchTaskItemDO;
+import cn.iocoder.yudao.module.showroom.dal.mysql.translate.ShowroomProductTranslatePublishBatchTaskItemMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.translate.ShowroomProductTranslatePublishBatchTaskMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.foundation.enums.ShowroomFieldTierEnum;
 import cn.iocoder.yudao.module.showroom.foundation.meta.ShowroomFieldDisplaySupport;
@@ -233,6 +238,19 @@ public class ShowroomApiRuntime {
                                                         ProductNarrationScriptBatchTaskSummaryData summary,
                                                         ProductNarrationScriptBatchTaskFailureData failure) {
     }
+    private record ProductTranslatePublishBatchTaskCriteria(String keyword, String lifecycleStage,
+                                                            String incompleteStatus, String approvalStatus) {
+    }
+    private record ProductTranslatePublishBatchTaskState(boolean active, boolean running,
+                                                         ProductTranslatePublishBatchTaskCriteria criteria,
+                                                         int matchedCount, int succeededCount, int failedCount,
+                                                         int remainingCount, Long startedAt, Long lastRunAt,
+                                                         Long completedAt,
+                                                         ShowroomAdminController.ProductBatchTaskCurrentProductRespVO currentProduct,
+                                                         ShowroomAdminController.ProductBatchGenerateFailureRespVO lastFailure,
+                                                         Long lastFailureAt,
+                                                         List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures) {
+    }
     private record ProductBatchNarrationExecutionSummary(int matchedCount, int publishedCount,
                                                          int skippedUnpublishedCount, int skippedExistingCount,
                                                          int skippedMissingScriptCount, int succeededCount,
@@ -294,6 +312,8 @@ public class ShowroomApiRuntime {
     private final AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
     private final YudaoAiProperties yudaoAiProperties;
     private final ShowroomProductRevisionRelationMapper productRevisionRelationMapper;
+    private final ShowroomProductTranslatePublishBatchTaskMapper translatePublishBatchTaskMapper;
+    private final ShowroomProductTranslatePublishBatchTaskItemMapper translatePublishBatchTaskItemMapper;
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomVersionBundleService versionBundleService;
@@ -303,6 +323,9 @@ public class ShowroomApiRuntime {
     private final ShowroomPublicReleaseReadbackVerifier publicReleaseReadbackVerifier;
     private final ReentrantLock productBatchNarrationAutoCheckLock = new ReentrantLock();
     private final ReentrantLock productBatchNarrationScriptTaskLock = new ReentrantLock();
+    private final ReentrantLock productTranslatePublishBatchTaskLock = new ReentrantLock();
+    private volatile ProductTranslatePublishBatchTaskState productTranslatePublishBatchTaskState =
+            emptyProductTranslatePublishBatchTaskState();
 
     @Autowired
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
@@ -319,9 +342,11 @@ public class ShowroomApiRuntime {
                               FileMapper fileMapper,
                               ConfigService configService,
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
-                              YudaoAiProperties yudaoAiProperties,
-                              ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
-                              ShowroomChangeRequestMapper changeRequestMapper,
+                               YudaoAiProperties yudaoAiProperties,
+                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
+                               ObjectProvider<ShowroomProductTranslatePublishBatchTaskMapper> translatePublishBatchTaskMapperProvider,
+                               ObjectProvider<ShowroomProductTranslatePublishBatchTaskItemMapper> translatePublishBatchTaskItemMapperProvider,
+                               ShowroomChangeRequestMapper changeRequestMapper,
                               ShowroomAssignmentService assignmentService,
                               ShowroomVersionBundleService versionBundleService,
                               ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
@@ -344,6 +369,10 @@ public class ShowroomApiRuntime {
         this.aliyunNlsCredentialService = aliyunNlsCredentialService;
         this.yudaoAiProperties = yudaoAiProperties;
         this.productRevisionRelationMapper = productRevisionRelationMapper;
+        this.translatePublishBatchTaskMapper = translatePublishBatchTaskMapperProvider == null ? null
+                : translatePublishBatchTaskMapperProvider.getIfAvailable();
+        this.translatePublishBatchTaskItemMapper = translatePublishBatchTaskItemMapperProvider == null ? null
+                : translatePublishBatchTaskItemMapperProvider.getIfAvailable();
         this.changeRequestMapper = changeRequestMapper;
         this.assignmentService = assignmentService;
         this.versionBundleService = versionBundleService;
@@ -380,7 +409,8 @@ public class ShowroomApiRuntime {
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
-                changeRequestMapper, assignmentService, versionBundleService, null, null, null, null);
+                null, null, changeRequestMapper, assignmentService, versionBundleService,
+                null, null, null, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -966,6 +996,43 @@ public class ShowroomApiRuntime {
 
     public ShowroomAdminController.ProductCoverBatchTaskStateRespVO getProductBatchGenerateCoverImageState() {
         return productCoverBatchTaskService.getTaskState();
+    }
+
+    public ShowroomAdminController.ProductTranslatePublishBatchTaskRespVO startBatchTranslatePublishProducts(
+            ShowroomAdminController.ProductBatchGenerateReqVO req, Long operatorUserId) {
+        ProductTranslatePublishBatchTaskState current = productTranslatePublishBatchTaskState;
+        ShowroomProductTranslatePublishBatchTaskDO activeTask = translatePublishBatchTaskMapper == null
+                ? null : translatePublishBatchTaskMapper.selectActiveTask();
+        if (current.active() || current.running()) {
+            throw new IllegalStateException("SHOWROOM_TRANSLATION_BATCH_RUNNING: 已存在未完成的一键翻译任务");
+        }
+        if (activeTask != null) {
+            throw new IllegalStateException("SHOWROOM_TRANSLATION_BATCH_RUNNING: 已存在未完成的一键翻译任务 "
+                    + activeTask.getId());
+        }
+        ProductTranslatePublishBatchTaskCriteria criteria = new ProductTranslatePublishBatchTaskCriteria(
+                normalizeKeyword(req.keyword()), req.lifecycleStage(), req.incompleteStatus(), req.approvalStatus());
+        List<ShowroomAdminController.ProductPageRespVO> matchedRows = listProductsForBatch(req);
+        long startedAt = Instant.now().toEpochMilli();
+        ProductTranslatePublishBatchTaskState initial = new ProductTranslatePublishBatchTaskState(
+                !matchedRows.isEmpty(), false, criteria, matchedRows.size(), 0, 0, matchedRows.size(),
+                startedAt, null, matchedRows.isEmpty() ? startedAt : null, null, null, null, List.of());
+        productTranslatePublishBatchTaskState = initial;
+        Long taskId = persistProductTranslatePublishBatchTask(initial, operatorUserId, matchedRows);
+        if (!matchedRows.isEmpty()) {
+            Long tenantId = TenantContextHolder.getRequiredTenantId();
+            CompletableFuture.runAsync(() -> executeProductTranslatePublishBatchTaskInTenant(matchedRows,
+                    operatorUserId, tenantId, taskId));
+        }
+        return toProductTranslatePublishBatchTaskResp(productTranslatePublishBatchTaskState);
+    }
+
+    public ShowroomAdminController.ProductTranslatePublishBatchTaskRespVO getProductBatchTranslatePublishStatus() {
+        ProductTranslatePublishBatchTaskState persisted = loadPersistedProductTranslatePublishBatchTaskState();
+        if (persisted != null) {
+            productTranslatePublishBatchTaskState = persisted;
+        }
+        return toProductTranslatePublishBatchTaskResp(productTranslatePublishBatchTaskState);
     }
 
     public List<ShowroomAdminController.ProductPageRespVO> listProducts() {
@@ -3489,6 +3556,297 @@ public class ShowroomApiRuntime {
                 nullToEmpty(row.revision().nameCn()), batchFailureReason(exception));
     }
 
+    private void executeProductTranslatePublishBatchTask(List<ShowroomAdminController.ProductPageRespVO> rows,
+                                                         Long operatorUserId) {
+        executeProductTranslatePublishBatchTask(rows, operatorUserId, null);
+    }
+
+    private void executeProductTranslatePublishBatchTask(List<ShowroomAdminController.ProductPageRespVO> rows,
+                                                         Long operatorUserId, Long taskId) {
+        if (!productTranslatePublishBatchTaskLock.tryLock()) {
+            throw new IllegalStateException("SHOWROOM_TRANSLATION_BATCH_RUNNING: 一键翻译任务正在执行");
+        }
+        try {
+            List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures = new ArrayList<>();
+            int succeededCount = 0;
+            int failedCount = 0;
+            for (ShowroomAdminController.ProductPageRespVO row : rows) {
+                ProductTranslatePublishBatchTaskState before = productTranslatePublishBatchTaskState;
+                productTranslatePublishBatchTaskState = new ProductTranslatePublishBatchTaskState(
+                        true, true, before.criteria(), before.matchedCount(), succeededCount, failedCount,
+                        rows.size() - succeededCount - failedCount, before.startedAt(), Instant.now().toEpochMilli(),
+                        null, new ShowroomAdminController.ProductBatchTaskCurrentProductRespVO(
+                        row.productId(), row.productCode(), nullToEmpty(row.revision().nameCn())),
+                        before.lastFailure(), before.lastFailureAt(), List.copyOf(failures));
+                persistProductTranslatePublishBatchTaskState(taskId, productTranslatePublishBatchTaskState);
+                persistProductTranslatePublishBatchTaskItemRunning(taskId, row);
+                try {
+                    ShowroomProductRevision published = translateAndPublishSingleProduct(row, operatorUserId);
+                    persistProductTranslatePublishBatchTaskItemCompleted(taskId, row, published.revisionId());
+                    succeededCount++;
+                } catch (RuntimeException exception) {
+                    failedCount++;
+                    ShowroomAdminController.ProductBatchGenerateFailureRespVO failure = toBatchFailure(row, exception);
+                    failures.add(failure);
+                    persistProductTranslatePublishBatchTaskItemFailed(taskId, row, failure.reason());
+                    ProductTranslatePublishBatchTaskState failedState = productTranslatePublishBatchTaskState;
+                    productTranslatePublishBatchTaskState = new ProductTranslatePublishBatchTaskState(
+                            true, true, failedState.criteria(), failedState.matchedCount(), succeededCount,
+                            failedCount, rows.size() - succeededCount - failedCount, failedState.startedAt(),
+                            Instant.now().toEpochMilli(), null, failedState.currentProduct(), failure,
+                            Instant.now().toEpochMilli(), List.copyOf(failures));
+                    persistProductTranslatePublishBatchTaskState(taskId, productTranslatePublishBatchTaskState);
+                }
+            }
+            ProductTranslatePublishBatchTaskState current = productTranslatePublishBatchTaskState;
+            productTranslatePublishBatchTaskState = new ProductTranslatePublishBatchTaskState(
+                    false, false, current.criteria(), current.matchedCount(), succeededCount, failedCount, 0,
+                    current.startedAt(), Instant.now().toEpochMilli(), Instant.now().toEpochMilli(), null,
+                    current.lastFailure(), current.lastFailureAt(), List.copyOf(failures));
+            persistProductTranslatePublishBatchTaskState(taskId, productTranslatePublishBatchTaskState);
+        } finally {
+            productTranslatePublishBatchTaskLock.unlock();
+        }
+    }
+
+    private void executeProductTranslatePublishBatchTaskInTenant(
+            List<ShowroomAdminController.ProductPageRespVO> rows, Long operatorUserId, Long tenantId, Long taskId) {
+        Long oldTenantId = TenantContextHolder.getTenantId();
+        Boolean oldIgnore = TenantContextHolder.isIgnore();
+        try {
+            TenantContextHolder.setTenantId(tenantId);
+            TenantContextHolder.setIgnore(false);
+            executeProductTranslatePublishBatchTask(rows, operatorUserId, taskId);
+        } finally {
+            TenantContextHolder.setTenantId(oldTenantId);
+            TenantContextHolder.setIgnore(oldIgnore);
+        }
+    }
+
+    private ShowroomProductRevision translateAndPublishSingleProduct(ShowroomAdminController.ProductPageRespVO row,
+                                                                     Long operatorUserId) {
+        ShowroomAdminController.ProductDetailRespVO revision = row.revision();
+        ShowroomAdminController.ProductFieldTranslateRespVO translation = translateProductFieldsToEn(
+                new ShowroomAdminController.ProductFieldTranslateReqVO(row.productId(), revision.nameCn(),
+                        revision.fields(), latestProductNarrationText(row.productId(), ShowroomNarrationLanguage.ZH)));
+        LinkedHashMap<String, String> translatedFields = new LinkedHashMap<>(revision.fields());
+        translatedFields.putAll(translation.translatedFields());
+        ShowroomProductRevision published = publishTranslatedProductTextOnly(row.productId(), row.productMasterId(),
+                row.productCode(), revision.nameCn(), translation.nameEn(), translatedFields,
+                toProductAttachmentReqVOs(revision.attachments()), operatorUserId);
+        String zhNarrationText = latestProductNarrationText(row.productId(), ShowroomNarrationLanguage.ZH);
+        if (hasText(translation.narrationScriptEn())) {
+            saveTranslatedProductNarration(row.productId(), published.revisionId(), zhNarrationText,
+                    translation.narrationScriptEn());
+        }
+        return published;
+    }
+
+    private ShowroomProductRevision publishTranslatedProductTextOnly(Long productId, Long productMasterId,
+                                                                     String productCode, String nameCn, String nameEn,
+                                                                     Map<String, String> fields,
+                                                                     List<ShowroomAdminController.ProductAttachmentReqVO> attachments,
+                                                                     Long operatorUserId) {
+        validateProductPublishCoreFields(new ShowroomAdminController.ProductPublishReqVO(productId, productMasterId,
+                productCode, nameCn, nameEn, fields, null, null, false, attachments));
+        ShowroomProductRevision savedDraft = saveProductDraft(new ShowroomAdminController.ProductDraftReqVO(
+                productId, productMasterId, productCode, nameCn, nameEn, fields, attachments));
+        ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
+                operatorUserId);
+        versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
+                published.revisionId(), operatorUserId, null);
+        assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
+                published.revisionId());
+        return published;
+    }
+
+    private String latestProductNarrationText(Long productId, ShowroomNarrationLanguage language) {
+        return narrationService.latest(new ShowroomNarrationKey(ShowroomNarrationTargetType.PRODUCT, productId,
+                        ShowroomNarrationAudienceType.PUBLIC, language))
+                .map(ShowroomNarrationVersion::scriptText)
+                .orElse("");
+    }
+
+    private void saveTranslatedProductNarration(Long productId, Long sourceRevisionId, String zhScriptText,
+                                                String enScriptText) {
+        if (!hasText(zhScriptText) || !hasText(enScriptText)) {
+            return;
+        }
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(ShowroomNarrationTargetType.PRODUCT, productId,
+                sourceRevisionId, ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH,
+                zhScriptText, false));
+        narrationService.draftScript(new ShowroomNarrationDraftCommand(ShowroomNarrationTargetType.PRODUCT, productId,
+                sourceRevisionId, ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN,
+                enScriptText, true));
+    }
+
+    private static List<ShowroomAdminController.ProductAttachmentReqVO> toProductAttachmentReqVOs(
+            List<ShowroomAdminController.ProductAttachmentRespVO> attachments) {
+        if (attachments == null || attachments.isEmpty()) {
+            return List.of();
+        }
+        return attachments.stream()
+                .map(attachment -> new ShowroomAdminController.ProductAttachmentReqVO(attachment.assetType(),
+                        attachment.fileId(), attachment.originalName(), attachment.mimeType(), attachment.size(),
+                        attachment.displayOrder()))
+                .toList();
+    }
+
+    private ShowroomAdminController.ProductTranslatePublishBatchTaskRespVO toProductTranslatePublishBatchTaskResp(
+            ProductTranslatePublishBatchTaskState state) {
+        return new ShowroomAdminController.ProductTranslatePublishBatchTaskRespVO(
+                state.active(), state.running(), nullToEmpty(state.criteria().keyword()),
+                nullToEmpty(state.criteria().lifecycleStage()), nullToEmpty(state.criteria().incompleteStatus()),
+                nullToEmpty(state.criteria().approvalStatus()), state.matchedCount(), state.succeededCount(),
+                state.failedCount(), state.remainingCount(), state.startedAt(), state.lastRunAt(),
+                state.completedAt(), state.currentProduct(), state.lastFailure(), state.lastFailureAt(),
+                state.failures());
+    }
+
+    private Long persistProductTranslatePublishBatchTask(ProductTranslatePublishBatchTaskState state,
+                                                         Long operatorUserId,
+                                                         List<ShowroomAdminController.ProductPageRespVO> rows) {
+        if (translatePublishBatchTaskMapper == null || translatePublishBatchTaskItemMapper == null) {
+            return null;
+        }
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        ShowroomProductTranslatePublishBatchTaskDO task = ShowroomProductTranslatePublishBatchTaskDO.builder()
+                .operatorUserId(operatorUserId)
+                .status(state.active() ? "WAITING" : "COMPLETED")
+                .keyword(normalizeText(state.criteria().keyword()))
+                .lifecycleStage(normalizeText(state.criteria().lifecycleStage()))
+                .incompleteStatus(normalizeText(state.criteria().incompleteStatus()))
+                .approvalStatus(normalizeText(state.criteria().approvalStatus()))
+                .matchedCount(state.matchedCount())
+                .succeededCount(state.succeededCount())
+                .failedCount(state.failedCount())
+                .remainingCount(state.remainingCount())
+                .completedAt(state.completedAt() == null ? null : LocalDateTime.now())
+                .build();
+        task.setTenantId(tenantId);
+        translatePublishBatchTaskMapper.insert(task);
+        for (ShowroomAdminController.ProductPageRespVO row : rows) {
+            ShowroomProductTranslatePublishBatchTaskItemDO item =
+                    ShowroomProductTranslatePublishBatchTaskItemDO.builder()
+                            .taskId(task.getId())
+                            .productId(row.productId())
+                            .sourceRevisionId(row.revision().revisionId())
+                            .productCode(row.productCode())
+                            .nameCn(row.revision().nameCn())
+                            .nameEn(row.revision().nameEn())
+                            .status("WAITING")
+                            .attemptCount(0)
+                            .build();
+            item.setTenantId(tenantId);
+            translatePublishBatchTaskItemMapper.insert(item);
+        }
+        return task.getId();
+    }
+
+    private ProductTranslatePublishBatchTaskState loadPersistedProductTranslatePublishBatchTaskState() {
+        if (translatePublishBatchTaskMapper == null || translatePublishBatchTaskItemMapper == null) {
+            return null;
+        }
+        ShowroomProductTranslatePublishBatchTaskDO task = translatePublishBatchTaskMapper.selectActiveTask();
+        if (task == null) {
+            task = translatePublishBatchTaskMapper.selectLatestTask();
+        }
+        if (task == null) {
+            return null;
+        }
+        List<ShowroomAdminController.ProductBatchGenerateFailureRespVO> failures =
+                translatePublishBatchTaskItemMapper.selectListByTaskId(task.getId()).stream()
+                        .filter(item -> "FAILED".equals(item.getStatus()) || hasText(item.getLastError()))
+                        .map(item -> new ShowroomAdminController.ProductBatchGenerateFailureRespVO(
+                                item.getProductId(), nullToEmpty(item.getProductCode()),
+                                nullToEmpty(item.getNameCn()), nullToEmpty(item.getLastError())))
+                        .toList();
+        ShowroomAdminController.ProductBatchGenerateFailureRespVO lastFailure = failures.isEmpty()
+                ? null : failures.get(failures.size() - 1);
+        ShowroomAdminController.ProductBatchTaskCurrentProductRespVO currentProduct =
+                task.getCurrentProductId() == null ? null
+                        : new ShowroomAdminController.ProductBatchTaskCurrentProductRespVO(
+                        task.getCurrentProductId(), nullToEmpty(task.getCurrentProductCode()),
+                        nullToEmpty(task.getCurrentProductNameCn()));
+        boolean active = "WAITING".equals(task.getStatus()) || "RUNNING".equals(task.getStatus());
+        boolean running = "RUNNING".equals(task.getStatus());
+        return new ProductTranslatePublishBatchTaskState(active, running,
+                new ProductTranslatePublishBatchTaskCriteria(nullToEmpty(task.getKeyword()),
+                        nullToEmpty(task.getLifecycleStage()), nullToEmpty(task.getIncompleteStatus()),
+                        nullToEmpty(task.getApprovalStatus())),
+                nullSafeInt(task.getMatchedCount()), nullSafeInt(task.getSucceededCount()),
+                nullSafeInt(task.getFailedCount()), nullSafeInt(task.getRemainingCount()),
+                toEpochMilli(task.getCreateTime()), toEpochMilli(task.getLastRunAt()),
+                toEpochMilli(task.getCompletedAt()), currentProduct, lastFailure,
+                lastFailure == null ? null : toEpochMilli(task.getLastRunAt()), failures);
+    }
+
+    private void persistProductTranslatePublishBatchTaskState(Long taskId,
+                                                              ProductTranslatePublishBatchTaskState state) {
+        if (taskId == null || translatePublishBatchTaskMapper == null) {
+            return;
+        }
+        ShowroomProductTranslatePublishBatchTaskDO task = translatePublishBatchTaskMapper.selectById(taskId);
+        if (task == null) {
+            return;
+        }
+        task.setStatus(state.running() ? "RUNNING" : state.active() ? "WAITING" : "COMPLETED");
+        task.setSucceededCount(state.succeededCount());
+        task.setFailedCount(state.failedCount());
+        task.setRemainingCount(state.remainingCount());
+        task.setCurrentProductId(state.currentProduct() == null ? null : state.currentProduct().productId());
+        task.setCurrentProductCode(state.currentProduct() == null ? null : state.currentProduct().productCode());
+        task.setCurrentProductNameCn(state.currentProduct() == null ? null : state.currentProduct().nameCn());
+        task.setLastRunAt(state.lastRunAt() == null ? null : LocalDateTime.now());
+        task.setCompletedAt(state.completedAt() == null ? null : LocalDateTime.now());
+        task.setLastFailureMessage(state.lastFailure() == null ? null : state.lastFailure().reason());
+        translatePublishBatchTaskMapper.updateById(task);
+    }
+
+    private void persistProductTranslatePublishBatchTaskItemRunning(Long taskId,
+            ShowroomAdminController.ProductPageRespVO row) {
+        updateProductTranslatePublishBatchTaskItem(taskId, row, "RUNNING", null, null);
+    }
+
+    private void persistProductTranslatePublishBatchTaskItemCompleted(Long taskId,
+            ShowroomAdminController.ProductPageRespVO row, Long publishedRevisionId) {
+        updateProductTranslatePublishBatchTaskItem(taskId, row, "COMPLETED", null, publishedRevisionId);
+    }
+
+    private void persistProductTranslatePublishBatchTaskItemFailed(Long taskId,
+            ShowroomAdminController.ProductPageRespVO row, String reason) {
+        updateProductTranslatePublishBatchTaskItem(taskId, row, "FAILED", reason, null);
+    }
+
+    private void updateProductTranslatePublishBatchTaskItem(Long taskId,
+            ShowroomAdminController.ProductPageRespVO row, String status, String lastError, Long publishedRevisionId) {
+        if (taskId == null || translatePublishBatchTaskItemMapper == null) {
+            return;
+        }
+        ShowroomProductTranslatePublishBatchTaskItemDO item =
+                translatePublishBatchTaskItemMapper.selectByTaskIdAndProductId(taskId, row.productId());
+        if (item == null) {
+            return;
+        }
+        item.setStatus(status);
+        if ("RUNNING".equals(status)) {
+            item.setAttemptCount(nullSafeInt(item.getAttemptCount()) + 1);
+        }
+        item.setLastError(lastError);
+        item.setPublishedRevisionId(publishedRevisionId);
+        item.setLastAttemptAt(LocalDateTime.now());
+        if ("COMPLETED".equals(status) || "FAILED".equals(status)) {
+            item.setCompletedAt(LocalDateTime.now());
+        }
+        translatePublishBatchTaskItemMapper.updateById(item);
+    }
+
+    private static ProductTranslatePublishBatchTaskState emptyProductTranslatePublishBatchTaskState() {
+        return new ProductTranslatePublishBatchTaskState(false, false,
+                new ProductTranslatePublishBatchTaskCriteria("", "", "", ""), 0, 0, 0, 0,
+                null, null, null, null, null, null, List.of());
+    }
+
     private ShowroomAdminController.ProductPublishReqVO toBatchPublishReq(
             ShowroomAdminController.ProductPageRespVO row) {
         ShowroomAdminController.ProductDetailRespVO revision = row.revision();
@@ -4182,6 +4540,14 @@ public class ShowroomApiRuntime {
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String normalizeText(String value) {
+        return hasText(value) ? value.trim() : null;
+    }
+
+    private static int nullSafeInt(Integer value) {
+        return value == null ? 0 : value;
     }
 
     private static Long toEpochMilli(LocalDateTime value) {

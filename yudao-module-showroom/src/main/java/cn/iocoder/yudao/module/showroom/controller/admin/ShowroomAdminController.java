@@ -587,6 +587,21 @@ public class ShowroomAdminController {
         return success(runtime.getProductBatchGenerateCoverImageState());
     }
 
+    @PostMapping("/product/batch-translate-publish/start")
+    public CommonResult<ProductTranslatePublishBatchTaskRespVO> startBatchTranslatePublishProducts(
+            @RequestBody ProductBatchGenerateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requirePublicityRole("批量翻译并发布产品");
+        return success(runtime.startBatchTranslatePublishProducts(reqVO, operatorUserId));
+    }
+
+    @GetMapping("/product/batch-translate-publish/status")
+    public CommonResult<ProductTranslatePublishBatchTaskRespVO> getProductBatchTranslatePublishStatus() {
+        requireOperatorUserId();
+        requirePublicityRole("查看产品翻译发布任务状态");
+        return success(runtime.getProductBatchTranslatePublishStatus());
+    }
+
     @GetMapping("/hall/page")
     public CommonResult<List<HallPageRespVO>> getHallPage(PageQueryReqVO reqVO) {
         return success(runtime.listHalls(reqVO));
@@ -1058,6 +1073,18 @@ public class ShowroomAdminController {
                                                    Long completedAt,
                                                    String lastFailureMessage,
                                                    ProductBatchTaskCurrentProductRespVO currentProduct) {
+    }
+
+    public record ProductTranslatePublishBatchTaskRespVO(boolean active, boolean running, String keyword,
+                                                         String lifecycleStage, String incompleteStatus,
+                                                         String approvalStatus, int matchedCount,
+                                                         int succeededCount, int failedCount,
+                                                         int remainingCount, Long startedAt,
+                                                         Long lastRunAt, Long completedAt,
+                                                         ProductBatchTaskCurrentProductRespVO currentProduct,
+                                                         ProductBatchGenerateFailureRespVO lastFailure,
+                                                         Long lastFailureAt,
+                                                         List<ProductBatchGenerateFailureRespVO> failures) {
     }
 
     public record ProductCoverGenerateReqVO(Long productId, String productCode, String nameCn, String nameEn,
