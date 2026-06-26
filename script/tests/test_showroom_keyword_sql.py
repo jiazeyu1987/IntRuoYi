@@ -2,6 +2,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_SCHEMA_SQL = REPO_ROOT / "sql" / "mysql" / "20260626_showroom_keyword_schema_seed_runtime.sql"
 
 KEYWORD_ROWS = [
     ("上海瑛泰医疗器械自动化有限公司", "Shanghai INT Medical Instruments Automation Co., Ltd."),
@@ -118,3 +119,24 @@ def test_showroom_keyword_menu_id_avoids_known_runtime_conflict() -> None:
     assert "980120,\n    '关键词中英对照'" not in visibility_text
     assert "(980122, '关键词中英对照'" in seed_text
     assert "980122" in visibility_text
+
+
+def test_showroom_keyword_has_release_scanned_runtime_schema_migration() -> None:
+    assert RUNTIME_SCHEMA_SQL.exists()
+    text = RUNTIME_SCHEMA_SQL.read_text(encoding="utf-8")
+
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260618_showroom_publicity_role_menu_scope; type=schema; riskLevel=medium"
+    )
+    required_snippets = [
+        "CREATE TABLE IF NOT EXISTS `showroom_keyword`",
+        "UNIQUE KEY `uk_showroom_keyword_tenant_name_zh` (`tenant_id`, `name_zh`)",
+        "INSERT INTO `showroom_keyword`",
+        "WHERE `menu_scope`.`menu_id` = 980102",
+        "showroom-keyword-seed",
+        "上海瑛泰医疗器械自动化有限公司",
+        "Shanghai INT Medical Instruments Automation Co., Ltd.",
+    ]
+    for snippet in required_snippets:
+        assert snippet in text
