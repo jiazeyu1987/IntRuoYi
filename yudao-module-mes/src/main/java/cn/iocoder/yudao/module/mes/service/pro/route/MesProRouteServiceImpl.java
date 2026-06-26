@@ -17,6 +17,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -24,6 +27,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import jakarta.annotation.Resource;
@@ -70,6 +76,12 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteProductBomMapper routeProductBomMapper;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Resource
+    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    @Resource
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Resource
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Resource
     private MesProProcessMapper processMapper;
 
@@ -146,7 +158,59 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         if (sourceVersion != null) {
             copyScheduleConfigs(sourceVersion.getId(), targetVersion.getId(), copiedRouteProcessIds);
         }
+        copyRouteUseConfigs(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
         return targetRoute.getId();
+    }
+
+    private void copyRouteUseConfigs(Long sourceRouteId, Long targetRouteId, Map<Long, Long> copiedRouteProcessIds) {
+        List<MesProRouteUseConfigDO> sourceUseConfigs = routeUseConfigMapper.selectList(
+                MesProRouteUseConfigDO::getRouteId, sourceRouteId);
+        if (CollUtil.isEmpty(sourceUseConfigs)) {
+            return;
+        }
+        for (MesProRouteUseConfigDO sourceUseConfig : sourceUseConfigs) {
+            MesProRouteUseConfigDO targetUseConfig = BeanUtils.toBean(sourceUseConfig, MesProRouteUseConfigDO.class);
+            targetUseConfig.setId(null);
+            targetUseConfig.setRouteId(targetRouteId);
+            routeUseConfigMapper.insert(targetUseConfig);
+
+            List<MesProRouteUseProcessConfigDO> sourceProcessConfigs =
+                    routeUseProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, sourceUseConfig.getUseType());
+            Map<Long, Long> copiedProcessConfigIds = new HashMap<>();
+            for (MesProRouteUseProcessConfigDO sourceProcessConfig : sourceProcessConfigs) {
+                Long targetRouteProcessId = copiedRouteProcessIds.get(sourceProcessConfig.getRouteProcessId());
+                if (targetRouteProcessId == null) {
+                    throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+                }
+                MesProRouteUseProcessConfigDO targetProcessConfig =
+                        BeanUtils.toBean(sourceProcessConfig, MesProRouteUseProcessConfigDO.class);
+                targetProcessConfig.setId(null);
+                targetProcessConfig.setRouteUseConfigId(targetUseConfig.getId());
+                targetProcessConfig.setRouteId(targetRouteId);
+                targetProcessConfig.setRouteProcessId(targetRouteProcessId);
+                routeUseProcessConfigMapper.insert(targetProcessConfig);
+                copiedProcessConfigIds.put(sourceProcessConfig.getId(), targetProcessConfig.getId());
+            }
+            if (copiedProcessConfigIds.isEmpty()) {
+                continue;
+            }
+            List<MesProRouteUseProcessBatchRecordDO> sourceBatchRecords =
+                    routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(sourceRouteId, sourceUseConfig.getUseType());
+            for (MesProRouteUseProcessBatchRecordDO sourceBatchRecord : sourceBatchRecords) {
+                Long targetRouteProcessId = copiedRouteProcessIds.get(sourceBatchRecord.getRouteProcessId());
+                Long targetUseProcessConfigId = copiedProcessConfigIds.get(sourceBatchRecord.getRouteUseProcessConfigId());
+                if (targetRouteProcessId == null || targetUseProcessConfigId == null) {
+                    throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+                }
+                MesProRouteUseProcessBatchRecordDO targetBatchRecord =
+                        BeanUtils.toBean(sourceBatchRecord, MesProRouteUseProcessBatchRecordDO.class);
+                targetBatchRecord.setId(null);
+                targetBatchRecord.setRouteId(targetRouteId);
+                targetBatchRecord.setRouteProcessId(targetRouteProcessId);
+                targetBatchRecord.setRouteUseProcessConfigId(targetUseProcessConfigId);
+                routeUseProcessBatchRecordMapper.insert(targetBatchRecord);
+            }
+        }
     }
 
     private void copyProductBindings(Long sourceRouteId, Long targetRouteId) {

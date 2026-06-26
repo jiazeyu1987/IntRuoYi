@@ -21,4 +21,18 @@ class MesProScheduleOrderRespVOContractTest {
         assertEquals(String.class, MesProScheduleOrderRespVO.class.getDeclaredField("sourceSnapshotJson").getType());
     }
 
+    @Test
+    void scheduleOrderResponse_shouldExposeProgressExplainFields() throws NoSuchFieldException {
+        assertEquals(java.math.BigDecimal.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("effectiveCompletedQuantity").getType());
+        assertEquals(java.math.BigDecimal.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("pendingApprovalQuantity").getType());
+        assertEquals(java.math.BigDecimal.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("pendingInspectionQuantity").getType());
+        assertEquals(java.math.BigDecimal.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("overReportedQuantity").getType());
+        assertEquals(Long.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("currentRouteProcessId").getType());
+    }
+
 }

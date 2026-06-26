@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
 
@@ -120,6 +121,15 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
         updateObj.setProgressPercent(progressPercent);
         updateObj.setStatus(status);
         return updateById(updateObj);
+    }
+
+    default int clearFrozen(Long id) {
+        return update(null, new LambdaUpdateWrapper<MesProScheduleOrderDO>()
+                .eq(MesProScheduleOrderDO::getId, id)
+                .set(MesProScheduleOrderDO::getFrozen, Boolean.FALSE)
+                .set(MesProScheduleOrderDO::getFrozenTime, null)
+                .set(MesProScheduleOrderDO::getFrozenBy, null)
+                .set(MesProScheduleOrderDO::getFreezeReason, null));
     }
 
 }

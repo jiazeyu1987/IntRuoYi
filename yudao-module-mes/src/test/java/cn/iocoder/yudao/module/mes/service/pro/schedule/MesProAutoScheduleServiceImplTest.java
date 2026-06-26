@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleCancelNightShiftReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
@@ -482,7 +483,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldRejectLegacyNightCalendarRule() {
+    void preview_shouldRejectInvalidLegacyCalendarRule() {
         MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
                 .id(12L)
                 .planId(50L)
@@ -506,7 +507,7 @@ class MesProAutoScheduleServiceImplTest {
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift, nightShift));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan, nightCapacityPlan));
         scheduleOrderProcess.setNightShiftEnabled(Boolean.TRUE);
-        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-13", Map.of("2026-05-14", "NIGHT")));
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules("2026-05-13", Map.of("2026-05-14", "NIGHT_LEGACY")));
 
         ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.preview(buildReq()));
 
@@ -1241,6 +1242,44 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(501L, extCaptor.getValue().getScheduleOrderId());
         assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
         assertEquals(List.of(1L), previewReq.getWorkOrderIds());
+    }
+
+    @Test
+    void cancelNightShift_shouldDeleteNightTaskAndWriteResolvedIssue() {
+        MesProTaskDO nightTask = MesProTaskDO.builder()
+                .id(880L)
+                .workOrderId(1L)
+                .processId(300L)
+                .workstationId(30L)
+                .startTime(LocalDateTime.of(2026, 5, 14, 20, 0))
+                .endTime(LocalDateTime.of(2026, 5, 15, 4, 0))
+                .build();
+        when(taskMapper.selectById(880L)).thenReturn(nightTask);
+        when(scheduleIssueMapper.insert(any(MesProScheduleIssueDO.class))).thenAnswer(invocation -> {
+            MesProScheduleIssueDO issue = invocation.getArgument(0);
+            issue.setId(990L);
+            return 1;
+        });
+
+        MesProAutoScheduleCancelNightShiftReqVO reqVO = new MesProAutoScheduleCancelNightShiftReqVO();
+        reqVO.setTaskId(880L);
+        reqVO.setReason("????????");
+
+        Long issueId = autoScheduleService.cancelNightShift(reqVO);
+
+        assertEquals(990L, issueId);
+        verify(taskDependencyMapper).deleteByTaskIds(List.of(880L));
+        verify(scheduleIssueMapper).deleteByTaskIds(List.of(880L));
+        verify(taskScheduleExtMapper).deleteByTaskIds(List.of(880L));
+        verify(taskMapper).deleteById(880L);
+
+        ArgumentCaptor<MesProScheduleIssueDO> issueCaptor = ArgumentCaptor.forClass(MesProScheduleIssueDO.class);
+        verify(scheduleIssueMapper).insert(issueCaptor.capture());
+        assertEquals("MANUAL_NIGHT_SHIFT_CANCEL", issueCaptor.getValue().getIssueType());
+        assertEquals("NIGHT_SHIFT_CANCEL", issueCaptor.getValue().getSourceType());
+        assertEquals("RESOLVED", issueCaptor.getValue().getStatus());
+        assertEquals(Boolean.TRUE, issueCaptor.getValue().getResolved());
+        assertEquals("????????", issueCaptor.getValue().getResolutionReason());
     }
 
     @Test

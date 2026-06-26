@@ -57,6 +57,17 @@ SCRIPTS = {
         "process_name",
         "mes_pro_process",
     ],
+    "20260626_mes_schedule_issue_lifecycle.sql": [
+        "release-migration:",
+        "dependsOn=20260610_mes_schedule_order_p1",
+        "mes_pro_schedule_issue",
+        "ADD COLUMN `status`",
+        "ADD COLUMN `source_type`",
+        "ADD COLUMN `source_id`",
+        "ADD COLUMN `resolution_reason`",
+        "ADD COLUMN `resolved_by`",
+        "ADD COLUMN `resolved_at`",
+    ],
 }
 
 
@@ -144,6 +155,29 @@ def test_schedule_order_process_snapshot_identity_fix_adds_missing_columns_and_b
         "LEFT JOIN `mes_pro_process` process",
         "process_snapshot.`process_code` = COALESCE(process_snapshot.`process_code`, process.`code`)",
         "process_snapshot.`process_name` = COALESCE(process_snapshot.`process_name`, process.`name`)",
+    ]
+
+    for token in required_tokens:
+        assert token in sql
+
+
+def test_schedule_issue_lifecycle_migration_is_idempotent_and_complete() -> None:
+    sql = _read_sql("20260626_mes_schedule_issue_lifecycle.sql")
+
+    required_tokens = [
+        "SELECT COUNT(*) INTO @mes_schedule_issue_status_column_count",
+        "column_name = 'status'",
+        "ADD COLUMN `status` varchar(32) NOT NULL DEFAULT ''OPEN''",
+        "column_name = 'source_type'",
+        "ADD COLUMN `source_type` varchar(64)",
+        "column_name = 'source_id'",
+        "ADD COLUMN `source_id` bigint",
+        "column_name = 'resolution_reason'",
+        "ADD COLUMN `resolution_reason` varchar(500)",
+        "column_name = 'resolved_by'",
+        "ADD COLUMN `resolved_by` bigint",
+        "column_name = 'resolved_at'",
+        "ADD COLUMN `resolved_at` datetime",
     ]
 
     for token in required_tokens:

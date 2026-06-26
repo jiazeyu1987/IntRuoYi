@@ -110,18 +110,40 @@ class MesProScheduleOrderControllerTest {
                         .build()));
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L)))
                 .thenReturn(List.of(firstProcess, secondProcess));
-        when(scheduleOrderService.calculateSerialProgressSummary(any(), any()))
+        when(scheduleOrderService.calculateProcessAverageProgressSummary(any(), any()))
                 .thenReturn(new MesProScheduleOrderService.ProgressSummary(
                         new BigDecimal("100.000000"),
                         new BigDecimal("50.000000"),
                         new BigDecimal("50.000000"),
                         new BigDecimal("50.000000")));
+        when(scheduleOrderService.calculateProcessProgressMetrics(10L, List.of(firstProcess, secondProcess)))
+                .thenReturn(Map.of(
+                        101L, new MesProScheduleOrderService.ProcessProgressMetrics(
+                                new BigDecimal("25.000000"),
+                                new BigDecimal("10.000000"),
+                                BigDecimal.ZERO.setScale(6),
+                                BigDecimal.ZERO.setScale(6),
+                                new BigDecimal("25.000000"),
+                                new BigDecimal("75.000000"),
+                                new BigDecimal("25.000000")),
+                        102L, new MesProScheduleOrderService.ProcessProgressMetrics(
+                                new BigDecimal("75.000000"),
+                                BigDecimal.ZERO.setScale(6),
+                                new BigDecimal("5.000000"),
+                                new BigDecimal("2.000000"),
+                                new BigDecimal("77.000000"),
+                                new BigDecimal("23.000000"),
+                                new BigDecimal("75.000000"))));
 
         CommonResult<PageResult<MesProScheduleOrderRespVO>> response =
                 controller.getScheduleOrderPage(new MesProScheduleOrderPageReqVO());
 
         MesProScheduleOrderRespVO vo = response.getData().getList().get(0);
         assertEquals(new BigDecimal("50.000000"), vo.getProgressPercent());
+        assertEquals(new BigDecimal("100.000000"), vo.getEffectiveCompletedQuantity());
+        assertEquals(new BigDecimal("10.000000"), vo.getPendingApprovalQuantity());
+        assertEquals(new BigDecimal("5.000000"), vo.getPendingInspectionQuantity());
+        assertEquals(new BigDecimal("2.000000"), vo.getOverReportedQuantity());
         assertEquals("ITEM-001", vo.getProductCode());
         assertEquals("工艺路线", vo.getRouteName());
         verify(scheduleOrderService).getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L));

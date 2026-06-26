@@ -83,6 +83,13 @@ public class MesProAutoScheduleController {
         return success(autoScheduleService.createIssue(reqVO));
     }
 
+    @PostMapping("/issues/cancel-night-shift")
+    @Operation(summary = "????????")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:update', 'mes:pro-schedule-order:update')")
+    public CommonResult<Long> cancelNightShift(@Valid @RequestBody MesProAutoScheduleCancelNightShiftReqVO reqVO) {
+        return success(autoScheduleService.cancelNightShift(reqVO));
+    }
+
     @PutMapping("/issues/resolve")
     @Operation(summary = "关闭生产异常回流问题")
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-task:update', 'mes:pro-schedule-order:update')")

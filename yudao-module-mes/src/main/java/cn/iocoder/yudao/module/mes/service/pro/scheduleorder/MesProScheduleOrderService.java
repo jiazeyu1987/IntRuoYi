@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
@@ -18,6 +19,7 @@ import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Map;
 import java.util.List;
 
 /**
@@ -32,6 +34,11 @@ public interface MesProScheduleOrderService {
      * @return 排产工单编号
      */
     Long createFromWorkOrder(@Valid MesProScheduleOrderCreateFromWorkOrderReqVO reqVO);
+
+    /**
+     * 从生产工单批量生成排产工单，任一工单失败时整体回滚。
+     */
+    List<Long> createFromWorkOrders(@Valid MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO);
 
     /**
      * 更新排产工单优先级。
@@ -55,6 +62,11 @@ public interface MesProScheduleOrderService {
      * 批量删除排产工单。
      */
     void deleteScheduleOrders(@Valid MesProScheduleOrderBatchReqVO reqVO);
+
+    /**
+     * 批量解冻排产工单。
+     */
+    void unfreezeScheduleOrders(@Valid MesProScheduleOrderBatchReqVO reqVO);
 
     /**
      * 获得排产工单。
@@ -102,13 +114,28 @@ public interface MesProScheduleOrderService {
     List<MesProScheduleOrderOperationLogDO> getOperationLogList(Long scheduleOrderId);
 
     /**
-     * 根据串行工序进度计算排产工单真实进度摘要。
+     * 根据启用工序等权平均进度计算排产工单真实进度摘要。
      */
-    ProgressSummary calculateSerialProgressSummary(BigDecimal scheduleOrderQuantity,
-                                                   List<MesProScheduleOrderProcessDO> processes);
+    ProgressSummary calculateProcessAverageProgressSummary(BigDecimal scheduleOrderQuantity,
+                                                           List<MesProScheduleOrderProcessDO> processes);
+
+    /**
+     * 根据真实报工聚合排产工单工序的解释性进度指标。
+     */
+    Map<Long, ProcessProgressMetrics> calculateProcessProgressMetrics(Long scheduleOrderId,
+                                                                      List<MesProScheduleOrderProcessDO> processes);
 
     record ProgressSummary(BigDecimal totalQuantity, BigDecimal completedQuantity, BigDecimal uncompletedQuantity,
                            BigDecimal progressPercent) {
+    }
+
+    record ProcessProgressMetrics(BigDecimal effectiveCompletedQuantity,
+                                  BigDecimal pendingApprovalQuantity,
+                                  BigDecimal pendingInspectionQuantity,
+                                  BigDecimal overReportedQuantity,
+                                  BigDecimal reportedQuantity,
+                                  BigDecimal remainingQuantity,
+                                  BigDecimal progressPercent) {
     }
 
 }

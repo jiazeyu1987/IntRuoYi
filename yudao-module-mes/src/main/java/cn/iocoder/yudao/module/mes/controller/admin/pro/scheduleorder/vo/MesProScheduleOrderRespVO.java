@@ -47,6 +47,18 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "已完成数量", example = "120.000000")
     private BigDecimal completedQuantity;
 
+    @Schema(description = "真实完工数量（超报按计划量封顶）", example = "120.000000")
+    private BigDecimal effectiveCompletedQuantity;
+
+    @Schema(description = "待审批数量", example = "10.000000")
+    private BigDecimal pendingApprovalQuantity;
+
+    @Schema(description = "待检数量", example = "5.000000")
+    private BigDecimal pendingInspectionQuantity;
+
+    @Schema(description = "超报数量", example = "2.000000")
+    private BigDecimal overReportedQuantity;
+
     @Schema(description = "未完成数量", example = "312.000000")
     private BigDecimal uncompletedQuantity;
 
@@ -107,6 +119,9 @@ public class MesProScheduleOrderRespVO {
 
     @Schema(description = "当前进行工序编号", example = "300")
     private Long currentProcessId;
+
+    @Schema(description = "当前进行路线工序编号", example = "301")
+    private Long currentRouteProcessId;
 
     @Schema(description = "当前进行工序编码", example = "B010")
     private String currentProcessCode;

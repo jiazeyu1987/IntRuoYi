@@ -1031,7 +1031,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             processProgressMetrics.add(metrics);
         }
 
-        ProgressSummary summary = calculateSerialProgressSummary(scheduleOrder.getQuantity(), processes);
+        ProgressSummary summary = calculateProcessAverageProgressSummary(scheduleOrder.getQuantity(), processes);
         Integer progressStatus = resolveProgressStatus(scheduleOrder, summary, feedbackList);
         scheduleOrderMapper.updateProgressSummary(scheduleOrderId, summary.totalQuantity(), summary.completedQuantity(),
                 summary.uncompletedQuantity(), summary.progressPercent(), progressStatus);
@@ -1232,49 +1232,70 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     @Override
-    public ProgressSummary calculateSerialProgressSummary(BigDecimal scheduleOrderQuantity,
-                                                          List<MesProScheduleOrderProcessDO> processes) {
+    public ProgressSummary calculateProcessAverageProgressSummary(BigDecimal scheduleOrderQuantity,
+                                                                  List<MesProScheduleOrderProcessDO> processes) {
         BigDecimal totalQuantity = normalizeQuantity(scheduleOrderQuantity);
-        List<MesProScheduleOrderProcessDO> serialProcesses = selectSerialProgressBoundaryProcesses(processes);
-        BigDecimal serialCompletedQuantity = null;
-        for (MesProScheduleOrderProcessDO process : serialProcesses) {
+        List<MesProScheduleOrderProcessDO> enabledProcesses = processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .toList();
+        if (enabledProcesses.isEmpty()) {
+            return new ProgressSummary(totalQuantity, BigDecimal.ZERO.setScale(6), totalQuantity,
+                    BigDecimal.ZERO.setScale(6));
+        }
+        BigDecimal summedProgressPercent = BigDecimal.ZERO.setScale(6);
+        for (MesProScheduleOrderProcessDO process : enabledProcesses) {
             BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
             BigDecimal reportedQuantity = normalizeQuantity(process.getReportedQuantity());
             if (reportedQuantity.compareTo(plannedQuantity) > 0) {
                 reportedQuantity = plannedQuantity;
             }
-            serialCompletedQuantity = serialCompletedQuantity == null ? reportedQuantity
-                    : serialCompletedQuantity.min(reportedQuantity);
+            summedProgressPercent = summedProgressPercent.add(calculateProgressPercent(reportedQuantity, plannedQuantity));
         }
-        BigDecimal completedQuantity = serialCompletedQuantity == null ? BigDecimal.ZERO.setScale(6)
-                : serialCompletedQuantity.min(totalQuantity).setScale(6);
+        BigDecimal progressPercent = summedProgressPercent
+                .divide(BigDecimal.valueOf(enabledProcesses.size()), 6, RoundingMode.HALF_UP);
+        BigDecimal completedQuantity = totalQuantity.multiply(progressPercent)
+                .divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
         BigDecimal uncompletedQuantity = totalQuantity.subtract(completedQuantity).max(BigDecimal.ZERO).setScale(6);
-        return new ProgressSummary(totalQuantity, completedQuantity, uncompletedQuantity,
-                calculateProgressPercent(completedQuantity, totalQuantity));
+        return new ProgressSummary(totalQuantity, completedQuantity, uncompletedQuantity, progressPercent);
     }
 
-    private List<MesProScheduleOrderProcessDO> selectSerialProgressBoundaryProcesses(
-            List<MesProScheduleOrderProcessDO> processes) {
-        List<MesProScheduleOrderProcessDO> enabledProcesses = processes.stream()
-                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
-                .toList();
-        Integer lastKeyOrInfiniteSort = enabledProcesses.stream()
-                .filter(this::isKeyOrInfiniteProcess)
-                .map(MesProScheduleOrderProcessDO::getSort)
-                .filter(Objects::nonNull)
-                .max(Integer::compareTo)
-                .orElse(null);
-        if (lastKeyOrInfiniteSort == null) {
-            return enabledProcesses;
+    @Override
+    public Map<Long, ProcessProgressMetrics> calculateProcessProgressMetrics(Long scheduleOrderId,
+                                                                             List<MesProScheduleOrderProcessDO> processes) {
+        if (scheduleOrderId == null || CollUtil.isEmpty(processes)) {
+            return Collections.emptyMap();
         }
-        return enabledProcesses.stream()
-                .filter(process -> process.getSort() == null || process.getSort() <= lastKeyOrInfiniteSort)
-                .toList();
-    }
-
-    private boolean isKeyOrInfiniteProcess(MesProScheduleOrderProcessDO process) {
-        return Boolean.TRUE.equals(process.getKeyProcessFlag())
-                || MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(process.getCapacityMode());
+        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
+        Map<Long, BigDecimal> completedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(
+                        MesProFeedbackStatusEnum.FINISHED.getStatus(),
+                        MesProFeedbackStatusEnum.APPROVING.getStatus(),
+                        MesProFeedbackStatusEnum.UNCHECK.getStatus()
+                ));
+        Map<Long, BigDecimal> approvingByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(MesProFeedbackStatusEnum.APPROVING.getStatus()));
+        Map<Long, BigDecimal> pendingInspectionByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(MesProFeedbackStatusEnum.UNCHECK.getStatus()));
+        Map<Long, ProcessProgressMetrics> result = new LinkedHashMap<>();
+        for (MesProScheduleOrderProcessDO process : processes) {
+            BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
+            BigDecimal reportedQuantity = completedByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
+            BigDecimal effectiveCompletedQuantity = reportedQuantity.min(plannedQuantity).setScale(6);
+            BigDecimal pendingApprovalQuantity = approvingByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
+            BigDecimal pendingInspectionQuantity = pendingInspectionByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
+            BigDecimal overReportedQuantity = reportedQuantity.subtract(plannedQuantity).max(BigDecimal.ZERO).setScale(6);
+            BigDecimal remainingQuantity = plannedQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6);
+            BigDecimal progressPercent = calculateProgressPercent(reportedQuantity.min(plannedQuantity), plannedQuantity);
+            result.put(process.getId(), new ProcessProgressMetrics(
+                    effectiveCompletedQuantity,
+                    pendingApprovalQuantity,
+                    pendingInspectionQuantity,
+                    overReportedQuantity,
+                    reportedQuantity,
+                    remainingQuantity,
+                    progressPercent));
+        }
+        return result;
     }
 
     private Map<Long, BigDecimal> sumFeedbackByScheduleOrderProcessId(List<MesProFeedbackDO> feedbackList,
@@ -1371,6 +1392,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private Integer resolveDailyCompareStatus(BigDecimal plannedQuantity, BigDecimal actualQuantity) {
         if (plannedQuantity.compareTo(BigDecimal.ZERO) <= 0 && actualQuantity.compareTo(BigDecimal.ZERO) > 0) {
             return MesProScheduleDailyCompareStatusEnum.NO_PLAN.getStatus();
+        }
+        if (plannedQuantity.compareTo(BigDecimal.ZERO) > 0 && actualQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return MesProScheduleDailyCompareStatusEnum.NO_FEEDBACK.getStatus();
         }
         int compareResult = actualQuantity.compareTo(plannedQuantity);
         if (compareResult == 0) {

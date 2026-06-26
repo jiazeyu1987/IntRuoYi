@@ -7,14 +7,21 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -29,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
@@ -52,6 +60,12 @@ class MesProRouteVersionAndCopyTest {
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    @Mock
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Test
     void updateRoute_shouldCreateNewVersionWhenActiveVersionIsReferencedByScheduleOrder() {
         Long routeId = 10L;
@@ -173,6 +187,111 @@ class MesProRouteVersionAndCopyTest {
         assertEquals("FINITE_HOURLY", copiedConfig.getCapacityMode());
         assertEquals(new BigDecimal("12"), copiedConfig.getHourlyCapacity());
         assertEquals(Boolean.TRUE, copiedConfig.getNightShiftEnabled());
+    }
+
+    @Test
+    void copyRoute_shouldCopyScheduleUseConfigChain() {
+        Long sourceRouteId = 24L;
+        Long targetRouteId = 25L;
+        MesProRouteDO sourceRoute = MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("R-USE")
+                .name("source use route")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        MesProRouteProcessDO sourceProcess = MesProRouteProcessDO.builder()
+                .id(240L)
+                .routeId(sourceRouteId)
+                .processId(340L)
+                .sort(1)
+                .keyFlag(true)
+                .build();
+        MesProRouteUseConfigDO sourceUseConfig = MesProRouteUseConfigDO.builder()
+                .id(241L)
+                .routeId(sourceRouteId)
+                .useType("SCHEDULE")
+                .configVersion("ROUTE-USE-V1")
+                .remark("schedule use config")
+                .build();
+        MesProRouteUseProcessConfigDO sourceUseProcessConfig = MesProRouteUseProcessConfigDO.builder()
+                .id(242L)
+                .routeUseConfigId(241L)
+                .routeId(sourceRouteId)
+                .routeProcessId(240L)
+                .useType("SCHEDULE")
+                .enabled(Boolean.TRUE)
+                .remark("schedule process config")
+                .build();
+        MesProRouteUseProcessBatchRecordDO sourceBatchRecord = MesProRouteUseProcessBatchRecordDO.builder()
+                .id(243L)
+                .routeUseProcessConfigId(242L)
+                .routeId(sourceRouteId)
+                .routeProcessId(240L)
+                .useType("SCHEDULE")
+                .batchRecordReportId("REPORT-1")
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .reportSort(1)
+                .remark("batch record binding")
+                .build();
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
+        when(routeMapper.selectByCode("R-USE-COPY")).thenReturn(null);
+        when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceProcess));
+        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(null);
+        doAnswer(invocation -> List.of(sourceUseConfig))
+                .when(routeUseConfigMapper).selectList((SFunction<MesProRouteUseConfigDO, ?>) any(), anyLong());
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(sourceRouteId, "SCHEDULE"))
+                .thenReturn(List.of(sourceUseProcessConfig));
+        when(routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(sourceRouteId, "SCHEDULE"))
+                .thenReturn(List.of(sourceBatchRecord));
+        doAnswer(invocation -> {
+            MesProRouteDO data = invocation.getArgument(0);
+            data.setId(targetRouteId);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        doAnswer(invocation -> {
+            MesProRouteProcessDO data = invocation.getArgument(0);
+            data.setId(250L);
+            return 1;
+        }).when(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
+        doAnswer(invocation -> {
+            MesProRouteUseConfigDO data = invocation.getArgument(0);
+            data.setId(251L);
+            return 1;
+        }).when(routeUseConfigMapper).insert(any(MesProRouteUseConfigDO.class));
+        doAnswer(invocation -> {
+            MesProRouteUseProcessConfigDO data = invocation.getArgument(0);
+            data.setId(252L);
+            return 1;
+        }).when(routeUseProcessConfigMapper).insert(any(MesProRouteUseProcessConfigDO.class));
+
+        Long copiedRouteId = routeService.copyRoute(sourceRouteId, "R-USE-COPY", "copied use route");
+
+        assertEquals(targetRouteId, copiedRouteId);
+
+        ArgumentCaptor<MesProRouteUseConfigDO> useConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteUseConfigDO.class);
+        verify(routeUseConfigMapper).insert(useConfigCaptor.capture());
+        assertEquals(targetRouteId, useConfigCaptor.getValue().getRouteId());
+        assertEquals("SCHEDULE", useConfigCaptor.getValue().getUseType());
+        assertEquals("ROUTE-USE-V1", useConfigCaptor.getValue().getConfigVersion());
+
+        ArgumentCaptor<MesProRouteUseProcessConfigDO> useProcessConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteUseProcessConfigDO.class);
+        verify(routeUseProcessConfigMapper).insert(useProcessConfigCaptor.capture());
+        assertEquals(251L, useProcessConfigCaptor.getValue().getRouteUseConfigId());
+        assertEquals(targetRouteId, useProcessConfigCaptor.getValue().getRouteId());
+        assertEquals(250L, useProcessConfigCaptor.getValue().getRouteProcessId());
+        assertEquals("SCHEDULE", useProcessConfigCaptor.getValue().getUseType());
+
+        ArgumentCaptor<MesProRouteUseProcessBatchRecordDO> batchRecordCaptor =
+                ArgumentCaptor.forClass(MesProRouteUseProcessBatchRecordDO.class);
+        verify(routeUseProcessBatchRecordMapper).insert(batchRecordCaptor.capture());
+        assertEquals(252L, batchRecordCaptor.getValue().getRouteUseProcessConfigId());
+        assertEquals(targetRouteId, batchRecordCaptor.getValue().getRouteId());
+        assertEquals(250L, batchRecordCaptor.getValue().getRouteProcessId());
+        assertEquals("REPORT-1", batchRecordCaptor.getValue().getBatchRecordReportId());
     }
 
     @Test
