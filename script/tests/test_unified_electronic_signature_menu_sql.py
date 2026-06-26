@@ -44,6 +44,8 @@ def test_unified_electronic_signature_menu_declares_visible_child_menus():
 
     assert "tmp_unified_signature_child_menu_ids" in sql
     assert "INSERT INTO `system_menu`" in sql
+    assert "SELECT child_def.`id`" in sql
+    assert "UNION ALL" in sql
     assert "ON DUPLICATE KEY UPDATE" in sql
     assert "(@unified_signature_overview_menu_id)," not in sql
     assert "(900410)," in sql
@@ -66,14 +68,14 @@ def test_unified_electronic_signature_menu_declares_visible_child_menus():
     assert "'eDHR签名记录'" not in sql
     assert "OR `parent_id` <> @unified_signature_menu_id" not in sql
     assert "(@unified_signature_overview_menu_id, '总览'" not in sql
-    assert "(900410, '总览'" in sql
-    assert "(900411, '文件签名记录'" in sql
-    assert "(900412, '批记录签名记录'" in sql
-    assert "(900413, '用户授权'" in sql
-    assert "(900414, '长期留存'" in sql
-    assert "(900415, '周期复核'" in sql
-    assert "(900416, 'CSV质量包'" in sql
-    assert "(900417, '统一策略'" in sql
+    assert "SELECT 900410 AS `id`, '总览'" in sql
+    assert "SELECT 900411 AS `id`, '文件签名记录'" in sql
+    assert "SELECT 900412 AS `id`, '批记录签名记录'" in sql
+    assert "SELECT 900413 AS `id`, '用户授权'" in sql
+    assert "SELECT 900414 AS `id`, '长期留存'" in sql
+    assert "SELECT 900415 AS `id`, '周期复核'" in sql
+    assert "SELECT 900416 AS `id`, 'CSV质量包'" in sql
+    assert "SELECT 900417 AS `id`, '统一策略'" in sql
 
 
 def test_legacy_signature_menus_become_permission_items_under_matching_child_menus():

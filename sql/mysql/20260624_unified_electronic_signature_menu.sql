@@ -108,31 +108,59 @@ VALUES
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`,
  `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-VALUES
-  (900410, '总览', 'signature-governance:policy:query', 2, 1, @unified_signature_menu_id,
-   'overview', 'ep:data-analysis', 'signature-governance/index', 'SignatureGovernanceOverview',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0'),
-  (900411, '文件签名记录', 'dcc:controlled-file:signature:manage', 2, 2, @unified_signature_menu_id,
-   'file-signatures', 'ep:document-checked', 'signature-governance/index', 'SignatureGovernanceFileSignatures',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0'),
-  (900412, '批记录签名记录', 'mes:pro-batch-record-execution:signature-query', 2, 3, @unified_signature_menu_id,
-   'batch-signatures', 'ep:list', 'signature-governance/index', 'SignatureGovernanceBatchSignatures',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0'),
-  (900413, '用户授权', 'dcc:controlled-file:signature:manage', 2, 4, @unified_signature_menu_id,
-   'authorizations', 'ep:user', 'signature-governance/index', 'SignatureGovernanceAuthorizations',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0'),
-  (900414, '长期留存', 'signature-governance:retention:query', 2, 5, @unified_signature_menu_id,
-   'retention', 'ep:collection', 'signature-governance/index', 'SignatureGovernanceRetention',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0'),
-  (900415, '周期复核', 'signature-governance:periodic-review:query', 2, 6, @unified_signature_menu_id,
-   'periodic-review', 'ep:refresh', 'signature-governance/index', 'SignatureGovernancePeriodicReview',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0'),
-  (900416, 'CSV质量包', 'signature-governance:csv-package:query', 2, 7, @unified_signature_menu_id,
-   'csv-package', 'ep:document-copy', 'signature-governance/index', 'SignatureGovernanceCsvPackage',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0'),
-  (900417, '统一策略', 'signature-governance:policy:query', 2, 8, @unified_signature_menu_id,
-   'policy', 'ep:setting', 'signature-governance/index', 'SignatureGovernancePolicy',
-   0, b'1', b'1', b'1', 'unified-signature', NOW(), 'unified-signature', NOW(), b'0')
+SELECT child_def.`id`, child_def.`name`, child_def.`permission`, child_def.`type`, child_def.`sort`, child_def.`parent_id`,
+       child_def.`path`, child_def.`icon`, child_def.`component`, child_def.`component_name`, child_def.`status`,
+       child_def.`visible`, child_def.`keep_alive`, child_def.`always_show`, child_def.`creator`, NOW(),
+       child_def.`updater`, NOW(), child_def.`deleted`
+FROM (
+    SELECT 900410 AS `id`, '总览' AS `name`, 'signature-governance:policy:query' AS `permission`, 2 AS `type`,
+           1 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'overview' AS `path`, 'ep:data-analysis' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernanceOverview' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+    UNION ALL
+    SELECT 900411 AS `id`, '文件签名记录' AS `name`, 'dcc:controlled-file:signature:manage' AS `permission`, 2 AS `type`,
+           2 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'file-signatures' AS `path`, 'ep:document-checked' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernanceFileSignatures' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+    UNION ALL
+    SELECT 900412 AS `id`, '批记录签名记录' AS `name`, 'mes:pro-batch-record-execution:signature-query' AS `permission`, 2 AS `type`,
+           3 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'batch-signatures' AS `path`, 'ep:list' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernanceBatchSignatures' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+    UNION ALL
+    SELECT 900413 AS `id`, '用户授权' AS `name`, 'dcc:controlled-file:signature:manage' AS `permission`, 2 AS `type`,
+           4 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'authorizations' AS `path`, 'ep:user' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernanceAuthorizations' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+    UNION ALL
+    SELECT 900414 AS `id`, '长期留存' AS `name`, 'signature-governance:retention:query' AS `permission`, 2 AS `type`,
+           5 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'retention' AS `path`, 'ep:collection' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernanceRetention' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+    UNION ALL
+    SELECT 900415 AS `id`, '周期复核' AS `name`, 'signature-governance:periodic-review:query' AS `permission`, 2 AS `type`,
+           6 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'periodic-review' AS `path`, 'ep:refresh' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernancePeriodicReview' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+    UNION ALL
+    SELECT 900416 AS `id`, 'CSV质量包' AS `name`, 'signature-governance:csv-package:query' AS `permission`, 2 AS `type`,
+           7 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'csv-package' AS `path`, 'ep:document-copy' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernanceCsvPackage' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+    UNION ALL
+    SELECT 900417 AS `id`, '统一策略' AS `name`, 'signature-governance:policy:query' AS `permission`, 2 AS `type`,
+           8 AS `sort`, @unified_signature_menu_id AS `parent_id`, 'policy' AS `path`, 'ep:setting' AS `icon`,
+           'signature-governance/index' AS `component`, 'SignatureGovernancePolicy' AS `component_name`,
+           0 AS `status`, b'1' AS `visible`, b'1' AS `keep_alive`, b'1' AS `always_show`,
+           'unified-signature' AS `creator`, 'unified-signature' AS `updater`, b'0' AS `deleted`
+) AS child_def
 ON DUPLICATE KEY UPDATE
   `name` = VALUES(`name`),
   `permission` = VALUES(`permission`),
