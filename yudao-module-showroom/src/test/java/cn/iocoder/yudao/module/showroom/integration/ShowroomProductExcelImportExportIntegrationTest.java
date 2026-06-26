@@ -882,7 +882,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         Map.entry("lifecycle_stage", "REGISTERED"),
                         Map.entry("pipeline_layout", "旧BU"),
                         Map.entry("indication_content", "旧适应症"),
-                        Map.entry("core_selling_points", "旧国家\n旧卖点"),
+                        Map.entry("target_market", "旧国家"),
+                        Map.entry("core_selling_points", "旧卖点"),
                         Map.entry("model_specification", "旧型号"),
                         Map.entry("registration_certificate", "旧注册证"),
                         Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
@@ -957,7 +958,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("R_AND_D", current.fields().get("lifecycle_stage"));
         assertEquals("旧BU", current.fields().get("pipeline_layout"));
         assertEquals("旧适应症", current.fields().get("indication_content"));
-        assertEquals("新国家\n旧卖点", current.fields().get("core_selling_points"));
+        assertEquals("新国家", current.fields().get("target_market"));
+        assertEquals("旧卖点", current.fields().get("core_selling_points"));
         assertEquals("旧型号", current.fields().get("model_specification"));
         assertEquals("旧注册证", current.fields().get("registration_certificate"));
         assertEquals("/admin-api/infra/file/28/get/showroom/product/old-cover.png",
@@ -1618,9 +1620,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(2, changedCurrent.revisionNo());
         assertEquals("PUBLISHED", changedCurrent.status());
         assertEquals("导入后产品一", changedCurrent.nameCn());
-        assertEquals("旧市场", responseOrEmpty(changedCurrent.fields().get("target_market")));
+        assertEquals("中国", responseOrEmpty(changedCurrent.fields().get("target_market")));
         assertEquals("新BU", changedCurrent.fields().get("pipeline_layout"));
-        assertEquals("中国", changedCurrent.fields().get("core_selling_points"));
+        assertEquals("", responseOrEmpty(changedCurrent.fields().get("core_selling_points")));
         assertEquals("新注册证", changedCurrent.fields().get("registration_certificate"));
         assertEquals("/admin-api/infra/file/28/get/showroom/product/cover-1.png",
                 changedCurrent.fields().get("cover_image"));

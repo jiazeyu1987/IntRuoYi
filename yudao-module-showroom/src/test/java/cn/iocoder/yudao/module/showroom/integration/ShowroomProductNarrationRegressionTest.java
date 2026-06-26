@@ -712,8 +712,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
         var completedRevision = publishProductWithFields("BATCH-COUNTRY-COMPLETE", "国家已齐全产品",
                 Map.of("target_market", "中国", "registration_certificate", "注册证",
-                        "core_selling_points", "中国",
-                        "core_selling_points_en", "China"));
+                        "target_market_en", "China",
+                        "core_selling_points", "已齐全卖点"));
         var zhOnlyRevision = publishProduct("BATCH-COUNTRY-ZH", "只有中文国家产品");
         var missingBothRevision = publishProductWithFields("BATCH-COUNTRY-MISS", "缺双语国家产品",
                 Map.of("target_market", "中国", "registration_certificate", "注册证"));
@@ -743,17 +743,17 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
 
         assertEquals(completedRevision.revisionId(), completedLatestRevision.revisionId());
         assertEquals("China from existing zh",
-                zhOnlyLatestRevision.fields().get("core_selling_points_en"));
-        assertEquals("中国;欧盟", missingBothLatestRevision.fields().get("core_selling_points"));
+                zhOnlyLatestRevision.fields().get("target_market_en"));
+        assertEquals("中国;欧盟", missingBothLatestRevision.fields().get("target_market"));
         assertEquals("China; EU",
-                missingBothLatestRevision.fields().get("core_selling_points_en"));
+                missingBothLatestRevision.fields().get("target_market_en"));
     }
 
     @Test
     void batchGenerateProductSalesCountriesShouldExposeFailuresWithoutFallbackContent() {
         when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
         var failedRevision = publishProductWithFields("BATCH-COUNTRY-FAIL", "国家失败产品",
-                Map.of("target_market", "中国", "registration_certificate", "注册证"));
+                Map.of("registration_certificate", "注册证"));
 
         when(productNarrationCodexService.generateSalesCountries(
                 contentService.getProduct(failedRevision.productId()), failedRevision))
@@ -773,8 +773,8 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         assertEquals(1, summary.failures().size());
         assertTrue(summary.failures().get(0).reason().contains("codex timeout"));
         assertEquals(failedRevision.revisionId(), latestRevision.revisionId());
-        assertNull(latestRevision.fields().get("core_selling_points"));
-        assertNull(latestRevision.fields().get("core_selling_points_en"));
+        assertNull(latestRevision.fields().get("target_market"));
+        assertNull(latestRevision.fields().get("target_market_en"));
     }
 
     private ShowroomProductRevision publishBaselineProduct() {

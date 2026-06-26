@@ -34,11 +34,14 @@ class ShowroomReleaseProductDetailAssemblyTest extends AbstractShowroomReleaseDb
         assertEquals("BU", bu.get("labelEn"));
         assertEquals("心内介入BU", bu.get("valueZh"));
         assertEquals("Cardiology BU", bu.get("valueEn"));
-        Map<String, Object> salesCountry = requireField(bilingualFields, "core_selling_points");
+        Map<String, Object> salesCountry = requireField(bilingualFields, "target_market");
         assertEquals("在售国家", salesCountry.get("labelZh"));
         assertEquals("Countries on Sale", salesCountry.get("labelEn"));
-        assertEquals("中国", salesCountry.get("valueZh"));
-        assertEquals("China", salesCountry.get("valueEn"));
+        assertEquals("冠脉介入", salesCountry.get("valueZh"));
+        assertEquals("Coronary intervention", salesCountry.get("valueEn"));
+        Map<String, Object> sellingPoints = requireField(bilingualFields, "core_selling_points");
+        assertEquals("卖点文案", sellingPoints.get("labelZh"));
+        assertEquals("Selling Points Copy", sellingPoints.get("labelEn"));
     }
 
     @SuppressWarnings("unchecked")
