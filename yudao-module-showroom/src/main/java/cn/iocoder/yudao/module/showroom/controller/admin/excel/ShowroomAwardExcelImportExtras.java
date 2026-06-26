@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.showroom.controller.admin.excel;
 
+import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomProductImportMode;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
 import org.apache.poi.ss.usermodel.Cell;
@@ -36,9 +37,17 @@ public final class ShowroomAwardExcelImportExtras {
     }
 
     public static List<ShowroomAwardExcelImportRow> read(byte[] content) throws IOException {
+        return read(content, ShowroomProductImportMode.STANDARD);
+    }
+
+    public static List<ShowroomAwardExcelImportRow> read(byte[] content,
+                                                         ShowroomProductImportMode importMode) throws IOException {
         if (content == null || content.length == 0) {
             throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_EXCEL_EMPTY: 奖项导入文件内容不能为空");
         }
+        ShowroomProductImportMode resolvedImportMode = importMode == null
+                ? ShowroomProductImportMode.STANDARD
+                : importMode;
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(content))) {
             Sheet sheet = workbook.getSheet(SHEET_NAME);
             if (sheet == null) {
@@ -71,17 +80,18 @@ public final class ShowroomAwardExcelImportExtras {
                         .sorted(Comparator.comparingInt(AnchoredImage::column)
                                 .thenComparingInt(AnchoredImage::columnOffset))
                         .toList();
-                if (rowImages.isEmpty() || rowImages.get(0).column() != COVER_IMAGE_COLUMN) {
+                boolean hasCoverImage = !rowImages.isEmpty() && rowImages.get(0).column() == COVER_IMAGE_COLUMN;
+                if (!hasCoverImage && resolvedImportMode == ShowroomProductImportMode.STANDARD) {
                     throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_COVER_MISSING: 第 " + rowNo
                             + " 行奖项必须在 E 列提供首图封面");
                 }
-                AnchoredImage cover = rowImages.get(0);
+                AnchoredImage cover = hasCoverImage ? rowImages.get(0) : null;
                 rows.add(new ShowroomAwardExcelImportRow(rowNo, toAwardCode(sequence), nameCn,
                         normalizeCellText(row.getCell(ISSUER_COLUMN), formatter),
                         normalizeCellText(row.getCell(AWARD_DATE_COLUMN), formatter),
-                        new ShowroomProductImportExtra.ImportedCoverImage(cover.content(),
+                        cover == null ? null : new ShowroomProductImportExtra.ImportedCoverImage(cover.content(),
                                 cover.fileExtension(), cover.mimeType()),
-                        Math.max(0, rowImages.size() - 1)));
+                        hasCoverImage ? Math.max(0, rowImages.size() - 1) : rowImages.size()));
             }
             if (rows.isEmpty()) {
                 throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_EMPTY: 奖项页签没有可导入数据");

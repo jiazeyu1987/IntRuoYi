@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentSe
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomProductImportMode;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomAwardExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
@@ -70,6 +71,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -562,6 +564,126 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(awardCover, currentAward.fields().get("cover_image"));
         verify(productCoverImageService, never()).uploadImportedCoverImage(eq("AWARD-001"),
                 any(), anyString(), anyString());
+    }
+
+    @Test
+    void importProductBaseWorkbookShouldKeepExistingProductCoverWhenWorkbookHasNoProductImage() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "BASE-WORKBOOK-PRODUCT", "底表封面保留产品", "Base Workbook Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "原BU"),
+                        Map.entry("indication_content", "原适应症"),
+                        Map.entry("core_selling_points", "原在售国家"),
+                        Map.entry("model_specification", "原型号"),
+                        Map.entry("registration_certificate", "原注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/base-product-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildBaseWorkbookImportExcel(List.of(
+                productMaterialRow("BASE-WORKBOOK-PRODUCT", "底表封面保留产品", "Base Workbook Product",
+                        "创新展柜", "瑛泰", "已注册", "原BU", "中国", "原适应症", "原型号", "原注册证", "原在售国家")
+        ), List.of(baseAwardRow(1, "创新奖", "2026", "颁发单位")), false);
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+        var current = contentService.requireCurrentProductRevision(product.productId());
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals("/admin-api/infra/file/28/get/showroom/product/base-product-cover.png",
+                current.fields().get("cover_image"));
+        verify(productCoverImageService, never()).uploadImportedCoverImage(eq("BASE-WORKBOOK-PRODUCT"),
+                any(byte[].class), anyString(), anyString());
+    }
+
+    @Test
+    void importProductBaseWorkbookShouldKeepExistingAwardCoverWhenWorkbookHasNoAwardImage() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "BASE-WORKBOOK-AWARD", "底表奖项封面保留产品", "Base Workbook Award Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/base-award-product.png"))))
+                .revisionId(), 905L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+        String existingAwardCover = "/admin-api/infra/file/28/get/showroom/award/base-award-cover.png";
+        var awardDraft = contentService.saveAwardDraft(new ShowroomAwardDraft(null, "AWARD-001",
+                "创新奖", "Innovation Award", "已有中文", "Existing English",
+                "颁发单位", "2026", existingAwardCover));
+        contentService.publishAwardRevision(awardDraft.revisionId(), 300L);
+
+        byte[] excelBytes = buildBaseWorkbookImportExcel(List.of(
+                productMaterialRow("BASE-WORKBOOK-AWARD", "底表奖项封面保留产品", "Base Workbook Award Product",
+                        "创新展柜", "瑛泰", "已注册", "新BU", "中国", "适应症", "型号", "注册证", "卖点")
+        ), List.of(baseAwardRow(1, "创新奖", "2026", "颁发单位")), false);
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+        var currentAward = contentService.requireCurrentAwardRevision(awardDraft.awardId());
+
+        assertEquals(1, response.awardSuccessCount());
+        assertEquals(0, response.awardFailureCount());
+        assertEquals(existingAwardCover, currentAward.fields().get("cover_image"));
+        verify(productCoverImageService, never()).uploadImportedCoverImage(eq("AWARD-001"),
+                any(byte[].class), anyString(), anyString());
+    }
+
+    @Test
+    void importProductBaseWorkbookShouldFailWhenNewAwardHasNoCover() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "BASE-WORKBOOK-NEW-AWARD", "底表新奖项产品", "Base Workbook New Award Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/base-new-award.png"))))
+                .revisionId(), 906L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildBaseWorkbookImportExcel(List.of(
+                productMaterialRow("BASE-WORKBOOK-NEW-AWARD", "底表新奖项产品", "Base Workbook New Award Product",
+                        "创新展柜", "瑛泰", "已注册", "新BU", "中国", "适应症", "型号", "注册证", "卖点")
+        ), List.of(baseAwardRow(2, "新增奖项", "2027", "新颁发单位")), false);
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+
+        assertEquals(1, response.awardFailureCount());
+        assertNotNull(response.awardFailures());
+        assertTrue(response.awardFailures().get(0).reason().contains("新奖项 AWARD-002 缺少封面，无法创建"));
+    }
+
+    @Test
+    void strictImportShouldStillFailWhenAwardSheetHasNoCoverImage() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "STRICT-NO-AWARD-COVER", "严格模式奖项缺图产品", "Strict No Award Cover Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/strict-no-award-cover.png"))))
+                .revisionId(), 907L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildBaseWorkbookImportExcel(List.of(
+                productMaterialRow("STRICT-NO-AWARD-COVER", "严格模式奖项缺图产品", "Strict No Award Cover Product",
+                        "创新展柜", "瑛泰", "已注册", "新BU", "中国", "适应症", "型号", "注册证", "卖点")
+        ), List.of(baseAwardRow(1, "创新奖", "2026", "颁发单位")), false);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> importExcel(excelBytes));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_AWARD_IMPORT_COVER_MISSING"));
+        assertTrue(exception.getMessage().contains("E 列") || exception.getMessage().contains("必须提供封面"));
     }
 
     @Test
@@ -1557,7 +1679,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     private ShowroomAdminController.ShowroomProductImportRespVO importExcel(byte[] excelBytes,
-                                                                           String sameProductAction) throws Exception {
+                                                                            String sameProductAction) throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "showroom-product-import.xlsx",
@@ -1565,6 +1687,24 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 excelBytes
         );
         return withLoginUser(300L, () -> adminController.importProductExcel(file, sameProductAction).getCheckedData());
+    }
+
+    private ShowroomAdminController.ShowroomProductImportRespVO importBaseWorkbookExcel(byte[] excelBytes)
+            throws Exception {
+        return importBaseWorkbookExcel(excelBytes, "SKIP");
+    }
+
+    private ShowroomAdminController.ShowroomProductImportRespVO importBaseWorkbookExcel(byte[] excelBytes,
+                                                                                        String sameProductAction)
+            throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "showroom-base-workbook-import.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                excelBytes
+        );
+        return withLoginUser(300L,
+                () -> adminController.importProductBaseWorkbook(file, sameProductAction).getCheckedData());
     }
 
     private static ReplacementProductRow replacementRow(String productCode, String nameCn, String nameEn,
@@ -1777,6 +1917,39 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         }
     }
 
+    private static byte[] buildBaseWorkbookImportExcel(List<ProductMaterialRow> productRows,
+                                                       List<BaseAwardRow> awardRows,
+                                                       boolean withAwardCoverImages) throws IOException {
+        String[] headers = {
+                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
+        };
+        try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet productSheet = workbook.createSheet("产品列表");
+            org.apache.poi.ss.usermodel.Row headerRow = productSheet.createRow(0);
+            for (int index = 0; index < headers.length; index++) {
+                headerRow.createCell(index).setCellValue(headers[index]);
+            }
+            for (int rowIndex = 0; rowIndex < productRows.size(); rowIndex++) {
+                ProductMaterialRow source = productRows.get(rowIndex);
+                org.apache.poi.ss.usermodel.Row dataRow = productSheet.createRow(rowIndex + 1);
+                String[] values = {
+                        source.productCode(), source.productName(), source.productNameEn(), source.hallName(),
+                        source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
+                        source.salesCountry(), source.indicationContent(), source.modelSpecification(),
+                        source.registrationCertificate(), source.sellingPointsCopy(), "", "", ""
+                };
+                for (int index = 0; index < values.length; index++) {
+                    dataRow.createCell(index).setCellValue(values[index] == null ? "" : values[index]);
+                }
+            }
+            addAwardSheet(workbook, awardRows, withAwardCoverImages);
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
     private static byte[] addDefaultAwardSheet(byte[] bytes) throws IOException {
         try (org.apache.poi.ss.usermodel.Workbook workbook =
                      org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes));
@@ -1806,6 +1979,39 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         anchor.setRow2(1);
         anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
         drawing.createPicture(anchor, imageIndex);
+    }
+
+    private static void addAwardSheet(org.apache.poi.ss.usermodel.Workbook workbook,
+                                      List<BaseAwardRow> awardRows,
+                                      boolean withAwardCoverImages) {
+        org.apache.poi.ss.usermodel.Sheet existingSheet = workbook.getSheet("奖项");
+        if (existingSheet != null) {
+            int existingIndex = workbook.getSheetIndex(existingSheet);
+            workbook.removeSheetAt(existingIndex);
+        }
+        org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("奖项");
+        org.apache.poi.ss.usermodel.Drawing<?> drawing = withAwardCoverImages
+                ? sheet.createDrawingPatriarch()
+                : null;
+        for (int rowIndex = 0; rowIndex < awardRows.size(); rowIndex++) {
+            BaseAwardRow awardRow = awardRows.get(rowIndex);
+            org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIndex);
+            row.createCell(0).setCellValue(awardRow.sequence());
+            row.createCell(1).setCellValue(awardRow.nameCn());
+            row.createCell(2).setCellValue(awardRow.awardDateText());
+            row.createCell(3).setCellValue(awardRow.issuer());
+            if (withAwardCoverImages) {
+                int imageIndex = workbook.addPicture(ONE_PIXEL_PNG_BYTES,
+                        org.apache.poi.ss.usermodel.Workbook.PICTURE_TYPE_PNG);
+                org.apache.poi.ss.usermodel.ClientAnchor anchor = workbook.getCreationHelper().createClientAnchor();
+                anchor.setCol1(4);
+                anchor.setRow1(rowIndex);
+                anchor.setCol2(5);
+                anchor.setRow2(rowIndex + 1);
+                anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
+                drawing.createPicture(anchor, imageIndex);
+            }
+        }
     }
 
     private static List<String> readHeader(byte[] bytes) throws IOException {
@@ -1909,6 +2115,13 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                       String ownerCompanyName, String lifecycleStage, String pipelineLayout,
                                       String salesCountry, String indicationContent, String modelSpecification,
                                       String registrationCertificate, String sellingPointsCopy) {
+    }
+
+    private static BaseAwardRow baseAwardRow(int sequence, String nameCn, String awardDateText, String issuer) {
+        return new BaseAwardRow(sequence, nameCn, awardDateText, issuer);
+    }
+
+    private record BaseAwardRow(int sequence, String nameCn, String awardDateText, String issuer) {
     }
 
     private <T> T withLoginUser(Long userId, CheckedSupplier<T> supplier) throws Exception {

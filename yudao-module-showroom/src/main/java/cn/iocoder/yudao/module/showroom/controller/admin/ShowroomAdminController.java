@@ -402,16 +402,32 @@ public class ShowroomAdminController {
     public CommonResult<ShowroomProductImportRespVO> importProductExcel(@RequestParam("file") MultipartFile file,
                                                                         @RequestParam("sameProductAction") String sameProductAction)
             throws Exception {
+        return importProductExcel(file, sameProductAction, ShowroomProductImportMode.STANDARD, "导入产品 Excel");
+    }
+
+    @PostMapping("/product/import-base-workbook")
+    public CommonResult<ShowroomProductImportRespVO> importProductBaseWorkbook(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("sameProductAction") String sameProductAction) throws Exception {
+        return importProductExcel(file, sameProductAction, ShowroomProductImportMode.BASE_WORKBOOK,
+                "导入无产品图底表");
+    }
+
+    private CommonResult<ShowroomProductImportRespVO> importProductExcel(MultipartFile file,
+                                                                         String sameProductAction,
+                                                                         ShowroomProductImportMode importMode,
+                                                                         String actionLabel)
+            throws Exception {
         Long operatorUserId = requireOperatorUserId();
-        requireProductManageAccess(operatorUserId, "导入产品 Excel");
+        requireProductManageAccess(operatorUserId, actionLabel);
         ShowroomProductImportSameAction resolvedSameProductAction =
                 ShowroomProductImportSameAction.fromRequest(sameProductAction);
         byte[] content = file.getBytes();
         List<ShowroomProductExcelVO> rows = ExcelUtils.read(new ByteArrayInputStream(content), ShowroomProductExcelVO.class);
         Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
-        List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content);
+        List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content, importMode);
         return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, operatorUserId,
-                resolvedSameProductAction));
+                resolvedSameProductAction, importMode));
     }
 
     @GetMapping("/product/mdm-mapping-preview")
