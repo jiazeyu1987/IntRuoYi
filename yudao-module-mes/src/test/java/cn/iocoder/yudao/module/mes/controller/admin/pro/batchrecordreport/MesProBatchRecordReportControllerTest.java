@@ -86,6 +86,11 @@ class MesProBatchRecordReportControllerTest {
                         .setDeletedReportCount(3)
                         .setDeletedMetadataCount(2)
                         .setSkippedBoundReportCount(1));
+        when(reportService.deleteGeneratedReportsByBatchRecordName("测试批记录"))
+                .thenReturn(new BatchRecordReportDeleteAllRespVO()
+                        .setDeletedReportCount(2)
+                        .setDeletedMetadataCount(2)
+                        .setSkippedBoundReportCount(0));
 
         CommonResult<BatchRecordReportImportRespVO> docResult = controller.importPilotDoc(docFile);
         CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
@@ -104,6 +109,8 @@ class MesProBatchRecordReportControllerTest {
             setReportName("新名称");
         }});
         CommonResult<Boolean> deleteResult = controller.deleteGeneratedReport("report-1");
+        CommonResult<BatchRecordReportDeleteAllRespVO> deleteByNameResult =
+                controller.deleteGeneratedReportsByBatchRecordName("测试批记录");
         CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllResult = controller.deleteAllGeneratedReports("PROD");
 
         assertTrue(docResult.isSuccess());
@@ -120,6 +127,8 @@ class MesProBatchRecordReportControllerTest {
         assertEquals("/jmreport/index/report-1?tenantId=1", editPathResult.getData().getPath());
         assertTrue(renameResult.getData());
         assertTrue(deleteResult.getData());
+        assertEquals(2, deleteByNameResult.getData().getDeletedReportCount());
+        assertEquals(2, deleteByNameResult.getData().getDeletedMetadataCount());
         assertEquals(3, deleteAllResult.getData().getDeletedReportCount());
         assertEquals(2, deleteAllResult.getData().getDeletedMetadataCount());
         assertEquals(1, deleteAllResult.getData().getSkippedBoundReportCount());
@@ -133,6 +142,7 @@ class MesProBatchRecordReportControllerTest {
         verify(reportService).getEditPath("report-1");
         verify(reportService).renameGeneratedReport("report-1", "新名称");
         verify(reportService).deleteGeneratedReport("report-1");
+        verify(reportService).deleteGeneratedReportsByBatchRecordName("测试批记录");
         verify(reportService).deleteAllGeneratedReports("PROD");
     }
 
@@ -168,6 +178,13 @@ class MesProBatchRecordReportControllerTest {
                 String.class);
         assertArrayEquals(new String[]{"/delete-all"}, deleteAllMethod.getAnnotation(DeleteMapping.class).value());
         assertEquals("confirm", deleteAllMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+
+        Method deleteByNameMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
+                "deleteGeneratedReportsByBatchRecordName", String.class);
+        assertArrayEquals(new String[]{"/delete-by-batch-record-name"},
+                deleteByNameMethod.getAnnotation(DeleteMapping.class).value());
+        assertEquals("batchRecordName",
+                deleteByNameMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
     }
 
     @Test

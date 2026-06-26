@@ -44,5 +44,7 @@ public interface MesProBatchRecordReportService {
 
     void deleteGeneratedReport(String reportId);
 
+    BatchRecordReportDeleteAllRespVO deleteGeneratedReportsByBatchRecordName(String batchRecordName);
+
     BatchRecordReportDeleteAllRespVO deleteAllGeneratedReports(String confirm);
 }

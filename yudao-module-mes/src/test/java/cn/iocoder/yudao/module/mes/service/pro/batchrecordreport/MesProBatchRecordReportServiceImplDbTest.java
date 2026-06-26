@@ -619,6 +619,71 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void deleteGeneratedReportsByBatchRecordName_deletesOnlySelectedUnboundBatchRecord() {
+        MesProBatchRecordReportDO first = TestBatchRecordFixtures.metadataReport(
+                801L, "batch-delete-a", 1, "batch-delete-a-report-1", "EBR_DA_T01", "批记录A表1", PILOT_FILE_NAME);
+        first.setBatchRecordName("批记录A");
+        MesProBatchRecordReportDO second = TestBatchRecordFixtures.metadataReport(
+                802L, "batch-delete-a", 2, "batch-delete-a-report-2", "EBR_DA_T02", "批记录A表2", PILOT_FILE_NAME);
+        second.setBatchRecordName("批记录A");
+        MesProBatchRecordReportDO other = TestBatchRecordFixtures.metadataReport(
+                803L, "batch-delete-b", 1, "batch-delete-b-report-1", "EBR_DB_T01", "批记录B表1", PILOT_FILE_NAME);
+        other.setBatchRecordName("批记录B");
+        reportMapper.insert(first);
+        reportMapper.insert(second);
+        reportMapper.insert(other);
+
+        BatchRecordReportDeleteAllRespVO result = reportService.deleteGeneratedReportsByBatchRecordName("批记录A");
+
+        assertEquals(2, result.getDeletedReportCount());
+        assertEquals(2, result.getDeletedMetadataCount());
+        assertEquals(0, result.getSkippedBoundReportCount());
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE batch_record_name = ?", "批记录A"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE batch_record_name = ?", "批记录B"));
+        verify(jimuReportGateway).deleteReport("batch-delete-a-report-1");
+        verify(jimuReportGateway).deleteReport("batch-delete-a-report-2");
+        verify(jimuReportGateway, never()).deleteReport("batch-delete-b-report-1");
+    }
+
+    @Test
+    void deleteGeneratedReportsByBatchRecordName_skipsBoundReports() {
+        MesProBatchRecordReportDO boundReport = TestBatchRecordFixtures.metadataReport(
+                811L, "batch-bound-delete", 1, "batch-bound-delete-report-1", "EBR_BD_T01", "绑定表1", PILOT_FILE_NAME);
+        boundReport.setBatchRecordName("绑定批记录");
+        MesProBatchRecordReportDO unboundReport = TestBatchRecordFixtures.metadataReport(
+                812L, "batch-bound-delete", 2, "batch-bound-delete-report-2", "EBR_BD_T02", "未绑定表2", PILOT_FILE_NAME);
+        unboundReport.setBatchRecordName("绑定批记录");
+        reportMapper.insert(boundReport);
+        reportMapper.insert(unboundReport);
+        new org.springframework.jdbc.core.JdbcTemplate(dataSource).update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
+                 key_flag, check_flag, remark, batch_record_report_id, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99001L, 99002L, 99003L, 1, null, 3, 0, 0, "#00AEF3",
+                false, false, "bound-by-name", "batch-bound-delete-report-1", "tester", "tester", false, 1L);
+
+        BatchRecordReportDeleteAllRespVO result =
+                reportService.deleteGeneratedReportsByBatchRecordName("绑定批记录");
+
+        assertEquals(1, result.getDeletedReportCount());
+        assertEquals(1, result.getDeletedMetadataCount());
+        assertEquals(1, result.getSkippedBoundReportCount());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_id = ?", "batch-bound-delete-report-1"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE report_id = ?", "batch-bound-delete-report-2"));
+        verify(jimuReportGateway, never()).deleteReport("batch-bound-delete-report-1");
+        verify(jimuReportGateway).deleteReport("batch-bound-delete-report-2");
+    }
+
+    @Test
+    void deleteGeneratedReportsByBatchRecordName_rejectsBlankName() {
+        assertServiceException(() -> reportService.deleteGeneratedReportsByBatchRecordName(" "),
+                PRO_BATCH_RECORD_REPORT_BATCH_NAME_EMPTY);
+        verifyNoInteractions(jimuReportGateway);
+    }
+
+    @Test
     void getGeneratedReportPage_filtersByRouteKey() {
         MesProBatchRecordReportDO routeAReport = TestBatchRecordFixtures.metadataReport(
                 1L, "fixed-doc", 1, "route-a-report-1", "EBR_A_T01", "A-表1", PILOT_FILE_NAME);

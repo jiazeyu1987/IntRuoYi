@@ -161,6 +161,14 @@ public class MesProBatchRecordReportController {
         return success(true);
     }
 
+    @DeleteMapping("/delete-by-batch-record-name")
+    @Operation(summary = "按批记录名称删除电子批记录生成报表")
+    @Parameter(name = "batchRecordName", description = "批记录名称", required = true)
+    public CommonResult<BatchRecordReportDeleteAllRespVO> deleteGeneratedReportsByBatchRecordName(
+            @RequestParam("batchRecordName") String batchRecordName) {
+        return success(batchRecordReportService.deleteGeneratedReportsByBatchRecordName(batchRecordName));
+    }
+
     @DeleteMapping("/delete-all")
     @Operation(summary = "删除电子批记录目录下全部生成报表")
     @Parameter(name = "confirm", description = "删除确认码，必须为 PROD", required = true)

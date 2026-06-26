@@ -330,6 +330,31 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public BatchRecordReportDeleteAllRespVO deleteGeneratedReportsByBatchRecordName(String batchRecordName) {
+        String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
+        int deletedReportCount = 0;
+        int deletedMetadataCount = 0;
+        int skippedBoundReportCount = 0;
+        List<MesProBatchRecordReportDO> reports = reportMapper.selectList(MesProBatchRecordReportDO::getBatchRecordName,
+                normalizedBatchRecordName);
+        for (MesProBatchRecordReportDO report : reports) {
+            String reportId = report.getReportId();
+            if (routeProcessMapper.countByBatchRecordReportId(reportId) > 0) {
+                skippedBoundReportCount++;
+                continue;
+            }
+            jimuReportGateway.deleteReport(reportId);
+            deletedReportCount++;
+            deletedMetadataCount += reportMapper.deleteHardByReportId(reportId);
+        }
+        return new BatchRecordReportDeleteAllRespVO()
+                .setDeletedMetadataCount(deletedMetadataCount)
+                .setDeletedReportCount(deletedReportCount)
+                .setSkippedBoundReportCount(skippedBoundReportCount);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public BatchRecordReportDeleteAllRespVO deleteAllGeneratedReports(String confirm) {
         validateDeleteAllConfirm(confirm);
         String categoryId = jimuReportGateway.findElectronicBatchRecordCategoryId();
