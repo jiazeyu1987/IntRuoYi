@@ -689,7 +689,7 @@ function Invoke-FrontendViteBuild {
     if (-not (Test-Path -LiteralPath $viteCli)) {
         Fail "Missing frontend Vite CLI: $viteCli"
     }
-    Invoke-CheckedCommand -FilePath 'node' -ArgumentList @($viteCli, 'build', '--mode', 'test') -WorkingDirectory $FrontendDir
+    Invoke-CheckedShell -Command 'pnpm build:test' -WorkingDirectory $FrontendDir
 }
 
 function Assert-FrontendBuildStaticAssetContract {

@@ -1018,6 +1018,14 @@ def test_publish_script_builds_backend_frontend_and_website_runtime() -> None:
     assert "docker compose up -d --force-recreate website" in text
 
 
+def test_publish_script_frontend_build_reuses_test_build_entrypoint() -> None:
+    text = read_publish_script()
+
+    assert "$env:NODE_OPTIONS = '--max-old-space-size=8192'" in text
+    assert "Invoke-CheckedShell -Command 'pnpm build:test'" in text
+    assert "Invoke-CheckedCommand -FilePath 'node' -ArgumentList @($viteCli, 'build', '--mode', 'test')" not in text
+
+
 def test_publish_script_writes_manifest_v1_release_contract() -> None:
     text = read_publish_script()
 
