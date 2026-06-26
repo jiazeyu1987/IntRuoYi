@@ -60,6 +60,16 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
                 .orderByAsc(MesProFeedbackDO::getId));
     }
 
+    default List<MesProFeedbackDO> selectListBySourceImportRecordIds(Collection<Long> sourceImportRecordIds) {
+        if (sourceImportRecordIds == null || sourceImportRecordIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .in(MesProFeedbackDO::getSourceImportRecordId, sourceImportRecordIds)
+                .orderByAsc(MesProFeedbackDO::getSourceImportRecordId)
+                .orderByAsc(MesProFeedbackDO::getId));
+    }
+
     default List<MesProFeedbackDO> selectFinishedListByScheduleOrderId(Long scheduleOrderId) {
         if (scheduleOrderId == null) {
             return Collections.emptyList();

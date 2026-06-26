@@ -901,12 +901,12 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controll
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6802, 'DCC访问规则', 'dcc:controlled-file:access-rule:manage', 2, 2, 6800, 'controlled-file/access-rules', 'ep:lock', 'dcc/controlled-file/access-rules/index', 'DccControlledFileAccessRules', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6802, 'DCC访问规则', 'dcc:controlled-file:access-rule:manage', 2, 2, 6800, 'controlled-file/access-rules', 'ep:lock', 'dcc/controlled-file/access-rules/index', 'DccControlledFileAccessRules', 1, b'0', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:access-rule:manage');
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6803, 'DCC文件类别', 'dcc:controlled-file:category:manage', 2, 3, 6800, 'controlled-file/categories', 'ep:collection-tag', 'dcc/controlled-file/categories/index', 'DccControlledFileCategories', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 6803, '文控权限', 'dcc:controlled-file:category:manage', 2, 3, 6800, 'controlled-file/categories', 'ep:collection-tag', 'dcc/controlled-file/categories/index', 'DccControlledFileCategories', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `permission` = 'dcc:controlled-file:category:manage');
 
 INSERT INTO `system_menu`

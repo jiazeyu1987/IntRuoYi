@@ -650,6 +650,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         ScheduleComputation computation = new ScheduleComputation();
+        computation.replanMode = reqVO instanceof MesProAutoScheduleReplanReqVO;
         computation.capacityMode = normalizeCapacityMode(reqVO.getCapacityMode());
         computation.requestStartTime = reqVO.getStartTime();
         computation.preserveManualLockedTasks = ObjUtil.defaultIfNull(reqVO.getPreserveManualLockedTasks(), Boolean.TRUE);
@@ -987,19 +988,21 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, workOrder.getId());
             if (violatesLatestStartConstraint(computation, scheduleOrder, selectedPlan.steps)) {
-                LocalDateTime latestStartTime = calculateLatestStartTime(computation, scheduleOrder, selectedPlan.steps);
-                computation.latestStartRejectedPlans.put(workOrder.getId(),
-                        RejectedLatestStartPlan.from(selectedPlan, latestStartTime));
                 computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_LATEST_START, workOrder.getId(), null, null, null,
                         "计划开工时间晚于最晚开工时间"));
-                List<PreviewStep> preservedSteps = selectedPlan.steps.stream()
-                        .filter(step -> !step.generated)
-                        .toList();
-                if (CollUtil.isNotEmpty(preservedSteps)) {
-                    computation.finalSteps.put(workOrder.getId(), preservedSteps);
+                if (!computation.replanMode) {
+                    LocalDateTime latestStartTime = calculateLatestStartTime(computation, scheduleOrder, selectedPlan.steps);
+                    computation.latestStartRejectedPlans.put(workOrder.getId(),
+                            RejectedLatestStartPlan.from(selectedPlan, latestStartTime));
+                    List<PreviewStep> preservedSteps = selectedPlan.steps.stream()
+                            .filter(step -> !step.generated)
+                            .toList();
+                    if (CollUtil.isNotEmpty(preservedSteps)) {
+                        computation.finalSteps.put(workOrder.getId(), preservedSteps);
+                    }
+                    computation.workOrderAnalyses.add(selectedPlan.analysis);
+                    continue;
                 }
-                computation.workOrderAnalyses.add(selectedPlan.analysis);
-                continue;
             }
             computation.generatedTasks.addAll(selectedPlan.plans);
             computation.finalSteps.put(workOrder.getId(), selectedPlan.steps);
@@ -2656,6 +2659,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private static final class ScheduleComputation {
+        private boolean replanMode;
         private String capacityMode;
         private LocalDateTime requestStartTime;
         private Boolean preserveManualLockedTasks;

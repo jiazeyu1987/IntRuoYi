@@ -27,6 +27,10 @@ public class MesProFeedbackImportRecordRespVO {
     private String feedbackUserCode;
     private String feedbackUserName;
     private String approverName;
+    private Long feedbackUserId;
+    private String feedbackUserNickname;
+    private Long approveUserId;
+    private String approveUserNickname;
     private Long scheduleOrderId;
     private Long scheduleOrderProcessId;
     private String attributionTargetType;
@@ -37,5 +41,7 @@ public class MesProFeedbackImportRecordRespVO {
     private Boolean canModifyAttribution;
     private String modifyBlockedReason;
     private Integer linkedFeedbackCount;
+    private Boolean generatedFeedbackDraft;
+    private Integer linkedFeedbackStatus;
     private String remark;
 }

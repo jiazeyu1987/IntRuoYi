@@ -77,6 +77,14 @@ public interface MesProFeedbackService {
     void submitFeedback(Long id);
 
     /**
+     * 提交报工（草稿 → 审批中）
+     *
+     * @param id 编号
+     * @param allowImportedDraft 是否允许来源于导入记录的草稿走当前入口
+     */
+    void submitFeedback(Long id, boolean allowImportedDraft);
+
+    /**
      * 驳回报工（审批中 → 草稿）
      *
      * @param id 编号

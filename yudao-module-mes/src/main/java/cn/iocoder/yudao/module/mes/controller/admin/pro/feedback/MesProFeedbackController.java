@@ -9,7 +9,9 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportBatchSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportCandidateRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportConfirmBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackPageReqVO;
@@ -129,6 +131,14 @@ public class MesProFeedbackController {
         return success(feedbackImportRecordService.getImportRecordPage(pageReqVO));
     }
 
+    @GetMapping("/import-record/batch-summary")
+    @Operation(summary = "查询第三方报工当前批次摘要")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")
+    public CommonResult<MesProFeedbackImportBatchSummaryRespVO> getImportRecordBatchSummary(
+            @RequestParam("importRecordIds") List<Long> importRecordIds) {
+        return success(feedbackImportRecordService.getImportRecordBatchSummary(importRecordIds));
+    }
+
     @GetMapping("/import-record/candidates")
     @Operation(summary = "查询第三方报工归属候选排产工序")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")
@@ -149,6 +159,15 @@ public class MesProFeedbackController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:update')")
     public CommonResult<Long> reattributeImportRecord(@Valid @RequestBody MesProFeedbackImportAttributeReqVO reqVO) {
         return success(feedbackImportRecordService.reattributeImportRecord(reqVO));
+    }
+
+    @PostMapping("/import-record/confirm-batch")
+    @Operation(summary = "整批确认第三方导入报工")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:update')")
+    public CommonResult<Boolean> confirmImportRecordBatch(
+            @Valid @RequestBody MesProFeedbackImportConfirmBatchReqVO reqVO) {
+        feedbackImportRecordService.confirmImportRecordBatch(reqVO);
+        return success(true);
     }
 
     @PutMapping("/update")

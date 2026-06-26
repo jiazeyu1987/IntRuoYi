@@ -9,7 +9,9 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportBatchSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportCandidateRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportConfirmBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -36,6 +38,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
@@ -60,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO.TARGET_TYPE_CURRENT_ORDER;
@@ -112,10 +116,17 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     @Override
     public PageResult<MesProFeedbackImportRecordRespVO> getImportRecordPage(MesProFeedbackImportRecordPageReqVO reqVO) {
         PageResult<MesProFeedbackImportRecordDO> pageResult = importRecordMapper.selectPage(reqVO);
+        Map<Long, LinkedFeedbackSnapshot> snapshotMap = buildLinkedFeedbackSnapshotMap(pageResult.getList());
         List<MesProFeedbackImportRecordRespVO> list = pageResult.getList().stream()
-                .map(this::toImportRecordResp)
+                .map(record -> toImportRecordResp(record, snapshotMap.get(record.getId())))
                 .toList();
         return new PageResult<>(list, pageResult.getTotal());
+    }
+
+    @Override
+    public MesProFeedbackImportBatchSummaryRespVO getImportRecordBatchSummary(Collection<Long> importRecordIds) {
+        return buildBatchSummary(importRecordMapper.selectListByIds(importRecordIds),
+                buildLinkedFeedbackSnapshotMap(importRecordMapper.selectListByIds(importRecordIds)));
     }
 
     @Override
@@ -298,6 +309,85 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         }
         rollbackExistingAttribution(importRecord, modifyEligibility);
         return applyAttribution(importRecord, parsePayload(importRecord), normalizeAttributionAllocations(reqVO));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void confirmImportRecordBatch(MesProFeedbackImportConfirmBatchReqVO reqVO) {
+        List<MesProFeedbackImportRecordDO> importRecords = importRecordMapper.selectListByIds(reqVO.getImportRecordIds());
+        if (CollUtil.isEmpty(importRecords)) {
+            throw exception(PRO_FEEDBACK_IMPORT_RECORD_NOT_EXISTS);
+        }
+        Map<Long, MesProFeedbackImportRecordDO> importRecordMap = importRecords.stream()
+                .collect(Collectors.toMap(MesProFeedbackImportRecordDO::getId, item -> item, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, LinkedFeedbackSnapshot> snapshotMap = buildLinkedFeedbackSnapshotMap(importRecords);
+        Map<Long, MesProFeedbackImportConfirmBatchReqVO.Row> rowMap = reqVO.getRows() == null ? Map.of() : reqVO.getRows().stream()
+                .collect(Collectors.toMap(MesProFeedbackImportConfirmBatchReqVO.Row::getImportRecordId,
+                        item -> item, (left, right) -> right, LinkedHashMap::new));
+
+        List<String> pendingRows = new ArrayList<>();
+        List<String> requiredFieldMissingRows = new ArrayList<>();
+        List<String> linkIncompleteRows = new ArrayList<>();
+        List<String> feedbackNotPrepareRows = new ArrayList<>();
+        List<BatchConfirmSubmission> submissions = new ArrayList<>();
+
+        for (MesProFeedbackImportRecordDO importRecord : importRecords) {
+            LinkedFeedbackSnapshot snapshot = snapshotMap.get(importRecord.getId());
+            if (StrUtil.equals(importRecord.getAttributionStatus(), ATTRIBUTION_STATUS_PENDING)) {
+                pendingRows.add(describeImportRecord(importRecord));
+                continue;
+            }
+            if (isExternalOtherOrderRecord(importRecord, snapshot)) {
+                continue;
+            }
+            if (snapshot == null || CollUtil.isEmpty(snapshot.linkedFeedbacks())) {
+                linkIncompleteRows.add(describeImportRecord(importRecord));
+                continue;
+            }
+            if (!snapshot.allPrepare()) {
+                feedbackNotPrepareRows.add(describeImportRecord(importRecord));
+                continue;
+            }
+            MesProFeedbackImportConfirmBatchReqVO.Row row = rowMap.get(importRecord.getId());
+            if (row == null
+                    || row.getFeedbackUserId() == null
+                    || row.getFeedbackTime() == null
+                    || row.getApproveUserId() == null) {
+                requiredFieldMissingRows.add(describeImportRecord(importRecord));
+                continue;
+            }
+            submissions.add(new BatchConfirmSubmission(importRecord, snapshot.linkedFeedbacks(), row));
+        }
+
+        if (CollUtil.isNotEmpty(pendingRows)) {
+            throw exception(PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_PENDING_EXISTS, String.join("、", pendingRows));
+        }
+        if (CollUtil.isNotEmpty(linkIncompleteRows)) {
+            throw exception(PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_LINK_INCOMPLETE, String.join("、", linkIncompleteRows));
+        }
+        if (CollUtil.isNotEmpty(feedbackNotPrepareRows)) {
+            throw exception(PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_FEEDBACK_NOT_PREPARE, String.join("、", feedbackNotPrepareRows));
+        }
+        if (CollUtil.isNotEmpty(requiredFieldMissingRows)) {
+            throw exception(PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_REQUIRED_FIELD_MISSING, String.join("、", requiredFieldMissingRows));
+        }
+
+        for (BatchConfirmSubmission submission : submissions) {
+            for (MesProFeedbackDO linkedFeedback : submission.linkedFeedbacks()) {
+                feedbackMapper.updateById(MesProFeedbackDO.builder()
+                        .id(linkedFeedback.getId())
+                        .feedbackUserId(submission.row().getFeedbackUserId())
+                        .feedbackTime(submission.row().getFeedbackTime())
+                        .approveUserId(submission.row().getApproveUserId())
+                        .remark(submission.row().getRemark())
+                        .build());
+            }
+        }
+        for (BatchConfirmSubmission submission : submissions) {
+            for (MesProFeedbackDO linkedFeedback : submission.linkedFeedbacks()) {
+                feedbackService.submitFeedback(linkedFeedback.getId(), true);
+            }
+        }
     }
 
     private List<MesProFeedbackImportAttributeReqVO.Allocation> normalizeAttributionAllocations(
@@ -880,7 +970,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         return routeProcess != null && Boolean.TRUE.equals(routeProcess.getCheckFlag());
     }
 
-    private MesProFeedbackImportRecordRespVO toImportRecordResp(MesProFeedbackImportRecordDO importRecord) {
+    private MesProFeedbackImportRecordRespVO toImportRecordResp(MesProFeedbackImportRecordDO importRecord,
+                                                                LinkedFeedbackSnapshot snapshot) {
         MesProFeedbackImportRecordRespVO respVO = BeanUtils.toBean(importRecord, MesProFeedbackImportRecordRespVO.class);
         if (respVO.getFeedbackId() != null && respVO.getFeedbackId() <= 0) {
             respVO.setFeedbackId(null);
@@ -903,6 +994,18 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         respVO.setApproverName(payload.getApproverName());
         MesProProcessDO process = processMapper.selectByCode(payload.getProcessCode());
         respVO.setSurplusPoolQuantity(process == null ? BigDecimal.ZERO : surplusPoolMapper.sumAvailableQuantityByProcessId(process.getId()));
+        if (snapshot != null) {
+            respVO.setGeneratedFeedbackDraft(snapshot.generatedFeedbackDraft());
+            respVO.setLinkedFeedbackStatus(snapshot.primaryStatus());
+            respVO.setFeedbackUserId(snapshot.feedbackUserId());
+            respVO.setFeedbackUserNickname(snapshot.feedbackUserNickname());
+            respVO.setApproveUserId(snapshot.approveUserId());
+            respVO.setApproveUserNickname(snapshot.approveUserNickname());
+            respVO.setFeedbackTime(snapshot.feedbackTime());
+            respVO.setRemark(snapshot.remark());
+        } else {
+            respVO.setGeneratedFeedbackDraft(false);
+        }
         if (StrUtil.equals(importRecord.getAttributionStatus(), ATTRIBUTION_STATUS_ATTRIBUTED)) {
             ModifyEligibility modifyEligibility = evaluateModifyEligibility(importRecord);
             respVO.setCanModifyAttribution(modifyEligibility.canModify());
@@ -913,6 +1016,127 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             respVO.setLinkedFeedbackCount(0);
         }
         return respVO;
+    }
+
+    private Map<Long, LinkedFeedbackSnapshot> buildLinkedFeedbackSnapshotMap(Collection<MesProFeedbackImportRecordDO> importRecords) {
+        if (CollUtil.isEmpty(importRecords)) {
+            return Map.of();
+        }
+        List<Long> importRecordIds = importRecords.stream().map(MesProFeedbackImportRecordDO::getId).distinct().toList();
+        Map<Long, List<MesProFeedbackDO>> feedbackMap = feedbackMapper.selectListBySourceImportRecordIds(importRecordIds).stream()
+                .collect(Collectors.groupingBy(MesProFeedbackDO::getSourceImportRecordId, LinkedHashMap::new, Collectors.toList()));
+        Set<Long> userIds = new LinkedHashSet<>();
+        feedbackMap.values().forEach(feedbacks -> feedbacks.forEach(feedback -> {
+            if (feedback.getFeedbackUserId() != null) {
+                userIds.add(feedback.getFeedbackUserId());
+            }
+            if (feedback.getApproveUserId() != null) {
+                userIds.add(feedback.getApproveUserId());
+            }
+        }));
+        Map<Long, AdminUserDO> userMap = userIds.stream()
+                .map(adminUserMapper::selectById)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(AdminUserDO::getId, item -> item, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, LinkedFeedbackSnapshot> result = new LinkedHashMap<>();
+        for (MesProFeedbackImportRecordDO importRecord : importRecords) {
+            List<MesProFeedbackDO> linkedFeedbacks = feedbackMap.getOrDefault(importRecord.getId(), List.of());
+            if (CollUtil.isEmpty(linkedFeedbacks)) {
+                continue;
+            }
+            MesProFeedbackDO firstFeedback = linkedFeedbacks.get(0);
+            AdminUserDO feedbackUser = firstFeedback.getFeedbackUserId() == null ? null : userMap.get(firstFeedback.getFeedbackUserId());
+            AdminUserDO approveUser = firstFeedback.getApproveUserId() == null ? null : userMap.get(firstFeedback.getApproveUserId());
+            result.put(importRecord.getId(), new LinkedFeedbackSnapshot(
+                    linkedFeedbacks,
+                    true,
+                    firstFeedback.getStatus(),
+                    linkedFeedbacks.stream().allMatch(feedback ->
+                            ObjUtil.equal(feedback.getStatus(), MesProFeedbackStatusEnum.PREPARE.getStatus())),
+                    firstFeedback.getFeedbackUserId(),
+                    feedbackUser == null ? null : feedbackUser.getNickname(),
+                    firstFeedback.getApproveUserId(),
+                    approveUser == null ? null : approveUser.getNickname(),
+                    firstFeedback.getFeedbackTime(),
+                    firstFeedback.getRemark()
+            ));
+        }
+        return result;
+    }
+
+    private MesProFeedbackImportBatchSummaryRespVO buildBatchSummary(Collection<MesProFeedbackImportRecordDO> importRecords,
+                                                                    Map<Long, LinkedFeedbackSnapshot> snapshotMap) {
+        MesProFeedbackImportBatchSummaryRespVO summary = new MesProFeedbackImportBatchSummaryRespVO();
+        if (CollUtil.isEmpty(importRecords)) {
+            summary.setTotalCount(0);
+            summary.setPendingCount(0);
+            summary.setAttributedCount(0);
+            summary.setConfirmableCount(0);
+            summary.setSkippedOtherOrderCount(0);
+            return summary;
+        }
+        summary.setSourceFileName(importRecords.stream()
+                .map(MesProFeedbackImportRecordDO::getSourceFileName)
+                .filter(StrUtil::isNotBlank)
+                .findFirst()
+                .orElse(null));
+        int totalCount = importRecords.size();
+        int pendingCount = 0;
+        int attributedCount = 0;
+        int confirmableCount = 0;
+        int skippedOtherOrderCount = 0;
+        for (MesProFeedbackImportRecordDO importRecord : importRecords) {
+            if (StrUtil.equals(importRecord.getAttributionStatus(), ATTRIBUTION_STATUS_PENDING)) {
+                pendingCount++;
+                continue;
+            }
+            attributedCount++;
+            LinkedFeedbackSnapshot snapshot = snapshotMap.get(importRecord.getId());
+            if (isExternalOtherOrderRecord(importRecord, snapshot)) {
+                skippedOtherOrderCount++;
+                continue;
+            }
+            if (snapshot != null && snapshot.allPrepare()) {
+                confirmableCount++;
+            }
+        }
+        summary.setTotalCount(totalCount);
+        summary.setPendingCount(pendingCount);
+        summary.setAttributedCount(attributedCount);
+        summary.setConfirmableCount(confirmableCount);
+        summary.setSkippedOtherOrderCount(skippedOtherOrderCount);
+        return summary;
+    }
+
+    private boolean isExternalOtherOrderRecord(MesProFeedbackImportRecordDO importRecord, LinkedFeedbackSnapshot snapshot) {
+        return StrUtil.equals(importRecord.getAttributionTargetType(),
+                MesProFeedbackImportRecordDO.ATTRIBUTION_TARGET_TYPE_EXTERNAL_OTHER_ORDER)
+                || (snapshot == null && importRecord.getFeedbackId() == null);
+    }
+
+    private String describeImportRecord(MesProFeedbackImportRecordDO importRecord) {
+        ThirdPartyFeedbackImportPayload payload = parsePayload(importRecord);
+        return "#" + importRecord.getId() + "("
+                + StrUtil.blankToDefault(payload.getWorkOrderCode(), "-") + "/"
+                + StrUtil.blankToDefault(payload.getProcessName(), StrUtil.blankToDefault(payload.getProcessCode(), "-"))
+                + ")";
+    }
+
+    private record BatchConfirmSubmission(MesProFeedbackImportRecordDO importRecord,
+                                          List<MesProFeedbackDO> linkedFeedbacks,
+                                          MesProFeedbackImportConfirmBatchReqVO.Row row) {
+    }
+
+    private record LinkedFeedbackSnapshot(List<MesProFeedbackDO> linkedFeedbacks,
+                                          boolean generatedFeedbackDraft,
+                                          Integer primaryStatus,
+                                          boolean allPrepare,
+                                          Long feedbackUserId,
+                                          String feedbackUserNickname,
+                                          Long approveUserId,
+                                          String approveUserNickname,
+                                          java.time.LocalDateTime feedbackTime,
+                                          String remark) {
     }
 
     private Map<Long, BigDecimal> toSelectedQuantityByProcessId(List<MesProFeedbackDO> linkedFeedbacks) {

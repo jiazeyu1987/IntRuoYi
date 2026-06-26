@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportConfirmBatchReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
@@ -27,6 +28,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
@@ -49,6 +51,8 @@ import java.util.List;
 import java.util.Map;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_FEEDBACK_NOT_PREPARE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_PENDING_EXISTS;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
@@ -63,6 +67,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
@@ -935,5 +941,159 @@ class MesProFeedbackImportRecordServiceImplTest {
 
         assertEquals(PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS.getCode(), ex.getCode());
         verifyNoInteractions(feedbackService);
+    }
+
+    @Test
+    void getImportRecordPage_shouldExposeLinkedFeedbackDraftFieldsAndBatchSummary() {
+        var reqVO = new cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportRecordPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setImportRecordIds(List.of(1L));
+        importRecord.setAttributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED);
+        importRecord.setAttributionTargetType(MesProFeedbackImportRecordDO.ATTRIBUTION_TARGET_TYPE_CURRENT_ORDER);
+        importRecord.setFeedbackId(700L);
+        importRecord.setSourceFileName("第三方报工-批次A.xlsx");
+        importRecord.setUpdateTime(LocalDateTime.of(2026, 6, 26, 10, 15));
+        MesProFeedbackDO linkedFeedback = MesProFeedbackDO.builder()
+                .id(700L)
+                .sourceImportRecordId(1L)
+                .feedbackUserId(600L)
+                .approveUserId(601L)
+                .feedbackTime(LocalDateTime.of(2026, 6, 10, 8, 0))
+                .remark("草稿备注")
+                .status(MesProFeedbackStatusEnum.PREPARE.getStatus())
+                .build();
+        when(importRecordMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(importRecord), 1L));
+        when(importRecordMapper.selectListByIds(List.of(1L))).thenReturn(List.of(importRecord));
+        when(feedbackMapper.selectListBySourceImportRecordIds(List.of(1L))).thenReturn(List.of(linkedFeedback));
+        when(adminUserMapper.selectById(600L)).thenReturn(AdminUserDO.builder().id(600L).nickname("奥特曼").build());
+        when(adminUserMapper.selectById(601L)).thenReturn(AdminUserDO.builder().id(601L).nickname("潘金华").build());
+        when(processMapper.selectByCode("PROC-001"))
+                .thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(2000L).code("PROC-001").name("球囊裁剪").build());
+        when(surplusPoolMapper.sumAvailableQuantityByProcessId(2000L)).thenReturn(BigDecimal.ZERO);
+
+        var result = service.getImportRecordPage(reqVO);
+        var summary = service.getImportRecordBatchSummary(List.of(1L));
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(1, result.getList().size());
+        var row = result.getList().get(0);
+        assertEquals(600L, row.getFeedbackUserId());
+        assertEquals("奥特曼", row.getFeedbackUserNickname());
+        assertEquals(601L, row.getApproveUserId());
+        assertEquals("潘金华", row.getApproveUserNickname());
+        assertEquals("草稿备注", row.getRemark());
+        assertEquals(MesProFeedbackStatusEnum.PREPARE.getStatus(), row.getLinkedFeedbackStatus());
+        assertTrue(Boolean.TRUE.equals(row.getGeneratedFeedbackDraft()));
+        assertEquals("第三方报工-批次A.xlsx", summary.getSourceFileName());
+        assertEquals(1, summary.getTotalCount());
+        assertEquals(0, summary.getPendingCount());
+        assertEquals(1, summary.getAttributedCount());
+        assertEquals(1, summary.getConfirmableCount());
+        assertEquals(0, summary.getSkippedOtherOrderCount());
+    }
+
+    @Test
+    void confirmImportRecordBatch_shouldFailWhenBatchContainsPendingCurrentOrderRecord() {
+        MesProFeedbackImportRecordDO pendingRecord = MesProFeedbackImportRecordDO.builder()
+                .id(2L)
+                .attributionStatus(ATTRIBUTION_STATUS_PENDING)
+                .sourcePayloadJson(JsonUtils.toJsonString(payload))
+                .build();
+        MesProFeedbackImportRecordDO attributedRecord = MesProFeedbackImportRecordDO.builder()
+                .id(1L)
+                .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
+                .attributionTargetType(MesProFeedbackImportRecordDO.ATTRIBUTION_TARGET_TYPE_CURRENT_ORDER)
+                .feedbackId(700L)
+                .sourcePayloadJson(JsonUtils.toJsonString(payload))
+                .build();
+        when(importRecordMapper.selectListByIds(List.of(1L, 2L))).thenReturn(List.of(attributedRecord, pendingRecord));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.confirmImportRecordBatch(
+                new MesProFeedbackImportConfirmBatchReqVO()
+                        .setImportRecordIds(List.of(1L, 2L))
+                        .setRows(List.of(new MesProFeedbackImportConfirmBatchReqVO.Row()
+                                .setImportRecordId(1L)
+                                .setFeedbackUserId(600L)
+                                .setApproveUserId(601L)
+                                .setFeedbackTime(LocalDateTime.of(2026, 6, 26, 9, 0))))));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_PENDING_EXISTS.getCode(), ex.getCode());
+        verify(feedbackService, never()).submitFeedback(anyLong(), anyBoolean());
+    }
+
+    @Test
+    void confirmImportRecordBatch_shouldFailWhenLinkedFeedbackNotPrepare() {
+        MesProFeedbackImportRecordDO attributedRecord = MesProFeedbackImportRecordDO.builder()
+                .id(1L)
+                .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
+                .attributionTargetType(MesProFeedbackImportRecordDO.ATTRIBUTION_TARGET_TYPE_CURRENT_ORDER)
+                .feedbackId(700L)
+                .sourcePayloadJson(JsonUtils.toJsonString(payload))
+                .build();
+        MesProFeedbackDO linkedFeedback = MesProFeedbackDO.builder()
+                .id(700L)
+                .sourceImportRecordId(1L)
+                .status(MesProFeedbackStatusEnum.APPROVING.getStatus())
+                .build();
+        when(importRecordMapper.selectListByIds(List.of(1L))).thenReturn(List.of(attributedRecord));
+        when(feedbackMapper.selectListBySourceImportRecordIds(List.of(1L))).thenReturn(List.of(linkedFeedback));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.confirmImportRecordBatch(
+                new MesProFeedbackImportConfirmBatchReqVO()
+                        .setImportRecordIds(List.of(1L))
+                        .setRows(List.of(new MesProFeedbackImportConfirmBatchReqVO.Row()
+                                .setImportRecordId(1L)
+                                .setFeedbackUserId(600L)
+                                .setApproveUserId(601L)
+                                .setFeedbackTime(LocalDateTime.of(2026, 6, 26, 9, 0))))));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_FEEDBACK_NOT_PREPARE.getCode(), ex.getCode());
+        verify(feedbackService, never()).submitFeedback(anyLong(), anyBoolean());
+    }
+
+    @Test
+    void confirmImportRecordBatch_shouldSkipExternalOtherOrderAndSubmitCurrentOrderDrafts() {
+        MesProFeedbackImportRecordDO currentOrderRecord = MesProFeedbackImportRecordDO.builder()
+                .id(1L)
+                .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
+                .attributionTargetType(MesProFeedbackImportRecordDO.ATTRIBUTION_TARGET_TYPE_CURRENT_ORDER)
+                .feedbackId(700L)
+                .remark("原备注")
+                .sourcePayloadJson(JsonUtils.toJsonString(payload))
+                .build();
+        MesProFeedbackImportRecordDO externalOtherOrderRecord = MesProFeedbackImportRecordDO.builder()
+                .id(2L)
+                .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
+                .attributionTargetType(MesProFeedbackImportRecordDO.ATTRIBUTION_TARGET_TYPE_EXTERNAL_OTHER_ORDER)
+                .feedbackId(null)
+                .sourcePayloadJson(JsonUtils.toJsonString(payload))
+                .build();
+        MesProFeedbackDO linkedFeedback = MesProFeedbackDO.builder()
+                .id(700L)
+                .sourceImportRecordId(1L)
+                .status(MesProFeedbackStatusEnum.PREPARE.getStatus())
+                .build();
+        when(importRecordMapper.selectListByIds(List.of(1L, 2L))).thenReturn(List.of(currentOrderRecord, externalOtherOrderRecord));
+        when(feedbackMapper.selectListBySourceImportRecordIds(List.of(1L, 2L))).thenReturn(List.of(linkedFeedback));
+
+        service.confirmImportRecordBatch(new MesProFeedbackImportConfirmBatchReqVO()
+                .setImportRecordIds(List.of(1L, 2L))
+                .setRows(List.of(new MesProFeedbackImportConfirmBatchReqVO.Row()
+                        .setImportRecordId(1L)
+                        .setFeedbackUserId(600L)
+                        .setApproveUserId(601L)
+                        .setFeedbackTime(LocalDateTime.of(2026, 6, 26, 9, 0))
+                        .setRemark("确认备注"))));
+
+        ArgumentCaptor<MesProFeedbackDO> feedbackUpdateCaptor = ArgumentCaptor.forClass(MesProFeedbackDO.class);
+        verify(feedbackMapper).updateById(feedbackUpdateCaptor.capture());
+        assertEquals(700L, feedbackUpdateCaptor.getValue().getId());
+        assertEquals(600L, feedbackUpdateCaptor.getValue().getFeedbackUserId());
+        assertEquals(601L, feedbackUpdateCaptor.getValue().getApproveUserId());
+        assertEquals("确认备注", feedbackUpdateCaptor.getValue().getRemark());
+        verify(feedbackService).submitFeedback(700L, true);
+        verify(feedbackService, never()).submitFeedback(eq(0L), anyBoolean());
     }
 }

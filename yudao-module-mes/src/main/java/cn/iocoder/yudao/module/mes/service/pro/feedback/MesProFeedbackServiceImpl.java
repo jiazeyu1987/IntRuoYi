@@ -134,8 +134,16 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
 
     @Override
     public void submitFeedback(Long id) {
+        submitFeedback(id, false);
+    }
+
+    @Override
+    public void submitFeedback(Long id, boolean allowImportedDraft) {
         // 1. 校验存在 + 草稿状态
         MesProFeedbackDO feedback = validateFeedbackStatusPrepare(id);
+        if (!allowImportedDraft && feedback.getSourceImportRecordId() != null) {
+            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_SUBMIT_FORBIDDEN);
+        }
 
         // 2. 更新状态为审批中（报工人和报工时间由表单保存时确定，提交不覆盖）
         feedbackMapper.updateById(new MesProFeedbackDO().setId(id)
