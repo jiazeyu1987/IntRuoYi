@@ -716,7 +716,7 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                         "core_selling_points", "已齐全卖点"));
         var zhOnlyRevision = publishProduct("BATCH-COUNTRY-ZH", "只有中文国家产品");
         var missingBothRevision = publishProductWithFields("BATCH-COUNTRY-MISS", "缺双语国家产品",
-                Map.of("target_market", "中国", "registration_certificate", "注册证"));
+                Map.of("registration_certificate", "注册证"));
 
         when(productNarrationCodexService.translateZhToEn("只有中文国家产品在售国家"))
                 .thenReturn("China from existing zh");
