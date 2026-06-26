@@ -99,6 +99,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_CELL_RULE_UNREVIEWED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_CONTEXT_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_BPM_TASK_COUNT_MISMATCH;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID;
@@ -275,6 +276,16 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         saveDraftReqVO.setRemark("draft note");
         assertServiceException(() -> executionService.saveBatchRecordExecutionDraft(saveDraftReqVO),
                 PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+
+        MesProBatchRecordExecutionSaveDraftReqVO signatureDraftReqVO = new MesProBatchRecordExecutionSaveDraftReqVO();
+        signatureDraftReqVO.setId(executionId);
+        signatureDraftReqVO.setCellValues(List.of(new MesProBatchRecordExecutionCellValueVO()
+                .setRowIndex(4)
+                .setColumnIndex(2)
+                .setValue("张三")
+                .setValueType("SIGNATURE")));
+        assertServiceException(() -> executionService.saveBatchRecordExecutionDraft(signatureDraftReqVO),
+                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN);
 
         MesProBatchRecordExecutionRespVO detail = executionService.getBatchRecordExecution(executionId);
         assertEquals(0, detail.getCellValues().size());

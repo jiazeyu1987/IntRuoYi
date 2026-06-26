@@ -116,6 +116,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_CONFLICT;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_NOT_UNIQUE;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_REVIEW_ASSIGNEE_SELECTION_REQUIRED;
@@ -288,7 +289,20 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (executionMapper.selectById(reqVO.getId()) == null) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_NOT_EXISTS);
         }
+        validateNoSignatureCellValues(reqVO.getCellValues());
         throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_BASELINE_MISSING);
+    }
+
+    private void validateNoSignatureCellValues(List<MesProBatchRecordExecutionCellValueVO> cellValues) {
+        if (cellValues == null || cellValues.isEmpty()) {
+            return;
+        }
+        boolean hasSignatureCellValue = cellValues.stream()
+                .filter(Objects::nonNull)
+                .anyMatch(cellValue -> "SIGNATURE".equalsIgnoreCase(StrUtil.trim(cellValue.getValueType())));
+        if (hasSignatureCellValue) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN);
+        }
     }
 
     @Override

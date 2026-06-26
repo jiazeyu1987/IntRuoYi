@@ -7,7 +7,7 @@
 
 ## 当前状态
 
-IN_PROGRESS
+COMPLETED
 
 ## 上一任务检查
 
@@ -36,10 +36,10 @@ IN_PROGRESS
 
 ## 里程碑
 
-1. M1：创建任务文档、执行日志和 RED 单测。`IN_PROGRESS`
-2. M2：实现后端 `SIGNATURE` 字段值拒绝校验。`PENDING`
-3. M3：运行后端目标验证。`PENDING`
-4. M4：回写证据、收尾预览并按验证结果提交。`PENDING`
+1. M1：创建任务文档、执行日志和 RED 单测。`COMPLETED`
+2. M2：实现后端 `SIGNATURE` 字段值拒绝校验。`COMPLETED`
+3. M3：运行后端目标验证。`COMPLETED`
+4. M4：回写证据、收尾预览并按验证结果提交。`COMPLETED`
 
 ## 预期验证
 
@@ -48,8 +48,15 @@ IN_PROGRESS
 
 ## 最终验证结果
 
-- 待执行。
+- `mvn -pl yudao-module-mes -Dtest=MesProBatchRecordExecutionServiceImplTest#pageGetLegacyDraftGateAndSubmit_followDraftOnlyRules test`：PASS。
+- `mvn -pl yudao-module-mes -Dtest=MesProBatchRecordExecutionFieldAuditServiceTest#saveChanges_rejectsSignatureCellAsOrdinaryFieldValue test`：PASS。
+- `mvn -pl yudao-module-mes "-Dtest=MesProBatchRecordExecutionServiceImplTest,MesProBatchRecordExecutionFieldAuditServiceTest" test`：PASS，90 个测试通过。
+- `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence doc\tasks\20260626-edhr-signature-cell-electronic-signature\backend-api-evidence.md`：PASS。
 
 ## Cleanup Keep
 
 - `doc/tasks/20260626-edhr-signature-cell-electronic-signature/backend-api-evidence.md`
+
+## 阻塞与影响
+
+- 已解除：用户已通过 `继续` 恢复本任务，本轮完成后端实现、验证和证据回写。
