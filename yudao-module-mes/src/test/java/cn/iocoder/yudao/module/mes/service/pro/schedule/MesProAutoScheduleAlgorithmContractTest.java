@@ -33,6 +33,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMap
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskDependencyMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
@@ -119,6 +120,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesProTaskDependencyMapper taskDependencyMapper;
     @Mock private MesProScheduleIssueMapper scheduleIssueMapper;
     @Mock private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
     @Mock private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock private MesProFeedbackMapper feedbackMapper;
     @Mock private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
@@ -421,6 +423,7 @@ class MesProAutoScheduleAlgorithmContractTest {
         reqVO.setStartTime(startTime);
         reqVO.setCapacityMode("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
+        reqVO.setReason("业务原因：自动排产发布");
         return reqVO;
     }
 

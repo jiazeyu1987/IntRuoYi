@@ -1452,6 +1452,85 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
     }
 
+    @Test
+    void replanPreview_shouldNotAddActiveTaskBlockingForLatestStartDeferredWorkOrder() {
+        MesProWorkOrderDO deferredWorkOrder = MesProWorkOrderDO.builder()
+                .id(2L)
+                .code("WO-002")
+                .productId(100L)
+                .batchCode("BATCH-SCHEDULE-002")
+                .quantity(BigDecimal.ONE)
+                .clientId(10L)
+                .build();
+        MesProScheduleOrderDO deferredScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .workOrderId(2L)
+                .code("SCH-002")
+                .erpWorkOrderCode("WO-002")
+                .productId(100L)
+                .routeId(20L)
+                .promiseDate(LocalDateTime.of(2026, 5, 13, 0, 0).toLocalDate())
+                .build();
+        MesProScheduleOrderProcessDO deferredProcess = MesProScheduleOrderProcessDO.builder()
+                .id(602L)
+                .scheduleOrderId(502L)
+                .processId(300L)
+                .sort(1)
+                .remainingQuantity(BigDecimal.ONE)
+                .plannedQuantity(BigDecimal.ONE)
+                .reportedQuantity(BigDecimal.ZERO)
+                .build();
+        scheduleOrder.setPromiseDate(LocalDateTime.of(2026, 5, 15, 0, 0).toLocalDate());
+        scheduleOrderProcess.setRemainingQuantity(BigDecimal.ONE);
+        scheduleOrderProcess.setPlannedQuantity(BigDecimal.ONE);
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        when(scheduleOrderMapper.selectByIds(List.of(501L, 502L))).thenReturn(List.of(scheduleOrder, deferredScheduleOrder));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L, 502L))).thenReturn(List.of(scheduleOrder, deferredScheduleOrder));
+        when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder, deferredWorkOrder));
+        when(workOrderService.getWorkOrderMap(any())).thenReturn(Map.of(
+                1L, workOrder,
+                2L, deferredWorkOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(scheduleOrderProcess));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(502L)).thenReturn(List.of(deferredProcess));
+        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(any())).thenReturn(Map.of(
+                1L, Map.of(200L, BigDecimal.ONE),
+                2L, Map.of(200L, BigDecimal.ONE)));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO> processMap = new LinkedHashMap<>();
+        processMap.put(300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                .id(300L)
+                .name("工序A")
+                .build());
+        when(processService.getProcessMap(any())).thenReturn(processMap);
+
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setScheduleOrderIds(List.of(501L, 502L));
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(3, preview.getTasks().size());
+        assertTrue(preview.getIssues().stream()
+                .anyMatch(issue -> "WO-002".equals(issue.getWorkOrderCode())
+                        && "LATEST_START".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())));
+        assertFalse(preview.getIssues().stream()
+                .anyMatch(issue -> "WO-002".equals(issue.getWorkOrderCode())
+                        && "ACTIVE_TASK".equals(issue.getIssueType())));
+        assertEquals(1L, preview.getTasks().stream()
+                .filter(task -> "301_1".equals(task.getParent()))
+                .count());
+        assertEquals(0L, preview.getTasks().stream()
+                .filter(task -> "301_2".equals(task.getParent()))
+                .count());
+    }
+
     private MesProAutoSchedulePreviewReqVO buildReq() {
         MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
         reqVO.setScheduleOrderIds(List.of(501L));

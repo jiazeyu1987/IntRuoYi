@@ -2402,6 +2402,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (!isAttributable(scheduleOrder)) {
                 continue;
             }
+            if (computation.latestStartRejectedPlans.containsKey(scheduleOrder.getWorkOrderId())) {
+                continue;
+            }
             for (MesProScheduleOrderProcessDO process : computation.scheduleOrderProcessesByOrderId
                     .getOrDefault(scheduleOrder.getId(), Collections.emptyList())) {
                 if (!hasRemainingQuantity(process)) {
