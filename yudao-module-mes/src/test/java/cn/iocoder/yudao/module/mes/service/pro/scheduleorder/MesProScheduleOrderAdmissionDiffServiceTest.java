@@ -158,6 +158,31 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         assertEquals("BLOCKED_WORK_ORDER_FROZEN", findByCode(result.getList(), "MO-FROZEN").getReasonCode());
     }
 
+    @Test
+    void getAdmissionDiff_shouldFilterRowsByReasonCode() {
+        MesProWorkOrderDO missingRoute = buildWorkOrder(102L, "MO-MISSING-ROUTE", 12L, Boolean.FALSE,
+                MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
+        MesProWorkOrderDO frozen = buildWorkOrder(103L, "MO-FROZEN", 13L, Boolean.TRUE,
+                MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
+
+        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new PageResult<>(List.of(missingRoute, frozen), 2L));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(102L, 103L)))
+                .thenReturn(List.of());
+
+        MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setReasonCode("BLOCKED_MISSING_ROUTE");
+
+        MesProScheduleOrderAdmissionDiffPageRespVO result = scheduleOrderService.getAdmissionDiff(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(1, result.getSummary().getBlockedCount());
+        assertEquals("MO-MISSING-ROUTE", result.getList().get(0).getWorkOrderCode());
+        assertEquals("BLOCKED_MISSING_ROUTE", result.getList().get(0).getReasonCode());
+    }
+
     private MesProWorkOrderDO buildWorkOrder(Long id, String code, Long productId, Boolean frozen, Integer status) {
         return MesProWorkOrderDO.builder()
                 .id(id)
