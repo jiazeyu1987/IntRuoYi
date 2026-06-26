@@ -40,6 +40,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -225,5 +226,21 @@ class MesProRouteResourceServiceImplTest {
         assertEquals(4, workerCaptor.getValue().getQuantity());
         verify(workstationWorkerMapper, never()).insert(any(MesMdWorkstationWorkerDO.class));
         verify(workstationMapper).updateWorkerCapacity(302L, new BigDecimal("72.50"), new BigDecimal("7.50"));
+    }
+
+    @Test
+    void saveResource_shouldRejectNewWorkerResourceWhenWorkerQuantityMissing() {
+        when(workstationWorkerMapper.selectListByWorkstationId(302L)).thenReturn(List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> routeResourceService.saveResource(MesProRouteResourceSaveReqVO.builder()
+                        .resourceType("WORKER")
+                        .workstationId(302L)
+                        .singleStandardHourlyCapacity(new BigDecimal("72.50"))
+                        .shiftHours(new BigDecimal("7.50"))
+                        .build()));
+
+        assertEquals("Missing workerQuantity for worker resource creation", ex.getMessage());
+        verify(workstationWorkerMapper, never()).insert(any(MesMdWorkstationWorkerDO.class));
     }
 }

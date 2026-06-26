@@ -1,10 +1,14 @@
 package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
@@ -17,10 +21,14 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
@@ -36,8 +44,12 @@ import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -66,6 +78,10 @@ class MesProScheduleOrderAdmissionTest {
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
     @Mock
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
     private MesMdWorkstationMapper workstationMapper;
     @Mock
     private MesMdWorkstationMachineMapper workstationMachineMapper;
@@ -79,7 +95,7 @@ class MesProScheduleOrderAdmissionTest {
     private MesProProcessMapper processMapper;
 
     @Test
-    void createFromWorkOrder_shouldAdmitMissingRouteOrderAsNotAutoSchedulableWithPromiseDateOnly() {
+    void createFromWorkOrder_shouldRejectMissingRouteWithFailFast() {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
                 .id(100L)
                 .code("ERP-MO-001")
@@ -94,30 +110,19 @@ class MesProScheduleOrderAdmissionTest {
 
         when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
         when(scheduleOrderMapper.selectEffectiveByWorkOrderId(100L)).thenReturn(null);
-        when(scheduleOrderMapper.selectMaxCodeByPrefix(anyString())).thenReturn(null);
         when(routeProductMapper.selectByItemId(20L)).thenReturn(null);
-        doAnswer(invocation -> {
-            MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
-            scheduleOrder.setId(900L);
-            return 1;
-        }).when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
 
-        Long id = scheduleOrderService.createFromWorkOrder(reqVO);
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrder(reqVO));
 
-        assertEquals(900L, id);
-        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
-        verify(scheduleOrderMapper).insert(orderCaptor.capture());
-        MesProScheduleOrderDO inserted = orderCaptor.getValue();
-        assertEquals(LocalDate.of(2026, 6, 30), inserted.getPromiseDate());
-        assertEquals(100, inserted.getPriorityNo());
-        assertEquals(MesProScheduleOrderStatusEnum.PREPARE.getStatus(), inserted.getStatus());
-        assertEquals(MesProScheduleOrderRouteStatusEnum.MISSING.getStatus(), inserted.getRouteStatus());
-        assertFalse(inserted.getAutoSchedulable());
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_REQUIRED.getCode(),
+                ex.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
         verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
     }
 
     @Test
-    void createFromWorkOrder_shouldMarkRouteWithoutProcessesAsMissingButKeepPoolAdmission() {
+    void createFromWorkOrder_shouldRejectRouteWithoutProcessesWithFailFast() {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
                 .id(101L)
                 .code("ERP-MO-002")
@@ -134,22 +139,16 @@ class MesProScheduleOrderAdmissionTest {
 
         when(workOrderMapper.selectById(101L)).thenReturn(workOrder);
         when(scheduleOrderMapper.selectEffectiveByWorkOrderId(101L)).thenReturn(null);
-        when(scheduleOrderMapper.selectMaxCodeByPrefix(anyString())).thenReturn(null);
         when(routeProductMapper.selectByItemId(21L)).thenReturn(routeProduct);
         when(routeMapper.selectById(31L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(31L)).thenReturn(Collections.emptyList());
-        doAnswer(invocation -> {
-            MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
-            scheduleOrder.setId(901L);
-            return 1;
-        }).when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
 
-        scheduleOrderService.createFromWorkOrder(reqVO);
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrder(reqVO));
 
-        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
-        verify(scheduleOrderMapper).insert(orderCaptor.capture());
-        assertEquals(MesProScheduleOrderRouteStatusEnum.MISSING.getStatus(), orderCaptor.getValue().getRouteStatus());
-        assertFalse(orderCaptor.getValue().getAutoSchedulable());
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED.getCode(),
+                ex.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
         verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
     }
 
@@ -173,10 +172,30 @@ class MesProScheduleOrderAdmissionTest {
         when(workOrderMapper.selectById(102L)).thenReturn(workOrder);
         when(scheduleOrderMapper.selectEffectiveByWorkOrderId(102L)).thenReturn(null);
         when(scheduleOrderMapper.selectMaxCodeByPrefix(anyString())).thenReturn(null);
-        when(scheduleOrderMapper.selectMaxRouteVersionByPrefix(anyString())).thenReturn(null);
         when(routeProductMapper.selectByItemId(22L)).thenReturn(routeProduct);
         when(routeMapper.selectById(32L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(32L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectActiveByRouteId(32L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(702L)
+                .routeId(32L)
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .build());
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(32L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .routeId(32L)
+                        .routeProcessId(302L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(702L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(802L)
+                        .routeVersionId(702L)
+                        .routeProcessId(302L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("8.000000"))
+                        .build()));
         when(processMapper.selectBatchIds(List.of(42L))).thenReturn(Collections.emptyList());
         when(workstationMapper.selectListByProcessIds(List.of(42L))).thenReturn(Collections.emptyList());
         doAnswer(invocation -> {
@@ -191,6 +210,132 @@ class MesProScheduleOrderAdmissionTest {
         verify(scheduleOrderMapper).insert(orderCaptor.capture());
         assertEquals(MesProScheduleOrderRouteStatusEnum.READY.getStatus(), orderCaptor.getValue().getRouteStatus());
         assertEquals(Boolean.TRUE, orderCaptor.getValue().getAutoSchedulable());
+    }
+
+    @Test
+    void createFromWorkOrder_shouldRejectMissingScheduleUseConfig() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(103L)
+                .code("ERP-MO-004")
+                .productId(23L)
+                .quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(Boolean.FALSE)
+                .build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(33L).itemId(23L).build();
+        MesProRouteDO route = MesProRouteDO.builder().id(33L).code("ROUTE-D").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder().id(303L).routeId(33L).processId(43L).sort(1).build();
+        MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        reqVO.setWorkOrderId(103L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 3));
+
+        when(workOrderMapper.selectById(103L)).thenReturn(workOrder);
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(103L)).thenReturn(null);
+        when(routeProductMapper.selectByItemId(23L)).thenReturn(routeProduct);
+        when(routeMapper.selectById(33L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(33L)).thenReturn(List.of(routeProcess));
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(33L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrder(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED.getCode(), ex.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
+    void createFromWorkOrder_shouldRejectMissingScheduleConfig() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(104L)
+                .code("ERP-MO-005")
+                .productId(24L)
+                .quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(Boolean.FALSE)
+                .build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(34L).itemId(24L).build();
+        MesProRouteDO route = MesProRouteDO.builder().id(34L).code("ROUTE-E").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder().id(304L).routeId(34L).processId(44L).sort(1).build();
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder().id(704L).routeId(34L).versionNo("V1").active(Boolean.TRUE).build();
+        MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        reqVO.setWorkOrderId(104L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 4));
+
+        when(workOrderMapper.selectById(104L)).thenReturn(workOrder);
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(104L)).thenReturn(null);
+        when(routeProductMapper.selectByItemId(24L)).thenReturn(routeProduct);
+        when(routeMapper.selectById(34L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(34L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectActiveByRouteId(34L)).thenReturn(routeVersion);
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(34L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .routeId(34L)
+                        .routeProcessId(304L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(704L)).thenReturn(List.of());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrder(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED.getCode(), ex.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+    }
+
+    @Test
+    void createFromWorkOrder_shouldRejectMissingShiftHours() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(105L)
+                .code("ERP-MO-006")
+                .productId(25L)
+                .quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                .temporaryFrozen(Boolean.FALSE)
+                .build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(35L).itemId(25L).build();
+        MesProRouteDO route = MesProRouteDO.builder().id(35L).code("ROUTE-F").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder().id(305L).routeId(35L).processId(45L).sort(1).build();
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder().id(705L).routeId(35L).versionNo("V1").active(Boolean.TRUE).build();
+        MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        reqVO.setWorkOrderId(105L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 5));
+
+        when(workOrderMapper.selectById(105L)).thenReturn(workOrder);
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(105L)).thenReturn(null);
+        when(routeProductMapper.selectByItemId(25L)).thenReturn(routeProduct);
+        when(routeMapper.selectById(35L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(35L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectActiveByRouteId(35L)).thenReturn(routeVersion);
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(35L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .routeId(35L)
+                        .routeProcessId(305L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(705L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(805L)
+                        .routeVersionId(705L)
+                        .routeProcessId(305L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("12.000000"))
+                        .build()));
+        when(workstationMapper.selectListByProcessIds(List.of(45L))).thenReturn(List.of(
+                cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO.builder()
+                        .id(505L)
+                        .processId(45L)
+                        .code("WS-505")
+                        .name("设备工位")
+                        .build()));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrder(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED.getCode(), ex.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
     }
 
 }

@@ -1299,6 +1299,7 @@ class MesProAutoScheduleServiceImplTest {
         reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 8, 0));
         reqVO.setCapacityMode("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
+        reqVO.setReason("业务原因：发布排产");
         return reqVO;
     }
 
@@ -1309,6 +1310,7 @@ class MesProAutoScheduleServiceImplTest {
         reqVO.setCapacityMode("PLANNED");
         reqVO.setPreserveManualLockedTasks(true);
         reqVO.setCalendarContextToken("token-1");
+        reqVO.setReason("业务原因：手动重排");
         return reqVO;
     }
 

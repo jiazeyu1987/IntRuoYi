@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 @Data
 public class MesProFeedbackImportCandidateRespVO {
 
+    private String targetType;
     private Long scheduleOrderId;
     private String scheduleOrderCode;
     private Long scheduleOrderProcessId;
@@ -27,4 +28,10 @@ public class MesProFeedbackImportCandidateRespVO {
     private Long taskId;
     private String taskCode;
     private Boolean exactWorkOrderMatch;
+    private Boolean externalOtherOrder;
+    private String targetOrderLabel;
+    private String targetProductLabel;
+    private BigDecimal overproduceQuantity;
+    private BigDecimal surplusPoolQuantity;
+    private BigDecimal availableFeedbackQuantity;
 }

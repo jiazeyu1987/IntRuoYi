@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.List;
+
 @Schema(description = "管理后台 - MES 排程日历产能生成 Response VO")
 @Data
 @Builder
@@ -29,5 +31,33 @@ public class MesProScheduleCalendarCapacityGenerateRespVO {
 
     @Schema(description = "因无可用班次而跳过的产线日期数量")
     private Integer skippedNoShiftCount;
+
+    @Schema(description = "跳过明细")
+    private List<SkippedDetail> skippedDetails;
+
+    @Schema(description = "管理后台 - MES 排程日历产能生成跳过明细")
+    @Data
+    @Builder
+    public static class SkippedDetail {
+
+        @Schema(description = "日期")
+        private String date;
+
+        @Schema(description = "产线编号")
+        private String lineCode;
+
+        @Schema(description = "产线名称")
+        private String lineName;
+
+        @Schema(description = "班次名称")
+        private String shiftName;
+
+        @Schema(description = "原因码")
+        private String reasonCode;
+
+        @Schema(description = "原因说明")
+        private String reasonText;
+
+    }
 
 }

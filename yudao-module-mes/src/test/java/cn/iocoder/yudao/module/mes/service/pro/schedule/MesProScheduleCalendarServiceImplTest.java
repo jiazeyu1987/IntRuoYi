@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
@@ -24,10 +25,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
@@ -82,6 +85,8 @@ class MesProScheduleCalendarServiceImplTest {
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Mock
+    private MesProFeedbackMapper feedbackMapper;
+    @Mock
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Mock
     private MesProScheduleIssueMapper scheduleIssueMapper;
@@ -119,6 +124,7 @@ class MesProScheduleCalendarServiceImplTest {
         TenantContextHolder.setTenantId(1L);
         lenient().when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Collections.emptyMap());
         lenient().when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyMap());
+        lenient().when(feedbackMapper.selectListByTaskIds(anyCollection())).thenReturn(Collections.emptyList());
         lenient().when(workstationMachineService.getWorkstationMachineListByWorkstationIds(anyCollection())).thenReturn(Collections.emptyList());
         lenient().when(workstationCapacityService.getCapacityMetrics(anyCollection(), any()))
                 .thenReturn(Collections.emptyMap());
@@ -203,7 +209,7 @@ class MesProScheduleCalendarServiceImplTest {
         MesProScheduleCalendarRulesSaveReqVO reqVO = new MesProScheduleCalendarRulesSaveReqVO();
         reqVO.setSkipStatutoryHolidays(true);
         reqVO.setWeekendRestMode("single");
-        reqVO.setDateShiftModeByDate(Map.of("2026-05-20", "night"));
+        reqVO.setDateShiftModeByDate(Map.of("2026-05-20", "day", "2026-05-21", "rest"));
 
         var resp = service.saveRules(reqVO);
 
@@ -211,11 +217,65 @@ class MesProScheduleCalendarServiceImplTest {
         assertTrue(resp.getSkipStatutoryHolidays());
         assertTrue(resp.getTemporaryFreezeEnabled());
         assertEquals("SINGLE", resp.getWeekendRestMode());
-        assertEquals("NIGHT", resp.getDateShiftModeByDate().get("2026-05-20"));
+        assertEquals("DAY", resp.getDateShiftModeByDate().get("2026-05-20"));
+        assertEquals("REST", resp.getDateShiftModeByDate().get("2026-05-21"));
         ArgumentCaptor<MesProScheduleCalendarRuleDO> captor = ArgumentCaptor.forClass(MesProScheduleCalendarRuleDO.class);
         verify(ruleMapper).updateById(captor.capture());
         assertTrue(captor.getValue().getDateShiftModeByDateJson().contains("2026-05-20"));
+        assertTrue(captor.getValue().getDateShiftModeByDateJson().contains("2026-05-21"));
         assertTrue(captor.getValue().getTemporaryFreezeEnabled());
+    }
+
+    @Test
+    void saveRules_shouldRejectNightOrBothDateShiftMode() {
+        MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
+                .id(10L)
+                .skipStatutoryHolidays(Boolean.FALSE)
+                .temporaryFreezeEnabled(Boolean.FALSE)
+                .weekendRestMode("DOUBLE")
+                .dateShiftModeByDateJson("{}")
+                .build();
+        when(ruleMapper.selectByTenantId(1L)).thenReturn(rule);
+
+        MesProScheduleCalendarRulesSaveReqVO nightReq = new MesProScheduleCalendarRulesSaveReqVO();
+        nightReq.setSkipStatutoryHolidays(true);
+        nightReq.setWeekendRestMode("DOUBLE");
+        nightReq.setDateShiftModeByDate(Map.of("2026-05-20", "NIGHT"));
+
+        ServiceException nightEx = assertThrows(ServiceException.class, () -> service.saveRules(nightReq));
+
+        assertEquals(PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE.getCode(), nightEx.getCode());
+
+        MesProScheduleCalendarRulesSaveReqVO bothReq = new MesProScheduleCalendarRulesSaveReqVO();
+        bothReq.setSkipStatutoryHolidays(true);
+        bothReq.setWeekendRestMode("DOUBLE");
+        bothReq.setDateShiftModeByDate(Map.of("2026-05-20", "BOTH"));
+
+        ServiceException bothEx = assertThrows(ServiceException.class, () -> service.saveRules(bothReq));
+
+        assertEquals(PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE.getCode(), bothEx.getCode());
+        verify(ruleMapper, never()).updateById(any(MesProScheduleCalendarRuleDO.class));
+    }
+
+    @Test
+    void getRules_shouldRejectLegacyNightOrBothDateShiftMode() {
+        MesProScheduleCalendarRuleDO rule = MesProScheduleCalendarRuleDO.builder()
+                .id(10L)
+                .skipStatutoryHolidays(Boolean.FALSE)
+                .temporaryFreezeEnabled(Boolean.FALSE)
+                .weekendRestMode("DOUBLE")
+                .dateShiftModeByDateJson("{\"2026-05-20\":\"NIGHT\"}")
+                .build();
+        when(ruleMapper.selectByTenantId(1L)).thenReturn(rule);
+
+        ServiceException nightEx = assertThrows(ServiceException.class, () -> service.getRules());
+
+        assertEquals(PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE.getCode(), nightEx.getCode());
+
+        rule.setDateShiftModeByDateJson("{\"2026-05-20\":\"BOTH\"}");
+        ServiceException bothEx = assertThrows(ServiceException.class, () -> service.getRules());
+
+        assertEquals(PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE.getCode(), bothEx.getCode());
     }
 
     @Test
@@ -311,7 +371,20 @@ class MesProScheduleCalendarServiceImplTest {
                 MesProCapacityPlanDO.builder().id(950L).lineId(600L).calendarDate(LocalDateTime.of(2026, 5, 13, 0, 0))
                         .shiftId(801L).capacityMinutes(480).enabled(true).build()
         ));
-        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleIssueDO.builder()
+                        .id(960L)
+                        .issueType("FEEDBACK")
+                        .severity("BLOCKING")
+                        .workOrderId(200L)
+                        .taskId(100L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 13, 10, 0))
+                        .message("设备停机")
+                        .status("OPEN")
+                        .resolved(Boolean.FALSE)
+                        .sourceType("FEEDBACK")
+                        .sourceId(910L)
+                        .build()));
 
         var resp = service.getMonth("2026-05");
 
@@ -385,7 +458,20 @@ class MesProScheduleCalendarServiceImplTest {
                 MesProCapacityPlanDO.builder().id(950L).lineId(600L).calendarDate(today.atStartOfDay())
                         .shiftId(801L).capacityMinutes(480).enabled(true).build()
         ));
-        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleIssueDO.builder()
+                        .id(960L)
+                        .issueType("FEEDBACK")
+                        .severity("BLOCKING")
+                        .workOrderId(200L)
+                        .taskId(100L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 13, 10, 0))
+                        .message("设备停机")
+                        .status("OPEN")
+                        .resolved(Boolean.FALSE)
+                        .sourceType("FEEDBACK")
+                        .sourceId(910L)
+                        .build()));
 
         var resp = service.getMonth(today.toString().substring(0, 7));
 
@@ -449,6 +535,11 @@ class MesProScheduleCalendarServiceImplTest {
 
         assertEquals(0, resp.getGeneratedCount());
         assertEquals(1, resp.getSkippedExistingCount());
+        assertEquals(1, resp.getSkippedDetails().size());
+        assertEquals("2026-06-08", resp.getSkippedDetails().get(0).getDate());
+        assertEquals("LINE-01", resp.getSkippedDetails().get(0).getLineCode());
+        assertEquals("AUTO-DAY", resp.getSkippedDetails().get(0).getShiftName());
+        assertEquals("EXISTING_CAPACITY", resp.getSkippedDetails().get(0).getReasonCode());
         verify(capacityPlanMapper, never()).insert(any(MesProCapacityPlanDO.class));
     }
 
@@ -478,6 +569,11 @@ class MesProScheduleCalendarServiceImplTest {
 
         assertEquals(0, resp.getGeneratedCount());
         assertEquals(1, resp.getSkippedRestCount());
+        assertEquals(1, resp.getSkippedDetails().size());
+        assertEquals("2026-06-08", resp.getSkippedDetails().get(0).getDate());
+        assertEquals("LINE-01", resp.getSkippedDetails().get(0).getLineCode());
+        assertEquals("REST_DATE", resp.getSkippedDetails().get(0).getReasonCode());
+        assertEquals("排程日历规则标记为休息日", resp.getSkippedDetails().get(0).getReasonText());
         verify(capacityPlanMapper, never()).insert(any(MesProCapacityPlanDO.class));
     }
 
@@ -644,12 +740,33 @@ class MesProScheduleCalendarServiceImplTest {
                 MesWmMaterialStockDO.builder().id(920L).itemId(501L).quantity(new BigDecimal("3")).frozen(Boolean.FALSE).build()
         ));
         when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("AUTO").locked(false).riskStatus("NONE").build()));
+        when(feedbackMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProFeedbackDO.builder()
+                        .id(910L)
+                        .taskId(100L)
+                        .feedbackQuantity(new BigDecimal("1.5"))
+                        .uncheckQuantity(new BigDecimal("0.5"))
+                        .status(MesProFeedbackStatusEnum.UNCHECK.getStatus())
+                        .build()));
         when(planShiftService.getPlanShiftListByPlanId(800L)).thenReturn(List.of(MesCalPlanShiftDO.builder().id(801L).planId(800L).sort(1).name("Day").startTime("08:00").endTime("16:00").build()));
         when(capacityPlanMapper.selectListByLineIdsAndDate(anyCollection(), any())).thenReturn(List.of(
                 MesProCapacityPlanDO.builder().id(950L).lineId(600L).calendarDate(LocalDateTime.of(2026, 5, 13, 0, 0))
                         .shiftId(801L).capacityMinutes(480).enabled(true).build()
         ));
-        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleIssueDO.builder()
+                        .id(960L)
+                        .issueType("FEEDBACK")
+                        .severity("BLOCKING")
+                        .workOrderId(200L)
+                        .taskId(100L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 13, 10, 0))
+                        .message("设备停机")
+                        .status("OPEN")
+                        .resolved(Boolean.FALSE)
+                        .sourceType("FEEDBACK")
+                        .sourceId(910L)
+                        .build()));
 
         var resp = service.getDayDetail("2026-05-13");
 
@@ -658,6 +775,13 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals(1, resp.getWorkshops().get(0).getLines().get(0).getTasks().size());
         assertEquals(350L, resp.getWorkshops().get(0).getLines().get(0).getTasks().get(0).getRouteId());
         assertEquals("Route Alpha", resp.getWorkshops().get(0).getLines().get(0).getTasks().get(0).getRouteName());
+        assertEquals(0, new BigDecimal("1.5").compareTo(resp.getWorkshops().get(0).getLines().get(0).getTasks().get(0).getReportedQuantity()));
+        assertEquals(0, new BigDecimal("0.5").compareTo(resp.getWorkshops().get(0).getLines().get(0).getTasks().get(0).getPendingInspectionQuantity()));
+        assertEquals("PENDING_INSPECTION", resp.getWorkshops().get(0).getLines().get(0).getTasks().get(0).getExecutionStatus());
+        assertFalse(resp.getWorkshops().get(0).getLines().get(0).getTasks().get(0).getScheduleOrderFrozen());
+        assertEquals(1, resp.getScheduleIssueSummary().getOpenIssueCount());
+        assertEquals(1, resp.getScheduleIssueSummary().getBlockingIssueCount());
+        assertEquals("设备停机", resp.getScheduleIssueSummary().getItems().get(0).getMessage());
         assertEquals(1, resp.getMaterialShortageSummary().getShortageCount());
         assertEquals(0, new BigDecimal("2").compareTo(resp.getMaterialShortageSummary().getTotalShortageQty()));
         assertEquals(1, resp.getMaterialShortageSummary().getItems().size());

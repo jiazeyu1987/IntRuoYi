@@ -200,6 +200,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private MesProAutoScheduleApplyRespVO applyInternal(MesProAutoSchedulePreviewReqVO reqVO, String operationType) {
+        validateApplyReason(reqVO);
         validateApplyCalendarContextTokenProvided(reqVO);
         ScheduleComputation computation = computeSchedule(reqVO);
         validateNoFrozenWorkOrders(reqVO.getWorkOrderIds());
@@ -329,6 +330,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return respVO;
     }
 
+    private void validateApplyReason(MesProAutoSchedulePreviewReqVO reqVO) {
+        if (StrUtil.isBlank(reqVO.getReason())) {
+            throw exception(PRO_SCHEDULE_ORDER_REASON_REQUIRED);
+        }
+        reqVO.setReason(StrUtil.trim(reqVO.getReason()));
+    }
+
     private void createEdhrBatchExecutionsAfterScheduleCompletion(ScheduleComputation computation) {
         Map<Long, MesProWorkOrderDO> workOrderMap = computation.scheduleOrders.stream()
                 .map(MesProScheduleOrderDO::getWorkOrderId)
@@ -387,6 +395,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         payload.put("scheduleOrderIds", reqVO.getScheduleOrderIds());
         payload.put("workOrderIds", reqVO.getWorkOrderIds());
         payload.put("capacityMode", reqVO.getCapacityMode());
+        payload.put("reason", reqVO.getReason());
         payload.put("createdTaskIds", respVO.getCreatedTaskIds());
         payload.put("deletedTaskIds", respVO.getDeletedTaskIds());
         payload.put("preservedTaskIds", respVO.getPreservedTaskIds());
@@ -400,7 +409,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     .operationType(operationType)
                     .beforeSnapshotJson(JsonUtils.toJsonString(scheduleOrder))
                     .afterSnapshotJson(afterSnapshotJson)
-                    .reason("自动排产事件级审计")
+                    .reason(reqVO.getReason())
                     .operatorId(SecurityFrameworkUtils.getLoginUserId())
                     .operatorName(SecurityFrameworkUtils.getLoginUserNickname())
                     .build());

@@ -124,11 +124,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             }
             MesProRouteUseProcessConfigDO config = useProcessConfigMap.get(routeProcess.getId());
             if (config == null) {
-                vo.setEnabled(Boolean.TRUE);
-                vo.setExecutionMode(routeUseType == MesProRouteUseTypeEnum.BATCH ? EXECUTION_MODE_SEQUENTIAL : null);
-                vo.setBatchRecordReports(Collections.emptyList());
-                result.add(vo);
-                continue;
+                throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
             }
             vo.setEnabled(config.getEnabled());
             vo.setExecutionMode(config.getExecutionMode());

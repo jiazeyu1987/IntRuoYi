@@ -31,6 +31,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -70,7 +71,7 @@ class MesProRouteUseConfigServiceImplTest {
     private MesProEdhrPermissionGateService permissionGateService;
 
     @Test
-    void getRouteUseProcessConfigList_shouldDeriveBatchDefaultsFromBaseRouteProcessWhenNoUseConfigExists() {
+    void getRouteUseProcessConfigList_shouldRejectWhenProcessUseConfigMissing() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .id(100L).routeId(10L).processId(1000L).sort(1).batchRecordReportId("BASE-REPORT").build();
@@ -83,20 +84,14 @@ class MesProRouteUseConfigServiceImplTest {
         when(routeUseProcessBatchRecordMapper.selectListByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType()))
                 .thenReturn(List.of());
 
-        List<MesProRouteUseProcessConfigRespVO> list =
-                service.getRouteUseProcessConfigList(10L, MesProRouteUseTypeEnum.BATCH.getType());
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.getRouteUseProcessConfigList(10L, MesProRouteUseTypeEnum.BATCH.getType()));
 
-        assertEquals(1, list.size());
-        assertEquals(100L, list.get(0).getRouteProcessId());
-        assertEquals("B010", list.get(0).getProcessCode());
-        assertEquals(Boolean.TRUE, list.get(0).getEnabled());
-        assertEquals("BASE-REPORT", list.get(0).getBaseBatchRecordReportId());
-        assertEquals("SEQUENTIAL", list.get(0).getExecutionMode());
-        assertEquals(0, list.get(0).getBatchRecordReports().size());
+        assertEquals(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
     }
 
     @Test
-    void getRouteUseProcessConfigList_shouldDeriveFromCurrentRouteProcessesAndIgnoreStaleConfig() {
+    void getRouteUseProcessConfigList_shouldRejectWhenAnyCurrentRouteProcessLacksUseConfig() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO firstProcess = MesProRouteProcessDO.builder()
                 .id(100L).routeId(10L).processId(1000L).sort(1).batchRecordReportId("BASE-REPORT-1").build();
@@ -131,20 +126,10 @@ class MesProRouteUseConfigServiceImplTest {
         when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
                 .thenReturn(List.of(report("BATCH-REPORT-1")));
 
-        List<MesProRouteUseProcessConfigRespVO> list =
-                service.getRouteUseProcessConfigList(10L, MesProRouteUseTypeEnum.BATCH.getType());
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.getRouteUseProcessConfigList(10L, MesProRouteUseTypeEnum.BATCH.getType()));
 
-        assertEquals(2, list.size());
-        assertEquals(100L, list.get(0).getRouteProcessId());
-        assertEquals("B010", list.get(0).getProcessCode());
-        assertEquals(Boolean.FALSE, list.get(0).getEnabled());
-        assertEquals("PARALLEL", list.get(0).getExecutionMode());
-        assertEquals("BATCH-REPORT-1", list.get(0).getBatchRecordReports().get(0).getBatchRecordReportId());
-        assertEquals("隐藏首道工序", list.get(0).getRemark());
-        assertEquals(101L, list.get(1).getRouteProcessId());
-        assertEquals("B020", list.get(1).getProcessCode());
-        assertEquals(Boolean.TRUE, list.get(1).getEnabled());
-        assertEquals(0, list.get(1).getBatchRecordReports().size());
+        assertEquals(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED.getCode(), ex.getCode());
     }
 
     @Test

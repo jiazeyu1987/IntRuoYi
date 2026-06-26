@@ -24,6 +24,7 @@ public interface MesProFeedbackImportRecordMapper extends BaseMapperX<MesProFeed
     default PageResult<MesProFeedbackImportRecordDO> selectPage(MesProFeedbackImportRecordPageReqVO reqVO) {
         return selectPage(reqVO, new LambdaQueryWrapperX<MesProFeedbackImportRecordDO>()
                 .eqIfPresent(MesProFeedbackImportRecordDO::getId, reqVO.getId())
+                .inIfPresent(MesProFeedbackImportRecordDO::getId, reqVO.getImportRecordIds())
                 .eqIfPresent(MesProFeedbackImportRecordDO::getFeedbackId, reqVO.getFeedbackId())
                 .eqIfPresent(MesProFeedbackImportRecordDO::getAttributionStatus, reqVO.getAttributionStatus())
                 .orderByDesc(MesProFeedbackImportRecordDO::getId));

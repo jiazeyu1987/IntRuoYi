@@ -180,7 +180,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE = new ErrorCode(1_040_260_001, "排程日历日期格式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_WEEKEND_MODE = new ErrorCode(1_040_260_002, "排程日历周末模式无效");
-    ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE = new ErrorCode(1_040_260_003, "排程日历日期班次模式无效");
+    ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE = new ErrorCode(1_040_260_003, "夜班只能在工序排产配置中设置，排程日历仅支持白班或休息");
     ErrorCode PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED = new ErrorCode(1_040_260_004, "当前正式排程为空，无法加载排程日历");
 
     // ========== MES 排产员工作台（1-040-265-000） ==========
@@ -206,6 +206,10 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_ORDER_REASON_REQUIRED = new ErrorCode(1_040_270_009, "操作原因不能为空");
     ErrorCode PRO_SCHEDULE_ORDER_BATCH_REQUIRED = new ErrorCode(1_040_270_010, "排产工单不能为空");
     ErrorCode PRO_SCHEDULE_ORDER_DELETE_BLOCKED = new ErrorCode(1_040_270_011, "排产工单存在已报工或已完成记录，不能删除");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED = new ErrorCode(1_040_270_012, "排产工单缺少路线排产策略配置，processId={}");
+    ErrorCode PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_270_013, "排产资源缺少班次小时配置，routeProcessId={}, workstationId={}");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED = new ErrorCode(1_040_270_014, "排产工单缺少智能排产用途配置，processId={}");
+    ErrorCode PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED = new ErrorCode(1_040_270_015, "排产工单工序已关闭智能排产用途，processId={}");
 
     // ========== MES 第三方报工待归属（1-040-272-000） ==========
     ErrorCode PRO_FEEDBACK_IMPORT_RECORD_NOT_EXISTS = new ErrorCode(1_040_272_000, "待归属记录不存在");
@@ -215,6 +219,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS = new ErrorCode(1_040_272_004, "排产工单工序尚未生成活动任务，不能归属正式报工");
     ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH = new ErrorCode(1_040_272_005, "所选排产工序与导入行工序不匹配，不能归属");
     ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH = new ErrorCode(1_040_272_006, "所选排产工单产品与导入行产品不匹配，不能归属");
+    ErrorCode PRO_FEEDBACK_IMPORT_ATTRIBUTION_TARGET_INVALID = new ErrorCode(1_040_272_007, "归属目标类型或目标参数不正确");
 
     // ========== MES 工艺路线用途配置（1-040-271-000） ==========
     ErrorCode PRO_ROUTE_USE_TYPE_INVALID = new ErrorCode(1_040_271_000, "工艺路线用途类型不正确");
@@ -227,6 +232,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED = new ErrorCode(1_040_271_007, "工艺批记录路线记录类型和校验策略不能为空");
     ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID = new ErrorCode(1_040_271_008, "工艺批记录路线记录类型必须为 BATCH_RECORD 或 INTERNAL_RECORD");
     ErrorCode PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH = new ErrorCode(1_040_271_009, "工艺批记录路线记录类型与校验策略不匹配");
+    ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
 
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");
@@ -434,6 +440,10 @@ public interface ErrorCodeConstants {
             "当前登录用户不存在或缺少用户名，不能模拟报工");
     ErrorCode PRO_FEEDBACK_SIMULATE_WORKBOOK_BUILD_FAILED = new ErrorCode(1_040_506_030,
             "模拟报工导入文件生成失败：{}");
+    ErrorCode PRO_FEEDBACK_SIMULATE_PROCESS_COUNT_INVALID = new ErrorCode(1_040_506_031,
+            "模拟报工工序数量必须在 1 到 20 之间");
+    ErrorCode PRO_FEEDBACK_SIMULATE_SOURCE_NOT_ENOUGH = new ErrorCode(1_040_506_032,
+            "当前可模拟报工的排产工序数量不足，请求数量：{}，可用数量：{}");
 
     // ========== MES 生产管理-生产流转卡（1-040-507-000） ==========
     ErrorCode PRO_CARD_NOT_EXISTS = new ErrorCode(1_040_507_000, "生产流转卡不存在");

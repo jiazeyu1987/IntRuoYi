@@ -196,6 +196,14 @@ CREATE TABLE IF NOT EXISTS `dcc_category_approval_route_node` (
   `require_all_approvals` tinyint NOT NULL DEFAULT 0,
   `required` tinyint NOT NULL DEFAULT 1,
   `sort` int NOT NULL DEFAULT 0,
+  `stage_type` varchar(32) DEFAULT NULL COMMENT '规则阶段类型：DOC_CONTROL/SIGNOFF/APPROVAL',
+  `subject_label` varchar(255) DEFAULT NULL COMMENT '主体标签',
+  `marker` varchar(32) DEFAULT NULL COMMENT '标记',
+  `subject_type` varchar(32) DEFAULT NULL COMMENT '主体类型',
+  `subject_id` bigint DEFAULT NULL COMMENT '主体ID',
+  `subject_name` varchar(255) DEFAULT NULL COMMENT '主体名称',
+  `subject_department_path` varchar(500) DEFAULT NULL COMMENT '对应部门路径',
+  `rule_remark` varchar(255) DEFAULT NULL COMMENT '规则备注',
   `tenant_id` bigint NOT NULL DEFAULT 0,
   `create_time` datetime DEFAULT NULL,
   `update_time` datetime DEFAULT NULL,
@@ -934,15 +942,90 @@ SET @dcc_project_code_menu_id := (
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 990211, 'DCC项目代码导入', 'dcc:project-code:import', 3, 1, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 990211, 'DCC项目代码新增', 'dcc:project-code:create', 3, 1, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE @dcc_project_code_menu_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990211 OR `permission` = 'dcc:project-code:import');
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990211 OR `permission` = 'dcc:project-code:create');
+
+UPDATE `system_menu`
+SET `name` = 'DCC项目代码新增',
+    `parent_id` = @dcc_project_code_menu_id,
+    `type` = 3,
+    `sort` = 1,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND `permission` = 'dcc:project-code:create'
+  AND `deleted` = b'0';
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 990212, 'DCC项目代码编辑', 'dcc:project-code:update', 3, 2, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990212 OR `permission` = 'dcc:project-code:update');
+
+UPDATE `system_menu`
+SET `name` = 'DCC项目代码编辑',
+    `parent_id` = @dcc_project_code_menu_id,
+    `type` = 3,
+    `sort` = 2,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND `permission` = 'dcc:project-code:update'
+  AND `deleted` = b'0';
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 990213, 'DCC项目代码删除', 'dcc:project-code:delete', 3, 3, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990213 OR `permission` = 'dcc:project-code:delete');
+
+UPDATE `system_menu`
+SET `name` = 'DCC项目代码删除',
+    `parent_id` = @dcc_project_code_menu_id,
+    `type` = 3,
+    `sort` = 3,
+    `path` = '',
+    `icon` = '',
+    `component` = '',
+    `component_name` = '',
+    `status` = 0,
+    `visible` = b'1',
+    `keep_alive` = b'1',
+    `always_show` = b'1',
+    `updater` = '1',
+    `update_time` = NOW()
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND `permission` = 'dcc:project-code:delete'
+  AND `deleted` = b'0';
+
+INSERT INTO `system_menu`
+(`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 990214, 'DCC项目代码导入', 'dcc:project-code:import', 3, 4, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+WHERE @dcc_project_code_menu_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990214 OR `permission` = 'dcc:project-code:import');
 
 UPDATE `system_menu`
 SET `name` = 'DCC项目代码导入',
     `parent_id` = @dcc_project_code_menu_id,
     `type` = 3,
-    `sort` = 1,
+    `sort` = 4,
     `path` = '',
     `icon` = '',
     `component` = '',
@@ -959,15 +1042,15 @@ WHERE @dcc_project_code_menu_id IS NOT NULL
 
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 990212, 'DCC项目代码导出', 'dcc:project-code:export', 3, 2, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
+SELECT 990215, 'DCC项目代码导出', 'dcc:project-code:export', 3, 5, @dcc_project_code_menu_id, '', '', '', '', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE @dcc_project_code_menu_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990212 OR `permission` = 'dcc:project-code:export');
+  AND NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 990215 OR `permission` = 'dcc:project-code:export');
 
 UPDATE `system_menu`
 SET `name` = 'DCC项目代码导出',
     `parent_id` = @dcc_project_code_menu_id,
     `type` = 3,
-    `sort` = 2,
+    `sort` = 5,
     `path` = '',
     `icon` = '',
     `component` = '',
@@ -992,7 +1075,13 @@ JOIN `system_menu` source_menu
 JOIN `system_menu` target_menu
   ON (
       target_menu.`path` = 'controlled-file/basic-data'
-      OR target_menu.`permission` IN ('dcc:project-code:import', 'dcc:project-code:export')
+      OR target_menu.`permission` IN (
+          'dcc:project-code:create',
+          'dcc:project-code:update',
+          'dcc:project-code:delete',
+          'dcc:project-code:import',
+          'dcc:project-code:export'
+      )
  )
  AND target_menu.`deleted` = b'0'
 WHERE src.`menu_id` = source_menu.`id`

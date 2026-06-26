@@ -26,6 +26,8 @@ public class MesProFeedbackImportRecordDO extends BaseDO {
 
     public static final String ATTRIBUTION_STATUS_PENDING = "PENDING";
     public static final String ATTRIBUTION_STATUS_ATTRIBUTED = "ATTRIBUTED";
+    public static final String ATTRIBUTION_TARGET_TYPE_CURRENT_ORDER = "CURRENT_ORDER";
+    public static final String ATTRIBUTION_TARGET_TYPE_EXTERNAL_OTHER_ORDER = "EXTERNAL_OTHER_ORDER";
 
     @TableId
     private Long id;
@@ -55,6 +57,8 @@ public class MesProFeedbackImportRecordDO extends BaseDO {
     private Long scheduleOrderId;
 
     private Long scheduleOrderProcessId;
+
+    private String attributionTargetType;
 
     private Integer candidateCount;
 

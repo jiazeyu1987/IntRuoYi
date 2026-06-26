@@ -110,7 +110,7 @@ class MesProScheduleOrderControllerTest {
                         .build()));
         when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L)))
                 .thenReturn(List.of(firstProcess, secondProcess));
-        when(scheduleOrderService.calculateSerialProgressSummary(any(), any()))
+        when(scheduleOrderService.calculateProcessAverageProgressSummary(any(), any()))
                 .thenReturn(new MesProScheduleOrderService.ProgressSummary(
                         new BigDecimal("100.000000"),
                         new BigDecimal("50.000000"),

@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderDailyCompareRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderOperationLogRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
@@ -77,6 +78,14 @@ public class MesProScheduleOrderController {
         return success(scheduleOrderService.createFromWorkOrder(createReqVO));
     }
 
+    @PostMapping("/create-from-work-orders")
+    @Operation(summary = "从生产工单批量生成排产工单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:create')")
+    public CommonResult<List<Long>> createFromWorkOrders(
+            @Valid @RequestBody MesProScheduleOrderCreateFromWorkOrdersReqVO createReqVO) {
+        return success(scheduleOrderService.createFromWorkOrders(createReqVO));
+    }
+
     @PutMapping("/priority")
     @Operation(summary = "更新排产工单优先级")
     @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:update')")
@@ -101,6 +110,15 @@ public class MesProScheduleOrderController {
     public CommonResult<Boolean> freezeScheduleOrders(
             @Valid @RequestBody MesProScheduleOrderBatchReqVO reqVO) {
         scheduleOrderService.freezeScheduleOrders(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/unfreeze")
+    @Operation(summary = "解冻排产工单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:update')")
+    public CommonResult<Boolean> unfreezeScheduleOrders(
+            @Valid @RequestBody MesProScheduleOrderBatchReqVO reqVO) {
+        scheduleOrderService.unfreezeScheduleOrders(reqVO);
         return success(true);
     }
 
@@ -252,7 +270,7 @@ public class MesProScheduleOrderController {
 
     private void applyProcessProgress(MesProScheduleOrderRespVO vo, List<MesProScheduleOrderProcessDO> processes,
                                       Map<Long, MesProProcessDO> processDefinitionMap) {
-        MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateSerialProgressSummary(
+        MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAverageProgressSummary(
                 vo.getQuantity(), processes);
         vo.setTotalQuantity(summary.totalQuantity());
         vo.setCompletedQuantity(summary.completedQuantity());

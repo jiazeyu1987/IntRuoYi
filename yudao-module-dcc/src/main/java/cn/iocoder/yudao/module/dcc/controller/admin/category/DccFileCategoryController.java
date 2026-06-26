@@ -73,9 +73,6 @@ public class DccFileCategoryController {
         return success(convertList(categoryAdminService.getCategoryList(), item -> {
             DccFileCategoryRespVO respVO = BeanUtils.toBean(item, DccFileCategoryRespVO.class);
             respVO.setDirectoryId(bindingMap.get(item.getId()));
-            DccCategoryApprovalMatrixRespVO matrix = approvalMatrixAdminService.getApprovalMatrix(item.getId());
-            respVO.setSignoffPositionIds(matrix.getSignoffPositionIds());
-            respVO.setApprovalPositionIds(matrix.getApprovalPositionIds());
             return respVO;
         }));
     }

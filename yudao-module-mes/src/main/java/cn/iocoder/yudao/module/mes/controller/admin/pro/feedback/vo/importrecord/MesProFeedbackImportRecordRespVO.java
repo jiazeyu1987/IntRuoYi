@@ -29,8 +29,10 @@ public class MesProFeedbackImportRecordRespVO {
     private String approverName;
     private Long scheduleOrderId;
     private Long scheduleOrderProcessId;
+    private String attributionTargetType;
     private Long feedbackId;
     private LocalDateTime attributionTime;
     private Integer candidateCount;
+    private BigDecimal surplusPoolQuantity;
     private String remark;
 }

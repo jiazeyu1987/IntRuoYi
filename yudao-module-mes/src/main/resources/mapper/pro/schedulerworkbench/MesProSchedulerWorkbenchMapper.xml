@@ -49,12 +49,16 @@
     </select>
 
     <select id="selectReportedDeviationQuantity" resultType="java.math.BigDecimal">
-        SELECT IFNULL(SUM(feedback.feedback_quantity), 0) - IFNULL(SUM(task.quantity), 0)
+        SELECT IFNULL(SUM(IFNULL(feedback_by_task.feedback_quantity, 0)), 0) - IFNULL(SUM(task.quantity), 0)
         FROM mes_pro_task task
-        LEFT JOIN mes_pro_feedback feedback ON feedback.task_id = task.id
-             AND feedback.deleted = 0
-             AND feedback.feedback_time &gt;= #{beginTime}
-             AND feedback.feedback_time &lt; #{endTime}
+        LEFT JOIN (
+            SELECT task_id, SUM(feedback_quantity) AS feedback_quantity
+            FROM mes_pro_feedback
+            WHERE deleted = 0
+              AND feedback_time &gt;= #{beginTime}
+              AND feedback_time &lt; #{endTime}
+            GROUP BY task_id
+        ) feedback_by_task ON feedback_by_task.task_id = task.id
         WHERE task.deleted = 0
           AND task.start_time &gt;= #{beginTime}
           AND task.start_time &lt; #{endTime}

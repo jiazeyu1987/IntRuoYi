@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProSchedulerWorkbenchMapperXmlTest {
@@ -39,6 +40,20 @@ class MesProSchedulerWorkbenchMapperXmlTest {
                 "工作台瓶颈入口必须指向工艺路线正式路由");
         assertTrue(!sql.contains("'/mes/pro/route' AS targetPath"),
                 "工作台瓶颈入口不得再指向旧工艺路线路由");
+    }
+
+    @Test
+    void selectReportedDeviationQuantity_shouldAggregateFeedbackPerTaskBeforeSubtractingPlan() throws IOException {
+        String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);
+        String sql = selectSql(mapperXml, "selectReportedDeviationQuantity");
+
+        assertTrue(sql.contains("feedback_by_task"), "报工偏差必须先按任务聚合报工，避免一任务多报工重复扣计划量");
+        assertTrue(sql.contains("GROUP BY task_id"), "报工聚合必须按 task_id 分组");
+        assertTrue(sql.contains("IFNULL(feedback_by_task.feedback_quantity, 0)"),
+                "偏差计算必须使用聚合后的报工数量");
+        assertTrue(sql.contains("SUM(task.quantity)"), "计划量只能按任务行扣减一次");
+        assertFalse(sql.contains("SUM(feedback.feedback_quantity), 0) - IFNULL(SUM(task.quantity), 0)"),
+                "不得在任务和报工 join 后直接相减");
     }
 
     private static String selectSql(String mapperXml, String selectId) {

@@ -28,12 +28,11 @@ final class MesProScheduleCalendarRuleSupport {
     static final String DATE_SHIFT_REST = "REST";
     static final String DATE_SHIFT_DAY = "DAY";
     static final String DATE_SHIFT_NIGHT = "NIGHT";
-    static final String DATE_SHIFT_BOTH = "BOTH";
 
     private static final Set<String> WEEKEND_MODES = Set.of(
             WEEKEND_MODE_DOUBLE, WEEKEND_MODE_SINGLE, WEEKEND_MODE_NONE);
     private static final Set<String> DATE_SHIFT_MODES = Set.of(
-            DATE_SHIFT_REST, DATE_SHIFT_DAY, DATE_SHIFT_NIGHT, DATE_SHIFT_BOTH);
+            DATE_SHIFT_REST, DATE_SHIFT_DAY);
     private static final TypeReference<Map<String, String>> DATE_SHIFT_MODE_MAP_TYPE = new TypeReference<>() {};
 
     private MesProScheduleCalendarRuleSupport() {
@@ -110,17 +109,10 @@ final class MesProScheduleCalendarRuleSupport {
     }
 
     static boolean isShiftAvailable(String dateShiftMode, MesCalPlanShiftDO shift) {
-        if (DATE_SHIFT_BOTH.equals(dateShiftMode)) {
-            return true;
-        }
         if (DATE_SHIFT_REST.equals(dateShiftMode)) {
             return false;
         }
-        String shiftCode = resolveShiftCode(shift);
-        if (DATE_SHIFT_NIGHT.equals(dateShiftMode)) {
-            return DATE_SHIFT_NIGHT.equals(shiftCode);
-        }
-        return DATE_SHIFT_DAY.equals(shiftCode);
+        return DATE_SHIFT_DAY.equals(resolveShiftCode(shift));
     }
 
     static String resolveShiftCode(MesCalPlanShiftDO shift) {

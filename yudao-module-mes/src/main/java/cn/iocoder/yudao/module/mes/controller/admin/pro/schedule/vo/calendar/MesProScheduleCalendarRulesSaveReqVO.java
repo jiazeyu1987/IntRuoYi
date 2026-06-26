@@ -18,7 +18,7 @@ public class MesProScheduleCalendarRulesSaveReqVO {
     @NotNull(message = "周末休息模式不能为空")
     private String weekendRestMode;
 
-    @Schema(description = "按日期覆盖的班次模式，key 为 yyyy-MM-dd，value 为 REST/DAY/NIGHT/BOTH")
+    @Schema(description = "按日期覆盖的班次模式，key 为 yyyy-MM-dd，value 为 REST/DAY；夜班仅由工序排产配置决定")
     private Map<String, String> dateShiftModeByDate;
 
 }

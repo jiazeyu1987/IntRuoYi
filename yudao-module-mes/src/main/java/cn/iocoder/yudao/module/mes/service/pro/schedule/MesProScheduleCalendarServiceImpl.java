@@ -17,12 +17,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProduction
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkshopDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarSimulationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
@@ -33,10 +35,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendar
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.cal.MesCalHolidayTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
@@ -76,6 +80,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
     private static final String DATE_SHIFT_DAY = "DAY";
     private static final String DATE_SHIFT_NIGHT = "NIGHT";
+    private static final String ISSUE_STATUS_OPEN = "OPEN";
+    private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
 
     @Resource
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
@@ -89,6 +95,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesProTaskMapper taskMapper;
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
+    private MesProFeedbackMapper feedbackMapper;
     @Resource
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Resource
@@ -199,12 +207,15 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         int skippedExistingCount = 0;
         int skippedRestCount = 0;
         int skippedNoShiftCount = 0;
+        List<MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail> skippedDetails = new ArrayList<>();
         for (MesMdProductionLineDO line : lines) {
             List<MesCalPlanShiftDO> shifts = shiftsByPlanId.getOrDefault(line.getCalendarPlanId(), Collections.emptyList());
             for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
                 String dateShiftMode = resolveDateShiftMode(date, rule, ruleMap, holidayDateSet);
                 if (MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(dateShiftMode)) {
                     skippedRestCount++;
+                    skippedDetails.add(buildCapacitySkippedDetail(date, line, null,
+                            "REST_DATE", "排程日历规则标记为休息日"));
                     continue;
                 }
                 List<MesCalPlanShiftDO> availableShifts = shifts.stream()
@@ -212,17 +223,23 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                         .toList();
                 if (availableShifts.isEmpty()) {
                     skippedNoShiftCount++;
+                    skippedDetails.add(buildCapacitySkippedDetail(date, line, null,
+                            "NO_SHIFT", "产线未配置可用班次"));
                     continue;
                 }
                 for (MesCalPlanShiftDO shift : availableShifts) {
                     String capacityKey = buildLineDateShiftKey(line.getId(), date, shift.getId());
                     if (existingCapacityKeys.contains(capacityKey)) {
                         skippedExistingCount++;
+                        skippedDetails.add(buildCapacitySkippedDetail(date, line, shift,
+                                "EXISTING_CAPACITY", "该日期班次产能已存在"));
                         continue;
                     }
                     Integer capacityMinutes = calculateShiftCapacityMinutes(date, shift);
                     if (capacityMinutes == null || capacityMinutes <= 0) {
                         skippedNoShiftCount++;
+                        skippedDetails.add(buildCapacitySkippedDetail(date, line, shift,
+                                "INVALID_SHIFT_CAPACITY", "班次时间无法换算为有效产能"));
                         continue;
                     }
                     MesProCapacityPlanDO capacityPlan = MesProCapacityPlanDO.builder()
@@ -248,6 +265,19 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .skippedExistingCount(skippedExistingCount)
                 .skippedRestCount(skippedRestCount)
                 .skippedNoShiftCount(skippedNoShiftCount)
+                .skippedDetails(skippedDetails)
+                .build();
+    }
+
+    private MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail buildCapacitySkippedDetail(
+            LocalDate date, MesMdProductionLineDO line, MesCalPlanShiftDO shift, String reasonCode, String reasonText) {
+        return MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail.builder()
+                .date(date == null ? null : date.toString())
+                .lineCode(line == null ? null : line.getCode())
+                .lineName(line == null ? null : line.getName())
+                .shiftName(shift == null ? null : shift.getName())
+                .reasonCode(reasonCode)
+                .reasonText(reasonText)
                 .build();
     }
 
@@ -292,6 +322,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         CalendarContext context = buildContext(selectedDate, selectedDate);
         List<TaskCalendarRow> rows = context.tasksByDate.getOrDefault(dateText, Collections.emptyList());
         List<DailyMaterialSummaryRow> dailyMaterialRows = context.materialRowsByDate.getOrDefault(dateText, Collections.emptyList());
+        List<MesProScheduleIssueDO> dailyIssues = context.issuesByDate.getOrDefault(dateText, Collections.emptyList());
 
         Map<Optional<Long>, List<TaskCalendarRow>> rowsByWorkshop = rows.stream()
                 .collect(Collectors.groupingBy(row -> Optional.ofNullable(row.getWorkshopId()), LinkedHashMap::new, Collectors.toList()));
@@ -322,11 +353,16 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                 .itemName(row.itemName)
                                 .shiftCode(row.shiftCode)
                                 .quantity(row.quantity)
+                                .reportedQuantity(row.reportedQuantity)
+                                .pendingInspectionQuantity(row.pendingInspectionQuantity)
+                                .executionStatus(row.executionStatus)
                                 .startTime(formatDateTime(row.startTime))
                                 .endTime(formatDateTime(row.endTime))
                                 .scheduleSource(row.scheduleSource)
                                 .locked(row.locked)
                                 .riskStatus(row.riskStatus)
+                                .scheduleOrderFrozen(row.scheduleOrderFrozen)
+                                .scheduleOrderFreezeReason(row.scheduleOrderFreezeReason)
                                 .build())
                         .toList();
                 lines.add(MesProScheduleCalendarDayDetailRespVO.LineDetailItem.builder()
@@ -390,7 +426,39 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                         .reduce(BigDecimal.ZERO, BigDecimal::add))
                 .items(materialIssues)
                 .build());
+        response.setScheduleIssueSummary(buildScheduleIssueSummary(dailyIssues, context.workOrderMap));
         return response;
+    }
+
+    private MesProScheduleCalendarDayDetailRespVO.ScheduleIssueSummary buildScheduleIssueSummary(
+            List<MesProScheduleIssueDO> issues, Map<Long, MesProWorkOrderDO> workOrderMap) {
+        List<MesProScheduleCalendarDayDetailRespVO.ScheduleIssueItem> items = ObjUtil.defaultIfNull(issues, Collections.<MesProScheduleIssueDO>emptyList())
+                .stream()
+                .filter(issue -> !ObjUtil.equal(issue.getResolved(), Boolean.TRUE))
+                .filter(issue -> issue.getStatus() == null || ISSUE_STATUS_OPEN.equals(issue.getStatus()))
+                .map(issue -> {
+                    MesProWorkOrderDO workOrder = issue.getWorkOrderId() == null ? null : workOrderMap.get(issue.getWorkOrderId());
+                    return MesProScheduleCalendarDayDetailRespVO.ScheduleIssueItem.builder()
+                            .issueId(issue.getId())
+                            .issueType(issue.getIssueType())
+                            .severity(issue.getSeverity())
+                            .workOrderId(issue.getWorkOrderId())
+                            .workOrderCode(workOrder != null ? workOrder.getCode() : "")
+                            .taskId(issue.getTaskId())
+                            .message(issue.getMessage())
+                            .status(issue.getStatus())
+                            .sourceType(issue.getSourceType())
+                            .sourceId(issue.getSourceId())
+                            .build();
+                })
+                .toList();
+        return MesProScheduleCalendarDayDetailRespVO.ScheduleIssueSummary.builder()
+                .openIssueCount(items.size())
+                .blockingIssueCount((int) items.stream()
+                        .filter(item -> ISSUE_SEVERITY_BLOCKING.equals(item.getSeverity()))
+                        .count())
+                .items(items)
+                .build();
     }
 
     @Override
@@ -535,10 +603,14 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         if (tasksBeforeEnd.isEmpty()) {
             return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
                     Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
-                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
+                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                     currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, true);
         }
-        Set<Long> activeWorkOrderIds = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(historicalWorkOrderIds).stream()
+        List<MesProScheduleOrderDO> activeScheduleOrders = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(historicalWorkOrderIds);
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId = activeScheduleOrders.stream()
+                .filter(item -> item.getWorkOrderId() != null)
+                .collect(Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId, Function.identity(), (first, ignored) -> first, LinkedHashMap::new));
+        Set<Long> activeWorkOrderIds = activeScheduleOrders.stream()
                 .map(item -> item.getWorkOrderId())
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -580,7 +652,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     : itemService.getItemMap(materialIds);
             return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
                     Collections.emptyMap(), Collections.emptyMap(), workOrderMap,
-                    Collections.emptyMap(), Collections.emptyMap(), itemMap, materialRowsByDate,
+                    Collections.emptyMap(), Collections.emptyMap(), itemMap, materialRowsByDate, scheduleOrderMapByWorkOrderId,
                     currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, currentTaskCount > 0);
         }
 
@@ -628,6 +700,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Map<Long, MesProTaskScheduleExtDO> extMap = taskScheduleExtMapper.selectListByTaskIds(
                 visibleTasks.stream().map(MesProTaskDO::getId).toList()).stream()
                 .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, item -> item));
+        Map<Long, TaskExecutionSummary> executionSummaryByTaskId = buildExecutionSummaryByTaskId(visibleTasks);
 
         Set<Long> planIds = lineMap.values().stream().map(MesMdProductionLineDO::getCalendarPlanId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId = new LinkedHashMap<>();
@@ -658,13 +731,13 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
         List<TaskCalendarRow> taskRows = visibleTasks.stream()
                 .map(task -> toTaskRow(task, workOrderMap, workstationMap, lineMap, workshopMap, processMap,
-                        routeMap, itemMap, extMap, shiftsByPlanId))
+                        routeMap, itemMap, extMap, shiftsByPlanId, scheduleOrderMapByWorkOrderId, executionSummaryByTaskId))
                 .toList();
         validateCapacityPlanCoverage(startDateTime, endDateTime, taskRows);
         Map<String, List<TaskCalendarRow>> tasksByDate = buildTasksByDate(startDate, endDate, taskRows);
 
         return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, taskRows, tasksByDate, issuesByDate,
-                workOrderMap, lineMap, workshopMap, itemMap, materialRowsByDate, currentTaskCount.intValue(),
+                workOrderMap, lineMap, workshopMap, itemMap, materialRowsByDate, scheduleOrderMapByWorkOrderId, currentTaskCount.intValue(),
                 latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, currentTaskCount > 0);
     }
 
@@ -677,7 +750,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                       Map<Long, MesProRouteDO> routeMap,
                                       Map<Long, MesMdItemDO> itemMap,
                                       Map<Long, MesProTaskScheduleExtDO> extMap,
-                                      Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId) {
+                                      Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId,
+                                      Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId,
+                                      Map<Long, TaskExecutionSummary> executionSummaryByTaskId) {
         MesProWorkOrderDO workOrder = workOrderMap.get(task.getWorkOrderId());
         MesMdWorkstationDO workstation = workstationMap.get(task.getWorkstationId());
         MesMdProductionLineDO line = workstation != null ? lineMap.get(workstation.getProductionLineId()) : null;
@@ -687,6 +762,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         MesProRouteDO route = routeMap.get(task.getRouteId());
         MesMdItemDO item = itemMap.get(task.getItemId());
         MesProTaskScheduleExtDO ext = extMap.get(task.getId());
+        MesProScheduleOrderDO scheduleOrder = scheduleOrderMapByWorkOrderId.get(task.getWorkOrderId());
+        TaskExecutionSummary executionSummary = executionSummaryByTaskId.getOrDefault(task.getId(), TaskExecutionSummary.empty());
         String shiftCode = resolveShiftCode(task, line, shiftsByPlanId);
         String processName = process != null ? process.getName() : (task.getProcessId() != null ? "工序不存在" : "");
         boolean workshopMissing = workstation != null && workstation.getWorkshopId() != null && workshop == null;
@@ -709,6 +786,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .itemCode(item != null ? item.getCode() : "")
                 .itemName(item != null ? item.getName() : (task.getItemId() != null ? "物料不存在" : ""))
                 .quantity(task.getQuantity())
+                .reportedQuantity(executionSummary.reportedQuantity)
+                .pendingInspectionQuantity(executionSummary.pendingInspectionQuantity)
+                .executionStatus(resolveExecutionStatus(task.getQuantity(), executionSummary, scheduleOrder))
                 .startTime(task.getStartTime())
                 .endTime(task.getEndTime())
                 .updateTime(task.getUpdateTime())
@@ -717,7 +797,51 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .scheduleSource(ext != null ? ObjUtil.defaultIfNull(ext.getScheduleSource(), "MANUAL") : "MANUAL")
                 .locked(ext != null ? ObjUtil.defaultIfNull(ext.getLocked(), Boolean.FALSE) : Boolean.FALSE)
                 .riskStatus(ext != null ? ObjUtil.defaultIfNull(ext.getRiskStatus(), "") : "")
+                .scheduleOrderFrozen(scheduleOrder != null ? ObjUtil.defaultIfNull(scheduleOrder.getFrozen(), Boolean.FALSE) : Boolean.FALSE)
+                .scheduleOrderFreezeReason(scheduleOrder != null ? ObjUtil.defaultIfNull(scheduleOrder.getFreezeReason(), "") : "")
                 .build();
+    }
+
+    private Map<Long, TaskExecutionSummary> buildExecutionSummaryByTaskId(List<MesProTaskDO> visibleTasks) {
+        Set<Long> taskIds = visibleTasks.stream().map(MesProTaskDO::getId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (taskIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, TaskExecutionSummary> result = new LinkedHashMap<>();
+        for (MesProFeedbackDO feedback : feedbackMapper.selectListByTaskIds(taskIds)) {
+            if (feedback.getTaskId() == null || !isCountedFeedbackStatus(feedback.getStatus())) {
+                continue;
+            }
+            TaskExecutionSummary summary = result.computeIfAbsent(feedback.getTaskId(), ignored -> TaskExecutionSummary.empty());
+            summary.reportedQuantity = summary.reportedQuantity.add(ObjUtil.defaultIfNull(feedback.getFeedbackQuantity(), BigDecimal.ZERO));
+            if (ObjUtil.equal(feedback.getStatus(), MesProFeedbackStatusEnum.UNCHECK.getStatus())) {
+                summary.pendingInspectionQuantity = summary.pendingInspectionQuantity.add(ObjUtil.defaultIfNull(feedback.getUncheckQuantity(), BigDecimal.ZERO));
+            }
+        }
+        return result;
+    }
+
+    private boolean isCountedFeedbackStatus(Integer status) {
+        return ObjUtil.equal(status, MesProFeedbackStatusEnum.APPROVING.getStatus())
+                || ObjUtil.equal(status, MesProFeedbackStatusEnum.UNCHECK.getStatus())
+                || ObjUtil.equal(status, MesProFeedbackStatusEnum.FINISHED.getStatus());
+    }
+
+    private String resolveExecutionStatus(BigDecimal plannedQuantity, TaskExecutionSummary executionSummary, MesProScheduleOrderDO scheduleOrder) {
+        if (scheduleOrder != null && ObjUtil.equal(scheduleOrder.getFrozen(), Boolean.TRUE)) {
+            return "FROZEN";
+        }
+        if (hasPositive(executionSummary.pendingInspectionQuantity)) {
+            return "PENDING_INSPECTION";
+        }
+        if (!hasPositive(executionSummary.reportedQuantity)) {
+            return "NOT_STARTED";
+        }
+        if (plannedQuantity != null && executionSummary.reportedQuantity.compareTo(plannedQuantity) >= 0) {
+            return "COMPLETED";
+        }
+        return "IN_PROGRESS";
     }
 
     private String resolveShiftCode(MesProTaskDO task,
@@ -1192,6 +1316,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private final Map<Long, MesMdWorkshopDO> workshopMap;
         private final Map<Long, MesMdItemDO> itemMap;
         private final Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate;
+        private final Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId;
         private final Integer totalCurrentTaskCount;
         private final LocalDateTime latestUpdatedAt;
         private final Boolean hasCurrentSchedule;
@@ -1208,6 +1333,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                 Map<Long, MesMdWorkshopDO> workshopMap,
                                 Map<Long, MesMdItemDO> itemMap,
                                 Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate,
+                                Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId,
                                 Integer totalCurrentTaskCount,
                                 LocalDateTime latestUpdatedAt,
                                 Boolean hasCurrentSchedule) {
@@ -1223,9 +1349,19 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             this.workshopMap = workshopMap;
             this.itemMap = itemMap;
             this.materialRowsByDate = materialRowsByDate;
+            this.scheduleOrderMapByWorkOrderId = scheduleOrderMapByWorkOrderId;
             this.totalCurrentTaskCount = totalCurrentTaskCount;
             this.latestUpdatedAt = latestUpdatedAt;
             this.hasCurrentSchedule = hasCurrentSchedule;
+        }
+    }
+
+    private static class TaskExecutionSummary {
+        private BigDecimal reportedQuantity = BigDecimal.ZERO;
+        private BigDecimal pendingInspectionQuantity = BigDecimal.ZERO;
+
+        private static TaskExecutionSummary empty() {
+            return new TaskExecutionSummary();
         }
     }
 
@@ -1272,6 +1408,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private String itemCode;
         private String itemName;
         private BigDecimal quantity;
+        private BigDecimal reportedQuantity;
+        private BigDecimal pendingInspectionQuantity;
+        private String executionStatus;
         private LocalDateTime startTime;
         private LocalDateTime endTime;
         private LocalDateTime updateTime;
@@ -1280,6 +1419,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private String scheduleSource;
         private Boolean locked;
         private String riskStatus;
+        private Boolean scheduleOrderFrozen;
+        private String scheduleOrderFreezeReason;
     }
 
     private static class CalendarProcessResourcePool {

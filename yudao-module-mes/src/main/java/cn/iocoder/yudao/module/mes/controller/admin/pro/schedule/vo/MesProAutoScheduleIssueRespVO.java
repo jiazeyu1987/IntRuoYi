@@ -50,4 +50,18 @@ public class MesProAutoScheduleIssueRespVO {
 
     private String message;
 
+    private Boolean resolved;
+
+    private String status;
+
+    private String sourceType;
+
+    private Long sourceId;
+
+    private String resolutionReason;
+
+    private Long resolvedBy;
+
+    private LocalDateTime resolvedAt;
+
 }

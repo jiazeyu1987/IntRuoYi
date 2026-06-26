@@ -1,0 +1,105 @@
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+KEYWORD_ROWS = [
+    ("上海瑛泰医疗器械自动化有限公司", "Shanghai INT Medical Instruments Automation Co., Ltd."),
+    ("珠海德瑞医疗器械有限公司", "Zhuhai Derui Medical Instruments Co., Ltd."),
+    ("上海璞康医疗器械有限公司", "Shanghai Pukon Medical Instruments Co., Ltd."),
+    ("上海七木医疗器械有限公司", "Shanghai Qimu Medical Instruments Co., Ltd."),
+    ("上海璞慧医疗器械有限公司", "Shanghai Puhui Medical Instruments Co., Ltd."),
+    ("上海翰凌医疗器械有限公司", "Shanghai Healing Medical Instruments Co., Ltd."),
+    ("香港瑛泰医疗器械有限公司", "Hongkong INT Medical Instruments Company Limited"),
+    ("上海璞镁医疗器械有限公司", "Shanghai Pumei Medical Instruments Co., Ltd."),
+    ("山东瑛泰医疗器械有限公司", "Shandong INT Medical Instruments Co., Ltd."),
+    ("上海璞霖医疗器械有限公司", "Shanghai Pulin Medical Instruments Co., Ltd."),
+    ("上海璞跃医疗器械有限公司", "Shanghai Puyue Medical Instruments Co., Ltd."),
+    ("上海益凯医疗器械有限公司", "Shanghai Yikai Medical Instruments Co., Ltd."),
+    ("上海瑛泰生物科技有限公司", "Shanghai INT Biotechnology Co., Ltd."),
+    ("上海瑛泰璞润医疗器械有限公司", "Shanghai INT Pureray Medical Instruments Co., Ltd."),
+    ("山东瑛盛新材料有限公司", "Shandong Insant New Materials Co., Ltd."),
+    ("珠海璞跃医疗器械有限公司", "Zhuhai Puyue Medical Instruments Co., Ltd."),
+    ("上海泰嘉瑞医疗科技有限公司", "Shanghai Techarray Medical Technology Co., Ltd."),
+    ("山东瑛泰医疗科技有限公司", "Shandong INT Medical Technology Co., Ltd."),
+    ("上海瑛泰昇活商贸有限公司", "Shanghai INT Life Co., Ltd."),
+    ("珠海璞瑞智能制造有限公司", "Zhuhai Purui Intelligent Manufacturing Co., Ltd."),
+    ("上海瑛泰投资管理有限公司", "Shanghai INT Investment Management Co., Ltd."),
+    ("上海瑛泰实业有限公司", "Shanghai INT Property Management Co., Ltd."),
+    ("杭州唯强医疗科技有限公司", "Hangzhou Endonom Medtech Co., Ltd."),
+    ("杭州唯淅医疗科技有限公司", "Hangzhou Weixi Medical Technology Co., Ltd."),
+    ("上海瑛泰企业管理有限公司", "Shanghai INT Enterprise Management Co., Ltd."),
+    ("上海吉尔邦医学科技有限公司", "Shanghai GelBond Medtech Co., Ltd."),
+    ("上海瑛泰医疗科技有限公司", "Shanghai INT Medical Technology Co., Ltd."),
+]
+
+
+def test_showroom_keyword_schema_seed_declares_table_constraints_and_rows() -> None:
+    sql_path = REPO_ROOT / "sql" / "showroom" / "20260625_showroom_keyword_schema_seed.sql"
+    assert sql_path.exists()
+    text = sql_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "CREATE TABLE IF NOT EXISTS `showroom_keyword`",
+        "`id` bigint NOT NULL AUTO_INCREMENT",
+        "`name_zh` varchar(255) NOT NULL",
+        "`name_en` varchar(255) NOT NULL",
+        "`creator` varchar(64) DEFAULT ''",
+        "`create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP",
+        "`update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+        "`deleted` bit(1) NOT NULL DEFAULT b'0'",
+        "`tenant_id` bigint NOT NULL DEFAULT 0",
+        "UNIQUE KEY `uk_showroom_keyword_tenant_name_zh` (`tenant_id`, `name_zh`)",
+        "FROM `system_role_menu` AS `menu_scope`",
+        "WHERE `menu_scope`.`menu_id` = 980102",
+        "ORDER BY `tenant_id` ASC, `seed_order` ASC",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text
+
+    assert text.count("INSERT INTO `showroom_keyword`") == 1
+    for name_zh, name_en in KEYWORD_ROWS:
+        assert name_zh in text
+        assert name_en in text
+
+
+def test_showroom_menu_seed_places_keyword_between_product_and_prompt() -> None:
+    seed_path = REPO_ROOT / "sql" / "showroom" / "20260519_showroom_menu_seed.sql"
+    text = seed_path.read_text(encoding="utf-8")
+
+    product_row = "(980102, '产品管理'"
+    keyword_row = "(980120, '关键词中英对照'"
+    prompt_row = "(980119, '提示管理'"
+    hall_row = "(980103, '展厅管理'"
+
+    assert product_row in text
+    assert keyword_row in text
+    assert prompt_row in text
+    assert hall_row in text
+    assert text.index(product_row) < text.index(keyword_row) < text.index(prompt_row) < text.index(hall_row)
+    assert "'keyword'" in text
+    assert "'ShowroomAdminKeyword'" in text
+
+
+def test_showroom_keyword_menu_visibility_patch_copies_product_role_bindings() -> None:
+    sql_path = REPO_ROOT / "sql" / "mysql" / "20260625_showroom_keyword_menu_visibility.sql"
+    assert sql_path.exists()
+    text = sql_path.read_text(encoding="utf-8")
+
+    required_snippets = [
+        "-- release-migration:",
+        "20260625_showroom_keyword_menu_visibility",
+        "980120",
+        "关键词中英对照",
+        "keyword",
+        "ShowroomAdminKeyword",
+        "WHERE `source`.`menu_id` = 980102",
+        "`system_role_menu`",
+        "`tenant_id`",
+        "NOT EXISTS",
+        "showroom-menu-fix",
+    ]
+
+    for snippet in required_snippets:
+        assert snippet in text

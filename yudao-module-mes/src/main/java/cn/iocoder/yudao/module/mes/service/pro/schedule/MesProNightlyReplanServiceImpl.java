@@ -37,6 +37,7 @@ public class MesProNightlyReplanServiceImpl implements MesProNightlyReplanServic
         reqVO.setStartTime(startTime);
         reqVO.setCapacityMode(CAPACITY_MODE_PLANNED);
         reqVO.setPreserveManualLockedTasks(Boolean.TRUE);
+        reqVO.setReason("夜间自动重排");
 
         MesProAutoScheduleApplyRespVO applyRespVO = autoScheduleService.replanApply(reqVO);
         MesProAutoScheduleSummaryRespVO summary = applyRespVO.getSummary();

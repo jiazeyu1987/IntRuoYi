@@ -46,6 +46,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -112,9 +114,11 @@ public class MesProFeedbackController {
 
     @PostMapping("/simulate-import-third-party-xlsx")
     @Operation(summary = "模拟导入第三方生产报工 Excel")
+    @Parameter(name = "processCount", description = "随机模拟的订单工序数量", required = true)
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
-    public CommonResult<ThirdPartyFeedbackImportResult> simulateThirdPartyXlsxImport() {
-        return success(thirdPartyFeedbackImportService.simulateImportWorkbook());
+    public CommonResult<ThirdPartyFeedbackImportResult> simulateThirdPartyXlsxImport(
+            @RequestParam("processCount") @Min(1) @Max(20) Integer processCount) {
+        return success(thirdPartyFeedbackImportService.simulateImportWorkbook(processCount));
     }
 
     @GetMapping("/import-record/page")

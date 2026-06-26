@@ -42,6 +42,7 @@ import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
@@ -49,6 +50,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_ROW_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_CURRENT_USER_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_PROCESS_COUNT_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_SOURCE_NOT_ENOUGH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_SOURCE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_WORKBOOK_BUILD_FAILED;
 
@@ -62,7 +65,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             "公斤数", "实腔数", "全程时间", "生产定额", "工作时长", "注塑合模/组装公斤数", "注塑个数/组装个重", "操作"
     );
     private static final DateTimeFormatter FEEDBACK_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final BigDecimal DEFAULT_SIMULATED_QUANTITY = BigDecimal.ONE;
+    private static final int MIN_SIMULATED_FEEDBACK_QUANTITY = 100;
+    private static final int MAX_SIMULATED_FEEDBACK_QUANTITY = 10_000;
+    private static final int MIN_SIMULATED_PROCESS_COUNT = 1;
+    private static final int MAX_SIMULATED_PROCESS_COUNT = 20;
 
     @Resource
     private ThirdPartyFeedbackExcelParser parser;
@@ -95,13 +101,16 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public ThirdPartyFeedbackImportResult simulateImportWorkbook() {
+    public ThirdPartyFeedbackImportResult simulateImportWorkbook(Integer processCount) {
+        int targetProcessCount = validateSimulatedProcessCount(processCount);
         AdminUserDO currentUser = resolveCurrentUser();
-        SimulatedFeedbackSource source = resolveSimulatedFeedbackSource();
+        List<SimulatedFeedbackSource> sources = resolveSimulatedFeedbackSources(targetProcessCount);
+        Collections.shuffle(sources);
+        List<SimulatedFeedbackSource> selectedSources = sources.subList(0, targetProcessCount);
         String uniqueToken = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         String sheetName = "模拟报工-" + uniqueToken;
         String fileName = "simulated-third-party-feedback-" + uniqueToken + ".xlsx";
-        byte[] workbookBytes = buildSimulatedWorkbook(source, currentUser, sheetName);
+        byte[] workbookBytes = buildSimulatedWorkbook(selectedSources, currentUser, sheetName);
         return importWorkbook(fileName, workbookBytes);
     }
 
@@ -159,12 +168,22 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return currentUser;
     }
 
-    private SimulatedFeedbackSource resolveSimulatedFeedbackSource() {
+    private int validateSimulatedProcessCount(Integer processCount) {
+        if (processCount == null
+                || processCount < MIN_SIMULATED_PROCESS_COUNT
+                || processCount > MAX_SIMULATED_PROCESS_COUNT) {
+            throw exception(PRO_FEEDBACK_SIMULATE_PROCESS_COUNT_INVALID);
+        }
+        return processCount;
+    }
+
+    private List<SimulatedFeedbackSource> resolveSimulatedFeedbackSources(int processCount) {
         List<MesProScheduleOrderProcessDO> processList = scheduleOrderProcessMapper.selectList(
                 new LambdaQueryWrapperX<MesProScheduleOrderProcessDO>()
                         .eq(MesProScheduleOrderProcessDO::getEnabled, Boolean.TRUE)
                         .gt(MesProScheduleOrderProcessDO::getRemainingQuantity, BigDecimal.ZERO)
                         .orderByDesc(MesProScheduleOrderProcessDO::getId));
+        List<SimulatedFeedbackSource> result = new ArrayList<>();
         for (MesProScheduleOrderProcessDO scheduleOrderProcess : processList) {
             MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectById(scheduleOrderProcess.getScheduleOrderId());
             if (!isAttributable(scheduleOrder) || StrUtil.isBlank(scheduleOrder.getErpWorkOrderCode())) {
@@ -186,9 +205,15 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             if (process == null || StrUtil.isBlank(process.getCode()) || StrUtil.isBlank(process.getName())) {
                 continue;
             }
-            return new SimulatedFeedbackSource(scheduleOrder, scheduleOrderProcess, workOrder, item, process, task);
+            result.add(new SimulatedFeedbackSource(scheduleOrder, scheduleOrderProcess, workOrder, item, process, task));
         }
-        throw exception(PRO_FEEDBACK_SIMULATE_SOURCE_NOT_EXISTS);
+        if (result.isEmpty()) {
+            throw exception(PRO_FEEDBACK_SIMULATE_SOURCE_NOT_EXISTS);
+        }
+        if (result.size() < processCount) {
+            throw exception(PRO_FEEDBACK_SIMULATE_SOURCE_NOT_ENOUGH, processCount, result.size());
+        }
+        return result;
     }
 
     private boolean isAttributable(MesProScheduleOrderDO scheduleOrder) {
@@ -210,33 +235,17 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return tasks.isEmpty() ? null : tasks.get(0);
     }
 
-    private byte[] buildSimulatedWorkbook(SimulatedFeedbackSource source, AdminUserDO currentUser, String sheetName) {
+    private byte[] buildSimulatedWorkbook(List<SimulatedFeedbackSource> sources, AdminUserDO currentUser, String sheetName) {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             var sheet = workbook.createSheet(sheetName);
             var header = sheet.createRow(0);
             for (String headerName : REQUIRED_HEADERS) {
                 header.createCell(header.getPhysicalNumberOfCells()).setCellValue(headerName);
             }
-            var row = sheet.createRow(1);
             String userDisplayName = StrUtil.blankToDefault(currentUser.getNickname(), currentUser.getUsername());
-            BigDecimal feedbackQuantity = resolveSimulatedFeedbackQuantity(source.scheduleOrderProcess());
-            row.createCell(0).setCellValue(LocalDateTime.now().format(FEEDBACK_TIME_FORMATTER));
-            row.createCell(1).setCellValue(currentUser.getUsername());
-            row.createCell(2).setCellValue(userDisplayName);
-            row.createCell(3).setCellValue(currentUser.getUsername());
-            row.createCell(4).setCellValue(source.scheduleOrder().getErpWorkOrderCode());
-            row.createCell(5).setCellValue("模拟报工");
-            row.createCell(6).setCellValue(source.process().getName());
-            row.createCell(7).setCellValue(source.task().getCode());
-            row.createCell(8).setCellValue(source.item().getCode());
-            row.createCell(9).setCellValue(StrUtil.blankToDefault(source.item().getName(), source.item().getCode()));
-            row.createCell(10).setCellValue(StrUtil.blankToDefault(source.item().getSpecification(), ""));
-            row.createCell(11).setCellValue("");
-            row.createCell(12).setCellValue(source.process().getCode());
-            row.createCell(13).setCellValue(source.process().getName());
-            row.createCell(14).setCellValue("模拟报工");
-            row.createCell(15).setCellValue(feedbackQuantity.toPlainString());
-            row.createCell(24).setCellValue("模拟报工");
+            for (int index = 0; index < sources.size(); index++) {
+                writeSimulatedWorkbookRow(sheet.createRow(index + 1), sources.get(index), currentUser, userDisplayName);
+            }
             workbook.write(outputStream);
             return outputStream.toByteArray();
         } catch (Exception ex) {
@@ -244,12 +253,31 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         }
     }
 
+    private void writeSimulatedWorkbookRow(org.apache.poi.ss.usermodel.Row row, SimulatedFeedbackSource source,
+                                           AdminUserDO currentUser, String userDisplayName) {
+        BigDecimal feedbackQuantity = resolveSimulatedFeedbackQuantity(source.scheduleOrderProcess());
+        row.createCell(0).setCellValue(LocalDateTime.now().format(FEEDBACK_TIME_FORMATTER));
+        row.createCell(1).setCellValue(currentUser.getUsername());
+        row.createCell(2).setCellValue(userDisplayName);
+        row.createCell(3).setCellValue(currentUser.getUsername());
+        row.createCell(4).setCellValue(source.scheduleOrder().getErpWorkOrderCode());
+        row.createCell(5).setCellValue("模拟报工");
+        row.createCell(6).setCellValue(source.process().getName());
+        row.createCell(7).setCellValue(source.task().getCode());
+        row.createCell(8).setCellValue(source.item().getCode());
+        row.createCell(9).setCellValue(StrUtil.blankToDefault(source.item().getName(), source.item().getCode()));
+        row.createCell(10).setCellValue(StrUtil.blankToDefault(source.item().getSpecification(), ""));
+        row.createCell(11).setCellValue("");
+        row.createCell(12).setCellValue(source.process().getCode());
+        row.createCell(13).setCellValue(source.process().getName());
+        row.createCell(14).setCellValue("模拟报工");
+        row.createCell(15).setCellValue(feedbackQuantity.toPlainString());
+        row.createCell(24).setCellValue("模拟报工");
+    }
+
     private BigDecimal resolveSimulatedFeedbackQuantity(MesProScheduleOrderProcessDO scheduleOrderProcess) {
-        BigDecimal remainingQuantity = scheduleOrderProcess.getRemainingQuantity();
-        if (remainingQuantity.compareTo(DEFAULT_SIMULATED_QUANTITY) > 0) {
-            return DEFAULT_SIMULATED_QUANTITY;
-        }
-        return remainingQuantity;
+        return BigDecimal.valueOf(ThreadLocalRandom.current()
+                .nextInt(MIN_SIMULATED_FEEDBACK_QUANTITY, MAX_SIMULATED_FEEDBACK_QUANTITY + 1));
     }
 
     private void validateFile(MultipartFile file) {

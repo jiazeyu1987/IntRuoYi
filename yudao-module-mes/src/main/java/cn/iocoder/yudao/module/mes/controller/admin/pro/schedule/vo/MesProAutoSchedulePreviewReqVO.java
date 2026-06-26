@@ -30,4 +30,7 @@ public class MesProAutoSchedulePreviewReqVO {
 
     private String calendarContextToken;
 
+    @Schema(description = "发布/重排业务原因")
+    private String reason;
+
 }

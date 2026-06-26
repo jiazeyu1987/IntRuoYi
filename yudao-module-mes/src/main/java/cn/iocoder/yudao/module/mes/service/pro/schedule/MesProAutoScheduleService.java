@@ -18,6 +18,10 @@ public interface MesProAutoScheduleService {
 
     List<MesProAutoScheduleIssueRespVO> getIssues(MesProAutoScheduleIssueQueryReqVO reqVO);
 
+    Long createIssue(@Valid MesProAutoScheduleIssueCreateReqVO reqVO);
+
+    void resolveIssue(@Valid MesProAutoScheduleIssueResolveReqVO reqVO);
+
     List<GanttLinkRespVO> getDependencies(List<Long> workOrderIds, List<Long> taskIds);
 
 }

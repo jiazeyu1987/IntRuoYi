@@ -27,6 +27,8 @@ public class MesProScheduleCalendarDayDetailRespVO {
 
     private MaterialShortageSummary materialShortageSummary;
 
+    private ScheduleIssueSummary scheduleIssueSummary;
+
     @Data
     @Builder
     public static class WorkshopDetailItem {
@@ -64,11 +66,16 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private String itemName;
         private String shiftCode;
         private BigDecimal quantity;
+        private BigDecimal reportedQuantity;
+        private BigDecimal pendingInspectionQuantity;
+        private String executionStatus;
         private String startTime;
         private String endTime;
         private String scheduleSource;
         private Boolean locked;
         private String riskStatus;
+        private Boolean scheduleOrderFrozen;
+        private String scheduleOrderFreezeReason;
     }
 
     @Data
@@ -96,6 +103,29 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private BigDecimal availableQty;
         private BigDecimal shortageQty;
         private String message;
+    }
+
+    @Data
+    @Builder
+    public static class ScheduleIssueSummary {
+        private Integer openIssueCount;
+        private Integer blockingIssueCount;
+        private List<ScheduleIssueItem> items;
+    }
+
+    @Data
+    @Builder
+    public static class ScheduleIssueItem {
+        private Long issueId;
+        private String issueType;
+        private String severity;
+        private Long workOrderId;
+        private String workOrderCode;
+        private Long taskId;
+        private String message;
+        private String status;
+        private String sourceType;
+        private Long sourceId;
     }
 
 }

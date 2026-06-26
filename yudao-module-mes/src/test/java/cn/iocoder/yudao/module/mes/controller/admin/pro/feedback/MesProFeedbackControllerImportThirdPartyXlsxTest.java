@@ -86,14 +86,14 @@ class MesProFeedbackControllerImportThirdPartyXlsxTest {
         result.setSheetCount(1);
         result.setImportedCount(1);
         result.setPendingCount(1);
-        when(thirdPartyFeedbackImportService.simulateImportWorkbook()).thenReturn(result);
+        when(thirdPartyFeedbackImportService.simulateImportWorkbook(3)).thenReturn(result);
 
-        CommonResult<ThirdPartyFeedbackImportResult> response = controller.simulateThirdPartyXlsxImport();
+        CommonResult<ThirdPartyFeedbackImportResult> response = controller.simulateThirdPartyXlsxImport(3);
 
         assertEquals(0, response.getCode());
         assertTrue(response.isSuccess());
         assertSame(result, response.getData());
-        verify(thirdPartyFeedbackImportService).simulateImportWorkbook();
+        verify(thirdPartyFeedbackImportService).simulateImportWorkbook(3);
     }
 
     @Test
@@ -113,12 +113,15 @@ class MesProFeedbackControllerImportThirdPartyXlsxTest {
 
     @Test
     void simulateThirdPartyXlsxImport_exposesExpectedPermissionAndPostMapping() throws Exception {
-        Method method = MesProFeedbackController.class.getDeclaredMethod("simulateThirdPartyXlsxImport");
+        Method method = MesProFeedbackController.class.getDeclaredMethod("simulateThirdPartyXlsxImport", Integer.class);
 
         PostMapping postMapping = method.getAnnotation(PostMapping.class);
         assertArrayEquals(new String[]{"/simulate-import-third-party-xlsx"}, postMapping.value());
 
         PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
         assertEquals("@ss.hasPermission('mes:pro-feedback:create')", preAuthorize.value());
+
+        RequestParam processCountParam = method.getParameters()[0].getAnnotation(RequestParam.class);
+        assertEquals("processCount", processCountParam.value());
     }
 }

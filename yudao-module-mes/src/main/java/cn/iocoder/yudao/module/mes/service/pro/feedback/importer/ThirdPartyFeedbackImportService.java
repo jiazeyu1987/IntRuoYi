@@ -6,5 +6,5 @@ public interface ThirdPartyFeedbackImportService {
 
     ThirdPartyFeedbackImportResult importWorkbook(MultipartFile file);
 
-    ThirdPartyFeedbackImportResult simulateImportWorkbook();
+    ThirdPartyFeedbackImportResult simulateImportWorkbook(Integer processCount);
 }

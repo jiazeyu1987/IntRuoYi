@@ -113,6 +113,12 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_REASON_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
@@ -207,21 +213,23 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
         MesProRouteProductDO routeProduct = routeProductMapper.selectByItemId(workOrder.getProductId());
         if (routeProduct == null) {
-            return createMissingRouteScheduleOrder(reqVO, workOrder);
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
         }
         MesProRouteDO route = routeMapper.selectById(routeProduct.getRouteId());
         if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
-            return createMissingRouteScheduleOrder(reqVO, workOrder);
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_REQUIRED);
         }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(route.getId());
         if (CollUtil.isEmpty(routeProcesses)) {
-            return createMissingRouteScheduleOrder(reqVO, workOrder);
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
 
+        validateScheduleAdmissionRequirements(route, routeProcesses);
         Map<Long, MesProProcessDO> processMap = toProcessMap(routeProcesses);
         ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
+        Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
         String routeVersion = activeRouteVersion == null ? nextRouteVersion(route.getCode()) : activeRouteVersion.getVersionNo();
         MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
                 activeRouteVersion, routeVersion, resourceContext);
@@ -232,7 +240,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     processMap.get(routeProcess.getProcessId()),
                     resourceContext.snapshotByRouteProcessId.getOrDefault(routeProcess.getId(),
                             ResourceSnapshot.unconfigured(routeProcess.getId())),
-                    activeRouteVersion, scheduleConfig));
+                    activeRouteVersion, scheduleConfig, scheduleRouteUseConfigMap.get(routeProcess.getId())));
         }
         return scheduleOrder.getId();
     }
@@ -655,6 +663,38 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PROCESS_MISSING", "工艺路线缺少工序",
                     "工艺维护", routeAction(workOrder.getProductId(), route.getId(), "维护路线工序"));
         }
+        Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            MesProRouteUseProcessConfigDO scheduleUseConfig = scheduleRouteUseConfigMap.get(routeProcess.getId());
+            if (scheduleUseConfig == null) {
+                return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PROCESS_SCHEDULE_USE_MISSING",
+                        "工序缺少智能排产用途配置", "工艺维护",
+                        routeAction(workOrder.getProductId(), route.getId(), "维护智能排产用途"));
+            }
+            if (!Boolean.TRUE.equals(scheduleUseConfig.getEnabled())) {
+                return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PROCESS_DISABLED_FOR_SCHEDULE",
+                        "工序已在智能排产用途关闭，不能加入排产工单池", "工艺维护",
+                        routeAction(workOrder.getProductId(), route.getId(), "维护智能排产用途"));
+            }
+        }
+        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            if (!scheduleConfigMap.containsKey(routeProcess.getId())) {
+                return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_SCHEDULE_CONFIG_MISSING",
+                        "工序缺少排产策略配置", "工艺维护",
+                        routeConfigAction(route.getId(), routeProcess.getId(), "维护排产策略"));
+            }
+        }
+        try {
+            buildResourceSnapshotContext(routeProcesses);
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
+            if (ObjUtil.equal(ex.getCode(), PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED.getCode())) {
+                return AdmissionRouteCheck.blocked("BLOCKED_SHIFT_HOURS_REQUIRED",
+                        "排产资源缺少班次小时配置", "工艺维护",
+                        workstationAction(route.getId(), "维护工作站班次"));
+            }
+            throw ex;
+        }
         return AdmissionRouteCheck.ready();
     }
 
@@ -729,6 +769,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         List<MesProScheduleOrderProcessDO> enabledProcesses = processes.stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
                 .toList();
+        for (MesProScheduleOrderProcessDO disabledProcess : processes.stream()
+                .filter(process -> !Boolean.TRUE.equals(process.getEnabled()))
+                .toList()) {
+            issues.add(buildPreflightIssue(scheduleOrder, disabledProcess,
+                    "BLOCKED_ROUTE_PROCESS_DISABLED_FOR_SCHEDULE", PREFLIGHT_BLOCKED,
+                    "ROUTE_USE_CONFIG", scheduleOrder.getRouteId(),
+                    "工序已在智能排产用途关闭，不能进入自动排产或手动重排",
+                    "工艺维护", routeAction(scheduleOrder.getProductId(), scheduleOrder.getRouteId(), "维护智能排产用途")));
+        }
         if (CollUtil.isEmpty(enabledProcesses)) {
             issues.add(buildPreflightIssue(scheduleOrder, null, "BLOCKED_ROUTE_PROCESS_MISSING", PREFLIGHT_BLOCKED,
                     "SCHEDULE_ORDER", scheduleOrder.getId(), "排产工单没有启用的工序快照，不能进入排产应用",
@@ -913,12 +962,16 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProScheduleOrderIssueActionRespVO routeConfigAction(MesProScheduleOrderDO scheduleOrder,
                                                                    MesProScheduleOrderProcessDO process,
                                                                    String label) {
+        return routeConfigAction(scheduleOrder.getRouteId(), process.getRouteProcessId(), label);
+    }
+
+    private MesProScheduleOrderIssueActionRespVO routeConfigAction(Long routeId, Long routeProcessId, String label) {
         Map<String, Object> query = new LinkedHashMap<>();
-        if (scheduleOrder.getRouteId() != null) {
-            query.put("routeId", scheduleOrder.getRouteId());
+        if (routeId != null) {
+            query.put("routeId", routeId);
         }
-        if (process.getRouteProcessId() != null) {
-            query.put("routeProcessId", process.getRouteProcessId());
+        if (routeProcessId != null) {
+            query.put("routeProcessId", routeProcessId);
         }
         return buildIssueAction(label, "MesProScheduleRoute", query, PERMISSION_ROUTE_CONFIG_UPDATE);
     }
@@ -944,6 +997,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             query.put("processId", process.getProcessId());
         }
         return buildIssueAction("维护日历", "MesProScheduleCalendar", query, PERMISSION_CALENDAR_UPDATE);
+    }
+
+    private MesProScheduleOrderIssueActionRespVO workstationAction(Long routeId, String label) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (routeId != null) {
+            query.put("routeId", routeId);
+        }
+        return buildIssueAction(label, "MesMdWorkstation", query, "mes:md-workstation:query");
     }
 
     private MesProScheduleOrderIssueActionRespVO workOrderAction(MesProScheduleOrderDO scheduleOrder, String label) {
@@ -1031,7 +1092,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             processProgressMetrics.add(metrics);
         }
 
-        ProgressSummary summary = calculateSerialProgressSummary(scheduleOrder.getQuantity(), processes);
+        ProgressSummary summary = calculateProcessAverageProgressSummary(scheduleOrder.getQuantity(), processes);
         Integer progressStatus = resolveProgressStatus(scheduleOrder, summary, feedbackList);
         scheduleOrderMapper.updateProgressSummary(scheduleOrderId, summary.totalQuantity(), summary.completedQuantity(),
                 summary.uncompletedQuantity(), summary.progressPercent(), progressStatus);
@@ -1232,49 +1293,31 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     @Override
-    public ProgressSummary calculateSerialProgressSummary(BigDecimal scheduleOrderQuantity,
-                                                          List<MesProScheduleOrderProcessDO> processes) {
+    public ProgressSummary calculateProcessAverageProgressSummary(BigDecimal scheduleOrderQuantity,
+                                                                  List<MesProScheduleOrderProcessDO> processes) {
         BigDecimal totalQuantity = normalizeQuantity(scheduleOrderQuantity);
-        List<MesProScheduleOrderProcessDO> serialProcesses = selectSerialProgressBoundaryProcesses(processes);
-        BigDecimal serialCompletedQuantity = null;
-        for (MesProScheduleOrderProcessDO process : serialProcesses) {
+        List<MesProScheduleOrderProcessDO> enabledProcesses = processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .toList();
+        if (enabledProcesses.isEmpty()) {
+            return new ProgressSummary(totalQuantity, BigDecimal.ZERO.setScale(6), totalQuantity,
+                    BigDecimal.ZERO.setScale(6));
+        }
+        BigDecimal summedProgressPercent = BigDecimal.ZERO.setScale(6);
+        for (MesProScheduleOrderProcessDO process : enabledProcesses) {
             BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
             BigDecimal reportedQuantity = normalizeQuantity(process.getReportedQuantity());
             if (reportedQuantity.compareTo(plannedQuantity) > 0) {
                 reportedQuantity = plannedQuantity;
             }
-            serialCompletedQuantity = serialCompletedQuantity == null ? reportedQuantity
-                    : serialCompletedQuantity.min(reportedQuantity);
+            summedProgressPercent = summedProgressPercent.add(calculateProgressPercent(reportedQuantity, plannedQuantity));
         }
-        BigDecimal completedQuantity = serialCompletedQuantity == null ? BigDecimal.ZERO.setScale(6)
-                : serialCompletedQuantity.min(totalQuantity).setScale(6);
+        BigDecimal progressPercent = summedProgressPercent
+                .divide(BigDecimal.valueOf(enabledProcesses.size()), 6, RoundingMode.HALF_UP);
+        BigDecimal completedQuantity = totalQuantity.multiply(progressPercent)
+                .divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
         BigDecimal uncompletedQuantity = totalQuantity.subtract(completedQuantity).max(BigDecimal.ZERO).setScale(6);
-        return new ProgressSummary(totalQuantity, completedQuantity, uncompletedQuantity,
-                calculateProgressPercent(completedQuantity, totalQuantity));
-    }
-
-    private List<MesProScheduleOrderProcessDO> selectSerialProgressBoundaryProcesses(
-            List<MesProScheduleOrderProcessDO> processes) {
-        List<MesProScheduleOrderProcessDO> enabledProcesses = processes.stream()
-                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
-                .toList();
-        Integer lastKeyOrInfiniteSort = enabledProcesses.stream()
-                .filter(this::isKeyOrInfiniteProcess)
-                .map(MesProScheduleOrderProcessDO::getSort)
-                .filter(Objects::nonNull)
-                .max(Integer::compareTo)
-                .orElse(null);
-        if (lastKeyOrInfiniteSort == null) {
-            return enabledProcesses;
-        }
-        return enabledProcesses.stream()
-                .filter(process -> process.getSort() == null || process.getSort() <= lastKeyOrInfiniteSort)
-                .toList();
-    }
-
-    private boolean isKeyOrInfiniteProcess(MesProScheduleOrderProcessDO process) {
-        return Boolean.TRUE.equals(process.getKeyProcessFlag())
-                || MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(process.getCapacityMode());
+        return new ProgressSummary(totalQuantity, completedQuantity, uncompletedQuantity, progressPercent);
     }
 
     private Map<Long, BigDecimal> sumFeedbackByScheduleOrderProcessId(List<MesProFeedbackDO> feedbackList,
@@ -1453,7 +1496,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                               MesProProcessDO process,
                                                               ResourceSnapshot resourceSnapshot,
                                                               MesProRouteVersionDO activeRouteVersion,
-                                                              MesProRouteScheduleConfigDO scheduleConfig) {
+                                                              MesProRouteScheduleConfigDO scheduleConfig,
+                                                              MesProRouteUseProcessConfigDO scheduleRouteUseConfig) {
         BigDecimal quantity = workOrder.getQuantity();
         ResourceSnapshot configuredSnapshot = applyScheduleConfig(resourceSnapshot, scheduleConfig);
         return MesProScheduleOrderProcessDO.builder()
@@ -1465,25 +1509,47 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .processCode(process == null ? null : process.getCode())
                 .processName(process == null ? null : process.getName())
                 .sort(routeProcess.getSort())
-                .enabled(Boolean.TRUE)
+                .enabled(resolveScheduleProcessEnabled(routeProcess, scheduleRouteUseConfig))
                 .capacitySource(configuredSnapshot.capacitySource)
-                .capacityMode(scheduleConfig == null ? MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode()
-                        : scheduleConfig.getCapacityMode())
+                .capacityMode(scheduleConfig.getCapacityMode())
                 .hourlyCapacityTotal(configuredSnapshot.hourlyCapacityTotal)
-                .infiniteDurationQuantityFactor(scheduleConfig == null ? null : scheduleConfig.getInfiniteDurationQuantityFactor())
-                .infiniteDurationBaseMinutes(scheduleConfig == null ? null : scheduleConfig.getInfiniteDurationBaseMinutes())
+                .infiniteDurationQuantityFactor(scheduleConfig.getInfiniteDurationQuantityFactor())
+                .infiniteDurationBaseMinutes(scheduleConfig.getInfiniteDurationBaseMinutes())
                 .shiftHours(configuredSnapshot.shiftHours)
                 .shiftCapacityTotal(configuredSnapshot.shiftCapacityTotal)
                 .resourceSnapshotJson(JsonUtils.toJsonString(configuredSnapshot.payload))
                 .plannedQuantity(quantity)
                 .reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(quantity)
-                .nightShiftEnabled(scheduleConfig == null ? Boolean.FALSE : Boolean.TRUE.equals(scheduleConfig.getNightShiftEnabled()))
-                .calendarRuleId(scheduleConfig == null ? null : scheduleConfig.getCalendarRuleId())
+                .nightShiftEnabled(Boolean.TRUE.equals(scheduleConfig.getNightShiftEnabled()))
+                .calendarRuleId(scheduleConfig.getCalendarRuleId())
                 .keyProcessFlag(Boolean.TRUE.equals(routeProcess.getKeyFlag()))
                 .bottleneckFlag(Boolean.FALSE)
                 .remark(routeProcess.getRemark())
                 .build();
+    }
+
+    private Map<Long, MesProRouteUseProcessConfigDO> resolveScheduleRouteUseConfigMap(Long routeId) {
+        List<MesProRouteUseProcessConfigDO> configs = routeUseProcessConfigMapper
+                .selectListByRouteIdAndUseType(routeId, MesProRouteUseTypeEnum.SCHEDULE.getType());
+        if (CollUtil.isEmpty(configs)) {
+            return Collections.emptyMap();
+        }
+        return configs.stream()
+                .filter(config -> config.getRouteProcessId() != null)
+                .collect(Collectors.toMap(MesProRouteUseProcessConfigDO::getRouteProcessId,
+                        config -> config, (left, right) -> left, LinkedHashMap::new));
+    }
+
+    private Boolean resolveScheduleProcessEnabled(MesProRouteProcessDO routeProcess,
+                                                  MesProRouteUseProcessConfigDO scheduleRouteUseConfig) {
+        if (scheduleRouteUseConfig == null) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED, routeProcess.getProcessId());
+        }
+        if (!Boolean.TRUE.equals(scheduleRouteUseConfig.getEnabled())) {
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED, routeProcess.getProcessId());
+        }
+        return Boolean.TRUE;
     }
 
     private String nextCode(String workOrderCode) {
@@ -1564,10 +1630,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private ResourceSnapshot applyScheduleConfig(ResourceSnapshot resourceSnapshot,
                                                  MesProRouteScheduleConfigDO scheduleConfig) {
         if (scheduleConfig == null) {
-            Map<String, Object> payload = new LinkedHashMap<>(resourceSnapshot.payload);
-            payload.put("capacityMode", MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
-            return new ResourceSnapshot(resourceSnapshot.capacitySource, resourceSnapshot.hourlyCapacityTotal,
-                    resourceSnapshot.shiftHours, resourceSnapshot.shiftCapacityTotal, payload);
+            Long processId = resourceSnapshot.payload.get("processId") instanceof Long
+                    ? (Long) resourceSnapshot.payload.get("processId") : null;
+            throw exception(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED, processId);
         }
         Map<String, Object> payload = new LinkedHashMap<>(resourceSnapshot.payload);
         payload.put("routeScheduleConfigId", scheduleConfig.getId());
@@ -1649,6 +1714,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     machinesByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList());
             if (!machines.isEmpty()) {
                 hasMachine = true;
+                BigDecimal workstationShiftHours = requireShiftHours(workstation, routeProcess);
+                if (shiftHours == null) {
+                    shiftHours = workstationShiftHours;
+                }
                 for (MesMdWorkstationMachineDO machine : machines) {
                     MesDvMachineryDO machinery = machineryMap.get(machine.getMachineryId());
                     MesDvMachineryProcessDO machineryProcess = machineryProcessMap.get(
@@ -1665,6 +1734,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     resource.put("machineryName", machinery == null ? null : machinery.getName());
                     resource.put("quantity", machine.getQuantity());
                     resource.put("standardHourlyCapacity", standardHourly);
+                    resource.put("shiftHours", workstationShiftHours);
                     resource.put("hourlyCapacity", hourly);
                     resources.add(resource);
                 }
@@ -1690,7 +1760,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             resources.add(resource);
         }
         if (shiftHours == null) {
-            throw new IllegalStateException("排产资源缺少班次小时，routeProcessId=" + routeProcess.getId());
+            throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(), null);
         }
         String capacitySource = hasMachine ? CAPACITY_SOURCE_MACHINE : hasWorker ? CAPACITY_SOURCE_WORKER : CAPACITY_SOURCE_UNCONFIGURED;
         BigDecimal shiftCapacity = hourlyTotal.multiply(shiftHours);
@@ -1707,10 +1777,23 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     private BigDecimal requireShiftHours(MesMdWorkstationDO workstation, MesProRouteProcessDO routeProcess) {
         if (workstation.getShiftHours() == null || workstation.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalStateException("排产资源缺少班次小时，routeProcessId=" + routeProcess.getId()
-                    + ", workstationId=" + workstation.getId());
+            throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(), workstation.getId());
         }
         return workstation.getShiftHours();
+    }
+
+    private void validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
+        Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            resolveScheduleProcessEnabled(routeProcess, scheduleRouteUseConfigMap.get(routeProcess.getId()));
+        }
+        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            if (!scheduleConfigMap.containsKey(routeProcess.getId())) {
+                throw exception(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED, routeProcess.getProcessId());
+            }
+        }
     }
 
     private Integer requireWorkerQuantity(MesMdWorkstationWorkerDO worker, MesMdWorkstationDO workstation,

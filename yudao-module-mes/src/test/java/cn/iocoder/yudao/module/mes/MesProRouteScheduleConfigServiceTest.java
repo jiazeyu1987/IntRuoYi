@@ -24,6 +24,7 @@ import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -126,6 +127,29 @@ class MesProRouteScheduleConfigServiceTest {
         assertEquals(1, rows.size());
         assertEquals(0, rows.get(0).getShiftHours().compareTo(new BigDecimal("10.5")));
         assertEquals(0, rows.get(0).getStandardShiftCapacity().compareTo(new BigDecimal("500.0000040")));
+    }
+
+    @Test
+    void getConfigRespListByRouteVersionId_shouldFailFastWhenShiftHoursMissing() {
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(100L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(700L)
+                        .routeVersionId(100L)
+                        .routeProcessId(200L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("47.619048"))
+                        .build()
+        ));
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(process()));
+        when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.getConfigRespListByRouteVersionId(100L));
+
+        assertEquals(1_040_271_010, ex.getCode());
+        assertTrue(ex.getMessage().contains("200"), "缺少班次小时配置时必须说明具体工序");
     }
 
     private MesProRouteScheduleConfigSaveReqVO baseReq() {

@@ -25,6 +25,7 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
 
 @Service
@@ -32,8 +33,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE
 public class MesProRouteScheduleConfigServiceImpl implements MesProRouteScheduleConfigService {
 
     private static final String NIGHT_SHIFT_MARK = "DAY_AND_NIGHT";
-    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
-
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
@@ -85,7 +84,10 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         List<MesProRouteScheduleConfigDO> configs = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
         Map<Long, BigDecimal> shiftHoursMap = loadShiftHoursMap(routeVersion.getRouteId());
         return BeanUtils.toBean(configs, MesProRouteScheduleConfigRespVO.class, vo -> {
-            BigDecimal shiftHours = shiftHoursMap.getOrDefault(vo.getRouteProcessId(), DEFAULT_SHIFT_HOURS);
+            BigDecimal shiftHours = shiftHoursMap.get(vo.getRouteProcessId());
+            if (shiftHours == null) {
+                throw exception(PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED, vo.getRouteProcessId());
+            }
             vo.setShiftHours(shiftHours);
             if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(vo.getCapacityMode())
                     && vo.getHourlyCapacity() != null) {
@@ -151,7 +153,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                 throw new IllegalStateException("Workstation shift hours conflict: processId=" + processId);
             }
         }
-        return shiftHours == null ? DEFAULT_SHIFT_HOURS : shiftHours;
+        return shiftHours;
     }
 
     private String appendNightShiftMark(String remark) {

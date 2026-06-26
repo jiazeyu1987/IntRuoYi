@@ -59,7 +59,7 @@ public class MesProSchedulerWorkbenchController {
 
     @PutMapping("/shift-hours")
     @Operation(summary = "保存排产员工作台班次小时设置")
-    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:update')")
     public CommonResult<MesProSchedulerWorkbenchShiftHoursRespVO> saveShiftHoursSetting(
             @Valid @RequestBody MesProSchedulerWorkbenchShiftHoursSaveReqVO reqVO) {
         return success(schedulerWorkbenchService.saveShiftHoursSetting(reqVO.getShiftHours()));
@@ -74,7 +74,7 @@ public class MesProSchedulerWorkbenchController {
 
     @PutMapping("/policy-settings")
     @Operation(summary = "保存排产员工作台策略设置")
-    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:update')")
     public CommonResult<MesProSchedulerWorkbenchPolicySettingsRespVO> savePolicySettings(
             @Valid @RequestBody MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
         return success(schedulerWorkbenchService.savePolicySettings(reqVO));
@@ -89,7 +89,7 @@ public class MesProSchedulerWorkbenchController {
 
     @PostMapping("/smoke-test/start")
     @Operation(summary = "启动排产员工作台冒烟测试")
-    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:smoke-test')")
     public CommonResult<MesProSchedulerWorkbenchSmokeTestStatusRespVO> startSmokeTest(
             @RequestBody(required = false) MesProSchedulerWorkbenchSmokeTestStartReqVO reqVO) {
         return success(smokeTestService.start(reqVO));
@@ -97,7 +97,7 @@ public class MesProSchedulerWorkbenchController {
 
     @PostMapping("/smoke-test/stop")
     @Operation(summary = "结束排产员工作台冒烟测试")
-    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:smoke-test')")
     public CommonResult<MesProSchedulerWorkbenchSmokeTestStatusRespVO> stopSmokeTest() {
         return success(smokeTestService.stop());
     }

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
@@ -34,6 +35,14 @@ public interface MesProScheduleOrderService {
     Long createFromWorkOrder(@Valid MesProScheduleOrderCreateFromWorkOrderReqVO reqVO);
 
     /**
+     * 从生产工单批量生成排产工单，任一工单失败时整体回滚。
+     *
+     * @param reqVO 批量生成参数
+     * @return 排产工单编号列表
+     */
+    List<Long> createFromWorkOrders(@Valid MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO);
+
+    /**
      * 更新排产工单优先级。
      *
      * @param id 排产工单编号
@@ -50,6 +59,11 @@ public interface MesProScheduleOrderService {
      * 批量冻结排产工单。
      */
     void freezeScheduleOrders(@Valid MesProScheduleOrderBatchReqVO reqVO);
+
+    /**
+     * 批量解冻排产工单。
+     */
+    void unfreezeScheduleOrders(@Valid MesProScheduleOrderBatchReqVO reqVO);
 
     /**
      * 批量删除排产工单。
@@ -102,10 +116,10 @@ public interface MesProScheduleOrderService {
     List<MesProScheduleOrderOperationLogDO> getOperationLogList(Long scheduleOrderId);
 
     /**
-     * 根据串行工序进度计算排产工单真实进度摘要。
+     * 根据已启用工序的等权平均完成率计算排产工单进度摘要。
      */
-    ProgressSummary calculateSerialProgressSummary(BigDecimal scheduleOrderQuantity,
-                                                   List<MesProScheduleOrderProcessDO> processes);
+    ProgressSummary calculateProcessAverageProgressSummary(BigDecimal scheduleOrderQuantity,
+                                                          List<MesProScheduleOrderProcessDO> processes);
 
     record ProgressSummary(BigDecimal totalQuantity, BigDecimal completedQuantity, BigDecimal uncompletedQuantity,
                            BigDecimal progressPercent) {
