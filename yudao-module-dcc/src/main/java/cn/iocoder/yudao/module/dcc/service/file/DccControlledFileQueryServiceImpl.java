@@ -965,8 +965,11 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     }
 
     private Set<Long> resolveRequestedDirectoryIds(DccControlledFilePageReqVO reqVO) {
-        if (!Boolean.TRUE.equals(reqVO.getIncludeDescendantDirectories()) || reqVO.getDirectoryId() == null) {
+        if (reqVO.getDirectoryId() == null) {
             return null;
+        }
+        if (!Boolean.TRUE.equals(reqVO.getIncludeDescendantDirectories())) {
+            return Set.of(reqVO.getDirectoryId());
         }
         Map<Long, List<DccFileDirectoryDO>> childrenByParentId = groupChildrenByParentId(directoryMapper.selectEnabledList());
         if (!childrenByParentId.containsKey(reqVO.getDirectoryId())

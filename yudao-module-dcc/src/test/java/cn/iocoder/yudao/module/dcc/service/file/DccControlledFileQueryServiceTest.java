@@ -1259,7 +1259,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .effectiveDate(LocalDate.of(2026, 6, 22))
                 .build();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(false);
-        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(file));
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L))))
+                .thenReturn(List.of(file));
         when(controlledFileMapper.selectListByMasterId(740L)).thenReturn(List.of(file));
         when(viewMatrixAccessService.canAccessCurrentViewMatrix(99L, file)).thenReturn(true);
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
@@ -1483,6 +1484,28 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .status(DccControlledFileStatusEnum.OBSOLETE.getStatus())
                         .effectiveDate(LocalDate.of(2025, 5, 1))
                         .build()));
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L))))
+                .thenReturn(List.of(
+                        DccControlledFileDO.builder()
+                                .id(900L)
+                                .categoryId(10L)
+                                .directoryId(20L)
+                                .requesterId(11L)
+                                .title("Visible")
+                                .versionNo("2.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 1))
+                                .build(),
+                        DccControlledFileDO.builder()
+                                .id(901L)
+                                .categoryId(10L)
+                                .directoryId(20L)
+                                .requesterId(12L)
+                                .title("Obsolete")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.OBSOLETE.getStatus())
+                                .effectiveDate(LocalDate.of(2025, 5, 1))
+                                .build()));
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.OBSOLETE))
                 .thenReturn(false);
 
@@ -1604,6 +1627,138 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void getControlledFileBrowserPage_withoutIncludeDescendantDirectories_onlyReturnsCurrentDirectoryRows() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectBrowserSummaryList(any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(
+                        DccControlledFileDO.builder()
+                                .id(925L)
+                                .masterId(725L)
+                                .categoryId(10L)
+                                .directoryId(20L)
+                                .requesterId(11L)
+                                .publishedFileId(510L)
+                                .title("父目录文件")
+                                .fileNumber("FI-925")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 5))
+                                .build()));
+        when(controlledFileMapper.selectListByMasterId(725L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(925L)
+                        .masterId(725L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .publishedFileId(510L)
+                        .title("父目录文件")
+                        .fileNumber("FI-925")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 5))
+                        .build()));
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "父目录"),
+                directory(21L, 20L, "子目录")));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFileBrowserPage(99L, reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(List.of(925L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        ArgumentCaptor<DccControlledFilePageReqVO> reqCaptor = ArgumentCaptor.forClass(DccControlledFilePageReqVO.class);
+        verify(controlledFileMapper).selectBrowserSummaryList(reqCaptor.capture());
+        assertNull(reqCaptor.getValue().getDirectoryId());
+    }
+
+    @Test
+    void getControlledFileBrowserPage_includeDescendantDirectoriesTrue_returnsCurrentAndChildDirectoryRows() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setDirectoryId(20L);
+        reqVO.setIncludeDescendantDirectories(Boolean.TRUE);
+        reqVO.setLatestVersionOnly(Boolean.TRUE);
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(directoryMapper.selectEnabledList()).thenReturn(List.of(
+                directory(20L, null, "父目录"),
+                directory(21L, 20L, "子目录")));
+        when(controlledFileMapper.selectBrowserSummaryList(any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(
+                        DccControlledFileDO.builder()
+                                .id(925L)
+                                .masterId(725L)
+                                .categoryId(10L)
+                                .directoryId(20L)
+                                .requesterId(11L)
+                                .publishedFileId(510L)
+                                .title("父目录文件")
+                                .fileNumber("FI-925")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 5))
+                                .build(),
+                        DccControlledFileDO.builder()
+                                .id(926L)
+                                .masterId(726L)
+                                .categoryId(10L)
+                                .directoryId(21L)
+                                .requesterId(12L)
+                                .publishedFileId(511L)
+                                .title("子目录文件")
+                                .fileNumber("FI-926")
+                                .versionNo("1.0")
+                                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                                .effectiveDate(LocalDate.of(2026, 5, 6))
+                                .build()));
+        when(controlledFileMapper.selectListByMasterId(725L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(925L)
+                        .masterId(725L)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .publishedFileId(510L)
+                        .title("父目录文件")
+                        .fileNumber("FI-925")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 5))
+                        .build()));
+        when(controlledFileMapper.selectListByMasterId(726L)).thenReturn(List.of(
+                DccControlledFileDO.builder()
+                        .id(926L)
+                        .masterId(726L)
+                        .categoryId(10L)
+                        .directoryId(21L)
+                        .requesterId(12L)
+                        .publishedFileId(511L)
+                        .title("子目录文件")
+                        .fileNumber("FI-926")
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 5, 6))
+                        .build()));
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
+                .thenReturn(true);
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFileBrowserPage(99L, reqVO);
+
+        assertEquals(2L, result.getTotal());
+        assertEquals(List.of(925L, 926L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        ArgumentCaptor<DccControlledFilePageReqVO> reqCaptor = ArgumentCaptor.forClass(DccControlledFilePageReqVO.class);
+        verify(controlledFileMapper).selectBrowserSummaryList(reqCaptor.capture());
+        assertNull(reqCaptor.getValue().getDirectoryId());
+    }
+
+    @Test
     void getControlledFilePage_latestVersionOnly_returnsLatestRowPerMasterForBrowserView() {
         DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
         reqVO.setPageNo(1);
@@ -1611,7 +1766,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         reqVO.setDirectoryId(20L);
         reqVO.setLatestVersionOnly(Boolean.TRUE);
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
-        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(List.of(
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L)))).thenReturn(List.of(
                 DccControlledFileDO.builder()
                         .id(930L)
                         .masterId(700L)
@@ -1721,7 +1876,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .build())
                 .toList();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
-        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(candidates);
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L))))
+                .thenReturn(candidates);
         candidates.stream().limit(2).forEach(file -> when(controlledFileMapper.selectListByMasterId(file.getMasterId()))
                 .thenReturn(List.of(file)));
 
@@ -1753,7 +1909,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                         .build())
                 .toList();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
-        when(controlledFileMapper.selectWorkflowList(reqVO)).thenReturn(candidates);
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L))))
+                .thenReturn(candidates);
         candidates.stream().limit(2).forEach(file -> when(controlledFileMapper.selectListByMasterId(file.getMasterId()))
                 .thenReturn(List.of(file)));
 
@@ -1936,7 +2093,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .effectiveDate(LocalDate.of(2026, 6, 17))
                 .build();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
-        when(controlledFileMapper.selectBrowserSummaryList(reqVO)).thenReturn(List.of(file));
+        when(controlledFileMapper.selectBrowserSummaryList(any(DccControlledFilePageReqVO.class))).thenReturn(List.of(file));
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(true);
         when(controlledFileMapper.selectListByMasterId(730L)).thenReturn(List.of(file));
@@ -1982,7 +2139,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .build();
         when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
-        when(controlledFileMapper.selectBrowserSummaryList(reqVO)).thenReturn(List.of(file));
+        when(controlledFileMapper.selectBrowserSummaryList(any(DccControlledFilePageReqVO.class))).thenReturn(List.of(file));
         when(viewMatrixAccessService.canAccessCurrentViewMatrix(eq(99L), any(DccControlledFileDO.class))).thenReturn(false);
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD))
                 .thenReturn(false);
