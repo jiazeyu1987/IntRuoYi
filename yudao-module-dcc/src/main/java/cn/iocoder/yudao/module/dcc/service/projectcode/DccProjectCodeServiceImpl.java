@@ -12,9 +12,13 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCod
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportRowRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeUpdateReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeImportBatchDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeImportRowDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportBatchMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportRowMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
@@ -22,6 +26,7 @@ import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -35,8 +40,10 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,6 +52,12 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DELETE_REFERENCED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DUPLICATE;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_STATUS_INVALID;
 
 @Service
 @Validated
@@ -61,11 +74,44 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     @Resource
     private DccProjectCodeImportRowMapper importRowMapper;
     @Resource
+    private DccControlledFileMapper controlledFileMapper;
+    @Resource
     private DccControlledFileQueryService controlledFileQueryService;
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long createProjectCode(DccProjectCodeSaveReqVO reqVO) {
+        DccProjectCodeSaveReqVO normalizedReqVO = normalizeSaveReqVO(reqVO);
+        validateProjectCodeStatus(normalizedReqVO.getStatus());
+        validateProjectCodeUnique(normalizedReqVO.getProjectName(), normalizedReqVO.getProjectCode(), null);
+        DccProjectCodeDO projectCode = buildProjectCodeDO(normalizedReqVO, null);
+        projectCodeMapper.insert(projectCode);
+        return projectCode.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateProjectCode(DccProjectCodeUpdateReqVO reqVO) {
+        validateProjectCodeExists(reqVO.getId());
+        DccProjectCodeUpdateReqVO normalizedReqVO = normalizeSaveReqVO(reqVO);
+        validateProjectCodeStatus(normalizedReqVO.getStatus());
+        validateProjectCodeUnique(normalizedReqVO.getProjectName(), normalizedReqVO.getProjectCode(),
+                normalizedReqVO.getId());
+        updateProjectCodeFields(normalizedReqVO.getId(), normalizedReqVO, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteProjectCode(Long id) {
+        validateProjectCodeExists(id);
+        validateProjectCodeDeletable(id);
+        projectCodeMapper.deleteById(id);
+    }
+
+    @Override
     public PageResult<DccProjectCodeDO> getProjectCodePage(DccProjectCodePageReqVO reqVO) {
-        return projectCodeMapper.selectPage(reqVO);
+        List<DccProjectCodeDO> sortedList = listProjectCodesInDisplayOrder(reqVO);
+        return buildPageResult(sortedList, reqVO);
     }
 
     @Override
@@ -92,10 +138,54 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
 
     @Override
     public List<DccProjectCodeExportExcelVO> getExportList(DccProjectCodePageReqVO reqVO) {
+        reqVO.setPageNo(1);
         reqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
-        return projectCodeMapper.selectPage(reqVO).getList().stream()
+        return getProjectCodePage(reqVO).getList().stream()
                 .map(DccProjectCodeExportExcelVO::from)
                 .toList();
+    }
+
+    private List<DccProjectCodeDO> listProjectCodesInDisplayOrder(DccProjectCodePageReqVO reqVO) {
+        DccProjectCodePageReqVO queryReqVO = new DccProjectCodePageReqVO();
+        queryReqVO.setPageNo(1);
+        queryReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
+        queryReqVO.setKeyword(reqVO.getKeyword());
+        queryReqVO.setProjectName(reqVO.getProjectName());
+        queryReqVO.setProjectCode(reqVO.getProjectCode());
+        queryReqVO.setCategory(reqVO.getCategory());
+        queryReqVO.setPriority(reqVO.getPriority());
+        queryReqVO.setStatus(reqVO.getStatus());
+        List<DccProjectCodeDO> records = new ArrayList<>(projectCodeMapper.selectPage(queryReqVO).getList());
+        records.sort(projectCodeDisplayOrder());
+        return records;
+    }
+
+    private PageResult<DccProjectCodeDO> buildPageResult(List<DccProjectCodeDO> sortedList, DccProjectCodePageReqVO reqVO) {
+        long total = sortedList.size();
+        if (PageParam.PAGE_SIZE_NONE.equals(reqVO.getPageSize())) {
+            return new PageResult<>(sortedList, total);
+        }
+        int fromIndex = Math.min((reqVO.getPageNo() - 1) * reqVO.getPageSize(), sortedList.size());
+        int toIndex = Math.min(fromIndex + reqVO.getPageSize(), sortedList.size());
+        return new PageResult<>(new ArrayList<>(sortedList.subList(fromIndex, toIndex)), total);
+    }
+
+    private Comparator<DccProjectCodeDO> projectCodeDisplayOrder() {
+        return Comparator
+                .comparing((DccProjectCodeDO item) -> isNonNumericDocControlNo(item.getDocControlNo()))
+                .thenComparing(this::numericDocControlNoValue, Comparator.nullsLast(BigInteger::compareTo))
+                .thenComparing(item -> StrUtil.nullToEmpty(StrUtil.trim(item.getDocControlNo())))
+                .thenComparing(DccProjectCodeDO::getId, Comparator.nullsLast(Long::compareTo));
+    }
+
+    private boolean isNonNumericDocControlNo(String docControlNo) {
+        String trimmed = StrUtil.trimToEmpty(docControlNo);
+        return !trimmed.matches("\\d+");
+    }
+
+    private BigInteger numericDocControlNoValue(DccProjectCodeDO item) {
+        String trimmed = StrUtil.trimToEmpty(item.getDocControlNo());
+        return trimmed.matches("\\d+") ? new BigInteger(trimmed) : null;
     }
 
     @Override
@@ -344,20 +434,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                     .build());
             case DccProjectCodeImportActionConstants.UPDATE -> {
                 DccProjectCodeDO existing = requireProjectCode(row.getProjectName(), row.getProjectCode());
-                projectCodeMapper.updateById(DccProjectCodeDO.builder()
-                        .id(existing.getId())
-                        .docControlNo(row.getDocControlNo())
-                        .projectName(row.getProjectName())
-                        .projectCode(row.getProjectCode())
-                        .category(row.getCategory())
-                        .commissionedProduction(row.getCommissionedProduction())
-                        .projectLeader(row.getProjectLeader())
-                        .projectEngineer(row.getProjectEngineer())
-                        .storageLocation(row.getStorageLocation())
-                        .priority(row.getPriority())
-                        .status(DccProjectCodeStatusConstants.ENABLE)
-                        .lastImportBatchId(batchId)
-                        .build());
+                updateProjectCodeFields(existing.getId(), buildImportSaveReqVO(row, DccProjectCodeStatusConstants.ENABLE),
+                        batchId);
             }
             case DccProjectCodeImportActionConstants.DISABLE -> {
                 DccProjectCodeDO existing = requireProjectCode(row.getProjectName(), row.getProjectCode());
@@ -380,6 +458,93 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                     + ", projectCode=" + projectCode);
         }
         return existing;
+    }
+
+    private DccProjectCodeDO validateProjectCodeExists(Long id) {
+        DccProjectCodeDO projectCode = projectCodeMapper.selectById(id);
+        if (projectCode == null) {
+            throw exception(PROJECT_CODE_NOT_EXISTS);
+        }
+        return projectCode;
+    }
+
+    private void validateProjectCodeUnique(String projectName, String projectCode, Long excludeId) {
+        if (projectCodeMapper.selectByProjectNameAndProjectCodeExcludingId(projectName, projectCode, excludeId) != null) {
+            throw exception(PROJECT_CODE_DUPLICATE);
+        }
+    }
+
+    private void validateProjectCodeDeletable(Long id) {
+        if (controlledFileMapper.selectCount(DccControlledFileDO::getDccProjectCodeId, id) > 0) {
+            throw exception(PROJECT_CODE_DELETE_REFERENCED);
+        }
+    }
+
+    private void validateProjectCodeStatus(String status) {
+        if (!DccProjectCodeStatusConstants.isValid(status)) {
+            throw exception(PROJECT_CODE_STATUS_INVALID);
+        }
+    }
+
+    private DccProjectCodeDO buildProjectCodeDO(DccProjectCodeSaveReqVO reqVO, Long lastImportBatchId) {
+        return DccProjectCodeDO.builder()
+                .docControlNo(reqVO.getDocControlNo())
+                .projectName(reqVO.getProjectName())
+                .projectCode(reqVO.getProjectCode())
+                .category(reqVO.getCategory())
+                .commissionedProduction(reqVO.getCommissionedProduction())
+                .projectLeader(reqVO.getProjectLeader())
+                .projectEngineer(reqVO.getProjectEngineer())
+                .storageLocation(reqVO.getStorageLocation())
+                .priority(reqVO.getPriority())
+                .status(reqVO.getStatus())
+                .lastImportBatchId(lastImportBatchId)
+                .build();
+    }
+
+    private void updateProjectCodeFields(Long id, DccProjectCodeSaveReqVO reqVO, Long lastImportBatchId) {
+        projectCodeMapper.update(null, new LambdaUpdateWrapper<DccProjectCodeDO>()
+                .eq(DccProjectCodeDO::getId, id)
+                .set(DccProjectCodeDO::getDocControlNo, reqVO.getDocControlNo())
+                .set(DccProjectCodeDO::getProjectName, reqVO.getProjectName())
+                .set(DccProjectCodeDO::getProjectCode, reqVO.getProjectCode())
+                .set(DccProjectCodeDO::getCategory, reqVO.getCategory())
+                .set(DccProjectCodeDO::getCommissionedProduction, reqVO.getCommissionedProduction())
+                .set(DccProjectCodeDO::getProjectLeader, reqVO.getProjectLeader())
+                .set(DccProjectCodeDO::getProjectEngineer, reqVO.getProjectEngineer())
+                .set(DccProjectCodeDO::getStorageLocation, reqVO.getStorageLocation())
+                .set(DccProjectCodeDO::getPriority, reqVO.getPriority())
+                .set(DccProjectCodeDO::getStatus, reqVO.getStatus())
+                .set(lastImportBatchId != null, DccProjectCodeDO::getLastImportBatchId, lastImportBatchId));
+    }
+
+    private DccProjectCodeSaveReqVO buildImportSaveReqVO(DccProjectCodeImportRowDO row, String status) {
+        DccProjectCodeSaveReqVO reqVO = new DccProjectCodeSaveReqVO();
+        reqVO.setDocControlNo(row.getDocControlNo());
+        reqVO.setProjectName(row.getProjectName());
+        reqVO.setProjectCode(row.getProjectCode());
+        reqVO.setCategory(row.getCategory());
+        reqVO.setCommissionedProduction(row.getCommissionedProduction());
+        reqVO.setProjectLeader(row.getProjectLeader());
+        reqVO.setProjectEngineer(row.getProjectEngineer());
+        reqVO.setStorageLocation(row.getStorageLocation());
+        reqVO.setPriority(row.getPriority());
+        reqVO.setStatus(status);
+        return reqVO;
+    }
+
+    private <T extends DccProjectCodeSaveReqVO> T normalizeSaveReqVO(T reqVO) {
+        reqVO.setDocControlNo(blankToNull(reqVO.getDocControlNo()));
+        reqVO.setProjectName(StrUtil.trim(reqVO.getProjectName()));
+        reqVO.setProjectCode(StrUtil.trimToEmpty(reqVO.getProjectCode()));
+        reqVO.setCategory(blankToNull(reqVO.getCategory()));
+        reqVO.setCommissionedProduction(blankToNull(reqVO.getCommissionedProduction()));
+        reqVO.setProjectLeader(blankToNull(reqVO.getProjectLeader()));
+        reqVO.setProjectEngineer(blankToNull(reqVO.getProjectEngineer()));
+        reqVO.setStorageLocation(blankToNull(reqVO.getStorageLocation()));
+        reqVO.setPriority(blankToNull(reqVO.getPriority()));
+        reqVO.setStatus(StrUtil.trim(reqVO.getStatus()));
+        return reqVO;
     }
 
     private ImportSummary summarize(List<DccProjectCodeImportRowDO> rows) {
@@ -429,7 +594,7 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     }
 
     private String blankToNull(String value) {
-        return StrUtil.isBlank(value) ? null : value;
+        return StrUtil.isBlank(value) ? null : StrUtil.trim(value);
     }
 
     private ProjectCodeKey key(String projectName, String projectCode) {

@@ -1,14 +1,20 @@
 package cn.iocoder.yudao.module.dcc.service.projectcode;
 
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportRowRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportBatchMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportRowMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
@@ -33,8 +39,12 @@ import cn.idev.excel.annotation.ExcelProperty;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DELETE_REFERENCED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DUPLICATE;
 
 @Import(DccProjectCodeServiceImpl.class)
 class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
@@ -51,8 +61,168 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     private DccProjectCodeImportBatchMapper importBatchMapper;
     @Resource
     private DccProjectCodeImportRowMapper importRowMapper;
+    @Resource
+    private DccControlledFileMapper controlledFileMapper;
     @MockitoBean
     private DccControlledFileQueryService controlledFileQueryService;
+
+    @Test
+    void createUpdateDeleteShouldPersistNormalizedFieldsAndAllowBlankProjectCode() {
+        DccProjectCodeSaveReqVO createReqVO = new DccProjectCodeSaveReqVO();
+        createReqVO.setDocControlNo(" 12 ");
+        createReqVO.setProjectName(" 项目A ");
+        createReqVO.setProjectCode(" ");
+        createReqVO.setCategory(" 类别A ");
+        createReqVO.setCommissionedProduction(" √ ");
+        createReqVO.setProjectLeader(" 负责人A ");
+        createReqVO.setProjectEngineer(" 工程师A ");
+        createReqVO.setStorageLocation(" 新N ");
+        createReqVO.setPriority(" 高 ");
+        createReqVO.setStatus(DccProjectCodeStatusConstants.ENABLE);
+
+        Long id = projectCodeService.createProjectCode(createReqVO);
+
+        DccProjectCodeDO created = projectCodeMapper.selectById(id);
+        assertNotNull(created);
+        assertEquals("12", created.getDocControlNo());
+        assertEquals("项目A", created.getProjectName());
+        assertEquals("", created.getProjectCode());
+        assertEquals("类别A", created.getCategory());
+        assertEquals("√", created.getCommissionedProduction());
+        assertEquals("负责人A", created.getProjectLeader());
+        assertEquals("工程师A", created.getProjectEngineer());
+        assertEquals("新N", created.getStorageLocation());
+        assertEquals("高", created.getPriority());
+
+        DccProjectCodeUpdateReqVO updateReqVO = new DccProjectCodeUpdateReqVO();
+        updateReqVO.setId(id);
+        updateReqVO.setDocControlNo(" ");
+        updateReqVO.setProjectName(" 项目A-更新 ");
+        updateReqVO.setProjectCode(" CODE-A ");
+        updateReqVO.setCategory(" ");
+        updateReqVO.setCommissionedProduction(" ");
+        updateReqVO.setProjectLeader(" ");
+        updateReqVO.setProjectEngineer(" 工程师B ");
+        updateReqVO.setStorageLocation(" ");
+        updateReqVO.setPriority(" 中 ");
+        updateReqVO.setStatus(DccProjectCodeStatusConstants.DISABLE);
+
+        projectCodeService.updateProjectCode(updateReqVO);
+
+        DccProjectCodeDO updated = projectCodeMapper.selectById(id);
+        assertNotNull(updated);
+        assertNull(updated.getDocControlNo());
+        assertEquals("项目A-更新", updated.getProjectName());
+        assertEquals("CODE-A", updated.getProjectCode());
+        assertNull(updated.getCategory());
+        assertNull(updated.getCommissionedProduction());
+        assertNull(updated.getProjectLeader());
+        assertEquals("工程师B", updated.getProjectEngineer());
+        assertNull(updated.getStorageLocation());
+        assertEquals("中", updated.getPriority());
+        assertEquals(DccProjectCodeStatusConstants.DISABLE, updated.getStatus());
+
+        projectCodeService.deleteProjectCode(id);
+
+        assertNull(projectCodeMapper.selectById(id));
+    }
+
+    @Test
+    void createOrUpdateShouldRejectDuplicateProjectNameAndProjectCode() {
+        projectCodeMapper.insert(DccProjectCodeDO.builder()
+                .docControlNo("1")
+                .projectName("项目A")
+                .projectCode("CODE-A")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build());
+
+        DccProjectCodeSaveReqVO createReqVO = new DccProjectCodeSaveReqVO();
+        createReqVO.setProjectName("项目A");
+        createReqVO.setProjectCode("CODE-A");
+        createReqVO.setStatus(DccProjectCodeStatusConstants.ENABLE);
+        assertServiceException(() -> projectCodeService.createProjectCode(createReqVO), PROJECT_CODE_DUPLICATE);
+
+        DccProjectCodeDO another = DccProjectCodeDO.builder()
+                .docControlNo("2")
+                .projectName("项目B")
+                .projectCode("CODE-B")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build();
+        projectCodeMapper.insert(another);
+
+        DccProjectCodeUpdateReqVO updateReqVO = new DccProjectCodeUpdateReqVO();
+        updateReqVO.setId(another.getId());
+        updateReqVO.setProjectName("项目A");
+        updateReqVO.setProjectCode("CODE-A");
+        updateReqVO.setStatus(DccProjectCodeStatusConstants.ENABLE);
+        assertServiceException(() -> projectCodeService.updateProjectCode(updateReqVO), PROJECT_CODE_DUPLICATE);
+    }
+
+    @Test
+    void deleteShouldRejectReferencedProjectCode() {
+        DccProjectCodeDO projectCode = DccProjectCodeDO.builder()
+                .docControlNo("1")
+                .projectName("项目A")
+                .projectCode("CODE-A")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build();
+        projectCodeMapper.insert(projectCode);
+        controlledFileMapper.insert(DccControlledFileDO.builder()
+                .masterId(1L)
+                .categoryId(1L)
+                .directoryId(1L)
+                .sourceFileId(1L)
+                .originalFileId(1L)
+                .fileName("seed.pdf")
+                .title("seed")
+                .fileNumber("DOC-001")
+                .dccProjectCodeId(projectCode.getId())
+                .needTraining(false)
+                .processType("CONTROLLED_FILE")
+                .versionNo("A1")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .submitterId(1L)
+                .requesterId(1L)
+                .build());
+
+        assertServiceException(() -> projectCodeService.deleteProjectCode(projectCode.getId()),
+                PROJECT_CODE_DELETE_REFERENCED);
+    }
+
+    @Test
+    void pageShouldSupportKeywordCategoryPriorityAndStatusFilters() {
+        projectCodeMapper.insert(DccProjectCodeDO.builder()
+                .docControlNo("1")
+                .projectName("项目A")
+                .projectCode("CODE-A")
+                .category("类别A")
+                .projectLeader("负责人甲")
+                .priority("高")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build());
+        projectCodeMapper.insert(DccProjectCodeDO.builder()
+                .docControlNo("2")
+                .projectName("项目B")
+                .projectCode("CODE-B")
+                .category("类别B")
+                .projectLeader("负责人乙")
+                .priority("低")
+                .status(DccProjectCodeStatusConstants.DISABLE)
+                .build());
+
+        DccProjectCodePageReqVO reqVO = new DccProjectCodePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(20);
+        reqVO.setKeyword("负责人甲");
+        reqVO.setCategory("类别A");
+        reqVO.setPriority("高");
+        reqVO.setStatus(DccProjectCodeStatusConstants.ENABLE);
+
+        PageResult<DccProjectCodeDO> pageResult = projectCodeService.getProjectCodePage(reqVO);
+
+        assertEquals(1, pageResult.getList().size());
+        assertEquals("项目A", pageResult.getList().get(0).getProjectName());
+    }
 
     @Test
     void previewAndConfirmShouldPreserveDisplayValuesAllowDuplicateCodeAndDisableMissingRows() throws Exception {
@@ -174,6 +344,62 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         IllegalStateException confirmException = assertThrows(IllegalStateException.class,
                 () -> projectCodeService.confirmImport(preview.getBatchId()));
         assertTrue(confirmException.getMessage().contains("DCC_PROJECT_CODE_IMPORT_BATCH_NOT_CONFIRMABLE"));
+    }
+
+    @Test
+    void pageAndExportShouldOrderByNumericDocControlNoAscendingBeforeNonNumeric() {
+        projectCodeMapper.insert(DccProjectCodeDO.builder()
+                .docControlNo("30")
+                .projectName("Project-30")
+                .projectCode("CODE-30")
+                .category("Category")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build());
+        projectCodeMapper.insert(DccProjectCodeDO.builder()
+                .docControlNo("A-1")
+                .projectName("Project-A")
+                .projectCode("CODE-A")
+                .category("Category")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build());
+        projectCodeMapper.insert(DccProjectCodeDO.builder()
+                .docControlNo("2")
+                .projectName("Project-2")
+                .projectCode("CODE-2")
+                .category("Category")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build());
+        projectCodeMapper.insert(DccProjectCodeDO.builder()
+                .docControlNo("10")
+                .projectName("Project-10")
+                .projectCode("CODE-10")
+                .category("Category")
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build());
+
+        DccProjectCodePageReqVO firstPageReqVO = new DccProjectCodePageReqVO();
+        firstPageReqVO.setPageNo(1);
+        firstPageReqVO.setPageSize(2);
+        PageResult<DccProjectCodeDO> firstPage = projectCodeService.getProjectCodePage(firstPageReqVO);
+
+        assertEquals(List.of("2", "10"), firstPage.getList().stream()
+                .map(DccProjectCodeDO::getDocControlNo)
+                .toList());
+        assertEquals(4L, firstPage.getTotal());
+
+        DccProjectCodePageReqVO secondPageReqVO = new DccProjectCodePageReqVO();
+        secondPageReqVO.setPageNo(2);
+        secondPageReqVO.setPageSize(2);
+        PageResult<DccProjectCodeDO> secondPage = projectCodeService.getProjectCodePage(secondPageReqVO);
+
+        assertEquals(List.of("30", "A-1"), secondPage.getList().stream()
+                .map(DccProjectCodeDO::getDocControlNo)
+                .toList());
+
+        DccProjectCodePageReqVO exportReqVO = new DccProjectCodePageReqVO();
+        assertEquals(List.of("2", "10", "30", "A-1"), projectCodeService.getExportList(exportReqVO).stream()
+                .map(DccProjectCodeExportExcelVO::getDocControlNo)
+                .toList());
     }
 
     @Test

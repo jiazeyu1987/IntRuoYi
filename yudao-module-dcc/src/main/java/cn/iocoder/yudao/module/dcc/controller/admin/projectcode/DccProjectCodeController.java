@@ -13,6 +13,8 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCod
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,9 +23,11 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -45,6 +49,29 @@ public class DccProjectCodeController {
 
     @Resource
     private DccProjectCodeService projectCodeService;
+
+    @PostMapping("/create")
+    @Operation(summary = "创建 DCC 项目代码")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:create')")
+    public CommonResult<Long> createProjectCode(@Valid @RequestBody DccProjectCodeSaveReqVO reqVO) {
+        return success(projectCodeService.createProjectCode(reqVO));
+    }
+
+    @PutMapping("/update")
+    @Operation(summary = "更新 DCC 项目代码")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:update')")
+    public CommonResult<Boolean> updateProjectCode(@Valid @RequestBody DccProjectCodeUpdateReqVO reqVO) {
+        projectCodeService.updateProjectCode(reqVO);
+        return success(true);
+    }
+
+    @DeleteMapping("/delete")
+    @Operation(summary = "删除 DCC 项目代码")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:delete')")
+    public CommonResult<Boolean> deleteProjectCode(@RequestParam("id") Long id) {
+        projectCodeService.deleteProjectCode(id);
+        return success(true);
+    }
 
     @GetMapping("/page")
     @Operation(summary = "获得 DCC 项目代码分页")
