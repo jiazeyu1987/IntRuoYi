@@ -6,12 +6,20 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCod
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
 public interface DccProjectCodeService {
+
+    Long createProjectCode(DccProjectCodeSaveReqVO reqVO);
+
+    void updateProjectCode(DccProjectCodeUpdateReqVO reqVO);
+
+    void deleteProjectCode(Long id);
 
     PageResult<DccProjectCodeDO> getProjectCodePage(DccProjectCodePageReqVO reqVO);
 

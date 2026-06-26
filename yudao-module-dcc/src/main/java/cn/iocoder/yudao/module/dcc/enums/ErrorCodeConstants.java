@@ -163,6 +163,11 @@ public interface ErrorCodeConstants {
             "DCC project-code recognition returned an invalid DCC basic-data candidate");
     ErrorCode CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS = new ErrorCode(1_080_000_136,
             "DCC project-code recognition is ambiguous: {}");
+    ErrorCode PROJECT_CODE_NOT_EXISTS = new ErrorCode(1_080_000_139, "DCC project code does not exist");
+    ErrorCode PROJECT_CODE_DUPLICATE = new ErrorCode(1_080_000_140, "DCC project code already exists");
+    ErrorCode PROJECT_CODE_DELETE_REFERENCED = new ErrorCode(1_080_000_141,
+            "DCC project code cannot be deleted because DCC files still reference it");
+    ErrorCode PROJECT_CODE_STATUS_INVALID = new ErrorCode(1_080_000_142, "DCC project code status is invalid");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
