@@ -89,6 +89,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriUtils;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -1638,6 +1640,60 @@ public class ShowroomApiRuntime {
         return contentService.replaceHallItemCanvasLayout(req.hallId(), mappings);
     }
 
+    public ShowroomAdminController.HallItemMappingReqVO calculateHallBuCanvasLayout(
+            ShowroomAdminController.HallItemMappingReqVO req) {
+        Objects.requireNonNull(req, "SHOWROOM_REQUIRED_FIELD_MISSING: hall item mappings request is required");
+        Long hallId = requireId(req.hallId(), "SHOWROOM_TARGET_NOT_FOUND: hall id is required");
+        List<ShowroomAdminController.HallItemMappingItemReqVO> items = requireList(req.items(),
+                "SHOWROOM_REQUIRED_FIELD_MISSING: hall item mappings are required");
+        List<HallBuLayoutItem> products = new ArrayList<>();
+        List<ShowroomAdminController.HallItemMappingItemReqVO> awards = new ArrayList<>();
+        Map<String, Integer> buOrder = new LinkedHashMap<>();
+        int originalIndex = 0;
+        for (ShowroomAdminController.HallItemMappingItemReqVO item : items) {
+            Objects.requireNonNull(item, "SHOWROOM_REQUIRED_FIELD_MISSING: hall item mapping is required");
+            requireText(item.itemType(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall item type is required");
+            requireId(item.itemId(), "SHOWROOM_TARGET_NOT_FOUND: hall item id is required");
+            if ("PRODUCT".equals(item.itemType())) {
+                ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(item.itemId());
+                String bu = normalizeBu(revision.fields().get("pipeline_layout"));
+                buOrder.computeIfAbsent(bu, ignored -> buOrder.size());
+                products.add(new HallBuLayoutItem(item, bu, originalIndex));
+            } else {
+                awards.add(item);
+            }
+            originalIndex++;
+        }
+        if (products.isEmpty()) {
+            throw new NullPointerException(
+                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall BU layout requires at least one product item");
+        }
+        products.sort(Comparator
+                .comparingInt((HallBuLayoutItem item) -> buOrder.get(item.bu()))
+                .thenComparingInt(item -> item.mapping().displayOrder() == null
+                        ? Integer.MAX_VALUE : item.mapping().displayOrder())
+                .thenComparingInt(HallBuLayoutItem::originalIndex)
+                .thenComparingLong(item -> item.mapping().itemId()));
+        List<ShowroomAdminController.HallItemMappingItemReqVO> calculated = new ArrayList<>();
+        List<CanvasRect> rects = equalGrid(products.size());
+        for (int index = 0; index < products.size(); index++) {
+            ShowroomAdminController.HallItemMappingItemReqVO source = products.get(index).mapping();
+            CanvasRect rect = rects.get(index);
+            calculated.add(new ShowroomAdminController.HallItemMappingItemReqVO(
+                    source.itemType(), source.itemId(), calculated.size() + 1,
+                    rect.x(), rect.y(), rect.width(), rect.height()));
+        }
+        awards.stream()
+                .sorted(Comparator
+                        .comparingInt((ShowroomAdminController.HallItemMappingItemReqVO item) ->
+                                item.displayOrder() == null ? Integer.MAX_VALUE : item.displayOrder())
+                        .thenComparing(ShowroomAdminController.HallItemMappingItemReqVO::itemId))
+                .forEach(item -> calculated.add(new ShowroomAdminController.HallItemMappingItemReqVO(
+                        item.itemType(), item.itemId(), calculated.size() + 1,
+                        item.layoutX(), item.layoutY(), item.layoutWidth(), item.layoutHeight())));
+        return new ShowroomAdminController.HallItemMappingReqVO(hallId, calculated);
+    }
+
     public ShowroomHall updateHallCanvasBackground(ShowroomAdminController.HallCanvasBackgroundReqVO req) {
         Objects.requireNonNull(req, "SHOWROOM_REQUIRED_FIELD_MISSING: hall canvas background request is required");
         Objects.requireNonNull(req.hallId(), "SHOWROOM_REQUIRED_FIELD_MISSING: hall id is required");
@@ -1678,6 +1734,46 @@ public class ShowroomApiRuntime {
             ShowroomAdminController.HallItemMappingItemReqVO item) {
         return new ShowroomHallItemMapping(item.itemType(), item.itemId(), item.displayOrder(),
                 item.layoutX(), item.layoutY(), item.layoutWidth(), item.layoutHeight());
+    }
+
+    private static List<CanvasRect> equalGrid(int itemCount) {
+        int rows = Math.max(1, (int) Math.floor(Math.sqrt(itemCount)));
+        int columns = (int) Math.ceil((double) itemCount / rows);
+        List<CanvasRect> rects = new ArrayList<>();
+        int index = 0;
+        for (int row = 0; row < rows && index < itemCount; row++) {
+            int remaining = itemCount - index;
+            int rowCount = Math.min(columns, remaining);
+            BigDecimal y = ratio(row, rows);
+            BigDecimal nextY = ratio(row + 1, rows);
+            BigDecimal height = nextY.subtract(y).setScale(6, RoundingMode.HALF_UP);
+            for (int column = 0; column < rowCount; column++) {
+                BigDecimal x = ratio(column, rowCount);
+                BigDecimal nextX = ratio(column + 1, rowCount);
+                rects.add(new CanvasRect(x, y,
+                        nextX.subtract(x).setScale(6, RoundingMode.HALF_UP), height));
+                index++;
+            }
+        }
+        return rects;
+    }
+
+    private static BigDecimal ratio(int numerator, int denominator) {
+        return BigDecimal.valueOf(numerator)
+                .divide(BigDecimal.valueOf(denominator), 6, RoundingMode.HALF_UP);
+    }
+
+    private static String normalizeBu(String value) {
+        String normalized = nullToEmpty(value).trim();
+        return hasText(normalized) ? normalized : "未分类";
+    }
+
+    private record HallBuLayoutItem(ShowroomAdminController.HallItemMappingItemReqVO mapping,
+                                    String bu,
+                                    int originalIndex) {
+    }
+
+    private record CanvasRect(BigDecimal x, BigDecimal y, BigDecimal width, BigDecimal height) {
     }
 
     public List<ShowroomAdminController.HallProductOptionRespVO> listHallProductOptions() {

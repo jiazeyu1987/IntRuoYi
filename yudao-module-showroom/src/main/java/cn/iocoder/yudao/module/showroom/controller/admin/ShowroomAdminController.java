@@ -643,6 +643,11 @@ public class ShowroomAdminController {
         return success(runtime.updateHallItemCanvasLayout(reqVO));
     }
 
+    @PostMapping("/hall/calculate-bu-canvas-layout")
+    public CommonResult<HallItemMappingReqVO> calculateHallBuCanvasLayout(@RequestBody HallItemMappingReqVO reqVO) {
+        return success(runtime.calculateHallBuCanvasLayout(reqVO));
+    }
+
     @PutMapping("/hall/update-canvas-background")
     public CommonResult<ShowroomHall> updateHallCanvasBackground(@RequestBody HallCanvasBackgroundReqVO reqVO) {
         return success(runtime.updateHallCanvasBackground(reqVO));
