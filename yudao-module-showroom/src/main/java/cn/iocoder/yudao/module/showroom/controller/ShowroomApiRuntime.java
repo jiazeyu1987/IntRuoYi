@@ -25,6 +25,7 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentSe
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
+import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomProductImportMode;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
@@ -1254,7 +1255,8 @@ public class ShowroomApiRuntime {
                                                                                   Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
                                                                                   List<ShowroomAwardExcelImportRow> awardRows,
                                                                                   Long operatorUserId,
-                                                                                  ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
+                                                                                  ShowroomAdminController.ShowroomProductImportSameAction sameProductAction,
+                                                                                  ShowroomProductImportMode importMode) {
         if (rows == null || rows.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: 产品导入文件不能为空");
         }
@@ -1264,6 +1266,9 @@ public class ShowroomApiRuntime {
         if (sameProductAction == null) {
             throw new IllegalArgumentException("相同产品处理方式不能为空");
         }
+        ShowroomProductImportMode resolvedImportMode = importMode == null
+                ? ShowroomProductImportMode.STANDARD
+                : importMode;
         Map<Integer, ShowroomProductImportExtra> safeExtrasByRowNo = extrasByRowNo == null ? Map.of() : extrasByRowNo;
         Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
         for (ShowroomProductSnapshot snapshot : contentService.listProducts()) {
@@ -1330,7 +1335,7 @@ public class ShowroomApiRuntime {
 
         for (ShowroomAwardExcelImportRow awardRow : awardRows) {
             try {
-                ShowroomAwardRevision published = publishImportedAward(awardRow, operatorUserId);
+                ShowroomAwardRevision published = publishImportedAward(awardRow, operatorUserId, resolvedImportMode);
                 successAwardCodes.add(published.awardCode());
                 if (awardRow.extraImageCount() > 0) {
                     awardWarnings.add("第 " + awardRow.rowNo() + " 行奖项 " + awardRow.awardCode()
@@ -1365,19 +1370,25 @@ public class ShowroomApiRuntime {
                                                                                   Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
-        return importProductExcel(rows, extrasByRowNo, List.of(), operatorUserId, sameProductAction);
+        return importProductExcel(rows, extrasByRowNo, List.of(), operatorUserId, sameProductAction,
+                ShowroomProductImportMode.STANDARD);
     }
 
-    private ShowroomAwardRevision publishImportedAward(ShowroomAwardExcelImportRow awardRow, Long operatorUserId) {
+    private ShowroomAwardRevision publishImportedAward(ShowroomAwardExcelImportRow awardRow, Long operatorUserId,
+                                                       ShowroomProductImportMode importMode) {
         if (awardRow == null) {
             throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_REQUIRED_FIELD_MISSING: 奖项行不能为空");
         }
-        if (awardRow.coverImage() == null) {
+        ShowroomProductImportMode resolvedImportMode = importMode == null
+                ? ShowroomProductImportMode.STANDARD
+                : importMode;
+        ShowroomAwardRevision existingRevision = findExistingAwardRevisionByCode(awardRow.awardCode());
+        if (awardRow.coverImage() == null
+                && resolvedImportMode == ShowroomProductImportMode.STANDARD) {
             throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_COVER_MISSING: 第 " + awardRow.rowNo()
                     + " 行奖项必须提供封面");
         }
-        ShowroomAwardRevision existingRevision = findExistingAwardRevisionByCode(awardRow.awardCode());
-        String coverImage = resolveImportedAwardCoverImage(awardRow, existingRevision);
+        String coverImage = resolveImportedAwardCoverImage(awardRow, existingRevision, resolvedImportMode);
         ShowroomAwardRevision draft = contentService.saveAwardDraft(new ShowroomAwardDraft(
                 existingRevision == null ? null : existingRevision.awardId(), awardRow.awardCode(), awardRow.nameCn(),
                 existingRevision == null ? "" : nullToEmpty(existingRevision.nameEn()),
@@ -1407,8 +1418,25 @@ public class ShowroomApiRuntime {
     }
 
     private String resolveImportedAwardCoverImage(ShowroomAwardExcelImportRow awardRow,
-                                                  ShowroomAwardRevision existingRevision) {
+                                                  ShowroomAwardRevision existingRevision,
+                                                  ShowroomProductImportMode importMode) {
         ShowroomProductImportExtra.ImportedCoverImage coverImage = awardRow.coverImage();
+        if (coverImage == null) {
+            if (importMode == ShowroomProductImportMode.BASE_WORKBOOK && existingRevision != null) {
+                String currentCoverImage = normalizeExcelCell(existingRevision.fields().get("cover_image"));
+                if (!hasText(currentCoverImage)) {
+                    throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_COVER_MISSING: 第 " + awardRow.rowNo()
+                            + " 行奖项 " + awardRow.awardCode() + " 缺少现有封面，无法沿用");
+                }
+                return currentCoverImage;
+            }
+            if (importMode == ShowroomProductImportMode.BASE_WORKBOOK) {
+                throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_COVER_MISSING: 第 " + awardRow.rowNo()
+                        + " 行新奖项 " + awardRow.awardCode() + " 缺少封面，无法创建");
+            }
+            throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_COVER_MISSING: 第 " + awardRow.rowNo()
+                    + " 行奖项必须提供封面");
+        }
         if (existingRevision != null) {
             String currentCoverImage = normalizeExcelCell(existingRevision.fields().get("cover_image"));
             boolean currentCoverMatchesImportedCover;
