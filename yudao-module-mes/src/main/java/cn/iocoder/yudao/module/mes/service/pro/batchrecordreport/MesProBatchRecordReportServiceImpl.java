@@ -696,8 +696,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         try {
             JSONObject root = JSON.parseObject(reportJson);
-            if (root == null || root.getJSONObject("rows") == null) {
-                throw new IllegalArgumentException("missing rows");
+            JSONObject rows = root == null ? null : root.getJSONObject("rows");
+            if (rows == null || !hasRenderableRows(rows)) {
+                throw new IllegalArgumentException("missing renderable rows");
             }
             return root;
         } catch (Exception ex) {
@@ -729,6 +730,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .setRules(MesProBatchRecordCellRuleSupport.extractReviewedRules(root))
                 .setSuggestions(MesProBatchRecordCellRuleSupport.buildSuggestions(root))
                 .setUnreviewedFillableCellCount(MesProBatchRecordCellRuleSupport.countUnreviewedFillableCells(root));
+    }
+
+    private boolean hasRenderableRows(JSONObject rows) {
+        return rows.keySet().stream()
+                .filter(StrUtil::isNumeric)
+                .map(rows::getJSONObject)
+                .anyMatch(row -> row != null && row.getJSONObject("cells") != null
+                        && !row.getJSONObject("cells").isEmpty());
     }
 
     private List<BatchRecordReportSignatureCellMarkerVO> extractSignatureMarkers(JSONObject root) {

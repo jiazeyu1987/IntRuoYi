@@ -2198,6 +2198,12 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("备注", fields.getJSONObject(1).getString("label"));
         assertEquals("input-textarea", fields.getJSONObject(1).getString("component"));
         assertEquals("STRING", fields.getJSONObject(1).getString("valueType"));
+
+        MesProBatchRecordExecutionRespVO detail = executionService.getBatchRecordExecution(executionId);
+        JSONObject detailLayout = JSON.parseObject(detail.getSheetLayoutJson());
+        assertTrue(hasRenderableRows(detailLayout));
+        assertEquals("操作员", detailLayout.getJSONObject("rows")
+                .getJSONObject("0").getJSONObject("cells").getJSONObject("0").getString("text"));
     }
 
     @Test
@@ -3344,5 +3350,17 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         } catch (ReflectiveOperationException ex) {
             return fail("Expected getter to exist: " + target.getClass().getName() + "#" + methodName, ex);
         }
+    }
+
+    private boolean hasRenderableRows(JSONObject layout) {
+        JSONObject rows = layout == null ? null : layout.getJSONObject("rows");
+        if (rows == null) {
+            return false;
+        }
+        return rows.keySet().stream()
+                .filter(cn.hutool.core.util.StrUtil::isNumeric)
+                .map(rows::getJSONObject)
+                .anyMatch(row -> row != null && row.getJSONObject("cells") != null
+                        && !row.getJSONObject("cells").isEmpty());
     }
 }

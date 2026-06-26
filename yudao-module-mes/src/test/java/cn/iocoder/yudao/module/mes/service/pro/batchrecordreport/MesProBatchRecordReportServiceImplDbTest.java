@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.AfterEach;
@@ -45,6 +46,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -768,6 +770,48 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getCellRulesAndSignatureMarkers_returnRenderableSheetLayoutJson() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                45L, "sample-renderable-layout", 1, "renderable-layout-report-1", "EBR_LAYOUT_T01",
+                "可渲染布局表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("renderable-layout-report-1")).thenReturn(sampleCellRuleReportJson());
+
+        BatchRecordReportCellRulesRespVO cellRules =
+                reportService.getCellRules("renderable-layout-report-1");
+        BatchRecordReportSignatureCellMarkersRespVO markers =
+                reportService.getSignatureCellMarkers("renderable-layout-report-1");
+
+        JSONObject cellRuleLayout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
+        JSONObject markerLayout = JSONObject.parseObject(markers.getSheetLayoutJson());
+        assertTrue(hasRenderableRows(cellRuleLayout));
+        assertTrue(hasRenderableRows(markerLayout));
+        assertEquals("重量（g）", cellRuleLayout.getJSONObject("rows")
+                .getJSONObject("0").getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertEquals(2, cellRules.getSuggestions().size());
+    }
+
+    @Test
+    void getCellRules_rejectsRowsWithoutRenderableCells() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                46L, "sample-empty-layout", 1, "empty-layout-report-1", "EBR_LAYOUT_T02",
+                "空布局表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("empty-layout-report-1")).thenReturn("""
+                {"name":"empty-layout-demo","rows":{"len":100},"cols":{"len":20},"merges":[]}
+                """);
+
+        ServiceException cellRuleException = assertThrows(ServiceException.class,
+                () -> reportService.getCellRules("empty-layout-report-1"));
+        assertEquals(PRO_BATCH_RECORD_REPORT_JSON_INVALID.getCode(), cellRuleException.getCode());
+        assertTrue(cellRuleException.getMessage().contains("missing renderable rows"));
+        ServiceException markerException = assertThrows(ServiceException.class,
+                () -> reportService.getSignatureCellMarkers("empty-layout-report-1"));
+        assertEquals(PRO_BATCH_RECORD_REPORT_JSON_INVALID.getCode(), markerException.getCode());
+        assertTrue(markerException.getMessage().contains("missing renderable rows"));
+    }
+
+    @Test
     void getAndSaveSignatureMarkers_persistsSingleUserAndMultiRoleSources() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 43L, "sample-signature-markers", 1, "signature-marker-report-1", "EBR_SIGN_T01", "签名表", PILOT_FILE_NAME);
@@ -857,6 +901,18 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     private int rawCount(String sql, Object value) {
         return new org.springframework.jdbc.core.JdbcTemplate(dataSource)
                 .queryForObject(sql, Integer.class, value);
+    }
+
+    private boolean hasRenderableRows(JSONObject layout) {
+        JSONObject rows = layout == null ? null : layout.getJSONObject("rows");
+        if (rows == null) {
+            return false;
+        }
+        return rows.keySet().stream()
+                .filter(cn.hutool.core.util.StrUtil::isNumeric)
+                .map(rows::getJSONObject)
+                .anyMatch(row -> row != null && row.getJSONObject("cells") != null
+                        && !row.getJSONObject("cells").isEmpty());
     }
 
     private String sampleCellRuleReportJson() {

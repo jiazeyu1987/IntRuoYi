@@ -356,7 +356,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (existing != null) {
             return buildOpenOrCreateResp(existing, false);
         }
-        String executionSnapshotJson = buildExecutionSnapshotFromReport(report);
+        RuntimeSnapshot runtimeSnapshot = buildRuntimeSnapshotFromReport(report);
         String activeContextKey = buildActiveContextKey(workOrder.getId(), null, routeProcess.getId(),
                 null, batchRecordReportId, batchCode);
         MesProBatchRecordExecutionDO execution = MesProBatchRecordExecutionDO.builder()
@@ -374,9 +374,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .routeBindingSnapshotHash(reqVO.getRouteBindingSnapshotHash())
                 .batchCode(batchCode)
                 .status(EXECUTION_STATUS_DRAFT)
-                .sheetLayoutJson(LEGACY_SNAPSHOT_PLACEHOLDER)
-                .metaJson(LEGACY_SNAPSHOT_PLACEHOLDER)
-                .executionSnapshotJson(executionSnapshotJson)
+                .sheetLayoutJson(runtimeSnapshot.sheetLayoutJson())
+                .metaJson(runtimeSnapshot.metaJson())
+                .executionSnapshotJson(runtimeSnapshot.executionSnapshotJson())
                 .cellValuesJson("[]")
                 .cellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues("[]"))
                 .fieldAuditRevision(0L)
@@ -2093,20 +2093,22 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 template.getSheetLayoutJson(), template.getMetaJson()));
     }
 
-    private String buildExecutionSnapshotFromReport(MesProBatchRecordReportDO report) {
+    private RuntimeSnapshot buildRuntimeSnapshotFromReport(MesProBatchRecordReportDO report) {
         String reportJson = StrUtil.trim(jimuReportGateway.getReportJson(report.getReportId()));
         if (StrUtil.isBlank(reportJson)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SNAPSHOT_SOURCE_UNAVAILABLE);
         }
         JSONObject root = JSON.parseObject(reportJson);
         validateConfirmedCellRules(root);
+        JSONObject layout = buildSnapshotLayout(root);
+        JSONObject meta = buildSnapshotMeta(root, report);
         JSONObject snapshot = new JSONObject(true);
         snapshot.put("snapshotVersion", SNAPSHOT_VERSION);
         snapshot.put("source", buildSnapshotSource(report));
-        snapshot.put("layout", buildSnapshotLayout(root));
-        snapshot.put("meta", buildSnapshotMeta(root, report));
+        snapshot.put("layout", layout);
+        snapshot.put("meta", meta);
         snapshot.put("fields", extractSnapshotFields(root));
-        return snapshot.toJSONString();
+        return new RuntimeSnapshot(layout.toJSONString(), meta.toJSONString(), snapshot.toJSONString());
     }
 
     private Map<Long, MesProRouteProcessDO> getRouteProcessMap(List<MesProBatchRecordExecutionDO> executions) {
@@ -2381,6 +2383,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private record ExecutionSnapshotPayload(String sheetLayoutJson, String metaJson) {
+    }
+
+    private record RuntimeSnapshot(String sheetLayoutJson, String metaJson, String executionSnapshotJson) {
     }
 
     private record ApprovalExecutionContext(Long processId,
