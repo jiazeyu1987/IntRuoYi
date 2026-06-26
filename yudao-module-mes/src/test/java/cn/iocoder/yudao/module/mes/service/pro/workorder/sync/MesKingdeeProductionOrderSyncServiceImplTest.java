@@ -21,7 +21,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderDiffStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderSourceTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -366,6 +369,65 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         verify(scheduleOrderMapper).updateById(new MesProScheduleOrderDO()
                 .setId(601L)
                 .setDiffStatus(MesProScheduleOrderDiffStatusEnum.PENDING.getStatus()));
+    }
+
+    @Test
+    void syncWorkOrders_preservesLocalSchedulingAttributesWhenUpdatingExistingWorkOrder() {
+        ErpKingdeeProductionOrder order = buildOrder();
+        MesProWorkOrderDO existing = MesProWorkOrderDO.builder()
+                .id(501L)
+                .code("881MO091049")
+                .name("Old material")
+                .productId(20L)
+                .quantity(new BigDecimal("10"))
+                .quantityScheduled(new BigDecimal("7"))
+                .temporaryFrozen(Boolean.TRUE)
+                .requestDate(LocalDateTime.of(2026, 3, 24, 0, 0))
+                .remark("old")
+                .build();
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
+        when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
+        when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getUpdatedCount());
+        ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
+        verify(workOrderMapper).updateById(updateCaptor.capture());
+        MesProWorkOrderDO update = updateCaptor.getValue();
+        assertNull(update.getQuantityScheduled());
+        assertNull(update.getTemporaryFrozen());
+    }
+
+    @Test
+    void syncWorkOrders_doesNotCreateScheduleDiffForLocalSchedulingAttributes() {
+        ErpKingdeeProductionOrder order = buildOrder();
+        MesProWorkOrderDO existing = MesProWorkOrderDO.builder()
+                .id(501L)
+                .code("881MO091049")
+                .name("Material A")
+                .type(MesProWorkOrderTypeEnum.SELF.getType())
+                .orderSourceType(MesProWorkOrderSourceTypeEnum.STORE.getType())
+                .productId(20L)
+                .quantity(new BigDecimal("12"))
+                .quantityScheduled(new BigDecimal("7"))
+                .temporaryFrozen(Boolean.TRUE)
+                .batchCode("BATCH-881MO091049")
+                .requestDate(LocalDateTime.of(2026, 3, 25, 0, 0))
+                .remark("Kingdee K3Cloud production order: 881MO091049")
+                .build();
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
+        when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
+        when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
+
+        MesKingdeeProductionOrderSyncResult result = syncService.syncWorkOrders();
+
+        assertEquals(1, result.getUpdatedCount());
+        assertTrue(result.getCreatedWorkOrderIds().isEmpty());
+        verify(workOrderMapper, never()).updateById(any(MesProWorkOrderDO.class));
+        verify(scheduleOrderDiffMapper, never()).insert(any(MesProScheduleOrderDiffDO.class));
     }
 
     @Test
