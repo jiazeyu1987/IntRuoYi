@@ -40,7 +40,6 @@ class ShowroomReleaseAutoPublishSchedulerTest {
     @Test
     void scheduleShouldSkipCleanTenantWithoutCallingUnscopedEntrypoint() {
         ShowroomReleaseAutoPublishScheduler scheduler = newScheduler();
-        when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1001L));
         when(autoPublishService.inspectState()).thenReturn(cleanState());
 
         assertDoesNotThrow(scheduler::schedule);
@@ -57,16 +56,11 @@ class ShowroomReleaseAutoPublishSchedulerTest {
                 .thenReturn(config("showroom.release.auto-publish.site-key", "yingtai-showroom"));
         lenient().when(configService.getConfigByKey("showroom.release.auto-publish.stage"))
                 .thenReturn(config("showroom.release.auto-publish.stage", "TEST"));
-        lenient().when(siteBindingMapper.selectEnabledByTenantId(1001L)).thenReturn(List.of(
-                siteBinding("yingtai-showroom", "TEST", 1001L),
-                siteBinding("yingtai-showroom", "PROD", 1001L)));
         lenient().when(siteBindingMapper.selectEnabledBySiteStage("yingtai-showroom", "TEST"))
                 .thenReturn(siteBinding("yingtai-showroom", "TEST", 1001L));
         when(autoPublishService.processDirtyReleaseIfDue("yingtai-showroom", "TEST"))
                 .thenReturn(result(ShowroomReleaseAutoPublishService.ReleaseAutoPublishAction.PUBLISHED,
                         "release-test"));
-        lenient().when(autoPublishService.processDirtyReleaseIfDue("yingtai-showroom", "PROD"))
-                .thenReturn(result(ShowroomReleaseAutoPublishService.ReleaseAutoPublishAction.IDLE, ""));
 
         assertDoesNotThrow(scheduler::schedule);
 
@@ -77,9 +71,30 @@ class ShowroomReleaseAutoPublishSchedulerTest {
     }
 
     @Test
+    void scheduleShouldExecuteOnlyConfiguredBindingTenantWhenOtherTenantsExist() {
+        ShowroomReleaseAutoPublishScheduler scheduler = newScheduler();
+        when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1L, 121L, 122L));
+        when(autoPublishService.inspectState()).thenReturn(dirtyState(), dirtyState());
+        lenient().when(configService.getConfigByKey("showroom.release.auto-publish.site-key"))
+                .thenReturn(config("showroom.release.auto-publish.site-key", "yingtai-showroom"));
+        lenient().when(configService.getConfigByKey("showroom.release.auto-publish.stage"))
+                .thenReturn(config("showroom.release.auto-publish.stage", "TEST"));
+        lenient().when(siteBindingMapper.selectEnabledBySiteStage("yingtai-showroom", "TEST"))
+                .thenReturn(siteBinding("yingtai-showroom", "TEST", 122L));
+        when(autoPublishService.processDirtyReleaseIfDue("yingtai-showroom", "TEST"))
+                .thenReturn(result(ShowroomReleaseAutoPublishService.ReleaseAutoPublishAction.PUBLISHED,
+                        "release-test"));
+
+        assertDoesNotThrow(scheduler::schedule);
+
+        verify(autoPublishService, never()).processDirtyReleaseIfDue();
+        verify(autoPublishService).processDirtyReleaseIfDue("yingtai-showroom", "TEST");
+        verify(siteBindingMapper, never()).selectEnabledByTenantId(anyLong());
+    }
+
+    @Test
     void scheduleShouldFailFastWhenDirtyTenantHasNoConfiguredAutoPublishScope() {
         ShowroomReleaseAutoPublishScheduler scheduler = newScheduler();
-        when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1001L));
         when(autoPublishService.inspectState()).thenReturn(dirtyState());
 
         ShowroomReleaseApiException exception = assertThrows(ShowroomReleaseApiException.class, scheduler::schedule);
@@ -94,7 +109,6 @@ class ShowroomReleaseAutoPublishSchedulerTest {
     @Test
     void scheduleShouldFailFastWhenConfiguredStageIsInvalid() {
         ShowroomReleaseAutoPublishScheduler scheduler = newScheduler();
-        when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1001L));
         when(autoPublishService.inspectState()).thenReturn(dirtyState());
         lenient().when(configService.getConfigByKey("showroom.release.auto-publish.site-key"))
                 .thenReturn(config("showroom.release.auto-publish.site-key", "yingtai-showroom"));
@@ -113,7 +127,6 @@ class ShowroomReleaseAutoPublishSchedulerTest {
     @Test
     void scheduleShouldFailFastWhenConfiguredScopeHasNoEnabledBinding() {
         ShowroomReleaseAutoPublishScheduler scheduler = newScheduler();
-        when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1001L));
         when(autoPublishService.inspectState()).thenReturn(dirtyState());
         lenient().when(configService.getConfigByKey("showroom.release.auto-publish.site-key"))
                 .thenReturn(config("showroom.release.auto-publish.site-key", "yingtai-showroom"));
