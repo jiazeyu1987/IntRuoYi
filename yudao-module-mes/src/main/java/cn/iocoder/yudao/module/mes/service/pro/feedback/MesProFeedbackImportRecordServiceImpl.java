@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
@@ -37,6 +38,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportPayload;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -53,9 +55,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO.TARGET_TYPE_CURRENT_ORDER;
@@ -67,6 +71,10 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 @Service
 @Validated
 public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImportRecordService {
+
+    private static final String MODIFY_BLOCK_LINK_INCOMPLETE = "LINK_INCOMPLETE";
+    private static final String MODIFY_BLOCK_FEEDBACK_NOT_PREPARE = "FEEDBACK_NOT_PREPARE";
+    private static final String MODIFY_BLOCK_POOL_CONSUMED = "POOL_CONSUMED";
 
     @Resource
     private MesProFeedbackImportRecordMapper importRecordMapper;
@@ -123,6 +131,41 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     }
 
     @Override
+    public Map<Long, MesProFeedbackImportRecordDO> getImportRecordMapByFeedbacks(Collection<MesProFeedbackDO> feedbacks) {
+        if (CollUtil.isEmpty(feedbacks)) {
+            return Map.of();
+        }
+        Map<Long, MesProFeedbackImportRecordDO> result = new LinkedHashMap<>();
+        List<MesProFeedbackDO> linkedBySourceImportRecord = feedbacks.stream()
+                .filter(feedback -> feedback.getId() != null && feedback.getSourceImportRecordId() != null)
+                .toList();
+        if (CollUtil.isNotEmpty(linkedBySourceImportRecord)) {
+            Map<Long, MesProFeedbackImportRecordDO> importRecordById = importRecordMapper.selectListByIds(
+                            linkedBySourceImportRecord.stream()
+                                    .map(MesProFeedbackDO::getSourceImportRecordId)
+                                    .distinct()
+                                    .toList())
+                    .stream()
+                    .collect(LinkedHashMap::new, (map, record) -> map.put(record.getId(), record), Map::putAll);
+            linkedBySourceImportRecord.forEach(feedback -> {
+                MesProFeedbackImportRecordDO importRecord = importRecordById.get(feedback.getSourceImportRecordId());
+                if (importRecord != null) {
+                    result.putIfAbsent(feedback.getId(), importRecord);
+                }
+            });
+        }
+        List<Long> unresolvedFeedbackIds = feedbacks.stream()
+                .map(MesProFeedbackDO::getId)
+                .filter(Objects::nonNull)
+                .filter(feedbackId -> !result.containsKey(feedbackId))
+                .toList();
+        if (CollUtil.isNotEmpty(unresolvedFeedbackIds)) {
+            getImportRecordMapByFeedbackIds(unresolvedFeedbackIds).forEach(result::putIfAbsent);
+        }
+        return result;
+    }
+
+    @Override
     public List<MesProFeedbackImportCandidateRespVO> getAttributionCandidates(Long importRecordId) {
         MesProFeedbackImportRecordDO importRecord = validateImportRecordExists(importRecordId);
         ThirdPartyFeedbackImportPayload payload = parsePayload(importRecord);
@@ -130,6 +173,9 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         if (process == null) {
             return List.of();
         }
+        ModifyEligibility modifyEligibility = null;
+        Map<Long, BigDecimal> selectedQuantityByProcessId = new LinkedHashMap<>();
+        BigDecimal externalOtherSelectedQuantity = BigDecimal.ZERO;
         List<MesProProcessDO> importProcessList = processMapper.selectListByCodes(List.of(payload.getProcessCode()));
         if (CollUtil.isEmpty(importProcessList)) {
             importProcessList = List.of(process);
@@ -139,10 +185,26 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             importProcessIds = List.of(process.getId());
         }
         BigDecimal processSurplusPoolQuantity = surplusPoolMapper.sumAvailableQuantityByProcessId(process.getId());
+        if (StrUtil.equals(importRecord.getAttributionStatus(), ATTRIBUTION_STATUS_ATTRIBUTED)) {
+            modifyEligibility = evaluateModifyEligibility(importRecord);
+            if (!modifyEligibility.canModify()) {
+                throwModifyBlockedException(modifyEligibility);
+            }
+            selectedQuantityByProcessId = toSelectedQuantityByProcessId(modifyEligibility.linkedFeedbacks());
+            externalOtherSelectedQuantity = sumAllocatedQuantity(filterAllocationsByTargetType(
+                    modifyEligibility.importRecordAllocations(), MesProFeedbackSurplusAllocationDO.TARGET_TYPE_EXTERNAL_OTHER_ORDER));
+            processSurplusPoolQuantity = processSurplusPoolQuantity
+                    .subtract(modifyEligibility.ownedAvailablePoolQuantity())
+                    .add(modifyEligibility.restorableConsumedQuantity())
+                    .max(BigDecimal.ZERO);
+        }
         List<MesProScheduleOrderProcessDO> processList = scheduleOrderProcessMapper.selectListByProcessIds(importProcessIds);
         if (processList.isEmpty()) {
             List<MesProFeedbackImportCandidateRespVO> candidates = List.of(
                     buildExternalOtherOrderCandidate(importRecord, payload, process, processSurplusPoolQuantity));
+            if (modifyEligibility != null) {
+                candidates.get(0).setSelectedQuantity(externalOtherSelectedQuantity);
+            }
             importRecordMapper.updateById(new MesProFeedbackImportRecordDO()
                     .setId(importRecordId)
                     .setCandidateCount(candidates.size()));
@@ -164,6 +226,10 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             }
             MesProWorkOrderDO workOrder = workOrderMap.get(scheduleOrder.getWorkOrderId());
             MesMdItemDO item = workOrder == null ? null : itemMap.get(workOrder.getProductId());
+            MesProTaskDO task = taskByScheduleOrderProcessId.get(processDO.getId());
+            if (task == null) {
+                continue;
+            }
             MesProFeedbackImportCandidateRespVO candidate = new MesProFeedbackImportCandidateRespVO();
             candidate.setScheduleOrderId(scheduleOrder.getId());
             candidate.setScheduleOrderCode(scheduleOrder.getCode());
@@ -180,11 +246,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             candidate.setPlannedQuantity(processDO.getPlannedQuantity());
             candidate.setReportedQuantity(processDO.getReportedQuantity());
             candidate.setRemainingQuantity(processDO.getRemainingQuantity());
-            MesProTaskDO task = taskByScheduleOrderProcessId.get(processDO.getId());
-            if (task != null) {
-                candidate.setTaskId(task.getId());
-                candidate.setTaskCode(task.getCode());
-            }
+            candidate.setTaskId(task.getId());
+            candidate.setTaskCode(task.getCode());
             candidate.setExactWorkOrderMatch(StrUtil.isNotBlank(payload.getWorkOrderCode())
                     && StrUtil.equals(payload.getWorkOrderCode(), scheduleOrder.getErpWorkOrderCode()));
             candidate.setTargetType(TARGET_TYPE_CURRENT_ORDER);
@@ -194,9 +257,13 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             candidate.setOverproduceQuantity(calculateOverproduceQuantity(payload.getFeedbackQuantity(), processDO.getRemainingQuantity()));
             candidate.setSurplusPoolQuantity(processSurplusPoolQuantity);
             candidate.setAvailableFeedbackQuantity(payload.getFeedbackQuantity().add(processSurplusPoolQuantity));
+            candidate.setSelectedQuantity(selectedQuantityByProcessId.get(processDO.getId()));
             candidates.add(candidate);
         }
-        candidates.add(buildExternalOtherOrderCandidate(importRecord, payload, process, processSurplusPoolQuantity));
+        MesProFeedbackImportCandidateRespVO externalOtherOrderCandidate =
+                buildExternalOtherOrderCandidate(importRecord, payload, process, processSurplusPoolQuantity);
+        externalOtherOrderCandidate.setSelectedQuantity(externalOtherSelectedQuantity);
+        candidates.add(externalOtherOrderCandidate);
         candidates.sort(Comparator
                 .comparing((MesProFeedbackImportCandidateRespVO candidate) ->
                         !StrUtil.equals(candidate.getTargetType(), TARGET_TYPE_CURRENT_ORDER))
@@ -215,39 +282,22 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     @Transactional(rollbackFor = Exception.class)
     public Long attributeImportRecord(MesProFeedbackImportAttributeReqVO reqVO) {
         MesProFeedbackImportRecordDO importRecord = validateImportRecordPending(reqVO.getImportRecordId());
-        ThirdPartyFeedbackImportPayload payload = parsePayload(importRecord);
-        List<MesProFeedbackImportAttributeReqVO.Allocation> allocations = normalizeAttributionAllocations(reqVO);
-        BigDecimal availableFeedbackQuantity = resolveAvailableFeedbackQuantity(payload);
-        validateAllocationTotal(availableFeedbackQuantity, allocations);
-        Long firstFeedbackId = 0L;
-        AttributionResult firstCurrentResult = null;
-        String finalTargetType = TARGET_TYPE_EXTERNAL_OTHER_ORDER;
-        for (MesProFeedbackImportAttributeReqVO.Allocation allocation : allocations) {
-            AttributionResult result = attributeImportRecordAllocation(importRecord, payload, allocation);
-            if (result.feedbackId() != null && result.feedbackId() > 0 && firstFeedbackId == 0L) {
-                firstFeedbackId = result.feedbackId();
-            }
-            if (StrUtil.equals(result.targetType(), TARGET_TYPE_CURRENT_ORDER) && firstCurrentResult == null) {
-                firstCurrentResult = result;
-            }
-            if (StrUtil.equals(result.targetType(), TARGET_TYPE_CURRENT_ORDER)) {
-                finalTargetType = TARGET_TYPE_CURRENT_ORDER;
-            }
+        return applyAttribution(importRecord, parsePayload(importRecord), normalizeAttributionAllocations(reqVO));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long reattributeImportRecord(MesProFeedbackImportAttributeReqVO reqVO) {
+        MesProFeedbackImportRecordDO importRecord = validateImportRecordExists(reqVO.getImportRecordId());
+        if (StrUtil.equals(importRecord.getAttributionStatus(), ATTRIBUTION_STATUS_PENDING)) {
+            throw exception(PRO_FEEDBACK_IMPORT_REATTRIBUTION_NOT_ALLOWED);
         }
-        consumeSurplusPoolIfNeeded(payload, allocations);
-        createResidualSurplusPool(importRecord, payload, availableFeedbackQuantity, allocations);
-        MesProFeedbackImportRecordDO.MesProFeedbackImportRecordDOBuilder updateBuilder = MesProFeedbackImportRecordDO.builder()
-                .id(importRecord.getId())
-                .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
-                .feedbackId(firstFeedbackId)
-                .attributionTargetType(finalTargetType)
-                .candidateCount(importRecord.getCandidateCount());
-        if (allocations.size() == 1 && firstCurrentResult != null) {
-            updateBuilder.scheduleOrderId(firstCurrentResult.scheduleOrderId())
-                    .scheduleOrderProcessId(firstCurrentResult.scheduleOrderProcessId());
+        ModifyEligibility modifyEligibility = evaluateModifyEligibility(importRecord);
+        if (!modifyEligibility.canModify()) {
+            throwModifyBlockedException(modifyEligibility);
         }
-        importRecordMapper.updateById(updateBuilder.build());
-        return firstFeedbackId;
+        rollbackExistingAttribution(importRecord, modifyEligibility);
+        return applyAttribution(importRecord, parsePayload(importRecord), normalizeAttributionAllocations(reqVO));
     }
 
     private List<MesProFeedbackImportAttributeReqVO.Allocation> normalizeAttributionAllocations(
@@ -286,9 +336,46 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         }
     }
 
+    private Long applyAttribution(MesProFeedbackImportRecordDO importRecord,
+                                  ThirdPartyFeedbackImportPayload payload,
+                                  List<MesProFeedbackImportAttributeReqVO.Allocation> allocations) {
+        BigDecimal availableFeedbackQuantity = resolveAvailableFeedbackQuantity(payload);
+        validateAllocationTotal(availableFeedbackQuantity, allocations);
+        Long firstFeedbackId = 0L;
+        AttributionResult firstCurrentResult = null;
+        String finalTargetType = TARGET_TYPE_EXTERNAL_OTHER_ORDER;
+        for (MesProFeedbackImportAttributeReqVO.Allocation allocation : allocations) {
+            AttributionResult result = attributeImportRecordAllocation(importRecord, payload, allocation);
+            if (result.feedbackId() != null && result.feedbackId() > 0 && firstFeedbackId == 0L) {
+                firstFeedbackId = result.feedbackId();
+            }
+            if (StrUtil.equals(result.targetType(), TARGET_TYPE_CURRENT_ORDER) && firstCurrentResult == null) {
+                firstCurrentResult = result;
+            }
+            if (StrUtil.equals(result.targetType(), TARGET_TYPE_CURRENT_ORDER)) {
+                finalTargetType = TARGET_TYPE_CURRENT_ORDER;
+            }
+        }
+        consumeSurplusPoolIfNeeded(importRecord, payload, allocations);
+        createResidualSurplusPool(importRecord, payload, allocations);
+        MesProFeedbackImportRecordDO.MesProFeedbackImportRecordDOBuilder updateBuilder = MesProFeedbackImportRecordDO.builder()
+                .id(importRecord.getId())
+                .attributionStatus(ATTRIBUTION_STATUS_ATTRIBUTED)
+                .feedbackId(firstFeedbackId > 0 ? firstFeedbackId : null)
+                .attributionTargetType(finalTargetType)
+                .candidateCount(importRecord.getCandidateCount());
+        if (allocations.size() == 1 && firstCurrentResult != null) {
+            updateBuilder.scheduleOrderId(firstCurrentResult.scheduleOrderId())
+                    .scheduleOrderProcessId(firstCurrentResult.scheduleOrderProcessId());
+        } else {
+            updateBuilder.scheduleOrderId(null).scheduleOrderProcessId(null);
+        }
+        importRecordMapper.updateById(updateBuilder.build());
+        return firstFeedbackId;
+    }
+
     private void createResidualSurplusPool(MesProFeedbackImportRecordDO importRecord,
                                            ThirdPartyFeedbackImportPayload payload,
-                                           BigDecimal availableFeedbackQuantity,
                                            List<MesProFeedbackImportAttributeReqVO.Allocation> allocations) {
         BigDecimal allocatedQuantity = allocations.stream()
                 .map(MesProFeedbackImportAttributeReqVO.Allocation::getFeedbackQuantity)
@@ -314,7 +401,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         surplusPoolMapper.insert(pool);
     }
 
-    private void consumeSurplusPoolIfNeeded(ThirdPartyFeedbackImportPayload payload,
+    private void consumeSurplusPoolIfNeeded(MesProFeedbackImportRecordDO importRecord,
+                                            ThirdPartyFeedbackImportPayload payload,
                                             List<MesProFeedbackImportAttributeReqVO.Allocation> allocations) {
         BigDecimal importFeedbackQuantity = payload.getFeedbackQuantity() == null ? BigDecimal.ZERO : payload.getFeedbackQuantity();
         BigDecimal allocatedQuantity = allocations.stream()
@@ -349,6 +437,13 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                     ? MesProFeedbackSurplusPoolDO.STATUS_AVAILABLE
                     : MesProFeedbackSurplusPoolDO.STATUS_ALLOCATED);
             surplusPoolMapper.updateById(pool);
+            surplusAllocationMapper.insert(MesProFeedbackSurplusAllocationDO.builder()
+                    .poolId(pool.getId())
+                    .importRecordId(importRecord.getId())
+                    .targetType(MesProFeedbackSurplusAllocationDO.TARGET_TYPE_POOL_CONSUME)
+                    .allocatedQuantity(consumeQuantity)
+                    .remark(importRecord.getRemark())
+                    .build());
             remainingToConsume = remainingToConsume.subtract(consumeQuantity);
         }
         if (remainingToConsume.compareTo(BigDecimal.ZERO) > 0) {
@@ -426,14 +521,13 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         req.setMaterialScrapQuantity(BigDecimal.ZERO);
         req.setOtherScrapQuantity(BigDecimal.ZERO);
 
-        Long feedbackId = feedbackService.createFeedback(req);
+        req.setScheduleOrderId(scheduleOrder.getId());
+        req.setScheduleOrderProcessId(scheduleOrderProcess.getId());
+        Long feedbackId = feedbackService.createFeedbackWithScheduleSnapshot(req);
         feedbackMapper.updateById(MesProFeedbackDO.builder()
                 .id(feedbackId)
-                .scheduleOrderId(scheduleOrder.getId())
-                .scheduleOrderProcessId(scheduleOrderProcess.getId())
+                .sourceImportRecordId(importRecord.getId())
                 .build());
-        feedbackService.submitFeedback(feedbackId);
-        scheduleOrderService.syncFeedbackProgress(scheduleOrder.getId());
         createCurrentOrderOverproduceSurplusPool(importRecord, payload, scheduleOrder, scheduleOrderProcess,
                 selectedItem, feedbackId, feedbackQuantity, remainingQuantity);
         return new AttributionResult(feedbackId, scheduleOrder.getId(), scheduleOrderProcess.getId(), TARGET_TYPE_CURRENT_ORDER);
@@ -533,6 +627,100 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         return importRecord;
     }
 
+    private ModifyEligibility evaluateModifyEligibility(MesProFeedbackImportRecordDO importRecord) {
+        List<MesProFeedbackDO> linkedFeedbacks = feedbackMapper.selectListBySourceImportRecordId(importRecord.getId());
+        List<MesProFeedbackSurplusPoolDO> ownedPools = surplusPoolMapper.selectListBySourceImportRecordId(importRecord.getId());
+        List<MesProFeedbackSurplusAllocationDO> importRecordAllocations =
+                surplusAllocationMapper.selectListByImportRecordId(importRecord.getId());
+        if (CollUtil.isEmpty(linkedFeedbacks) && CollUtil.isEmpty(ownedPools) && CollUtil.isEmpty(importRecordAllocations)) {
+            return ModifyEligibility.blocked(MODIFY_BLOCK_LINK_INCOMPLETE,
+                    PRO_FEEDBACK_IMPORT_REATTRIBUTION_LINK_INCOMPLETE.getMsg(),
+                    linkedFeedbacks, ownedPools, importRecordAllocations, List.of(), BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+        if (linkedFeedbacks.stream().anyMatch(feedback ->
+                !ObjUtil.equal(feedback.getStatus(), cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum.PREPARE.getStatus()))) {
+            return ModifyEligibility.blocked(MODIFY_BLOCK_FEEDBACK_NOT_PREPARE,
+                    PRO_FEEDBACK_IMPORT_REATTRIBUTION_FEEDBACK_NOT_PREPARE.getMsg(),
+                    linkedFeedbacks, ownedPools, importRecordAllocations, List.of(), BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+        List<MesProFeedbackSurplusAllocationDO> ownPoolAllocations = CollUtil.isEmpty(ownedPools)
+                ? List.of()
+                : surplusAllocationMapper.selectListByPoolIds(ownedPools.stream().map(MesProFeedbackSurplusPoolDO::getId).toList());
+        if (ownPoolAllocations.stream().anyMatch(allocation -> !ObjUtil.equal(allocation.getImportRecordId(), importRecord.getId()))) {
+            return ModifyEligibility.blocked(MODIFY_BLOCK_POOL_CONSUMED,
+                    PRO_FEEDBACK_IMPORT_REATTRIBUTION_POOL_CONSUMED.getMsg(),
+                    linkedFeedbacks, ownedPools, importRecordAllocations, ownPoolAllocations, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+        List<MesProFeedbackSurplusAllocationDO> poolConsumeAllocations =
+                filterAllocationsByTargetType(importRecordAllocations, MesProFeedbackSurplusAllocationDO.TARGET_TYPE_POOL_CONSUME);
+        List<MesProFeedbackSurplusPoolDO> restorePools = poolConsumeAllocations.isEmpty()
+                ? List.of()
+                : surplusPoolMapper.selectListByIds(poolConsumeAllocations.stream()
+                .map(MesProFeedbackSurplusAllocationDO::getPoolId).distinct().toList());
+        if (restorePools.size() != poolConsumeAllocations.stream()
+                .map(MesProFeedbackSurplusAllocationDO::getPoolId).filter(Objects::nonNull).distinct().count()) {
+            return ModifyEligibility.blocked(MODIFY_BLOCK_LINK_INCOMPLETE,
+                    PRO_FEEDBACK_IMPORT_REATTRIBUTION_LINK_INCOMPLETE.getMsg(),
+                    linkedFeedbacks, ownedPools, importRecordAllocations, ownPoolAllocations, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+        BigDecimal restorableConsumedQuantity = sumAllocatedQuantity(poolConsumeAllocations);
+        BigDecimal ownedAvailablePoolQuantity = ownedPools.stream()
+                .map(MesProFeedbackSurplusPoolDO::getAvailableQuantity)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return ModifyEligibility.allowed(linkedFeedbacks, ownedPools, importRecordAllocations, ownPoolAllocations,
+                restorableConsumedQuantity, ownedAvailablePoolQuantity);
+    }
+
+    private void rollbackExistingAttribution(MesProFeedbackImportRecordDO importRecord, ModifyEligibility modifyEligibility) {
+        restoreConsumedPools(importRecord, modifyEligibility.importRecordAllocations());
+        for (MesProFeedbackDO linkedFeedback : modifyEligibility.linkedFeedbacks()) {
+            feedbackMapper.deleteById(linkedFeedback.getId());
+        }
+        Set<Long> allocationIdsToDelete = new LinkedHashSet<>();
+        modifyEligibility.importRecordAllocations().stream()
+                .map(MesProFeedbackSurplusAllocationDO::getId)
+                .filter(Objects::nonNull)
+                .forEach(allocationIdsToDelete::add);
+        modifyEligibility.ownedPoolAllocations().stream()
+                .map(MesProFeedbackSurplusAllocationDO::getId)
+                .filter(Objects::nonNull)
+                .forEach(allocationIdsToDelete::add);
+        for (Long allocationId : allocationIdsToDelete) {
+            surplusAllocationMapper.deleteById(allocationId);
+        }
+        for (MesProFeedbackSurplusPoolDO ownedPool : modifyEligibility.ownedPools()) {
+            surplusPoolMapper.deleteById(ownedPool.getId());
+        }
+    }
+
+    private void restoreConsumedPools(MesProFeedbackImportRecordDO importRecord,
+                                      List<MesProFeedbackSurplusAllocationDO> importRecordAllocations) {
+        List<MesProFeedbackSurplusAllocationDO> poolConsumeAllocations =
+                filterAllocationsByTargetType(importRecordAllocations, MesProFeedbackSurplusAllocationDO.TARGET_TYPE_POOL_CONSUME);
+        if (poolConsumeAllocations.isEmpty()) {
+            return;
+        }
+        Map<Long, MesProFeedbackSurplusPoolDO> poolMap = surplusPoolMapper.selectListByIds(poolConsumeAllocations.stream()
+                        .map(MesProFeedbackSurplusAllocationDO::getPoolId).distinct().toList())
+                .stream()
+                .collect(LinkedHashMap::new, (map, item) -> map.put(item.getId(), item), Map::putAll);
+        for (MesProFeedbackSurplusAllocationDO allocation : poolConsumeAllocations) {
+            MesProFeedbackSurplusPoolDO pool = poolMap.get(allocation.getPoolId());
+            if (pool == null) {
+                throw exception(PRO_FEEDBACK_IMPORT_REATTRIBUTION_LINK_INCOMPLETE);
+            }
+            BigDecimal restoreQuantity = allocation.getAllocatedQuantity() == null ? BigDecimal.ZERO : allocation.getAllocatedQuantity();
+            pool.setAvailableQuantity((pool.getAvailableQuantity() == null ? BigDecimal.ZERO : pool.getAvailableQuantity()).add(restoreQuantity));
+            pool.setAllocatedQuantity((pool.getAllocatedQuantity() == null ? BigDecimal.ZERO : pool.getAllocatedQuantity())
+                    .subtract(restoreQuantity).max(BigDecimal.ZERO));
+            pool.setStatus(pool.getAvailableQuantity().compareTo(BigDecimal.ZERO) > 0
+                    ? MesProFeedbackSurplusPoolDO.STATUS_AVAILABLE
+                    : MesProFeedbackSurplusPoolDO.STATUS_ALLOCATED);
+            surplusPoolMapper.updateById(pool);
+        }
+    }
+
     private ThirdPartyFeedbackImportPayload parsePayload(MesProFeedbackImportRecordDO importRecord) {
         ThirdPartyFeedbackImportPayload payload = JsonUtils.parseObject(importRecord.getSourcePayloadJson(), ThirdPartyFeedbackImportPayload.class);
         if (payload == null) {
@@ -561,8 +749,13 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
 
     private Map<Long, MesProTaskDO> resolveActiveTaskByScheduleOrderProcessId(List<MesProScheduleOrderProcessDO> processList) {
         List<Long> processIds = processList.stream().map(MesProScheduleOrderProcessDO::getId).toList();
+        return resolveActiveTaskByScheduleOrderProcessIds(processIds);
+    }
+
+    private Map<Long, MesProTaskDO> resolveActiveTaskByScheduleOrderProcessIds(Collection<Long> processIds) {
         List<MesProTaskScheduleExtDO> extList = taskScheduleExtMapper.selectListByScheduleOrderProcessIds(processIds);
         Map<Long, MesProTaskDO> taskMap = taskMapper.selectListByIds(extList.stream().map(MesProTaskScheduleExtDO::getTaskId).toList()).stream()
+                .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
                 .collect(LinkedHashMap::new, (map, item) -> map.put(item.getId(), item), Map::putAll);
         Map<Long, MesProTaskDO> result = new LinkedHashMap<>();
         for (MesProTaskScheduleExtDO ext : extList) {
@@ -656,12 +849,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
     }
 
     private MesProTaskDO resolveTargetTask(Long scheduleOrderProcessId) {
-        List<MesProTaskScheduleExtDO> extList = taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(scheduleOrderProcessId));
-        if (CollUtil.isEmpty(extList)) {
-            return null;
-        }
-        List<MesProTaskDO> tasks = taskMapper.selectListByIds(extList.stream().map(MesProTaskScheduleExtDO::getTaskId).toList());
-        return tasks.isEmpty() ? null : tasks.get(0);
+        return resolveActiveTaskByScheduleOrderProcessIds(List.of(scheduleOrderProcessId)).get(scheduleOrderProcessId);
     }
 
     private Long resolveFeedbackUserId(MesProFeedbackImportRecordDO importRecord, ThirdPartyFeedbackImportPayload payload) {
@@ -715,6 +903,94 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         respVO.setApproverName(payload.getApproverName());
         MesProProcessDO process = processMapper.selectByCode(payload.getProcessCode());
         respVO.setSurplusPoolQuantity(process == null ? BigDecimal.ZERO : surplusPoolMapper.sumAvailableQuantityByProcessId(process.getId()));
+        if (StrUtil.equals(importRecord.getAttributionStatus(), ATTRIBUTION_STATUS_ATTRIBUTED)) {
+            ModifyEligibility modifyEligibility = evaluateModifyEligibility(importRecord);
+            respVO.setCanModifyAttribution(modifyEligibility.canModify());
+            respVO.setModifyBlockedReason(modifyEligibility.canModify() ? null : modifyEligibility.blockedReason());
+            respVO.setLinkedFeedbackCount(modifyEligibility.linkedFeedbacks().size());
+        } else {
+            respVO.setCanModifyAttribution(false);
+            respVO.setLinkedFeedbackCount(0);
+        }
         return respVO;
+    }
+
+    private Map<Long, BigDecimal> toSelectedQuantityByProcessId(List<MesProFeedbackDO> linkedFeedbacks) {
+        Map<Long, BigDecimal> selectedQuantityByProcessId = new LinkedHashMap<>();
+        for (MesProFeedbackDO linkedFeedback : linkedFeedbacks) {
+            if (linkedFeedback.getScheduleOrderProcessId() == null || linkedFeedback.getFeedbackQuantity() == null) {
+                continue;
+            }
+            selectedQuantityByProcessId.merge(linkedFeedback.getScheduleOrderProcessId(),
+                    linkedFeedback.getFeedbackQuantity(), BigDecimal::add);
+        }
+        return selectedQuantityByProcessId;
+    }
+
+    private List<MesProFeedbackSurplusAllocationDO> filterAllocationsByTargetType(
+            List<MesProFeedbackSurplusAllocationDO> allocations, String targetType) {
+        if (CollUtil.isEmpty(allocations)) {
+            return List.of();
+        }
+        return allocations.stream()
+                .filter(allocation -> StrUtil.equals(targetType, allocation.getTargetType()))
+                .toList();
+    }
+
+    private BigDecimal sumAllocatedQuantity(List<MesProFeedbackSurplusAllocationDO> allocations) {
+        if (CollUtil.isEmpty(allocations)) {
+            return BigDecimal.ZERO;
+        }
+        return allocations.stream()
+                .map(MesProFeedbackSurplusAllocationDO::getAllocatedQuantity)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private void throwModifyBlockedException(ModifyEligibility modifyEligibility) {
+        String blockType = modifyEligibility.blockType();
+        if (StrUtil.equals(blockType, MODIFY_BLOCK_FEEDBACK_NOT_PREPARE)) {
+            throw exception(PRO_FEEDBACK_IMPORT_REATTRIBUTION_FEEDBACK_NOT_PREPARE);
+        }
+        if (StrUtil.equals(blockType, MODIFY_BLOCK_POOL_CONSUMED)) {
+            throw exception(PRO_FEEDBACK_IMPORT_REATTRIBUTION_POOL_CONSUMED);
+        }
+        if (StrUtil.equals(blockType, MODIFY_BLOCK_LINK_INCOMPLETE)) {
+            throw exception(PRO_FEEDBACK_IMPORT_REATTRIBUTION_LINK_INCOMPLETE);
+        }
+        throw exception(PRO_FEEDBACK_IMPORT_REATTRIBUTION_NOT_ALLOWED);
+    }
+
+    private record ModifyEligibility(
+            boolean canModify,
+            String blockType,
+            String blockedReason,
+            List<MesProFeedbackDO> linkedFeedbacks,
+            List<MesProFeedbackSurplusPoolDO> ownedPools,
+            List<MesProFeedbackSurplusAllocationDO> importRecordAllocations,
+            List<MesProFeedbackSurplusAllocationDO> ownedPoolAllocations,
+            BigDecimal restorableConsumedQuantity,
+            BigDecimal ownedAvailablePoolQuantity) {
+
+        private static ModifyEligibility allowed(List<MesProFeedbackDO> linkedFeedbacks,
+                                                 List<MesProFeedbackSurplusPoolDO> ownedPools,
+                                                 List<MesProFeedbackSurplusAllocationDO> importRecordAllocations,
+                                                 List<MesProFeedbackSurplusAllocationDO> ownedPoolAllocations,
+                                                 BigDecimal restorableConsumedQuantity,
+                                                 BigDecimal ownedAvailablePoolQuantity) {
+            return new ModifyEligibility(true, null, null, linkedFeedbacks, ownedPools,
+                    importRecordAllocations, ownedPoolAllocations, restorableConsumedQuantity, ownedAvailablePoolQuantity);
+        }
+
+        private static ModifyEligibility blocked(String blockType, String blockedReason,
+                                                 List<MesProFeedbackDO> linkedFeedbacks,
+                                                 List<MesProFeedbackSurplusPoolDO> ownedPools,
+                                                 List<MesProFeedbackSurplusAllocationDO> importRecordAllocations,
+                                                 List<MesProFeedbackSurplusAllocationDO> ownedPoolAllocations,
+                                                 BigDecimal restorableConsumedQuantity,
+                                                 BigDecimal ownedAvailablePoolQuantity) {
+            return new ModifyEligibility(false, blockType, blockedReason, linkedFeedbacks, ownedPools,
+                    importRecordAllocations, ownedPoolAllocations, restorableConsumedQuantity, ownedAvailablePoolQuantity);
+        }
     }
 }

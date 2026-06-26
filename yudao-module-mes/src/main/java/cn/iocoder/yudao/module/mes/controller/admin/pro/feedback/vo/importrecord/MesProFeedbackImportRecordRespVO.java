@@ -34,5 +34,8 @@ public class MesProFeedbackImportRecordRespVO {
     private LocalDateTime attributionTime;
     private Integer candidateCount;
     private BigDecimal surplusPoolQuantity;
+    private Boolean canModifyAttribution;
+    private String modifyBlockedReason;
+    private Integer linkedFeedbackCount;
     private String remark;
 }

@@ -144,6 +144,13 @@ public class MesProFeedbackController {
         return success(feedbackImportRecordService.attributeImportRecord(reqVO));
     }
 
+    @PostMapping("/import-record/reattribute")
+    @Operation(summary = "修改第三方报工归属并重建草稿正式报工")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:update')")
+    public CommonResult<Long> reattributeImportRecord(@Valid @RequestBody MesProFeedbackImportAttributeReqVO reqVO) {
+        return success(feedbackImportRecordService.reattributeImportRecord(reqVO));
+    }
+
     @PutMapping("/update")
     @Operation(summary = "更新生产报工")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:update')")
@@ -257,8 +264,7 @@ public class MesProFeedbackController {
         Map<Long, AdminUserRespDTO> userMap = adminUserApi.getUserMap(
                 convertSetByFlatMap(list, feedback ->
                         Stream.of(feedback.getFeedbackUserId(), feedback.getApproveUserId())));
-        Map<Long, MesProFeedbackImportRecordDO> importRecordMap = feedbackImportRecordService.getImportRecordMapByFeedbackIds(
-                convertSet(list, MesProFeedbackDO::getId));
+        Map<Long, MesProFeedbackImportRecordDO> importRecordMap = feedbackImportRecordService.getImportRecordMapByFeedbacks(list);
 
         // 2. 拼接 VO
         return BeanUtils.toBean(list, MesProFeedbackRespVO.class, vo -> {
@@ -305,7 +311,7 @@ public class MesProFeedbackController {
 
     private String buildApprovalImpactText(MesProFeedbackRespVO vo) {
         if (vo.getSourceImportRecordId() != null || vo.getScheduleOrderProcessId() != null) {
-            return "归属已创建正式报工并回写排产进度；审批仅确认质量/合规结果，不会改变归属工序或重复扣减剩余数量。";
+            return "归属会按所选订单工序生成草稿正式报工；提交正式报工后回写排产进度；审批仅确认质量/合规结果，不会改变归属工序或重复扣减剩余数量。";
         }
         return "审批仅确认质量/合规结果，通过后进入质检/入库/完成判断。";
     }

@@ -25,6 +25,31 @@ def test_local_restart_applies_dcc_tenant_scoped_code_index_migration() -> None:
     assert "ProbeSql" in text
 
 
+def test_local_restart_applies_mes_feedback_source_import_record_migration() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "20260624_mes_feedback_surplus_pool.sql" in text
+    assert "MES feedback surplus pool tables" in text
+    assert "TABLE_NAME = 'mes_pro_feedback_surplus_pool'" in text
+    assert "TABLE_NAME = 'mes_pro_feedback_surplus_allocation'" in text
+    assert "20260626_mes_feedback_import_reattribute_link.sql" in text
+    assert "MES feedback import reattribute source link" in text
+    assert "TABLE_NAME = 'mes_pro_feedback'" in text
+    assert "COLUMN_NAME = 'source_import_record_id'" in text
+    assert "INDEX_NAME = 'idx_mes_pro_feedback_source_import_record_id'" in text
+
+
+def test_local_restart_applies_edhr_flow_intervention_runtime_table_migration() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "20260626_mes_edhr_flow_intervention_runtime.sql" in text
+    assert "MES eDHR flow intervention runtime tables" in text
+    assert "TABLE_NAME = 'mes_pro_edhr_flow_event'" in text
+    assert "TABLE_NAME = 'mes_pro_edhr_flow_intervention'" in text
+
+
 def test_local_restart_repairs_system_nas_menu_titles() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")

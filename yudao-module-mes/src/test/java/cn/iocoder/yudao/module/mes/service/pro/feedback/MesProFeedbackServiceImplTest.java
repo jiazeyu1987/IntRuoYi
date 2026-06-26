@@ -549,4 +549,19 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         verify(productProduceService, never()).generateProductProduce(any(), anyBoolean());
     }
 
+    @Test
+    public void testSubmitFeedback_shouldSyncScheduleProgressWhenLinked() {
+        MesProFeedbackDO feedback = randomPojo(MesProFeedbackDO.class, o -> {
+            o.setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus());
+            o.setScheduleOrderId(9001L);
+        });
+        feedbackMapper.insert(feedback);
+
+        feedbackService.submitFeedback(feedback.getId());
+
+        MesProFeedbackDO updated = feedbackMapper.selectById(feedback.getId());
+        assertEquals(MesProFeedbackStatusEnum.APPROVING.getStatus(), updated.getStatus());
+        verify(scheduleOrderService).syncFeedbackProgress(9001L);
+    }
+
 }

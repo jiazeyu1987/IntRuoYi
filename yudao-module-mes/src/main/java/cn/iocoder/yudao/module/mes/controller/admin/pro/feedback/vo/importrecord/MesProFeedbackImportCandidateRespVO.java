@@ -34,4 +34,5 @@ public class MesProFeedbackImportCandidateRespVO {
     private BigDecimal overproduceQuantity;
     private BigDecimal surplusPoolQuantity;
     private BigDecimal availableFeedbackQuantity;
+    private BigDecimal selectedQuantity;
 }

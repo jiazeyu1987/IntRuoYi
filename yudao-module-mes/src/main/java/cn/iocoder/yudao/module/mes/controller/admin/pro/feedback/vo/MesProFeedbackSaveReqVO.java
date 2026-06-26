@@ -42,6 +42,12 @@ public class MesProFeedbackSaveReqVO {
     @NotNull(message = "生产任务不能为空")
     private Long taskId;
 
+    @Schema(description = "排产工单编号", example = "10")
+    private Long scheduleOrderId;
+
+    @Schema(description = "排产工单工序编号", example = "20")
+    private Long scheduleOrderProcessId;
+
     @Schema(description = "产品物料编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
     @NotNull(message = "产品物料不能为空")
     private Long itemId;
@@ -92,4 +98,4 @@ public class MesProFeedbackSaveReqVO {
     @Schema(description = "备注", example = "备注")
     private String remark;
 
-    }
+}

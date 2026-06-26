@@ -78,6 +78,15 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
 
     @Override
     public Long createFeedback(MesProFeedbackSaveReqVO createReqVO) {
+        return createFeedbackInternal(createReqVO, false);
+    }
+
+    @Override
+    public Long createFeedbackWithScheduleSnapshot(MesProFeedbackSaveReqVO createReqVO) {
+        return createFeedbackInternal(createReqVO, true);
+    }
+
+    private Long createFeedbackInternal(MesProFeedbackSaveReqVO createReqVO, boolean keepProvidedScheduleSnapshot) {
         // 1. 校验
         MesProTaskDO task = validateFeedbackData(createReqVO);
 
@@ -85,7 +94,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         MesProFeedbackDO feedback = BeanUtils.toBean(createReqVO, MesProFeedbackDO.class)
                 .setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus())
                 .setItemId(task.getItemId());
-        fillScheduleOrderSnapshot(feedback);
+        fillScheduleOrderSnapshot(feedback, keepProvidedScheduleSnapshot);
         feedbackMapper.insert(feedback);
         return feedback.getId();
     }
@@ -100,7 +109,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         // 2. 更新（自动填充 itemId）
         MesProFeedbackDO updateObj = BeanUtils.toBean(updateReqVO, MesProFeedbackDO.class)
                 .setItemId(task.getItemId());
-        fillScheduleOrderSnapshot(updateObj);
+        fillScheduleOrderSnapshot(updateObj, false);
         feedbackMapper.updateById(updateObj);
     }
 
@@ -126,11 +135,12 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
     @Override
     public void submitFeedback(Long id) {
         // 1. 校验存在 + 草稿状态
-        validateFeedbackStatusPrepare(id);
+        MesProFeedbackDO feedback = validateFeedbackStatusPrepare(id);
 
         // 2. 更新状态为审批中（报工人和报工时间由表单保存时确定，提交不覆盖）
         feedbackMapper.updateById(new MesProFeedbackDO().setId(id)
                 .setStatus(MesProFeedbackStatusEnum.APPROVING.getStatus()));
+        syncScheduleOrderProgressIfLinked(feedback);
     }
 
     @Override
@@ -353,7 +363,12 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         syncScheduleOrderProgressIfLinked(feedback);
     }
 
-    private void fillScheduleOrderSnapshot(MesProFeedbackDO feedback) {
+    private void fillScheduleOrderSnapshot(MesProFeedbackDO feedback, boolean keepProvidedScheduleSnapshot) {
+        if (keepProvidedScheduleSnapshot
+                && feedback.getScheduleOrderId() != null
+                && feedback.getScheduleOrderProcessId() != null) {
+            return;
+        }
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectEffectiveByWorkOrderId(feedback.getWorkOrderId());
         if (scheduleOrder == null) {
             return;

@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportPayload;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -54,6 +55,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_QUANTITY_MUST_POSITIVE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -248,6 +250,50 @@ class MesProFeedbackImportRecordServiceImplTest {
     }
 
     @Test
+    void getAttributionCandidates_shouldExcludeProcessWithoutActiveTask() {
+        MesProScheduleOrderDO noTaskScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(13L)
+                .code("SCH-004")
+                .workOrderId(103L)
+                .erpWorkOrderCode("WO-004")
+                .productId(1000L)
+                .build();
+        MesProScheduleOrderProcessDO noTaskProcess = MesProScheduleOrderProcessDO.builder()
+                .id(23L)
+                .scheduleOrderId(13L)
+                .processId(2000L)
+                .processCode("PROC-001")
+                .processName("球囊裁剪")
+                .plannedQuantity(new BigDecimal("100"))
+                .reportedQuantity(new BigDecimal("92"))
+                .remainingQuantity(new BigDecimal("8"))
+                .enabled(true)
+                .build();
+
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(processMapper.selectByCode("PROC-001")).thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(2000L).code("PROC-001").build());
+        when(surplusPoolMapper.sumAvailableQuantityByProcessId(2000L)).thenReturn(BigDecimal.ZERO);
+        when(scheduleOrderProcessMapper.selectListByProcessIds(List.of(2000L))).thenReturn(List.of(scheduleOrderProcess, noTaskProcess));
+        when(scheduleOrderMapper.selectListByIds(List.of(10L, 13L))).thenReturn(List.of(scheduleOrder, noTaskScheduleOrder));
+        when(workOrderMapper.selectListByIds(List.of(100L, 103L))).thenReturn(List.of(
+                workOrder,
+                MesProWorkOrderDO.builder().id(103L).code("WO-004").productId(1000L).build()));
+        when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L, 23L)))
+                .thenReturn(List.of(
+                        MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+
+        var candidates = service.getAttributionCandidates(1L);
+
+        assertEquals(2, candidates.size());
+        assertTrue(candidates.stream().anyMatch(candidate -> Long.valueOf(20L).equals(candidate.getScheduleOrderProcessId())));
+        assertFalse(candidates.stream().anyMatch(candidate -> Long.valueOf(23L).equals(candidate.getScheduleOrderProcessId())));
+        assertEquals(MesProFeedbackImportAttributeReqVO.TARGET_TYPE_EXTERNAL_OTHER_ORDER,
+                candidates.get(1).getTargetType());
+    }
+
+    @Test
     void getAttributionCandidates_shouldIncludeDuplicateProcessCodeAndDifferentProductOrders() {
         MesProScheduleOrderDO duplicateProcessScheduleOrder = MesProScheduleOrderDO.builder()
                 .id(13L)
@@ -393,7 +439,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         Long feedbackId = service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
@@ -405,16 +451,18 @@ class MesProFeedbackImportRecordServiceImplTest {
 
         assertEquals(700L, feedbackId);
         ArgumentCaptor<MesProFeedbackSaveReqVO> feedbackReqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
-        verify(feedbackService).createFeedback(feedbackReqCaptor.capture());
+        verify(feedbackService).createFeedbackWithScheduleSnapshot(feedbackReqCaptor.capture());
         assertEquals(new BigDecimal("8"), feedbackReqCaptor.getValue().getFeedbackQuantity());
-        verify(feedbackService).submitFeedback(700L);
+        assertEquals(10L, feedbackReqCaptor.getValue().getScheduleOrderId());
+        assertEquals(20L, feedbackReqCaptor.getValue().getScheduleOrderProcessId());
+        verify(feedbackService, never()).submitFeedback(700L);
         verify(scheduleOrderProcessMapper).selectById(20L);
         verifyNoMoreInteractions(scheduleOrderProcessMapper);
         ArgumentCaptor<MesProFeedbackDO> feedbackUpdateCaptor = ArgumentCaptor.forClass(MesProFeedbackDO.class);
         verify(feedbackMapper).updateById(feedbackUpdateCaptor.capture());
-        assertEquals(10L, feedbackUpdateCaptor.getValue().getScheduleOrderId());
-        assertEquals(20L, feedbackUpdateCaptor.getValue().getScheduleOrderProcessId());
-        verify(scheduleOrderService).syncFeedbackProgress(10L);
+        assertEquals(700L, feedbackUpdateCaptor.getValue().getId());
+        assertEquals(1L, feedbackUpdateCaptor.getValue().getSourceImportRecordId());
+        verifyNoInteractions(scheduleOrderService);
         ArgumentCaptor<MesProFeedbackImportRecordDO> recordCaptor = ArgumentCaptor.forClass(MesProFeedbackImportRecordDO.class);
         verify(importRecordMapper).updateById(recordCaptor.capture());
         assertEquals(700L, recordCaptor.getValue().getFeedbackId());
@@ -445,7 +493,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
 
         Long feedbackId = service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
                 .setTargetType(MesProFeedbackImportAttributeReqVO.TARGET_TYPE_CURRENT_ORDER)
@@ -456,7 +504,7 @@ class MesProFeedbackImportRecordServiceImplTest {
 
         assertEquals(700L, feedbackId);
         ArgumentCaptor<MesProFeedbackSaveReqVO> feedbackReqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
-        verify(feedbackService).createFeedback(feedbackReqCaptor.capture());
+        verify(feedbackService).createFeedbackWithScheduleSnapshot(feedbackReqCaptor.capture());
         assertEquals(new BigDecimal("100"), feedbackReqCaptor.getValue().getFeedbackQuantity());
         ArgumentCaptor<MesProFeedbackSurplusPoolDO> poolCaptor = ArgumentCaptor.forClass(MesProFeedbackSurplusPoolDO.class);
         verify(surplusPoolMapper).insert(poolCaptor.capture());
@@ -469,6 +517,8 @@ class MesProFeedbackImportRecordServiceImplTest {
         assertEquals(new BigDecimal("10"), poolCaptor.getValue().getAvailableQuantity());
         assertEquals(MesProFeedbackSurplusPoolDO.STATUS_AVAILABLE, poolCaptor.getValue().getStatus());
         verifyNoInteractions(surplusAllocationMapper);
+        verify(feedbackService, never()).submitFeedback(700L);
+        verifyNoInteractions(scheduleOrderService);
     }
 
     @Test
@@ -492,7 +542,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
 
         Long feedbackId = service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
                 .setTargetType(MesProFeedbackImportAttributeReqVO.TARGET_TYPE_CURRENT_ORDER)
@@ -503,7 +553,7 @@ class MesProFeedbackImportRecordServiceImplTest {
 
         assertEquals(700L, feedbackId);
         ArgumentCaptor<MesProFeedbackSaveReqVO> feedbackReqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
-        verify(feedbackService).createFeedback(feedbackReqCaptor.capture());
+        verify(feedbackService).createFeedbackWithScheduleSnapshot(feedbackReqCaptor.capture());
         assertEquals(new BigDecimal("90"), feedbackReqCaptor.getValue().getFeedbackQuantity());
         verify(surplusPoolMapper, times(1)).sumAvailableQuantityByProcessId(2000L);
         verifyNoInteractions(surplusAllocationMapper);
@@ -577,7 +627,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
         doAnswer(invocation -> {
             MesProFeedbackSurplusPoolDO pool = invocation.getArgument(0);
             pool.setId(802L);
@@ -599,7 +649,7 @@ class MesProFeedbackImportRecordServiceImplTest {
 
         assertEquals(700L, feedbackId);
         ArgumentCaptor<MesProFeedbackSaveReqVO> feedbackReqCaptor = ArgumentCaptor.forClass(MesProFeedbackSaveReqVO.class);
-        verify(feedbackService).createFeedback(feedbackReqCaptor.capture());
+        verify(feedbackService).createFeedbackWithScheduleSnapshot(feedbackReqCaptor.capture());
         assertEquals(new BigDecimal("90"), feedbackReqCaptor.getValue().getFeedbackQuantity());
         ArgumentCaptor<MesProFeedbackSurplusPoolDO> poolCaptor = ArgumentCaptor.forClass(MesProFeedbackSurplusPoolDO.class);
         verify(surplusPoolMapper).insert(poolCaptor.capture());
@@ -641,7 +691,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
 
         service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
                 .setImportRecordId(1L)
@@ -689,7 +739,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
 
         service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
                 .setImportRecordId(1L)
@@ -749,7 +799,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
 
         Long feedbackId = service.attributeImportRecord(
                 new MesProFeedbackImportAttributeReqVO()
@@ -781,7 +831,7 @@ class MesProFeedbackImportRecordServiceImplTest {
         when(routeProcessService.getRouteProcessByRouteIdAndProcessId(400L, 2000L))
                 .thenReturn(MesProRouteProcessDO.builder().routeId(400L).processId(2000L).checkFlag(false).build());
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
-        when(feedbackService.createFeedback(any())).thenReturn(700L);
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any())).thenReturn(700L);
         when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         Long feedbackId = service.attributeImportRecord(new MesProFeedbackImportAttributeReqVO()
@@ -857,6 +907,33 @@ class MesProFeedbackImportRecordServiceImplTest {
                         .setFeedbackQuantity(new BigDecimal("6"))));
 
         assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_REMAINING_NOT_ENOUGH.getCode(), ex.getCode());
+        verifyNoInteractions(feedbackService);
+    }
+
+    @Test
+    void attributeImportRecord_shouldRejectFinishedTaskAsNoActiveTask() {
+        task.setStatus(MesProTaskStatusEnum.FINISHED.getStatus());
+        when(importRecordMapper.selectById(1L)).thenReturn(importRecord);
+        when(scheduleOrderMapper.selectById(10L)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
+        when(processMapper.selectByCode("PROC-001"))
+                .thenReturn(cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder()
+                        .id(2000L).code("PROC-001").build());
+        when(surplusPoolMapper.sumAvailableQuantityByProcessId(2000L)).thenReturn(BigDecimal.ZERO);
+        when(itemMapper.selectById(1000L)).thenReturn(item);
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
+                .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.attributeImportRecord(
+                new MesProFeedbackImportAttributeReqVO()
+                        .setTargetType(MesProFeedbackImportAttributeReqVO.TARGET_TYPE_CURRENT_ORDER)
+                        .setImportRecordId(1L)
+                        .setScheduleOrderId(10L)
+                        .setScheduleOrderProcessId(20L)
+                        .setFeedbackQuantity(new BigDecimal("6"))));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS.getCode(), ex.getCode());
         verifyNoInteractions(feedbackService);
     }
 }

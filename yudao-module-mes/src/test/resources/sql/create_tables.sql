@@ -355,6 +355,7 @@ CREATE TABLE IF NOT EXISTS "mes_pro_feedback" (
     "task_id" bigint DEFAULT NULL,
     "schedule_order_id" bigint DEFAULT NULL,
     "schedule_order_process_id" bigint DEFAULT NULL,
+    "source_import_record_id" bigint DEFAULT NULL,
     "item_id" bigint DEFAULT NULL,
     "expire_date" timestamp DEFAULT NULL,
     "lot_number" varchar(64) DEFAULT NULL,

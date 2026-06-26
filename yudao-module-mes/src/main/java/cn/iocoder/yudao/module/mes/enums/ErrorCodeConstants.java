@@ -175,6 +175,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED = new ErrorCode(1_040_250_014, "无限产能工序必须配置持续时间公式");
     ErrorCode PRO_AUTO_SCHEDULE_PREFLIGHT_BLOCKED = new ErrorCode(1_040_250_015, "排产前检查未通过：{}");
     ErrorCode PRO_AUTO_SCHEDULE_LATEST_START_ZERO_TASK_BLOCKED = new ErrorCode(1_040_250_016, "最晚开工约束导致未生成任何任务，禁止发布：{}");
+    ErrorCode PRO_AUTO_SCHEDULE_ACTIVE_TASK_REQUIRED = new ErrorCode(1_040_250_017, "排产工序仍有剩余报工量，但未生成活动任务，不能发布重排");
 
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
@@ -220,6 +221,10 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH = new ErrorCode(1_040_272_005, "所选排产工序与导入行工序不匹配，不能归属");
     ErrorCode PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH = new ErrorCode(1_040_272_006, "所选排产工单产品与导入行产品不匹配，不能归属");
     ErrorCode PRO_FEEDBACK_IMPORT_ATTRIBUTION_TARGET_INVALID = new ErrorCode(1_040_272_007, "归属目标类型或目标参数不正确");
+    ErrorCode PRO_FEEDBACK_IMPORT_REATTRIBUTION_NOT_ALLOWED = new ErrorCode(1_040_272_008, "当前归属记录不满足修改条件");
+    ErrorCode PRO_FEEDBACK_IMPORT_REATTRIBUTION_LINK_INCOMPLETE = new ErrorCode(1_040_272_009, "当前归属记录缺少完整正式报工关联链路，不能修改归属");
+    ErrorCode PRO_FEEDBACK_IMPORT_REATTRIBUTION_FEEDBACK_NOT_PREPARE = new ErrorCode(1_040_272_010, "关联正式报工已离开草稿状态，不能修改归属");
+    ErrorCode PRO_FEEDBACK_IMPORT_REATTRIBUTION_POOL_CONSUMED = new ErrorCode(1_040_272_011, "当前归属记录创建的缓存池已被其他记录消费，不能修改归属");
 
     // ========== MES 工艺路线用途配置（1-040-271-000） ==========
     ErrorCode PRO_ROUTE_USE_TYPE_INVALID = new ErrorCode(1_040_271_000, "工艺路线用途类型不正确");

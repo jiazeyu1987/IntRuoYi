@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 public class MesProFeedbackSurplusAllocationDO extends BaseDO {
 
     public static final String TARGET_TYPE_EXTERNAL_OTHER_ORDER = "EXTERNAL_OTHER_ORDER";
+    public static final String TARGET_TYPE_POOL_CONSUME = "POOL_CONSUME";
 
     @TableId
     private Long id;

@@ -171,6 +171,68 @@ SELECT CASE WHEN
 THEN 1 ELSE 0 END;
 "@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260530_dcc_tenant_scoped_code_indexes.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'MES feedback surplus pool tables'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'mes_pro_feedback_surplus_pool'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'mes_pro_feedback_surplus_allocation'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260624_mes_feedback_surplus_pool.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'MES feedback import reattribute source link'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'mes_pro_feedback'
+      AND COLUMN_NAME = 'source_import_record_id'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'mes_pro_feedback'
+      AND INDEX_NAME = 'idx_mes_pro_feedback_source_import_record_id'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260626_mes_feedback_import_reattribute_link.sql'
+    },
+    [PSCustomObject]@{
+        Name = 'MES eDHR flow intervention runtime tables'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'mes_pro_edhr_flow_event'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA = '$LocalMysqlDatabase'
+      AND TABLE_NAME = 'mes_pro_edhr_flow_intervention'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260626_mes_edhr_flow_intervention_runtime.sql'
     }
 )
 $RequiredDccDownloadEncryptionEnv = @(

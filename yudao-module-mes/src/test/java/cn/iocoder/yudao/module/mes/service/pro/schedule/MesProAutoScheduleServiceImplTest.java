@@ -1332,6 +1332,126 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
     }
 
+    @Test
+    void replanPreview_shouldKeepFinishedTaskAndGenerateNewActiveTaskForRemainingQuantity() {
+        MesProTaskDO finishedTask = MesProTaskDO.builder()
+                .id(940L)
+                .code("PT-FIN-001")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(new BigDecimal("0.5000"))
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 12, 0))
+                .status(cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum.FINISHED.getStatus())
+                .build();
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("0.500000"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(finishedTask));
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(MesProTaskScheduleExtDO.builder()
+                .taskId(940L)
+                .scheduleOrderId(501L)
+                .scheduleOrderProcessId(601L)
+                .scheduleSource("AUTO")
+                .locked(Boolean.FALSE)
+                .riskStatus("NONE")
+                .build()));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(1, preview.getSummary().getPreservedTaskCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertTrue(preview.getIssues().isEmpty());
+        assertEquals(3, preview.getTasks().size());
+        assertEquals(1, preview.getProtectedTasks().size());
+        assertEquals(940L, preview.getProtectedTasks().get(0).getTaskId());
+        assertEquals("FINISHED", preview.getProtectedTasks().get(0).getProtectionReason());
+        long generatedTaskCount = preview.getTasks().stream()
+                .filter(task -> task.getId().contains("_preview_"))
+                .count();
+        assertEquals(1L, generatedTaskCount);
+        var generatedStep = preview.getTasks().stream()
+                .filter(task -> task.getId().contains("_preview_"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(0, new BigDecimal("0.5000").compareTo(generatedStep.getQuantity()));
+    }
+
+    @Test
+    void replanApply_shouldKeepFinishedTaskAndCreateNewActiveTaskForRemainingQuantity() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        MesProTaskDO finishedTask = MesProTaskDO.builder()
+                .id(941L)
+                .code("PT-FIN-002")
+                .workOrderId(1L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(new BigDecimal("0.5000"))
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 12, 0))
+                .status(cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum.FINISHED.getStatus())
+                .build();
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("0.500000"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> {
+            List<MesProTaskDO> allTasks = new ArrayList<>();
+            allTasks.add(finishedTask);
+            allTasks.addAll(storedTasks);
+            return allTasks;
+        });
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(MesProTaskScheduleExtDO.builder()
+                .taskId(941L)
+                .scheduleOrderId(501L)
+                .scheduleOrderProcessId(601L)
+                .scheduleSource("AUTO")
+                .locked(Boolean.FALSE)
+                .riskStatus("NONE")
+                .build()));
+        when(autoCodeRecordService.generateAutoCode(anyString())).thenReturn("PT-REM-001");
+        doAnswer(invocation -> {
+            MesProTaskDO task = invocation.getArgument(0);
+            task.setId(950L + storedTasks.size());
+            storedTasks.add(task);
+            return 1;
+        }).when(taskMapper).insert(any(MesProTaskDO.class));
+
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        var response = autoScheduleService.replanApply(reqVO);
+
+        assertTrue(response.getApplied());
+        assertEquals(List.of(950L), response.getCreatedTaskIds());
+        assertEquals(List.of(941L), response.getPreservedTaskIds());
+        assertTrue(response.getDeletedTaskIds().isEmpty());
+
+        ArgumentCaptor<MesProTaskDO> taskCaptor = ArgumentCaptor.forClass(MesProTaskDO.class);
+        verify(taskMapper).insert(taskCaptor.capture());
+        assertEquals(0, new BigDecimal("0.5000").compareTo(taskCaptor.getValue().getQuantity()));
+        assertEquals(MesProTaskStatusEnum.PREPARE.getStatus(), taskCaptor.getValue().getStatus());
+
+        ArgumentCaptor<MesProTaskScheduleExtDO> extCaptor = ArgumentCaptor.forClass(MesProTaskScheduleExtDO.class);
+        verify(taskScheduleExtMapper).insert(extCaptor.capture());
+        assertEquals(501L, extCaptor.getValue().getScheduleOrderId());
+        assertEquals(601L, extCaptor.getValue().getScheduleOrderProcessId());
+    }
+
     private MesProAutoSchedulePreviewReqVO buildReq() {
         MesProAutoSchedulePreviewReqVO reqVO = new MesProAutoSchedulePreviewReqVO();
         reqVO.setScheduleOrderIds(List.of(501L));

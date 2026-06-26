@@ -24,6 +24,14 @@ public interface MesProFeedbackService {
     Long createFeedback(@Valid MesProFeedbackSaveReqVO createReqVO);
 
     /**
+     * 创建生产报工（草稿），并保留调用方已确认的排产快照。
+     *
+     * @param createReqVO 创建信息
+     * @return 编号
+     */
+    Long createFeedbackWithScheduleSnapshot(@Valid MesProFeedbackSaveReqVO createReqVO);
+
+    /**
      * 修改生产报工
      *
      * @param updateReqVO 更新信息
