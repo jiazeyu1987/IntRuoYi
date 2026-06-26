@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPerm
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import jakarta.annotation.Resource;
@@ -240,6 +241,27 @@ class MesProEdhrPermissionScopeServiceTest extends BaseDbUnitTest {
                 "PERMISSION_EVALUATE".equals(audit.getOperationType())
                         && "DENY".equals(audit.getPermissionDecision())
                         && "REJECTED".equals(audit.getResultStatus())));
+    }
+
+    @Test
+    void requireAbility_superAdminBypassesObjectRules() {
+        insertScope(1004L, "RECORD_TABLE", "RPT-4004", null);
+        when(permissionApi.hasAnyRoles(1L, RoleCodeEnum.SUPER_ADMIN.getCode())).thenReturn(true);
+
+        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
+                .setObjectType("RECORD_TABLE")
+                .setObjectId("RPT-4004")
+                .setAbility("FILL")
+                .setActorUserId(1L)
+                .setActorDeptId(9004L)
+                .setPermissionCode("mes:pro-batch-record-execution:field-audit-update"));
+
+        verify(operationAuditService).record(argThat(audit ->
+                "PERMISSION_EVALUATE".equals(audit.getOperationType())
+                        && "ALLOW".equals(audit.getPermissionDecision())
+                        && "SUCCESS".equals(audit.getResultStatus())
+                        && "RECORD_TABLE".equals(audit.getObjectType())
+                        && "RPT-4004".equals(audit.getObjectId())));
     }
 
     @Test

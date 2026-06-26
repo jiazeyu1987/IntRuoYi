@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissio
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -150,12 +151,16 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
                 ? command.getActorDeptId() : SecurityFrameworkUtils.getLoginUserDeptId();
         MesProEdhrPermissionScopeDO scope = resolveScope(command);
         List<MesProEdhrPermissionScopeDO> scopeChain = scope == null ? List.of() : buildScopeChain(scope);
+        boolean superAdminBypass = scope != null
+                && permissionApi.hasAnyRoles(actorUserId, RoleCodeEnum.SUPER_ADMIN.getCode());
 
         Map<String, String> decisions = new LinkedHashMap<>();
         Set<Long> matchedRuleIds = new LinkedHashSet<>();
         LocalDateTime now = LocalDateTime.now();
         for (String ability : command.getAbilities()) {
-            RuleDecision decision = decide(scopeChain, ability, actorUserId, actorDeptId, now);
+            RuleDecision decision = superAdminBypass
+                    ? new RuleDecision(DECISION_ALLOW, null)
+                    : decide(scopeChain, ability, actorUserId, actorDeptId, now);
             decisions.put(ability, decision.decision());
             if (decision.ruleId() != null) {
                 matchedRuleIds.add(decision.ruleId());
@@ -167,6 +172,7 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
         metadata.put("abilities", command.getAbilities());
         metadata.put("decisions", decisions);
         metadata.put("matchedRuleIds", matchedRuleIds);
+        metadata.put("superAdminBypass", superAdminBypass);
         MesProEdhrOperationAuditRespVO audit = operationAuditService.record(new MesProEdhrOperationAuditCommand()
                 .setRequestId("EDHR-PERM-" + java.util.UUID.randomUUID())
                 .setObjectType(scope != null ? scope.getObjectType() : command.getObjectType())
