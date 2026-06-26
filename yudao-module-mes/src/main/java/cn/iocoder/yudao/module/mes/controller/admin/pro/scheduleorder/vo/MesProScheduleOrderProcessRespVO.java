@@ -58,6 +58,18 @@ public class MesProScheduleOrderProcessRespVO {
     @Schema(description = "已报工数量", example = "0")
     private BigDecimal reportedQuantity;
 
+    @Schema(description = "真实完工数量（超报按计划量封顶）", example = "0")
+    private BigDecimal effectiveCompletedQuantity;
+
+    @Schema(description = "待审批数量", example = "0")
+    private BigDecimal pendingApprovalQuantity;
+
+    @Schema(description = "待检数量", example = "0")
+    private BigDecimal pendingInspectionQuantity;
+
+    @Schema(description = "超报数量", example = "0")
+    private BigDecimal overReportedQuantity;
+
     @Schema(description = "剩余数量", example = "432.00")
     private BigDecimal remainingQuantity;
 

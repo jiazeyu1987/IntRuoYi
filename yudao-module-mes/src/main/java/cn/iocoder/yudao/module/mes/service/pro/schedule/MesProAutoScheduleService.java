@@ -22,6 +22,8 @@ public interface MesProAutoScheduleService {
 
     void resolveIssue(@Valid MesProAutoScheduleIssueResolveReqVO reqVO);
 
+    Long cancelNightShift(@Valid MesProAutoScheduleCancelNightShiftReqVO reqVO);
+
     List<GanttLinkRespVO> getDependencies(List<Long> workOrderIds, List<Long> taskIds);
 
 }

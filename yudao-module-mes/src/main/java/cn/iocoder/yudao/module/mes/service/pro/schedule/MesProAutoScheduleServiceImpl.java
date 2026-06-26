@@ -67,6 +67,7 @@ import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrder
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -103,11 +104,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_STATUS_RESOLVED = "RESOLVED";
     private static final String ISSUE_TYPE_PROTECTED = "PROTECTED_TASK";
     private static final String ISSUE_TYPE_LATEST_START = "LATEST_START";
+    private static final String ISSUE_TYPE_MANUAL_NIGHT_SHIFT_CANCEL = "MANUAL_NIGHT_SHIFT_CANCEL";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
     private static final String ISSUE_SEVERITY_WARNING = "WARNING";
     private static final int MAX_SHIFT_CAPACITY_ISSUES = 12;
     private static final String SCHEDULE_SOURCE_AUTO = "AUTO";
     private static final String SCHEDULE_SOURCE_MANUAL = "MANUAL";
+    private static final String SOURCE_TYPE_NIGHT_SHIFT_CANCEL = "NIGHT_SHIFT_CANCEL";
     private static final String RISK_STATUS_NONE = "NONE";
     private static final String RISK_STATUS_BLOCKED = "BLOCKED";
     private static final String PREFLIGHT_RESULT_BLOCKED = "BLOCKED";
@@ -337,6 +340,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         reqVO.setReason(StrUtil.trim(reqVO.getReason()));
     }
 
+    private String resolveShiftCodeForTask(MesProTaskDO task) {
+        if (task == null || task.getStartTime() == null || task.getEndTime() == null) {
+            return null;
+        }
+        int startHour = task.getStartTime().getHour();
+        int endHour = task.getEndTime().getHour();
+        if (startHour >= 20 || endHour <= 8 || task.getEndTime().toLocalDate().isAfter(task.getStartTime().toLocalDate())) {
+            return "NIGHT";
+        }
+        return "DAY";
+    }
+
     private void createEdhrBatchExecutionsAfterScheduleCompletion(ScheduleComputation computation) {
         Map<Long, MesProWorkOrderDO> workOrderMap = computation.scheduleOrders.stream()
                 .map(MesProScheduleOrderDO::getWorkOrderId)
@@ -446,10 +461,47 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public Long cancelNightShift(@Valid MesProAutoScheduleCancelNightShiftReqVO reqVO) {
+        MesProTaskDO task = taskMapper.selectById(reqVO.getTaskId());
+        if (task == null) {
+            throw new IllegalStateException("night shift task not found, id=" + reqVO.getTaskId());
+        }
+        if (!"NIGHT".equals(resolveShiftCodeForTask(task))) {
+            throw new IllegalStateException("task is not a night shift task");
+        }
+
+        taskDependencyMapper.deleteByTaskIds(List.of(task.getId()));
+        scheduleIssueMapper.deleteByTaskIds(List.of(task.getId()));
+        taskScheduleExtMapper.deleteByTaskIds(List.of(task.getId()));
+        taskMapper.deleteById(task.getId());
+
+        MesProScheduleIssueDO issue = MesProScheduleIssueDO.builder()
+                .issueType(ISSUE_TYPE_MANUAL_NIGHT_SHIFT_CANCEL)
+                .severity(ISSUE_SEVERITY_WARNING)
+                .workOrderId(task.getWorkOrderId())
+                .taskId(task.getId())
+                .processId(task.getProcessId())
+                .workstationId(task.getWorkstationId())
+                .calendarDate(task.getStartTime())
+                .message(reqVO.getReason())
+                .resolved(Boolean.TRUE)
+                .status(ISSUE_STATUS_RESOLVED)
+                .sourceType(SOURCE_TYPE_NIGHT_SHIFT_CANCEL)
+                .sourceId(task.getId())
+                .resolutionReason(reqVO.getReason())
+                .resolvedBy(SecurityFrameworkUtils.getLoginUserId())
+                .resolvedAt(LocalDateTime.now())
+                .build();
+        scheduleIssueMapper.insert(issue);
+        return issue.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void resolveIssue(MesProAutoScheduleIssueResolveReqVO reqVO) {
         MesProScheduleIssueDO existing = scheduleIssueMapper.selectById(reqVO.getId());
         if (existing == null) {
-            throw new IllegalStateException("排产问题不存在，id=" + reqVO.getId());
+            throw new IllegalStateException("????????id=" + reqVO.getId());
         }
         MesProScheduleIssueDO updateObj = new MesProScheduleIssueDO();
         updateObj.setId(reqVO.getId());

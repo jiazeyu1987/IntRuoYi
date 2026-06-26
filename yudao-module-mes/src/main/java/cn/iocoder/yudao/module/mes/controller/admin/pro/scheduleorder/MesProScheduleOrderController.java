@@ -54,6 +54,11 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
+import static cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum.AHEAD;
+import static cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum.BEHIND;
+import static cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum.NO_FEEDBACK;
+import static cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum.NO_PLAN;
+import static cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareStatusEnum.NORMAL;
 
 @Tag(name = "管理后台 - MES 排产工单")
 @RestController
@@ -178,6 +183,8 @@ public class MesProScheduleOrderController {
             @RequestParam("scheduleOrderId") Long scheduleOrderId) {
         List<MesProScheduleOrderProcessDO> processes =
                 scheduleOrderService.getScheduleOrderProcessList(scheduleOrderId);
+        Map<Long, MesProScheduleOrderService.ProcessProgressMetrics> progressMetricsMap =
+                scheduleOrderService.calculateProcessProgressMetrics(scheduleOrderId, processes);
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
                 convertSet(processes, MesProScheduleOrderProcessDO::getProcessId));
         return success(BeanUtils.toBean(processes, MesProScheduleOrderProcessRespVO.class, vo -> {
@@ -185,6 +192,16 @@ public class MesProScheduleOrderController {
             if (process != null) {
                 vo.setProcessCode(process.getCode());
                 vo.setProcessName(process.getName());
+            }
+            MesProScheduleOrderService.ProcessProgressMetrics metrics = progressMetricsMap.get(vo.getId());
+            if (metrics != null) {
+                vo.setEffectiveCompletedQuantity(metrics.effectiveCompletedQuantity());
+                vo.setPendingApprovalQuantity(metrics.pendingApprovalQuantity());
+                vo.setPendingInspectionQuantity(metrics.pendingInspectionQuantity());
+                vo.setOverReportedQuantity(metrics.overReportedQuantity());
+                vo.setReportedQuantity(metrics.reportedQuantity());
+                vo.setRemainingQuantity(metrics.remainingQuantity());
+                vo.setProgressPercent(metrics.progressPercent());
             }
         }));
     }
@@ -206,7 +223,8 @@ public class MesProScheduleOrderController {
             @RequestParam(value = "startDate", required = false) LocalDate startDate,
             @RequestParam(value = "endDate", required = false) LocalDate endDate) {
         return success(BeanUtils.toBean(scheduleOrderService.getDailyCompare(scheduleOrderId, startDate, endDate),
-                MesProScheduleOrderDailyCompareRespVO.class));
+                MesProScheduleOrderDailyCompareRespVO.class,
+                vo -> vo.setStatusLabel(resolveDailyCompareStatusLabel(vo.getStatus()))));
     }
 
     @GetMapping("/operation-log")
@@ -229,6 +247,10 @@ public class MesProScheduleOrderController {
                 .stream().toList();
         Map<Long, List<MesProScheduleOrderProcessDO>> processMap = allProcesses.stream()
                 .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId));
+        Map<Long, Map<Long, MesProScheduleOrderService.ProcessProgressMetrics>> progressMetricsByOrderId = processMap.entrySet()
+                .stream()
+                .collect(Collectors.toMap(Map.Entry::getKey,
+                        entry -> scheduleOrderService.calculateProcessProgressMetrics(entry.getKey(), entry.getValue())));
         Map<Long, MesProProcessDO> processDefinitionMap = processService.getProcessMap(
                 convertSet(allProcesses, MesProScheduleOrderProcessDO::getProcessId));
         return BeanUtils.toBean(list, MesProScheduleOrderRespVO.class, vo -> {
@@ -244,7 +266,7 @@ public class MesProScheduleOrderController {
                 vo.setRouteName(route.getName());
             }
             applyProcessProgress(vo, processMap.getOrDefault(vo.getId(), Collections.emptyList()),
-                    processDefinitionMap);
+                    progressMetricsByOrderId.getOrDefault(vo.getId(), Collections.emptyMap()), processDefinitionMap);
         });
     }
 
@@ -269,14 +291,19 @@ public class MesProScheduleOrderController {
     }
 
     private void applyProcessProgress(MesProScheduleOrderRespVO vo, List<MesProScheduleOrderProcessDO> processes,
+                                      Map<Long, MesProScheduleOrderService.ProcessProgressMetrics> progressMetricsMap,
                                       Map<Long, MesProProcessDO> processDefinitionMap) {
+        List<MesProScheduleOrderProcessDO> enrichedProcesses = processes.stream()
+                .map(process -> mergeProgressMetrics(process, progressMetricsMap.get(process.getId())))
+                .toList();
         MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAverageProgressSummary(
-                vo.getQuantity(), processes);
+                vo.getQuantity(), enrichedProcesses);
         vo.setTotalQuantity(summary.totalQuantity());
         vo.setCompletedQuantity(summary.completedQuantity());
         vo.setUncompletedQuantity(summary.uncompletedQuantity());
         vo.setProgressPercent(summary.progressPercent());
-        processes.stream()
+        populateProcessMetrics(vo, progressMetricsMap.values());
+        enrichedProcesses.stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
                 .sorted(Comparator.comparing(MesProScheduleOrderProcessDO::getSort,
                         Comparator.nullsLast(Integer::compareTo)))
@@ -285,6 +312,7 @@ public class MesProScheduleOrderController {
                 .findFirst()
                 .ifPresent(process -> {
                     vo.setCurrentProcessId(process.getProcessId());
+                    vo.setCurrentRouteProcessId(process.getRouteProcessId());
                     vo.setCurrentProcessProgressPercent(process.getProgressPercent());
                     MesProProcessDO processDefinition = processDefinitionMap.get(process.getProcessId());
                     if (processDefinition != null) {
@@ -292,6 +320,57 @@ public class MesProScheduleOrderController {
                         vo.setCurrentProcessName(processDefinition.getName());
                     }
                 });
+    }
+
+    private MesProScheduleOrderProcessDO mergeProgressMetrics(MesProScheduleOrderProcessDO process,
+                                                              MesProScheduleOrderService.ProcessProgressMetrics metrics) {
+        if (metrics == null) {
+            return process;
+        }
+        process.setReportedQuantity(metrics.reportedQuantity());
+        process.setRemainingQuantity(metrics.remainingQuantity());
+        process.setProgressPercent(metrics.progressPercent());
+        return process;
+    }
+
+    private void populateProcessMetrics(MesProScheduleOrderRespVO vo,
+                                        java.util.Collection<MesProScheduleOrderService.ProcessProgressMetrics> metricsList) {
+        BigDecimal effectiveCompleted = BigDecimal.ZERO.setScale(6);
+        BigDecimal pendingApproval = BigDecimal.ZERO.setScale(6);
+        BigDecimal pendingInspection = BigDecimal.ZERO.setScale(6);
+        BigDecimal overReported = BigDecimal.ZERO.setScale(6);
+        for (MesProScheduleOrderService.ProcessProgressMetrics metrics : metricsList) {
+            effectiveCompleted = effectiveCompleted.add(metrics.effectiveCompletedQuantity());
+            pendingApproval = pendingApproval.add(metrics.pendingApprovalQuantity());
+            pendingInspection = pendingInspection.add(metrics.pendingInspectionQuantity());
+            overReported = overReported.add(metrics.overReportedQuantity());
+        }
+        vo.setEffectiveCompletedQuantity(effectiveCompleted);
+        vo.setPendingApprovalQuantity(pendingApproval);
+        vo.setPendingInspectionQuantity(pendingInspection);
+        vo.setOverReportedQuantity(overReported);
+    }
+
+    private String resolveDailyCompareStatusLabel(Integer status) {
+        if (status == null) {
+            return "未知";
+        }
+        if (NORMAL.getStatus().equals(status)) {
+            return "正常";
+        }
+        if (AHEAD.getStatus().equals(status)) {
+            return "提前";
+        }
+        if (BEHIND.getStatus().equals(status)) {
+            return "滞后";
+        }
+        if (NO_PLAN.getStatus().equals(status)) {
+            return "无计划有报工";
+        }
+        if (NO_FEEDBACK.getStatus().equals(status)) {
+            return "有计划无报工";
+        }
+        return "未知";
     }
 
 }

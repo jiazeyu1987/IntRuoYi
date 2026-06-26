@@ -34,8 +34,11 @@ public class MesProScheduleOrderDailyCompareRespVO {
     @Schema(description = "差异数量", example = "-20.000000")
     private BigDecimal diffQuantity;
 
-    @Schema(description = "状态：0 正常，1 提前，2 滞后，3 无计划")
+    @Schema(description = "状态：0 正常，1 提前，2 滞后，3 无计划有报工，4 有计划无报工")
     private Integer status;
+
+    @Schema(description = "状态名称", example = "滞后")
+    private String statusLabel;
 
     @Schema(description = "备注")
     private String remark;

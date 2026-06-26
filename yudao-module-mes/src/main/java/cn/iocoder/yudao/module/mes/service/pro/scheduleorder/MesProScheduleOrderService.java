@@ -19,6 +19,7 @@ import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Map;
 import java.util.List;
 
 /**
@@ -119,10 +120,25 @@ public interface MesProScheduleOrderService {
      * 根据已启用工序的等权平均完成率计算排产工单进度摘要。
      */
     ProgressSummary calculateProcessAverageProgressSummary(BigDecimal scheduleOrderQuantity,
-                                                          List<MesProScheduleOrderProcessDO> processes);
+                                                           List<MesProScheduleOrderProcessDO> processes);
+
+    /**
+     * 根据真实报工聚合排产工单工序的解释性进度指标。
+     */
+    Map<Long, ProcessProgressMetrics> calculateProcessProgressMetrics(Long scheduleOrderId,
+                                                                      List<MesProScheduleOrderProcessDO> processes);
 
     record ProgressSummary(BigDecimal totalQuantity, BigDecimal completedQuantity, BigDecimal uncompletedQuantity,
                            BigDecimal progressPercent) {
+    }
+
+    record ProcessProgressMetrics(BigDecimal effectiveCompletedQuantity,
+                                  BigDecimal pendingApprovalQuantity,
+                                  BigDecimal pendingInspectionQuantity,
+                                  BigDecimal overReportedQuantity,
+                                  BigDecimal reportedQuantity,
+                                  BigDecimal remainingQuantity,
+                                  BigDecimal progressPercent) {
     }
 
 }

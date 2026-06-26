@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes;
 
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
@@ -11,8 +12,12 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -101,5 +106,29 @@ class MesProScheduleSchemaTest {
         assertNotNull(routeVersion.getRouteSnapshotJson());
         assertEquals(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), config.getCapacityMode());
         assertEquals(MesProScheduleDailyCompareStatusEnum.BEHIND.getStatus(), compare.getStatus());
+    }
+
+    @Test
+    void scheduleIssueSchema_shouldDeclareLifecycleColumnsInMigration() throws Exception {
+        MesProScheduleIssueDO issue = MesProScheduleIssueDO.builder()
+                .status("OPEN")
+                .sourceType("AUTO_SCHEDULE")
+                .sourceId(10L)
+                .resolutionReason("manual review")
+                .resolvedBy(20L)
+                .resolvedAt(LocalDateTime.of(2026, 6, 26, 8, 0))
+                .build();
+        assertEquals("OPEN", issue.getStatus());
+        assertEquals("AUTO_SCHEDULE", issue.getSourceType());
+        assertEquals(10L, issue.getSourceId());
+        assertEquals("manual review", issue.getResolutionReason());
+        assertEquals(20L, issue.getResolvedBy());
+        assertEquals(LocalDateTime.of(2026, 6, 26, 8, 0), issue.getResolvedAt());
+
+        String migration = Files.readString(Path.of("..", "sql", "mysql", "20260626_mes_schedule_issue_lifecycle.sql"), StandardCharsets.UTF_8);
+        for (String column : List.of("status", "source_type", "source_id", "resolution_reason", "resolved_by", "resolved_at")) {
+            assertTrue(migration.contains("column_name = '" + column + "'"), "migration must guard column " + column);
+            assertTrue(migration.contains("ADD COLUMN `" + column + "`"), "migration must add column " + column);
+        }
     }
 }
