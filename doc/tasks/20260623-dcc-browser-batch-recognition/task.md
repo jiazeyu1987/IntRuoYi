@@ -6,11 +6,11 @@
 
 ## 当前状态
 
-IN_PROGRESS
+BLOCKED
 
 ## Current Status
 
-IN_PROGRESS
+BLOCKED
 
 ## 上一任务检查
 
@@ -75,3 +75,8 @@ IN_PROGRESS
 - 2026-06-24 测试服已完成真实部署与浏览页联调，但仍未全量放行：
   - `release-20260623-dcc-batch-recognition-test-v1` 证明原始测试服仍回退 `cmd.exe /c codex.cmd`
   - `release-20260624-dcc-batch-recognition-codex-v2` 已修复 Linux Codex 启动链路，但同一 `33` 条目录样本仍 `33/33` 失败，现阶段阻塞为 `Codex CLI timed out after 120 seconds` / `returned no DCC basic-data match`
+
+## 阻塞影响
+
+- 当前任务已具备“浏览页批量识别入口 + 异步任务 + 进度统计 + Linux Codex 启动链路”本地与测试服链路证据，但测试服真实内容识别仍被 `Codex CLI timed out after 120 seconds` 与 `returned no DCC basic-data match` 阻塞，未满足完整联调收口条件。
+- 在该阻塞解除前，后端仓不能继续把本任务视为 `IN_PROGRESS` 的可直接收尾状态；本轮按仓库规则显式转为 `BLOCKED`，避免阻塞后续 DCC 任务启动。
