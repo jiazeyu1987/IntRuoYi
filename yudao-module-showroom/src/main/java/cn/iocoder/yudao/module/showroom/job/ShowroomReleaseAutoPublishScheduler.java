@@ -40,45 +40,42 @@ public class ShowroomReleaseAutoPublishScheduler {
 
     @Scheduled(cron = "0 * * * * ?")
     public void schedule() {
-        for (Long tenantId : tenantFrameworkService.getTenantIds()) {
-            TenantUtils.execute(tenantId, () -> scheduleTenant(tenantId));
-        }
-    }
-
-    private void scheduleTenant(Long tenantId) {
         ShowroomReleaseAutoPublishService.ReleaseAutoPublishState state = autoPublishService.inspectState();
         if (!state.dirty()) {
-            log.debug("[scheduleTenant][tenantId({}) showroom release clean，跳过自动发布]", tenantId);
+            log.debug("[schedule][showroom release clean，跳过自动发布]");
             return;
         }
 
-        AutoPublishScope scope = resolveAutoPublishScope(tenantId);
-        ShowroomPublicSiteBindingDO binding = siteBindingMapper.selectEnabledBySiteStage(scope.siteKey(),
-                scope.stage());
-        if (binding == null || !tenantId.equals(binding.getTenantId())) {
-            log.error("[scheduleTenant][tenantId({}) siteKey({}) stage({}) showroom release dirty 但缺少显式配置 scope 的 enabled binding]",
-                    tenantId, scope.siteKey(), scope.stage());
+        AutoPublishScope scope = resolveAutoPublishScope();
+        ShowroomPublicSiteBindingDO binding = resolveEnabledBinding(scope);
+        Long bindingTenantId = binding.getTenantId();
+        if (!tenantFrameworkService.getTenantIds().contains(bindingTenantId)) {
+            log.error("[schedule][tenantId({}) siteKey({}) stage({}) showroom release dirty 但 binding tenant 不在启用租户列表]",
+                    bindingTenantId, scope.siteKey(), scope.stage());
             throw new ShowroomReleaseApiException(HttpStatus.FAILED_DEPENDENCY,
                     "SHOWROOM_AUTO_PUBLISH_SCOPE_BINDING_REQUIRED",
                     "Configured showroom auto-publish scope must have an enabled public site binding.", false,
-                    Map.of("tenantId", tenantId, "siteKey", scope.siteKey(), "stage", scope.stage()));
+                    Map.of("tenantId", bindingTenantId, "siteKey", scope.siteKey(), "stage", scope.stage()));
         }
 
+        TenantUtils.execute(bindingTenantId, () -> scheduleBoundTenant(bindingTenantId, scope));
+    }
+
+    private void scheduleBoundTenant(Long tenantId, AutoPublishScope scope) {
         ShowroomReleaseAutoPublishService.ReleaseAutoPublishResult result =
                 autoPublishService.processDirtyReleaseIfDue(scope.siteKey(), scope.stage());
         logResult(tenantId, scope, result);
     }
 
-    private AutoPublishScope resolveAutoPublishScope(Long tenantId) {
+    private AutoPublishScope resolveAutoPublishScope() {
         String siteKey = configValue(AUTO_PUBLISH_SITE_KEY_CONFIG_KEY);
         String stage = configValue(AUTO_PUBLISH_STAGE_CONFIG_KEY);
         if (!hasText(siteKey) || !hasText(stage)) {
-            log.error("[resolveAutoPublishScope][tenantId({}) showroom release dirty 但缺少自动发布 scope 配置]", tenantId);
+            log.error("[resolveAutoPublishScope][showroom release dirty 但缺少自动发布 scope 配置]");
             throw new ShowroomReleaseApiException(HttpStatus.FAILED_DEPENDENCY,
                     "SHOWROOM_AUTO_PUBLISH_SCOPE_REQUIRED",
                     "Dirty showroom release requires configured auto-publish site key and stage.", false,
-                    Map.of("tenantId", tenantId,
-                            "siteKeyConfigKey", AUTO_PUBLISH_SITE_KEY_CONFIG_KEY,
+                    Map.of("siteKeyConfigKey", AUTO_PUBLISH_SITE_KEY_CONFIG_KEY,
                             "stageConfigKey", AUTO_PUBLISH_STAGE_CONFIG_KEY));
         }
         String normalizedStage = stage.trim().toUpperCase();
@@ -86,7 +83,7 @@ public class ShowroomReleaseAutoPublishScheduler {
             throw new ShowroomReleaseApiException(HttpStatus.BAD_REQUEST,
                     "SHOWROOM_AUTO_PUBLISH_STAGE_INVALID",
                     "Configured showroom auto-publish stage must be TEST or PROD.", false,
-                    Map.of("tenantId", tenantId, "stage", stage.trim()));
+                    Map.of("stage", stage.trim()));
         }
         return new AutoPublishScope(siteKey.trim(), normalizedStage);
     }
@@ -94,6 +91,20 @@ public class ShowroomReleaseAutoPublishScheduler {
     private String configValue(String key) {
         ConfigDO config = configService.getConfigByKey(key);
         return config == null ? null : config.getValue();
+    }
+
+    private ShowroomPublicSiteBindingDO resolveEnabledBinding(AutoPublishScope scope) {
+        ShowroomPublicSiteBindingDO binding = siteBindingMapper.selectEnabledBySiteStage(scope.siteKey(),
+                scope.stage());
+        if (binding == null || binding.getTenantId() == null || binding.getTenantId() <= 0) {
+            log.error("[resolveEnabledBinding][siteKey({}) stage({}) showroom release dirty 但缺少 scope 对应 enabled binding]",
+                    scope.siteKey(), scope.stage());
+            throw new ShowroomReleaseApiException(HttpStatus.FAILED_DEPENDENCY,
+                    "SHOWROOM_AUTO_PUBLISH_SCOPE_BINDING_REQUIRED",
+                    "Configured showroom auto-publish scope must have an enabled public site binding.", false,
+                    Map.of("siteKey", scope.siteKey(), "stage", scope.stage()));
+        }
+        return binding;
     }
 
     private static boolean hasText(String value) {
