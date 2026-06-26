@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.showroom.narration;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.codexcli.CodexCliChatModel;
 import cn.iocoder.yudao.module.ai.util.AiUtils;
+import cn.iocoder.yudao.module.showroom.keyword.service.ShowroomKeywordGlossaryService;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -22,13 +23,13 @@ public class ShowroomCompanyNarrationTranslationService {
             3. 只返回英文正文
             """;
 
-    private static final String TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY =
-            ShowroomTranslationPromptSupport.withIntMedicalGlossaryRule(TRANSLATION_SYSTEM_MESSAGE);
-
     private final CodexCliChatModel codexCliChatModel;
+    private final ShowroomKeywordGlossaryService keywordGlossaryService;
 
-    public ShowroomCompanyNarrationTranslationService(CodexCliChatModel codexCliChatModel) {
+    public ShowroomCompanyNarrationTranslationService(CodexCliChatModel codexCliChatModel,
+                                                      ShowroomKeywordGlossaryService keywordGlossaryService) {
         this.codexCliChatModel = codexCliChatModel;
+        this.keywordGlossaryService = keywordGlossaryService;
     }
 
     public String translateZhToEn(String introTextZh) {
@@ -36,16 +37,18 @@ public class ShowroomCompanyNarrationTranslationService {
             throw new ShowroomNarrationException("SHOWROOM_TRANSLATION_FAILED",
                     "company narration introduction text is required");
         }
+        ShowroomKeywordGlossaryService.PreparedGlossary preparedGlossary = keywordGlossaryService.prepare(introTextZh.trim());
         Prompt prompt = new Prompt(List.of(
-                new SystemMessage(TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY),
-                new UserMessage(introTextZh.trim())
+                new SystemMessage(ShowroomTranslationPromptSupport.withKeywordGlossary(
+                        TRANSLATION_SYSTEM_MESSAGE, preparedGlossary.glossaryPromptBlock())),
+                new UserMessage(preparedGlossary.protectedText())
         ));
         String translated = AiUtils.getChatResponseContent(codexCliChatModel.call(prompt));
         if (StrUtil.isBlank(translated)) {
             throw new ShowroomNarrationException("SHOWROOM_TRANSLATION_FAILED",
                     "translated company narration text is empty");
         }
-        return translated.trim();
+        return preparedGlossary.restore(translated.trim()).trim();
     }
 
 }

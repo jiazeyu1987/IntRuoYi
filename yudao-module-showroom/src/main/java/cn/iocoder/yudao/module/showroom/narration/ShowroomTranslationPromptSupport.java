@@ -13,4 +13,11 @@ final class ShowroomTranslationPromptSupport {
         return systemMessage.stripTrailing() + "\n" + INT_MEDICAL_GLOSSARY_RULE.strip() + "\n";
     }
 
+    static String withKeywordGlossary(String systemMessage, String glossaryRuleBlock) {
+        if (glossaryRuleBlock == null || glossaryRuleBlock.isBlank()) {
+            return withIntMedicalGlossaryRule(systemMessage);
+        }
+        return withIntMedicalGlossaryRule(systemMessage).stripTrailing() + "\n" + glossaryRuleBlock.strip() + "\n";
+    }
+
 }

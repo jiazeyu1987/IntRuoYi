@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.ai.framework.ai.core.model.codexcli.CodexCliChatM
 import cn.iocoder.yudao.module.ai.util.AiUtils;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.keyword.service.ShowroomKeywordGlossaryService;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -46,13 +47,13 @@ public class ShowroomProductNarrationCodexService {
             3. 只返回英文正文
             """;
 
-    private static final String TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY =
-            ShowroomTranslationPromptSupport.withIntMedicalGlossaryRule(TRANSLATION_SYSTEM_MESSAGE);
-
     private final CodexCliChatModel codexCliChatModel;
+    private final ShowroomKeywordGlossaryService keywordGlossaryService;
 
-    public ShowroomProductNarrationCodexService(CodexCliChatModel codexCliChatModel) {
+    public ShowroomProductNarrationCodexService(CodexCliChatModel codexCliChatModel,
+                                                ShowroomKeywordGlossaryService keywordGlossaryService) {
         this.codexCliChatModel = codexCliChatModel;
+        this.keywordGlossaryService = keywordGlossaryService;
     }
 
     public String generateSalesCountries(ShowroomProductSnapshot snapshot, ShowroomProductRevision revision) {
@@ -78,8 +79,14 @@ public class ShowroomProductNarrationCodexService {
             throw new ShowroomNarrationException("SHOWROOM_TRANSLATION_FAILED",
                     "product narration script text is required");
         }
-        return callCodex(TRANSLATION_SYSTEM_MESSAGE_WITH_GLOSSARY, scriptTextZh.trim(),
+        ShowroomKeywordGlossaryService.PreparedGlossary preparedGlossary =
+                keywordGlossaryService.prepare(scriptTextZh.trim());
+        String translated = callCodex(
+                ShowroomTranslationPromptSupport.withKeywordGlossary(
+                        TRANSLATION_SYSTEM_MESSAGE, preparedGlossary.glossaryPromptBlock()),
+                preparedGlossary.protectedText(),
                 "SHOWROOM_TRANSLATION_FAILED", "translated product narration text is empty");
+        return preparedGlossary.restore(translated).trim();
     }
 
     private String callCodex(String systemMessage, String userMessage, String code, String emptyMessage) {

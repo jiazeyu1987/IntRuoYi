@@ -34,6 +34,18 @@ KEYWORD_ROWS = [
     ("上海瑛泰医疗科技有限公司", "Shanghai INT Medical Technology Co., Ltd."),
 ]
 
+BU_KEYWORD_ROWS = [
+    ("心脏电生理BU", "Cardiac Electrophysiology BU"),
+    ("神经血管BU", "Neurovascular BU"),
+    ("心血管BU", "Cardiovascular BU"),
+    ("结构心BU", "Structural Heart BU"),
+    ("外周血管BU", "Peripheral Vascular BU"),
+    ("非血管BU", "Non-vascular BU"),
+]
+
+SHOWROOM_BU_SEED_SQL = REPO_ROOT / "sql" / "showroom" / "20260626_showroom_keyword_bu_seed.sql"
+RUNTIME_BU_SEED_SQL = REPO_ROOT / "sql" / "mysql" / "20260626_showroom_keyword_bu_seed_runtime.sql"
+
 
 def test_showroom_keyword_schema_seed_declares_table_constraints_and_rows() -> None:
     sql_path = REPO_ROOT / "sql" / "showroom" / "20260625_showroom_keyword_schema_seed.sql"
@@ -140,3 +152,33 @@ def test_showroom_keyword_has_release_scanned_runtime_schema_migration() -> None
     ]
     for snippet in required_snippets:
         assert snippet in text
+
+
+def test_showroom_keyword_showroom_seed_extension_contains_bu_rows() -> None:
+    assert SHOWROOM_BU_SEED_SQL.exists()
+    text = SHOWROOM_BU_SEED_SQL.read_text(encoding="utf-8")
+
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260625_showroom_keyword_schema_seed; type=seed; riskLevel=low"
+    )
+    assert "INSERT INTO `showroom_keyword`" in text
+    assert "showroom-keyword-bu-seed" in text
+    for name_zh, name_en in BU_KEYWORD_ROWS:
+        assert name_zh in text
+        assert name_en in text
+
+
+def test_showroom_keyword_runtime_seed_extension_contains_bu_rows() -> None:
+    assert RUNTIME_BU_SEED_SQL.exists()
+    text = RUNTIME_BU_SEED_SQL.read_text(encoding="utf-8")
+
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260626_showroom_keyword_schema_seed_runtime; type=seed; riskLevel=low"
+    )
+    assert "INSERT INTO `showroom_keyword`" in text
+    assert "showroom-keyword-bu-seed" in text
+    for name_zh, name_en in BU_KEYWORD_ROWS:
+        assert name_zh in text
+        assert name_en in text
