@@ -4203,6 +4203,39 @@ function Get-RequiredDatabaseSqlSessionPreamble {
     }
 }
 
+function Sort-RequiredDatabaseSqlApplyItems {
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyCollection()]
+        [object[]]$Items,
+
+        [Parameter(Mandatory = $true)]
+        [string]$TargetEnvironment
+    )
+
+    if ($TargetEnvironment -ne 'test') {
+        return @($Items)
+    }
+
+    $priorityMap = @{
+        '20260624_dcc_view_matrix_test_tenant_prereq' = 10
+        '20260624_dcc_view_matrix_independent_seed' = 20
+    }
+
+    return @(
+        $Items |
+            Sort-Object `
+                @{ Expression = {
+                    $migrationId = [string]$_.migrationId
+                    if ($priorityMap.ContainsKey($migrationId)) {
+                        return [int]$priorityMap[$migrationId]
+                    }
+                    return 1000
+                } }, `
+                @{ Expression = { [string]$_.migrationId } }
+    )
+}
+
 function Invoke-RequiredDatabaseSqlScripts {
     Info 'Applying required database SQL scripts'
     $preflightPlan = Read-ReleasePreflightPlan
@@ -4212,7 +4245,7 @@ function Invoke-RequiredDatabaseSqlScripts {
     foreach ($item in @($preflightPlan.items | Where-Object { [string]$_.action -eq 'SKIP_ENV_NOT_ALLOWED' })) {
         Info "Skipping required database SQL outside target environment: $($item.migrationId)"
     }
-    $applyItems = Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan
+    $applyItems = Sort-RequiredDatabaseSqlApplyItems -Items (Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan) -TargetEnvironment $Environment
     foreach ($item in $applyItems) {
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath ([string]$item.file)
         $remoteSqlPath = "$remoteRequiredSqlDir/$fileName"

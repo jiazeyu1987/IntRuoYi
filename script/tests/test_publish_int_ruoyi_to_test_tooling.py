@@ -796,7 +796,7 @@ def test_deploy_release_executes_only_preflight_apply_migrations() -> None:
     assert "function Invoke-ReleaseMigrationStateUpdate" in text
     assert "INSERT INTO infra_release_migration" in text
     assert "SKIPPED_ALREADY_APPLIED" in invoke_block
-    assert "$applyItems = Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan" in invoke_block
+    assert "$applyItems = Sort-RequiredDatabaseSqlApplyItems -Items (Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan) -TargetEnvironment $Environment" in invoke_block
     assert "Get-RequiredDatabaseSqlEntriesForEnvironment -TargetEnvironment $Environment" not in invoke_block
     assert "Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'RUNNING'" in invoke_block
     assert "Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'APPLIED'" in invoke_block
@@ -820,6 +820,27 @@ def test_deploy_release_injects_test_tenant_context_for_dcc_view_matrix_seed() -
     assert "cat <<'SQL'" in invoke_block
     assert "cat '$remoteSqlPath'" in invoke_block
     assert "} | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro" in invoke_block
+
+
+def test_publish_script_packages_formal_dcc_view_matrix_test_tenant_prereq_sql() -> None:
+    sql_path = REPO_ROOT / "sql" / "mysql" / "20260624_dcc_view_matrix_test_tenant_prereq.sql"
+
+    assert sql_path.exists()
+
+
+def test_deploy_release_executes_dcc_view_matrix_test_tenant_prereq_before_seed_on_test() -> None:
+    text = read_publish_script()
+    helper_start = text.index("function Get-RequiredDatabaseSqlSessionPreamble")
+    helper_end = text.index("function Invoke-RequiredDatabaseSqlScripts", helper_start)
+    helper_block = text[helper_start:helper_end]
+    invoke_start = text.index("function Invoke-RequiredDatabaseSqlScripts")
+    invoke_end = text.index("if ($Mode -eq 'mark-tested')", invoke_start)
+    invoke_block = text[invoke_start:invoke_end]
+
+    assert "function Sort-RequiredDatabaseSqlApplyItems" in text
+    assert "'20260624_dcc_view_matrix_test_tenant_prereq' = 10" in helper_block
+    assert "'20260624_dcc_view_matrix_independent_seed' = 20" in helper_block
+    assert "$applyItems = Sort-RequiredDatabaseSqlApplyItems -Items (Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan) -TargetEnvironment $Environment" in invoke_block
 
 
 def test_deploy_release_generates_target_bound_preflight_plan_before_required_sql() -> None:
