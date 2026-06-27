@@ -20,3 +20,13 @@ RED: python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\scrip
 GREEN: python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_dcc_fvm_matrix_retain_other_completion_sql.py -q -> PASS，`5 passed`；已将 `20260625_dcc_fvm_matrix_retain_other_completion.sql` 的 migration 元数据收敛为 `allowedEnvironments=backup,prod`，并增加契约锁定其 `tenant_id=1` 本地范围不得进入 test 发布链路。
 
 GREEN: python -X utf8 D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\release\run-release-migration-policy-gate.py --sql-root D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\sql\mysql -> PASS，返回 `status=passed`、`migrationCount=218`；说明本次最小修复未破坏整体 migration 元数据契约。
+
+GREEN: prod-fvm-retain-other-readonly-preflight-20260628 -> PASS，v16 正式服重试已越过 `20260624_dcc_view_matrix_independent_seed.sql`，但在 `20260625_dcc_fvm_matrix_retain_other_completion.sql` 失败；正式服 tenant_id=1 只读分类分布为 `active_total=207`、`dcc_fvm_count=59`、`other_count=1`、`intauth_count=48`、`non_fvm_non_other_count=147`。结论：目标 DCC_FVM 集合与 OTHER 模板满足契约，失败仅由 SQL 硬编码全租户 active 分类总数 `60` 导致。
+
+RED: python -X utf8 -m pytest script\tests\test_dcc_fvm_matrix_retain_other_completion_sql.py -q -> FAIL，新增 `test_completion_sql_does_not_pin_total_active_category_count` 后首次运行返回 `1 failed, 5 passed`，复现 SQL 仍包含 `v_active_total <> 60`。
+
+GREEN: dcc-fvm-retain-other-total-active-baseline-fix -> PASS，已将 `20260625_dcc_fvm_matrix_retain_other_completion.sql` 首道基线校验从 `v_active_total <> 60 OR v_dcc_fvm_count <> 59` 收敛为 `v_dcc_fvm_count <> 59`，保留 OTHER 模板唯一性、view matrix 59/243、review route 59 与节点完整性门禁；不引入 fallback，不静默跳过。
+
+GREEN: python -X utf8 -m pytest script\tests\test_dcc_fvm_matrix_retain_other_completion_sql.py -q -> PASS，`6 passed`。
+
+GREEN: python -X utf8 script\release\run-release-migration-policy-gate.py --sql-root sql\mysql -> PASS，返回 `status=passed`、`migrationCount=218`。

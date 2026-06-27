@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-COMPLETED
+COMPLETED（2026-06-28 追加正式服基线修复）
 
 ## 上一任务检查
 
@@ -54,3 +54,10 @@ COMPLETED
 - `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_dcc_fvm_matrix_retain_other_completion_sql.py -q` -> PASS (`5 passed`)
 - `python -X utf8 D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\release\run-release-migration-policy-gate.py --sql-root D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\sql\mysql` -> PASS (`status=passed`, `migrationCount=218`)
 - 修复结果：`20260625_dcc_fvm_matrix_retain_other_completion.sql` 的 migration 元数据已从 `allowedEnvironments=test,backup,prod` 收敛为 `allowedEnvironments=backup,prod`，避免它在测试服对 `tenant_id=1` 的旧本地基线误执行；现有 fail-fast 业务逻辑保持不变。
+
+## 2026-06-28 追加正式服修复
+
+- 正式服 v16 重试已越过 `20260624_dcc_view_matrix_independent_seed.sql`，但在 `20260625_dcc_fvm_matrix_retain_other_completion.sql` 失败：`DCC_FVM_RETAIN_OTHER_COMPLETION_CATEGORY_BASELINE_CHANGED`。
+- 只读证据显示正式服 tenant_id=1 当前 `active_total=207`、`dcc_fvm_count=59`、`other_count=1`，目标 DCC_FVM 集合与 OTHER 模板均满足契约，失败仅由 SQL 硬编码全租户 active 分类总数 `60` 导致。
+- 追加修复结果：首道基线校验改为只约束 `v_dcc_fvm_count <> 59`，保留 `v_other_count <> 1`、view matrix 59/243、review route 59 与节点完整性等门禁；不再把其他业务分类数量变化作为 DCC FVM 补全阻塞。
+- 追加验证：`python -X utf8 -m pytest script\tests\test_dcc_fvm_matrix_retain_other_completion_sql.py -q` -> PASS (`6 passed`)；`python -X utf8 script\release\run-release-migration-policy-gate.py --sql-root sql\mysql` -> PASS (`status=passed`, `migrationCount=218`)。
