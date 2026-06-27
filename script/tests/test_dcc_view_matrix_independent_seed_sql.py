@@ -24,8 +24,21 @@ def test_view_matrix_seed_matches_current_test_tenant_org_mapping():
 
     assert "('市场 / 业务+跟单及以上', '市场', '业务+跟单及以上', '●', 'ALL_MEMBERS', 'DEPT', '瑛泰医疗/市场营销中心'" in sql
     assert "('市场 / 注册', '市场', '注册', '●', 'ALL_MEMBERS', 'DEPT', '瑛泰医疗/注册服务中心'" in sql
+    assert "('注册', '注册', NULL, '●', 'ALL_MEMBERS', 'DEPT', '瑛泰医疗/注册服务中心/注册部'" in sql
+    assert "'注册服务中心/注册部'" not in sql
     assert "'市场营销中心/市场服务部'" not in sql
     assert "'顶级部门/注册服务中心'" not in sql
+
+
+def test_view_matrix_seed_resolves_subjects_by_full_department_path():
+    sql = read_sql()
+
+    assert "parent_path_name varchar(64) NULL" in sql
+    assert "grand_parent_path_name varchar(64) NULL" in sql
+    assert "SUBSTRING_INDEX(subject_lookup_name, '/', 1)" in sql
+    assert "parent_dept.name = subject.parent_path_name" in sql
+    assert "parent_dept.parent_id = grand_dept.id" in sql
+    assert "parent_dept.name = subject.parent_dept_name" not in sql
 
 
 def test_view_matrix_test_tenant_prereq_declares_release_contract():

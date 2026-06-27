@@ -113,6 +113,8 @@ BEGIN
     role_name varchar(64) NULL,
     manager_source varchar(32) NULL,
     remark varchar(255) NULL,
+    parent_path_name varchar(64) NULL,
+    grand_parent_path_name varchar(64) NULL,
     PRIMARY KEY (subject_label, marker, scope_type)
   ) ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -131,13 +133,25 @@ BEGIN
 ('新品开发部', '新品开发部', NULL, '▲', 'MANAGER_AND_ABOVE', 'ROLE', 'DCC矩阵-新品开发部主管及以上', '新品开发部', '研发创新中心', 'dcc_matrix_new_product_lead', 'DCC矩阵-新品开发部主管及以上', 'DEPT_LEADER_CHAIN', '部门主管及以上'),
 ('新品开发部', '新品开发部', NULL, '●', 'ALL_MEMBERS', 'DEPT', '研发创新中心/新品开发部', '新品开发部', '研发创新中心', NULL, NULL, NULL, '部门内全员'),
 ('检测中心', '检测中心', NULL, '●', 'ALL_MEMBERS', 'DEPT', '瑛泰医疗/检测中心', '检测中心', '瑛泰医疗', NULL, NULL, NULL, '部门内全员'),
-('注册', '注册', NULL, '●', 'ALL_MEMBERS', 'DEPT', '注册服务中心/注册部', '注册部', '注册服务中心', NULL, NULL, NULL, '部门内全员'),
+('注册', '注册', NULL, '●', 'ALL_MEMBERS', 'DEPT', '瑛泰医疗/注册服务中心/注册部', '注册部', '注册服务中心', NULL, NULL, NULL, '部门内全员'),
 ('生产 / 工段长+班组长+车间主任', '生产', '工段长+班组长+车间主任', '▲', 'MANAGER_AND_ABOVE', 'ROLE', 'DCC矩阵-生产工段长班组长车间主任', '生产制造中心', '瑛泰医疗', 'dcc_matrix_production_line_lead', 'DCC矩阵-生产工段长班组长车间主任', 'DEPT_AND_CHILD_LEADERS', '工段长+班组长+车间主任'),
 ('生产 / 工段长+班组长+车间主任', '生产', '工段长+班组长+车间主任', '●', 'ALL_MEMBERS', 'DEPT', '瑛泰医疗/生产制造中心', '生产制造中心', '瑛泰医疗', NULL, NULL, NULL, '部门内全员'),
 ('生产计划', '生产计划', NULL, '●', 'ALL_MEMBERS', 'DEPT', '供应链中心/生产计划', '生产计划', '供应链中心', NULL, NULL, NULL, '部门内全员'),
 ('生产采购', '生产采购', NULL, '▲', 'MANAGER_AND_ABOVE', 'ROLE', 'DCC矩阵-生产采购主管及以上', '生产采购', '供应链中心', 'dcc_matrix_production_purchase_lead', 'DCC矩阵-生产采购主管及以上', 'DEPT_LEADER_CHAIN', '部门主管及以上'),
 ('生产采购', '生产采购', NULL, '●', 'ALL_MEMBERS', 'DEPT', '供应链中心/生产采购', '生产采购', '供应链中心', NULL, NULL, NULL, '部门内全员'),
 ('设备开发', '设备开发', NULL, '●', 'ALL_MEMBERS', 'DEPT', '研发创新中心/设备开发部', '设备开发部', '研发创新中心', NULL, NULL, NULL, '部门内全员');
+
+  UPDATE tmp_dcc_view_matrix_seed_subject
+  SET parent_path_name = CASE
+      WHEN LENGTH(subject_lookup_name) - LENGTH(REPLACE(subject_lookup_name, '/', '')) >= 2
+        THEN SUBSTRING_INDEX(SUBSTRING_INDEX(subject_lookup_name, '/', -2), '/', 1)
+      ELSE parent_dept_name
+    END,
+    grand_parent_path_name = CASE
+      WHEN LENGTH(subject_lookup_name) - LENGTH(REPLACE(subject_lookup_name, '/', '')) >= 2
+        THEN SUBSTRING_INDEX(subject_lookup_name, '/', 1)
+      ELSE NULL
+    END;
 
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_view_matrix_seed_grant;
   CREATE TEMPORARY TABLE tmp_dcc_view_matrix_seed_grant (
@@ -452,11 +466,17 @@ BEGIN
          subject.dept_name, subject.parent_dept_name, subject.manager_source,
          dept.id AS subject_id, dept.leader_user_id, parent_dept.leader_user_id AS parent_leader_user_id
   FROM tmp_dcc_view_matrix_seed_subject subject
+  LEFT JOIN system_dept grand_dept
+    ON grand_dept.tenant_id = @dcc_view_matrix_seed_tenant_id
+   AND grand_dept.deleted = b'0'
+   AND grand_dept.status = 0
+   AND grand_dept.name = subject.grand_parent_path_name
   JOIN system_dept parent_dept
     ON parent_dept.tenant_id = @dcc_view_matrix_seed_tenant_id
    AND parent_dept.deleted = b'0'
    AND parent_dept.status = 0
-   AND parent_dept.name = subject.parent_dept_name
+   AND parent_dept.name = subject.parent_path_name
+   AND (subject.grand_parent_path_name IS NULL OR parent_dept.parent_id = grand_dept.id)
   JOIN system_dept dept
     ON dept.tenant_id = @dcc_view_matrix_seed_tenant_id
    AND dept.deleted = b'0'
