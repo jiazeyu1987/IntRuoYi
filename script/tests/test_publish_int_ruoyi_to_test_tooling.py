@@ -803,6 +803,25 @@ def test_deploy_release_executes_only_preflight_apply_migrations() -> None:
     assert "Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'FAILED' -ErrorMessage $_.Exception.Message" in invoke_block
 
 
+def test_deploy_release_injects_test_tenant_context_for_dcc_view_matrix_seed() -> None:
+    text = read_publish_script()
+    helper_start = text.index("function Get-RequiredDatabaseSqlSessionPreamble")
+    helper_end = text.index("function Invoke-RequiredDatabaseSqlScripts", helper_start)
+    helper_block = text[helper_start:helper_end]
+    invoke_start = text.index("function Invoke-RequiredDatabaseSqlScripts")
+    invoke_end = text.index("if ($Mode -eq 'mark-tested')", invoke_start)
+    invoke_block = text[invoke_start:invoke_end]
+
+    assert "function Get-RequiredDatabaseSqlSessionPreamble" in text
+    assert "'20260624_dcc_view_matrix_independent_seed'" in helper_block
+    assert "'SET @dcc_view_matrix_seed_tenant_id := 122;'" in helper_block
+    assert "$sessionPreamble = Get-RequiredDatabaseSqlSessionPreamble -Item $item" in invoke_block
+    assert "if ([string]::IsNullOrWhiteSpace($sessionPreamble))" in invoke_block
+    assert "cat <<'SQL'" in invoke_block
+    assert "cat '$remoteSqlPath'" in invoke_block
+    assert "} | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro" in invoke_block
+
+
 def test_deploy_release_generates_target_bound_preflight_plan_before_required_sql() -> None:
     text = read_publish_script()
 

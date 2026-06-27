@@ -4185,6 +4185,24 @@ $showroomFileStorageSql
     [System.IO.File]::WriteAllText($postImportSqlLocal, $postImportSql, [System.Text.UTF8Encoding]::new($false))
 }
 
+function Get-RequiredDatabaseSqlSessionPreamble {
+    param(
+        [Parameter(Mandatory = $true)]
+        $Item
+    )
+    $migrationId = [string]$Item.migrationId
+    switch ($migrationId) {
+        '20260624_dcc_view_matrix_independent_seed' {
+            return @(
+                'SET @dcc_view_matrix_seed_tenant_id := 122;'
+            ) -join [Environment]::NewLine
+        }
+        default {
+            return ''
+        }
+    }
+}
+
 function Invoke-RequiredDatabaseSqlScripts {
     Info 'Applying required database SQL scripts'
     $preflightPlan = Read-ReleasePreflightPlan
@@ -4198,11 +4216,22 @@ function Invoke-RequiredDatabaseSqlScripts {
     foreach ($item in $applyItems) {
         $fileName = Get-RequiredDatabaseSqlFileName -RelativePath ([string]$item.file)
         $remoteSqlPath = "$remoteRequiredSqlDir/$fileName"
+        $sessionPreamble = Get-RequiredDatabaseSqlSessionPreamble -Item $item
         Info "Applying required database SQL: $fileName"
         Invoke-SshCommand "test -f '$remoteSqlPath' && echo REQUIRED_SQL_EXISTS"
         Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'RUNNING'
         try {
-            Invoke-SshCommand "cat '$remoteSqlPath' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro"
+            if ([string]::IsNullOrWhiteSpace($sessionPreamble)) {
+                Invoke-SshCommand "cat '$remoteSqlPath' | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro"
+            } else {
+                $escapedSessionPreamble = $sessionPreamble.TrimEnd()
+                Invoke-SshCommand "{
+cat <<'SQL'
+$escapedSessionPreamble
+SQL
+cat '$remoteSqlPath'
+} | docker exec -i intruoyi-mysql mysql -uroot -p$mySqlRootPassword --default-character-set=utf8mb4 ruoyi-vue-pro"
+            }
         } catch {
             Invoke-ReleaseMigrationStateUpdate -Item $item -Status 'FAILED' -ErrorMessage $_.Exception.Message
             throw

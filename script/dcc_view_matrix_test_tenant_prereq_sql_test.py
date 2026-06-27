@@ -37,15 +37,20 @@ def main() -> None:
         "生产计划",
         "生产采购",
         "市场营销中心",
-        "市场服务部",
         "注册服务中心",
         "注册部",
         "检测中心",
         "生产制造中心",
-        "生产一车间",
     ]
     for department in expected_departments:
         assert department in sql
+
+    unexpected_departments = [
+        "市场服务部",
+        "生产一车间",
+    ]
+    for department in unexpected_departments:
+        assert department not in sql
 
     expected_users = [
         "dccmatrixqa",
@@ -64,10 +69,11 @@ def main() -> None:
         "dccmatrixqualitylead",
         "dccmatrixrdlead",
         "dccmatrixsupplylead",
-        "dccmatrixworkshop",
     ]
     for username in expected_users:
         assert username in sql
+
+    assert "dccmatrixworkshop" not in sql
 
     print("dcc view matrix test tenant prerequisite SQL contract PASS")
 

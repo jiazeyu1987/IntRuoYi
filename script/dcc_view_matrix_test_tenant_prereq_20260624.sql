@@ -57,13 +57,13 @@ BEGIN
 
   INSERT INTO tmp_dcc_view_matrix_test_dept_plan (dept_key, parent_key, parent_name, name, sort) VALUES
     ('ytyl', 'ROOT', '顶级部门', '瑛泰医疗', 1000),
-    ('quality', 'ytyl', '瑛泰医疗', '质量体系中心', 1010),
-    ('rd', 'ytyl', '瑛泰医疗', '研发创新中心', 1020),
-    ('supply', 'ytyl', '瑛泰医疗', '供应链中心', 1030),
-    ('marketing', 'ytyl', '瑛泰医疗', '市场营销中心', 1040),
-    ('regsvc', 'ytyl', '瑛泰医疗', '注册服务中心', 1050),
-    ('inspection', 'ytyl', '瑛泰医疗', '检测中心', 1060),
-    ('production', 'ytyl', '瑛泰医疗', '生产制造中心', 1070),
+    ('quality', 'ROOT', '顶级部门', '质量体系中心', 1010),
+    ('rd', 'ROOT', '顶级部门', '研发创新中心', 1020),
+    ('supply', 'ROOT', '顶级部门', '供应链中心', 1030),
+    ('regsvc', 'ROOT', '顶级部门', '注册服务中心', 1040),
+    ('inspection', 'ytyl', '瑛泰医疗', '检测中心', 1050),
+    ('production', 'ytyl', '瑛泰医疗', '生产制造中心', 1060),
+    ('marketing', 'ytyl', '瑛泰医疗', '市场营销中心', 1070),
     ('qa', 'quality', '质量体系中心', 'QA', 1110),
     ('qc', 'quality', '质量体系中心', 'QC', 1120),
     ('qms', 'quality', '质量体系中心', 'QMS', 1130),
@@ -72,9 +72,7 @@ BEGIN
     ('packaging', 'supply', '供应链中心', '包装设计组', 1310),
     ('plan', 'supply', '供应链中心', '生产计划', 1320),
     ('purchase', 'supply', '供应链中心', '生产采购', 1330),
-    ('marketservice', 'marketing', '市场营销中心', '市场服务部', 1410),
-    ('regdept', 'regsvc', '注册服务中心', '注册部', 1510),
-    ('workshop', 'production', '生产制造中心', '生产一车间', 1710);
+    ('regdept', 'regsvc', '注册服务中心', '注册部', 1410);
 
   INSERT INTO system_dept
     (name, parent_id, sort, leader_user_id, status, creator, create_time, updater, update_time, deleted, tenant_id)
@@ -177,7 +175,7 @@ BEGIN
     ('dccmatrixqc', 'DCC矩阵-QC', 'qc'),
     ('dccmatrixqms', 'DCC矩阵-QMS', 'qms'),
     ('dccmatrixpackaging', 'DCC矩阵-包装设计', 'packaging'),
-    ('dccmatrixmarket', 'DCC矩阵-市场跟单', 'marketservice'),
+    ('dccmatrixmarket', 'DCC矩阵-市场营销', 'marketing'),
     ('dccmatrixregsvc', 'DCC矩阵-注册服务', 'regsvc'),
     ('dccmatrixnewproduct', 'DCC矩阵-新品开发', 'newproduct'),
     ('dccmatrixinspection', 'DCC矩阵-检测中心', 'inspection'),
@@ -188,8 +186,7 @@ BEGIN
     ('dccmatrixequipment', 'DCC矩阵-设备开发', 'equipment'),
     ('dccmatrixqualitylead', 'DCC矩阵-质量主管', 'quality'),
     ('dccmatrixrdlead', 'DCC矩阵-研发主管', 'rd'),
-    ('dccmatrixsupplylead', 'DCC矩阵-供应链主管', 'supply'),
-    ('dccmatrixworkshop', 'DCC矩阵-生产班组', 'workshop');
+    ('dccmatrixsupplylead', 'DCC矩阵-供应链主管', 'supply');
 
   INSERT INTO system_users
     (username, password, password_update_time, nickname, remark, dept_id, post_ids, email, mobile, sex, avatar,
@@ -258,7 +255,6 @@ BEGIN
     ('packaging', 'dccmatrixpackaging'),
     ('newproduct', 'dccmatrixnewproduct'),
     ('production', 'dccmatrixproduction'),
-    ('workshop', 'dccmatrixworkshop'),
     ('purchase', 'dccmatrixpurchase');
 
   UPDATE system_dept dept_table
