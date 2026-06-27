@@ -63,7 +63,12 @@ JOIN `showroom_product` AS `product`
     ON `product`.`current_revision_id` = `revision`.`id`
 WHERE `product`.`deleted` = b'0'
   AND `revision`.`deleted` = b'0'
-  AND (NULLIF(TRIM(COALESCE(`revision`.`pipeline_layout`, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(`revision`.`pipeline_layout_en`, '')), '') IS NOT NULL);
+  AND (NULLIF(TRIM(COALESCE(`revision`.`pipeline_layout`, '')), '') IS NOT NULL OR NULLIF(TRIM(COALESCE(`revision`.`pipeline_layout_en`, '')), '') IS NOT NULL)
+  AND NOT (
+      `revision`.`tenant_id` = 0
+      AND NULLIF(TRIM(COALESCE(`revision`.`pipeline_layout`, '')), '') IS NULL
+      AND TRIM(COALESCE(`revision`.`pipeline_layout_en`, '')) = 'Null value probe'
+  );
 
 DROP TEMPORARY TABLE IF EXISTS `tmp_showroom_product_current_bu_unknown_guard`;
 

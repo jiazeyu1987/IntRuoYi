@@ -70,3 +70,19 @@ def test_product_current_bu_normalization_blocks_unknown_non_empty_values() -> N
     assert "CREATE TEMPORARY TABLE `tmp_showroom_product_current_bu_unknown_guard`" in text
     assert "`must_be_empty` int NOT NULL" in text
     assert "SELECT NULL" in text
+
+
+def test_product_current_bu_normalization_excludes_tenant_zero_probe_rows_from_guard() -> None:
+    text = SQL_PATH.read_text(encoding="utf-8")
+
+    assert "`revision`.`tenant_id` = 0" in text
+    assert "TRIM(COALESCE(`revision`.`pipeline_layout_en`, '')) = 'Null value probe'" in text
+    assert "NULLIF(TRIM(COALESCE(`revision`.`pipeline_layout`, '')), '') IS NULL" in text
+    assert "Null value probe" in text
+
+
+def test_product_current_bu_normalization_still_guards_unknown_business_rows() -> None:
+    text = SQL_PATH.read_text(encoding="utf-8")
+
+    assert "WHERE `classified`.`target_zh` IS NULL" in text
+    assert "INSERT INTO `tmp_showroom_product_current_bu_unknown_guard` (`must_be_empty`)" in text
