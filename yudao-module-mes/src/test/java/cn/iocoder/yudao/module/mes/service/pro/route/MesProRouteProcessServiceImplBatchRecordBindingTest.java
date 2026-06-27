@@ -19,6 +19,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.doAnswer;
 
 @ExtendWith(MockitoExtension.class)
 class MesProRouteProcessServiceImplBatchRecordBindingTest {
@@ -69,6 +70,11 @@ class MesProRouteProcessServiceImplBatchRecordBindingTest {
         when(processService.getProcess(20L)).thenReturn(MesProProcessDO.builder().id(20L).build());
         when(routeProcessMapper.selectByRouteIdAndSort(10L, 1)).thenReturn(null);
         when(routeProcessMapper.selectByRouteIdAndProcessId(10L, 20L)).thenReturn(null);
+        doAnswer(invocation -> {
+            MesProRouteProcessDO routeProcess = invocation.getArgument(0);
+            routeProcess.setId(100L);
+            return 1;
+        }).when(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
         when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(java.util.List.of(
                 MesProRouteProcessDO.builder().id(100L).routeId(10L).processId(20L).sort(1).build()
         ));
@@ -77,5 +83,6 @@ class MesProRouteProcessServiceImplBatchRecordBindingTest {
 
         verify(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
         verify(routeService).maintainRouteVersionAfterProcessChange(10L);
+        verify(routeService).ensureDefaultScheduleArtifacts(10L, 100L);
     }
 }

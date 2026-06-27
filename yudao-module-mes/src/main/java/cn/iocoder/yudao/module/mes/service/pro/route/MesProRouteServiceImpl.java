@@ -31,6 +31,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMappe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -63,6 +65,11 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private static final String OWNER_PREFIX = "[owner]";
     private static final String OWNER_SUFFIX = "[/owner]";
+    public static final String DEFAULT_SCHEDULE_CONFIG_VERSION = "AUTO-DEFAULT";
+    public static final String DEFAULT_SCHEDULE_REMARK = "[AUTO_DEFAULT_SCHEDULE_CONFIG]";
+    private static final String DEFAULT_SCHEDULE_USE_CONFIG_VERSION = "AUTO-SCHEDULE";
+    private static final String DEFAULT_SCHEDULE_USE_REMARK = "[AUTO_DEFAULT_SCHEDULE_USE]";
+    private static final java.math.BigDecimal DEFAULT_HOURLY_CAPACITY = java.math.BigDecimal.ONE;
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -333,6 +340,18 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         copyExistingProcessScheduleConfigs(activeVersion.getId(), newVersion.getId(), routeId);
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void ensureDefaultScheduleArtifacts(Long routeId, Long routeProcessId) {
+        MesProRouteDO route = validateRouteExists(routeId);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectById(routeProcessId);
+        if (routeProcess == null || ObjUtil.notEqual(routeId, routeProcess.getRouteId())) {
+            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+        }
+        ensureDefaultScheduleUseConfig(route, routeProcess);
+        ensureDefaultRouteScheduleConfig(route, routeProcess);
+    }
+
     private MesProRouteVersionDO inactiveActiveVersionAndCreateNext(MesProRouteDO route,
                                                                     MesProRouteVersionDO activeVersion) {
         MesProRouteVersionDO inactiveVersion = new MesProRouteVersionDO();
@@ -363,6 +382,60 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 .build();
         routeVersionMapper.insert(version);
         return version;
+    }
+
+    private void ensureDefaultScheduleUseConfig(MesProRouteDO route, MesProRouteProcessDO routeProcess) {
+        MesProRouteUseConfigDO useConfig =
+                routeUseConfigMapper.selectByRouteIdAndUseType(route.getId(), MesProRouteUseTypeEnum.SCHEDULE.getType());
+        if (useConfig == null) {
+            useConfig = MesProRouteUseConfigDO.builder()
+                    .routeId(route.getId())
+                    .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                    .configVersion(DEFAULT_SCHEDULE_USE_CONFIG_VERSION)
+                    .remark(DEFAULT_SCHEDULE_USE_REMARK)
+                    .build();
+            routeUseConfigMapper.insert(useConfig);
+        }
+        MesProRouteUseProcessConfigDO processConfig = routeUseProcessConfigMapper
+                .selectByRouteProcessIdAndUseType(routeProcess.getId(), MesProRouteUseTypeEnum.SCHEDULE.getType());
+        if (processConfig != null) {
+            return;
+        }
+        routeUseProcessConfigMapper.insert(MesProRouteUseProcessConfigDO.builder()
+                .routeUseConfigId(useConfig.getId())
+                .routeId(route.getId())
+                .routeProcessId(routeProcess.getId())
+                .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                .enabled(Boolean.TRUE)
+                .executionMode("SEQUENTIAL")
+                .batchRecordReportId(null)
+                .remark(DEFAULT_SCHEDULE_USE_REMARK)
+                .build());
+    }
+
+    private void ensureDefaultRouteScheduleConfig(MesProRouteDO route, MesProRouteProcessDO routeProcess) {
+        MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
+        if (activeVersion == null) {
+            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+        }
+        MesProRouteScheduleConfigDO existing = routeScheduleConfigMapper
+                .selectByRouteVersionIdAndRouteProcessId(activeVersion.getId(), routeProcess.getId());
+        if (existing != null) {
+            return;
+        }
+        routeScheduleConfigMapper.insert(MesProRouteScheduleConfigDO.builder()
+                .routeVersionId(activeVersion.getId())
+                .routeProcessId(routeProcess.getId())
+                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                .hourlyCapacity(DEFAULT_HOURLY_CAPACITY)
+                .infiniteDurationQuantityFactor(null)
+                .infiniteDurationBaseMinutes(null)
+                .nightShiftEnabled(Boolean.FALSE)
+                .calendarRuleId(null)
+                .configVersion(DEFAULT_SCHEDULE_CONFIG_VERSION)
+                .copiedFromConfigId(null)
+                .remark(DEFAULT_SCHEDULE_REMARK)
+                .build());
     }
 
     private String nextVersionNo(Long routeId) {

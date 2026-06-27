@@ -1,8 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
@@ -14,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessM
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -30,6 +33,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -56,6 +60,8 @@ class MesProScheduleOrderPreflightServiceTest {
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
     private MesProWorkOrderMapper workOrderMapper;
+    @Mock
+    private MesMdItemMapper itemMapper;
     @Mock
     private MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
     @Mock
@@ -110,6 +116,10 @@ class MesProScheduleOrderPreflightServiceTest {
                 .build();
 
         when(scheduleOrderMapper.selectListByIds(List.of(10L, 11L))).thenReturn(List.of(missingRoute, readyButNoSyncRecord));
+        when(itemMapper.selectListByIds(List.of(200L, 201L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(200L).code("ITEM-200").name("缺路线产品").build(),
+                MesMdItemDO.builder().id(201L).code("ITEM-201").name("已建路线产品").build()
+        ));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L, 11L))).thenReturn(List.of(
                 MesProScheduleOrderProcessDO.builder()
                         .scheduleOrderId(11L)
@@ -160,6 +170,9 @@ class MesProScheduleOrderPreflightServiceTest {
                 .build();
 
         when(scheduleOrderMapper.selectListByIds(List.of(21L))).thenReturn(List.of(scheduleOrder));
+        when(itemMapper.selectListByIds(List.of(301L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(301L).code("ITEM-301").name("批记录产品").build()
+        ));
         when(workOrderMapper.selectListByIds(List.of(201L))).thenReturn(List.of(
                 MesProWorkOrderDO.builder().id(201L).code("MO-BATCH").batchCode(" ").build()));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(21L))).thenReturn(List.of(
@@ -215,6 +228,9 @@ class MesProScheduleOrderPreflightServiceTest {
                 .build();
 
         when(scheduleOrderMapper.selectListByIds(List.of(22L))).thenReturn(List.of(scheduleOrder));
+        when(itemMapper.selectListByIds(List.of(302L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(302L).code("ITEM-302").name("批记录配置产品").build()
+        ));
         when(workOrderMapper.selectListByIds(List.of(202L))).thenReturn(List.of(
                 MesProWorkOrderDO.builder().id(202L).code("MO-BATCH-CONFIG").batchCode("BATCH-202").build()));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(22L))).thenReturn(List.of(
@@ -257,6 +273,58 @@ class MesProScheduleOrderPreflightServiceTest {
                 .anyMatch(issue -> "BLOCKED_BATCH_ROUTE_CONFIG_INVALID".equals(issue.getReasonCode())
                         && "MesProEdhrBatchRoute".equals(issue.getAction().getTargetRouteName())
                         && "维护批记录路线".equals(issue.getAction().getActionLabel())));
+    }
+
+    @Test
+    void preflight_shouldWarnForDefaultScheduleConfigWithoutBlocking() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(23L)
+                .code("SCH-DEFAULT-CONFIG")
+                .workOrderId(203L)
+                .erpWorkOrderCode("MO-DEFAULT-CONFIG")
+                .productId(303L)
+                .routeId(403L)
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
+                .autoSchedulable(Boolean.TRUE)
+                .build();
+
+        when(scheduleOrderMapper.selectListByIds(List.of(23L))).thenReturn(List.of(scheduleOrder));
+        when(itemMapper.selectListByIds(List.of(303L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(303L).code("ITEM-303").name("默认策略产品").build()
+        ));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(23L))).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .scheduleOrderId(23L)
+                        .processId(503L)
+                        .processName("默认工序")
+                        .routeProcessId(5301L)
+                        .routeScheduleConfigId(6301L)
+                        .enabled(Boolean.TRUE)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacityTotal(new BigDecimal("1.000000"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .resourceSnapshotJson(JsonUtils.toJsonString(java.util.Map.of(
+                                "configVersion", MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION)))
+                        .build()));
+        when(syncRecordMapper.selectByWorkOrderId(203L)).thenReturn(MesKingdeeProductionOrderSyncRecordDO.builder()
+                .id(903L)
+                .workOrderId(203L)
+                .build());
+
+        MesProScheduleOrderPreflightReqVO reqVO = new MesProScheduleOrderPreflightReqVO();
+        reqVO.setScopeType("SELECTED");
+        reqVO.setScheduleOrderIds(List.of(23L));
+
+        MesProScheduleOrderPreflightRespVO result = scheduleOrderService.preflight(reqVO);
+
+        assertEquals("WARN", result.getResult());
+        assertEquals(0, result.getSummary().getPassCount());
+        assertEquals(1, result.getSummary().getWarnCount());
+        assertEquals(0, result.getSummary().getBlockedCount());
+        assertTrue(result.getIssues().stream()
+                .anyMatch(issue -> "WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG".equals(issue.getReasonCode())
+                        && "WARN".equals(issue.getSeverity())
+                        && "维护排产策略".equals(issue.getAction().getActionLabel())));
     }
 
 }

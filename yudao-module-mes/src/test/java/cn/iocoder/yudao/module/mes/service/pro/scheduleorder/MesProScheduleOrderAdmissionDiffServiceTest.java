@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -181,6 +182,67 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         assertEquals(1, result.getSummary().getBlockedCount());
         assertEquals("MO-MISSING-ROUTE", result.getList().get(0).getWorkOrderCode());
         assertEquals("BLOCKED_MISSING_ROUTE", result.getList().get(0).getReasonCode());
+    }
+
+    @Test
+    void getAdmissionDiff_shouldWarnInsteadOfBlockingForDefaultScheduleConfig() {
+        MesProWorkOrderDO workOrder = buildWorkOrder(104L, "MO-DEFAULT-SCHEDULE", 14L, Boolean.FALSE,
+                MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
+
+        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(104L))).thenReturn(List.of());
+        when(routeProductMapper.selectByItemId(14L)).thenReturn(MesProRouteProductDO.builder()
+                .routeId(204L)
+                .itemId(14L)
+                .build());
+        when(routeMapper.selectById(204L)).thenReturn(MesProRouteDO.builder()
+                .id(204L)
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build());
+        when(routeVersionMapper.selectActiveByRouteId(204L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(304L)
+                .routeId(204L)
+                .active(Boolean.TRUE)
+                .versionNo("V2")
+                .build());
+        when(routeProcessMapper.selectListByRouteId(204L)).thenReturn(List.of(MesProRouteProcessDO.builder()
+                .id(404L)
+                .routeId(204L)
+                .processId(504L)
+                .build()));
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(204L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .routeId(204L)
+                        .routeProcessId(404L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(304L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(604L)
+                        .routeVersionId(304L)
+                        .routeProcessId(404L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("1.000000"))
+                        .configVersion(MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION)
+                        .build()));
+
+        MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        MesProScheduleOrderAdmissionDiffPageRespVO result = scheduleOrderService.getAdmissionDiff(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(0, result.getSummary().getBlockedCount());
+        assertEquals(1, result.getSummary().getWarnCount());
+        MesProScheduleOrderAdmissionDiffRespVO row = result.getList().get(0);
+        assertEquals("READY_TO_ADMIT", row.getAdmissionStatus());
+        assertEquals("WARN", row.getSeverity());
+        assertEquals("WARN", row.getSchedulableStatus());
+        assertEquals("WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG", row.getReasonCode());
+        assertTrue(row.getSelectable());
     }
 
     private MesProWorkOrderDO buildWorkOrder(Long id, String code, Long productId, Boolean frozen, Integer status) {

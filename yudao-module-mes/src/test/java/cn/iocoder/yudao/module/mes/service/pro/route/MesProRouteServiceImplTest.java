@@ -6,19 +6,34 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import static java.util.Collections.emptyList;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -34,6 +49,18 @@ class MesProRouteServiceImplTest {
 
     @Mock
     private MesProRouteMapper routeMapper;
+    @Mock
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    @Mock
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Mock
     private MesProRouteProcessService routeProcessService;
     @Mock
@@ -106,5 +133,69 @@ class MesProRouteServiceImplTest {
         verify(routeMapper, never()).updateById(any(MesProRouteDO.class));
         verify(routeProductService, never()).getRouteProductListByRouteId(eq(routeId));
         verify(routeProductBomService, never()).getRouteProductBomList(any(), any(), any());
+    }
+
+    @Test
+    void ensureDefaultScheduleArtifacts_shouldCreateDefaultUseConfigAndScheduleConfig() {
+        Long routeId = 2001L;
+        Long routeProcessId = 3001L;
+        MesProRouteDO route = MesProRouteDO.builder().id(routeId).code("ROUTE-AUTO").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(routeProcessId).routeId(routeId).processId(4001L).sort(1).build();
+        cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO routeVersion =
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO.builder()
+                        .id(5001L).routeId(routeId).active(Boolean.TRUE).versionNo("V1").build();
+
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+        when(routeProcessMapper.selectById(routeProcessId)).thenReturn(routeProcess);
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(routeId, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(null);
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcessId, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(null);
+        when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(routeVersion);
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(routeVersion.getId(), routeProcessId))
+                .thenReturn(null);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesProRouteUseConfigDO data = invocation.getArgument(0);
+            data.setId(6001L);
+            return 1;
+        }).when(routeUseConfigMapper).insert(any(MesProRouteUseConfigDO.class));
+
+        routeService.ensureDefaultScheduleArtifacts(routeId, routeProcessId);
+
+        ArgumentCaptor<MesProRouteUseConfigDO> useConfigCaptor = ArgumentCaptor.forClass(MesProRouteUseConfigDO.class);
+        verify(routeUseConfigMapper).insert(useConfigCaptor.capture());
+        MesProRouteUseConfigDO useConfig = useConfigCaptor.getValue();
+        assertEquals(routeId, useConfig.getRouteId());
+        assertEquals(MesProRouteUseTypeEnum.SCHEDULE.getType(), useConfig.getUseType());
+        assertEquals("AUTO-SCHEDULE", useConfig.getConfigVersion());
+        assertEquals("[AUTO_DEFAULT_SCHEDULE_USE]", useConfig.getRemark());
+
+        ArgumentCaptor<MesProRouteUseProcessConfigDO> processConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteUseProcessConfigDO.class);
+        verify(routeUseProcessConfigMapper).insert(processConfigCaptor.capture());
+        MesProRouteUseProcessConfigDO processConfig = processConfigCaptor.getValue();
+        assertEquals(6001L, processConfig.getRouteUseConfigId());
+        assertEquals(routeId, processConfig.getRouteId());
+        assertEquals(routeProcessId, processConfig.getRouteProcessId());
+        assertEquals(MesProRouteUseTypeEnum.SCHEDULE.getType(), processConfig.getUseType());
+        assertEquals(Boolean.TRUE, processConfig.getEnabled());
+        assertEquals("SEQUENTIAL", processConfig.getExecutionMode());
+        assertEquals("[AUTO_DEFAULT_SCHEDULE_USE]", processConfig.getRemark());
+
+        ArgumentCaptor<MesProRouteScheduleConfigDO> scheduleConfigCaptor =
+                ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
+        verify(routeScheduleConfigMapper).insert(scheduleConfigCaptor.capture());
+        MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigCaptor.getValue();
+        assertEquals(routeVersion.getId(), scheduleConfig.getRouteVersionId());
+        assertEquals(routeProcessId, scheduleConfig.getRouteProcessId());
+        assertEquals(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), scheduleConfig.getCapacityMode());
+        assertEquals(new BigDecimal("1"), scheduleConfig.getHourlyCapacity());
+        assertNull(scheduleConfig.getInfiniteDurationQuantityFactor());
+        assertNull(scheduleConfig.getInfiniteDurationBaseMinutes());
+        assertEquals(Boolean.FALSE, scheduleConfig.getNightShiftEnabled());
+        assertNull(scheduleConfig.getCalendarRuleId());
+        assertEquals(MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION, scheduleConfig.getConfigVersion());
+        assertEquals("[AUTO_DEFAULT_SCHEDULE_CONFIG]", scheduleConfig.getRemark());
     }
 }

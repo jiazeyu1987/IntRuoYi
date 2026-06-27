@@ -67,6 +67,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         // 3. 更新工序链
         rebuildProcessChain(createReqVO.getRouteId());
         routeService.maintainRouteVersionAfterProcessChange(createReqVO.getRouteId());
+        routeService.ensureDefaultScheduleArtifacts(createReqVO.getRouteId(), routeProcess.getId());
         return routeProcess.getId();
     }
 

@@ -80,6 +80,7 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -141,6 +142,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String PREFLIGHT_PASS = "PASS";
     private static final String PREFLIGHT_WARN = "WARN";
     private static final String PREFLIGHT_BLOCKED = "BLOCKED";
+    private static final String WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG = "WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG";
     private static final String PERMISSION_ROUTE_UPDATE = "mes:pro-schedule-route:update";
     private static final String PERMISSION_ROUTE_CONFIG_UPDATE = "mes:pro-route-schedule-config:update";
     private static final String PERMISSION_BATCH_ROUTE_UPDATE = "mes:pro-batch-record-route:update";
@@ -628,6 +630,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         AdmissionRouteCheck routeCheck = checkWorkOrderRoute(workOrder);
         if (!routeCheck.routeReady()) {
+            if (routeCheck.warnOnly()) {
+                applyAdmissionWarning(row, routeCheck.reasonCode(), routeCheck.message(),
+                        routeCheck.ownerRole(), routeCheck.action());
+                return row;
+            }
             applyAdmissionIssue(row, ADMISSION_BLOCKED, PREFLIGHT_BLOCKED, routeCheck.reasonCode(),
                     routeCheck.message(), routeCheck.ownerRole(), routeCheck.action());
             return row;
@@ -679,9 +686,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
-            if (!scheduleConfigMap.containsKey(routeProcess.getId())) {
+            MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigMap.get(routeProcess.getId());
+            if (scheduleConfig == null) {
                 return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_SCHEDULE_CONFIG_MISSING",
                         "工序缺少排产策略配置", "工艺维护",
+                        routeConfigAction(route.getId(), routeProcess.getId(), "维护排产策略"));
+            }
+            if (isDefaultScheduleConfig(scheduleConfig)) {
+                return AdmissionRouteCheck.warn(WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG,
+                        "工序排产策略仍为系统默认值，允许入池但建议尽快维护正式策略", "工艺维护",
                         routeConfigAction(route.getId(), routeProcess.getId(), "维护排产策略"));
             }
         }
@@ -708,6 +721,18 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         row.setMessage(message);
         row.setOwnerRole(ownerRole);
         row.setSelectable(Boolean.FALSE);
+        row.setActions(action == null ? Collections.emptyList() : List.of(action));
+    }
+
+    private void applyAdmissionWarning(MesProScheduleOrderAdmissionDiffRespVO row, String reasonCode, String message,
+                                       String ownerRole, MesProScheduleOrderIssueActionRespVO action) {
+        row.setAdmissionStatus(ADMISSION_READY);
+        row.setSchedulableStatus(PREFLIGHT_WARN);
+        row.setReasonCode(reasonCode);
+        row.setSeverity(PREFLIGHT_WARN);
+        row.setMessage(message);
+        row.setOwnerRole(ownerRole);
+        row.setSelectable(Boolean.TRUE);
         row.setActions(action == null ? Collections.emptyList() : List.of(action));
     }
 
@@ -740,12 +765,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             List<MesProScheduleOrderAdmissionDiffRespVO> rows) {
         MesProScheduleOrderAdmissionDiffSummaryRespVO summary = new MesProScheduleOrderAdmissionDiffSummaryRespVO();
         for (MesProScheduleOrderAdmissionDiffRespVO row : rows) {
-            if (ADMISSION_READY.equals(row.getAdmissionStatus())) {
+            if (PREFLIGHT_WARN.equals(row.getSeverity())) {
+                summary.setWarnCount(summary.getWarnCount() + 1);
+            } else if (ADMISSION_READY.equals(row.getAdmissionStatus())) {
                 summary.setReadyCount(summary.getReadyCount() + 1);
             } else if (ADMISSION_ALREADY.equals(row.getAdmissionStatus())) {
                 summary.setAlreadyAdmittedCount(summary.getAlreadyAdmittedCount() + 1);
-            } else if (PREFLIGHT_WARN.equals(row.getSeverity())) {
-                summary.setWarnCount(summary.getWarnCount() + 1);
             } else if (PREFLIGHT_BLOCKED.equals(row.getSeverity())) {
                 summary.setBlockedCount(summary.getBlockedCount() + 1);
             }
@@ -892,6 +917,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     "有限产能工序缺少大于 0 的小时产能",
                     "工艺维护", routeConfigAction(scheduleOrder, process, "维护产能")));
         }
+        if (isDefaultScheduleProcess(process)) {
+            issues.add(buildPreflightIssue(scheduleOrder, process, WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG,
+                    PREFLIGHT_WARN, "ROUTE_SCHEDULE_CONFIG", process.getRouteScheduleConfigId(),
+                    "工序排产策略仍为系统默认值，允许排产但建议尽快维护正式策略",
+                    "工艺维护", routeConfigAction(scheduleOrder, process, "维护排产策略")));
+        }
         if (Boolean.TRUE.equals(process.getNightShiftEnabled()) && process.getCalendarRuleId() == null) {
             issues.add(buildPreflightIssue(scheduleOrder, process, "BLOCKED_CALENDAR_RULE_MISSING",
                     PREFLIGHT_BLOCKED, "CALENDAR_RULE", null,
@@ -946,6 +977,24 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         issue.setOwnerRole(ownerRole);
         issue.setAction(action);
         return issue;
+    }
+
+    private boolean isDefaultScheduleConfig(MesProRouteScheduleConfigDO scheduleConfig) {
+        return scheduleConfig != null
+                && MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION.equals(scheduleConfig.getConfigVersion());
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean isDefaultScheduleProcess(MesProScheduleOrderProcessDO process) {
+        if (process == null || StrUtil.isBlank(process.getResourceSnapshotJson())) {
+            return false;
+        }
+        Map<String, Object> payload = JsonUtils.parseObject(process.getResourceSnapshotJson(), Map.class);
+        if (payload == null) {
+            return false;
+        }
+        Object configVersion = payload.get("configVersion");
+        return MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION.equals(configVersion);
     }
 
     private MesProScheduleOrderIssueActionRespVO routeAction(Long productId, Long routeId, String label) {
@@ -1029,15 +1078,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return action;
     }
 
-    private record AdmissionRouteCheck(boolean routeReady, String reasonCode, String message, String ownerRole,
+    private record AdmissionRouteCheck(boolean routeReady, boolean warnOnly, String reasonCode, String message, String ownerRole,
                                        MesProScheduleOrderIssueActionRespVO action) {
         private static AdmissionRouteCheck ready() {
-            return new AdmissionRouteCheck(true, null, null, null, null);
+            return new AdmissionRouteCheck(true, false, null, null, null, null);
         }
 
         private static AdmissionRouteCheck blocked(String reasonCode, String message, String ownerRole,
                                                    MesProScheduleOrderIssueActionRespVO action) {
-            return new AdmissionRouteCheck(false, reasonCode, message, ownerRole, action);
+            return new AdmissionRouteCheck(false, false, reasonCode, message, ownerRole, action);
+        }
+
+        private static AdmissionRouteCheck warn(String reasonCode, String message, String ownerRole,
+                                                MesProScheduleOrderIssueActionRespVO action) {
+            return new AdmissionRouteCheck(false, true, reasonCode, message, ownerRole, action);
         }
     }
 

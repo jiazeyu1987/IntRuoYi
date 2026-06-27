@@ -45,6 +45,14 @@ public interface MesProRouteService {
     void maintainRouteVersionAfterProcessChange(Long routeId);
 
     /**
+     * 为指定路线工序补齐默认智能排产用途和默认排产策略。
+     *
+     * @param routeId 工艺路线编号
+     * @param routeProcessId 工艺路线工序编号
+     */
+    void ensureDefaultScheduleArtifacts(Long routeId, Long routeProcessId);
+
+    /**
      * 更新工艺路线状态（启用/禁用）
      *
      * @param id 编号
