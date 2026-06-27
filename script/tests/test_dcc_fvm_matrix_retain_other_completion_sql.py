@@ -15,7 +15,7 @@ def test_completion_sql_retains_other_and_does_not_touch_historical_files() -> N
     upper = sql.upper()
 
     assert sql.startswith(
-        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "-- release-migration: allowedEnvironments=backup,prod; "
         "dependsOn=20260624_dcc_view_matrix_independent_seed; type=data; riskLevel=medium\n"
     )
     assert "DCC_OTHER_TEMPLATE_900250" in sql
@@ -67,3 +67,11 @@ def test_completion_sql_is_transactional_idempotent_and_utf8_safe() -> None:
     assert "ENGINE=Memory DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci" in sql
     assert "dcc_fvm_matrix_retain_other_completion_20260625" in sql
     assert "??" not in sql
+
+
+def test_completion_sql_is_not_allowed_on_test_environment() -> None:
+    sql = read_sql()
+
+    assert "-- Scope: local tenant_id=1;" in sql
+    assert "allowedEnvironments=backup,prod" in sql
+    assert "allowedEnvironments=test" not in sql

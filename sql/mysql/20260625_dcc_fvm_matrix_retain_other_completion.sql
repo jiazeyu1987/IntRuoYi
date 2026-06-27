@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260624_dcc_view_matrix_independent_seed; type=data; riskLevel=medium
+-- release-migration: allowedEnvironments=backup,prod; dependsOn=20260624_dcc_view_matrix_independent_seed; type=data; riskLevel=medium
 -- DCC FVM matrix completion while retaining DCC_OTHER_TEMPLATE_900250.
 -- Scope: local tenant_id=1; additive only; does not delete, disable, or migrate historical files.
 SET @dcc_fvm_completion_tenant_id := 1;
