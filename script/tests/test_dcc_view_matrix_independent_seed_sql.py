@@ -44,3 +44,15 @@ def test_view_matrix_test_tenant_prereq_matches_prod_org_topology():
 
     assert "('regsvc', 'ytyl', '瑛泰医疗', '注册服务中心', 1040)" in sql
     assert "('regsvc', 'ROOT', '顶级部门', '注册服务中心', 1040)" not in sql
+
+
+def test_view_matrix_test_tenant_prereq_resolves_parent_by_plan_key():
+    sql = PREREQ_MIGRATION.read_text(encoding="utf-8")
+
+    assert "CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_parent_plan AS" in sql
+    assert "CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_grand_plan AS" in sql
+    assert "parent_resolved.dept_id AS parent_dept_id" in sql
+    assert "ON parent_plan.dept_key = plan.parent_key" in sql
+    assert "ON parent_resolved.dept_key = plan.dept_key" in sql
+    assert "dept.parent_id = parent_resolved.dept_id" in sql
+    assert "OR (plan.parent_key <> 'ROOT' AND parent_dept.name = plan.parent_name)" not in sql
