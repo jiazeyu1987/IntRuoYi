@@ -843,6 +843,20 @@ def test_deploy_release_executes_dcc_view_matrix_test_tenant_prereq_before_seed_
     assert "$applyItems = Sort-RequiredDatabaseSqlApplyItems -Items (Get-ReleasePreflightApplyItems -PreflightPlan $preflightPlan) -TargetEnvironment $Environment" in invoke_block
 
 
+def test_deploy_release_preserves_preflight_dependency_order_for_non_priority_required_sql() -> None:
+    text = read_publish_script()
+    helper_start = text.index("function Sort-RequiredDatabaseSqlApplyItems")
+    helper_end = text.index("function Invoke-RequiredDatabaseSqlScripts", helper_start)
+    helper_block = text[helper_start:helper_end]
+
+    assert "function Sort-RequiredDatabaseSqlApplyItems" in text
+    assert "'20260624_dcc_view_matrix_test_tenant_prereq' = 10" in helper_block
+    assert "'20260624_dcc_view_matrix_independent_seed' = 20" in helper_block
+    assert "OriginalOrder" in helper_block
+    assert "return 1000 + [int]$_.OriginalOrder" in helper_block
+    assert "@{ Expression = { [int]$_.OriginalOrder } }" in helper_block
+
+
 def test_deploy_release_generates_target_bound_preflight_plan_before_required_sql() -> None:
     text = read_publish_script()
 

@@ -4222,17 +4222,26 @@ function Sort-RequiredDatabaseSqlApplyItems {
         '20260624_dcc_view_matrix_independent_seed' = 20
     }
 
+    $indexedItems = @()
+    for ($index = 0; $index -lt $Items.Count; $index++) {
+        $indexedItems += [pscustomobject]@{
+            Item = $Items[$index]
+            OriginalOrder = $index
+        }
+    }
+
     return @(
-        $Items |
+        $indexedItems |
             Sort-Object `
                 @{ Expression = {
-                    $migrationId = [string]$_.migrationId
+                    $migrationId = [string]$_.Item.migrationId
                     if ($priorityMap.ContainsKey($migrationId)) {
                         return [int]$priorityMap[$migrationId]
                     }
-                    return 1000
+                    return 1000 + [int]$_.OriginalOrder
                 } }, `
-                @{ Expression = { [string]$_.migrationId } }
+                @{ Expression = { [int]$_.OriginalOrder } } |
+            ForEach-Object { $_.Item }
     )
 }
 
