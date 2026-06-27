@@ -11,3 +11,5 @@ GREEN: python -X utf8 -m pytest script\tests\test_dcc_view_matrix_independent_se
 GREEN: python -X utf8 script\release\run-release-migration-policy-gate.py --sql-root sql\mysql -> PASS，结果：`status=passed`，扫描 `migrationCount=218`，修复后的 `20260624_dcc_view_matrix_independent_seed.sql` 与 `20260624_dcc_view_matrix_test_tenant_prereq.sql` 均保留 release-migration 元数据并通过策略门禁。
 
 GREEN: prod-readonly-fixed-subject-preflight -> PASS，正式服只读临时表预检使用修复后的 `tmp_dcc_view_matrix_seed_subject` 映射，仅校验 `system_dept` 解析，不调用 seed 过程、不写业务表；结果 `missing_or_duplicate=0`，`checked_dept_subjects=13`。
+
+GREEN: git commit -> PASS，提交 `c17ef45d2c`，提交信息 `任务: 修复DCC矩阵正式服主体映射`。

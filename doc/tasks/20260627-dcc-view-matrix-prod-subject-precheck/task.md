@@ -32,7 +32,7 @@ BDD: DCC 矩阵注册主体映射匹配真实组织树 -> Given 正式服 `tenan
 1. 记录正式服失败证据和真实组织层级。`COMPLETED`
 2. 先用测试复现旧映射错误。`COMPLETED`
 3. 修正 seed 与测试租户 prerequisite 映射并通过回归。`COMPLETED`
-4. 将修复提交到后端发布输入，返回维护控制台重新出包。`IN_PROGRESS`
+4. 将修复提交到后端发布输入，返回维护控制台重新出包。`COMPLETED`
 
 ## Expected Verification
 
@@ -48,4 +48,4 @@ BDD: DCC 矩阵注册主体映射匹配真实组织树 -> Given 正式服 `tenan
 
 ## Current Status
 
-IN_PROGRESS：源码 SQL 与测试已修复，本地门禁和正式服只读预检通过；下一步提交后端修复。
+COMPLETED：源码 SQL 与测试已修复，本地门禁和正式服只读预检通过；后端修复已提交为 `c17ef45d2c`，可作为下一次维护控制台构建发布输入。
