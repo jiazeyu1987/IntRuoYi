@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -163,5 +164,51 @@ class DccApprovalTaskAdapterTest {
         assertEquals("dcc-controlled-file-approval", captor.getValue().getProcessDefinitionKey());
         verify(controlledFileMapper).selectByIdIncludingDeleted(6002L);
         verify(workflowService, never()).getControlledFile(anyLong());
+    }
+
+    @Test
+    void pageDoneReturnsEmptyPageWithoutLoadingProcessInstancesWhenHistoricPageIsEmpty() {
+        when(bpmTaskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(), 0L));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.DONE, ApprovalModuleCode.DCC, null, 1, 10));
+
+        assertEquals(0L, page.getTotal());
+        assertEquals(List.of(), page.getList());
+        verify(processInstanceService, never()).getHistoricProcessInstanceMap(any());
+    }
+
+    @Test
+    void pageDoneBuildsDeletedSummaryWhenHistoricalSnapshotMissing() {
+        HistoricTaskInstance task = mock(HistoricTaskInstance.class);
+        when(task.getId()).thenReturn("historic-task-missing");
+        when(task.getName()).thenReturn("文控审核");
+        when(task.getTaskDefinitionKey()).thenReturn("DOC_CONTROL_REVIEW");
+        when(task.getProcessInstanceId()).thenReturn("historic-pi-missing");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(task.getEndTime()).thenReturn(new Date(1782180300000L));
+        when(bpmTaskService.getTaskDonePage(eq(100L), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        HistoricProcessInstance processInstance = mock(HistoricProcessInstance.class);
+        when(processInstance.getBusinessKey()).thenReturn("6009");
+        when(processInstance.getStartUserId()).thenReturn("501");
+        when(processInstanceService.getHistoricProcessInstanceMap(Set.of("historic-pi-missing")))
+                .thenReturn(Map.of("historic-pi-missing", processInstance));
+
+        when(controlledFileMapper.selectByIdIncludingDeleted(6009L)).thenReturn(null);
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.DONE, ApprovalModuleCode.DCC, null, 1, 10));
+
+        assertEquals(1L, page.getTotal());
+        ApprovalTaskSummary summary = page.getList().get(0);
+        assertEquals("6009", summary.getBusinessKey());
+        assertEquals("已删除文控文件", summary.getBusinessTitle());
+        assertEquals("6009", summary.getBusinessCode());
+        assertEquals("DELETED", summary.getBusinessStatus());
+        assertEquals(Boolean.TRUE, summary.getBusinessDeleted());
+        assertEquals("/dcc/controlled-file/detail/6009", summary.getDetailRoute());
     }
 }

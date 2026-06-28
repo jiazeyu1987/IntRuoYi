@@ -8,7 +8,7 @@
 
 ## 当前状态
 
-IN_PROGRESS
+COMPLETED
 
 ## 上一任务检查
 
@@ -39,7 +39,7 @@ IN_PROGRESS
 1. M1：记录脚本根因与现状。`COMPLETED`
 2. M2：补充脚本契约回归并取得 RED 证据。`COMPLETED`
 3. M3：完成脚本修复并跑通契约与真实前端构建回归。`COMPLETED`
-4. M4：记录结果并提交后端修复。`IN_PROGRESS`
+4. M4：记录结果并提交后端修复。`COMPLETED`
 
 ## 预期验证
 

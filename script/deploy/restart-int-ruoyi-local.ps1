@@ -193,6 +193,44 @@ THEN 1 ELSE 0 END;
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260624_mes_feedback_surplus_pool.sql'
     },
     [PSCustomObject]@{
+        Name = 'MES scheduler workbench permission split'
+        ProbeSql = @"
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM `system_menu`
+    WHERE `id` = 900170
+      AND `permission` = 'mes:pro-scheduler-workbench:update'
+      AND `deleted` = b'0'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM `system_menu`
+    WHERE `id` = 900171
+      AND `permission` = 'mes:pro-scheduler-workbench:smoke-test'
+      AND `deleted` = b'0'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM `system_role_menu`
+    WHERE `role_id` = 1
+      AND `tenant_id` = 1
+      AND `menu_id` = 900170
+      AND `deleted` = b'0'
+  )
+  AND EXISTS (
+    SELECT 1
+    FROM `system_role_menu`
+    WHERE `role_id` = 1
+      AND `tenant_id` = 1
+      AND `menu_id` = 900171
+      AND `deleted` = b'0'
+  )
+THEN 1 ELSE 0 END;
+"@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260624_mes_scheduler_workbench_permission_split.sql'
+    },
+    [PSCustomObject]@{
         Name = 'MES feedback import reattribute source link'
         ProbeSql = @"
 SELECT CASE WHEN

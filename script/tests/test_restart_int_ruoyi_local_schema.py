@@ -40,6 +40,22 @@ def test_local_restart_applies_mes_feedback_source_import_record_migration() -> 
     assert "INDEX_NAME = 'idx_mes_pro_feedback_source_import_record_id'" in text
 
 
+def test_local_restart_applies_scheduler_workbench_permission_split_migration() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "20260624_mes_scheduler_workbench_permission_split.sql" in text
+    assert "MES scheduler workbench permission split" in text
+    assert "`id` = 900170" in text
+    assert "`permission` = 'mes:pro-scheduler-workbench:update'" in text
+    assert "`id` = 900171" in text
+    assert "`permission` = 'mes:pro-scheduler-workbench:smoke-test'" in text
+    assert "`role_id` = 1" in text
+    assert "`tenant_id` = 1" in text
+    assert "`menu_id` = 900170" in text
+    assert "`menu_id` = 900171" in text
+
+
 def test_local_restart_applies_edhr_flow_intervention_runtime_table_migration() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")

@@ -127,6 +127,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         PageResult<Task> page = bpmTaskService.getTaskTodoPage(context.getLoginUserId(), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: DCC");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: DCC");
+        if (page.getList().isEmpty()) {
+            return new PageResult<>(List.of(), page.getTotal());
+        }
         Map<String, ProcessInstance> processInstanceMap = processInstanceService.getProcessInstanceMap(
                 toProcessInstanceIds(page.getList(), Task::getProcessInstanceId));
         List<ApprovalTaskSummary> summaries = page.getList().stream()
@@ -140,6 +143,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
         PageResult<HistoricTaskInstance> page = bpmTaskService.getTaskDonePage(context.getLoginUserId(), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: DCC");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: DCC");
+        if (page.getList().isEmpty()) {
+            return new PageResult<>(List.of(), page.getTotal());
+        }
         Map<String, HistoricProcessInstance> processInstanceMap = processInstanceService.getHistoricProcessInstanceMap(
                 toProcessInstanceIds(page.getList(), HistoricTaskInstance::getProcessInstanceId));
         List<ApprovalTaskSummary> summaries = page.getList().stream()
@@ -186,6 +192,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     private ApprovalTaskSummary toSummary(HistoricTaskInstance task, HistoricProcessInstance processInstance) {
         String businessKey = requireBusinessKey(processInstance.getBusinessKey());
         DccControlledFileDO file = requireControlledFileSnapshot(businessKey);
+        if (file == null) {
+            return toDeletedHistoricalSummary(task, processInstance, businessKey);
+        }
         return ApprovalTaskSummary.builder()
                 .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.DCC)
@@ -196,6 +205,32 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
                 .businessCode(file.getFileNumber())
                 .businessStatus(file.getStatus())
                 .businessDeleted(Boolean.TRUE.equals(file.getDeleted()))
+                .currentNodeCode(task.getTaskDefinitionKey())
+                .currentNodeName(task.getName())
+                .initiatorUserId(parseLong(processInstance.getStartUserId()))
+                .processInstanceId(task.getProcessInstanceId())
+                .taskCreatedAt(toLocalDateTime(task.getCreateTime()))
+                .taskCompletedAt(toLocalDateTime(task.getEndTime()))
+                .requiresSignature(Boolean.TRUE)
+                .detailRoute("/dcc/controlled-file/detail/" + businessKey)
+                .availableActions(Set.of("PROCESS_IN_MODULE"))
+                .capabilities(CAPABILITIES)
+                .build();
+    }
+
+    private ApprovalTaskSummary toDeletedHistoricalSummary(HistoricTaskInstance task,
+                                                           HistoricProcessInstance processInstance,
+                                                           String businessKey) {
+        return ApprovalTaskSummary.builder()
+                .id("DCC:" + SOURCE_TASK_TYPE + ":" + task.getId())
+                .moduleCode(ApprovalModuleCode.DCC)
+                .sourceTaskType(SOURCE_TASK_TYPE)
+                .sourceTaskId(task.getId())
+                .businessKey(businessKey)
+                .businessTitle("已删除文控文件")
+                .businessCode(businessKey)
+                .businessStatus("DELETED")
+                .businessDeleted(Boolean.TRUE)
                 .currentNodeCode(task.getTaskDefinitionKey())
                 .currentNodeName(task.getName())
                 .initiatorUserId(parseLong(processInstance.getStartUserId()))
@@ -312,12 +347,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private DccControlledFileDO requireControlledFileSnapshot(String businessKey) {
         Long fileId = parseBusinessKey(businessKey);
-        DccControlledFileDO file = controlledFileMapper.selectByIdIncludingDeleted(fileId);
-        if (file == null) {
-            throw new IllegalStateException("APPROVAL_BUSINESS_OBJECT_REQUIRED: DCC controlled file summary snapshot not found "
-                    + businessKey);
-        }
-        return file;
+        return controlledFileMapper.selectByIdIncludingDeleted(fileId);
     }
 
     private static Long parseBusinessKey(String businessKey) {
