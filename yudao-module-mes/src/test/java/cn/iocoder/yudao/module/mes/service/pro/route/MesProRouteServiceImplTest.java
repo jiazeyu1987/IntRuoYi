@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
@@ -9,6 +11,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
@@ -16,10 +19,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMappe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -69,6 +74,10 @@ class MesProRouteServiceImplTest {
     private MesProRouteProductBomService routeProductBomService;
     @Mock
     private MesMdItemService itemService;
+    @Mock
+    private MesProSchedulerWorkbenchService schedulerWorkbenchService;
+    @Mock
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
 
     @Test
     void updateRouteStatus_shouldEnableRouteEvenWithoutRouteProductBomConsumption() {
@@ -155,13 +164,22 @@ class MesProRouteServiceImplTest {
         when(routeVersionMapper.selectActiveByRouteId(routeId)).thenReturn(routeVersion);
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(routeVersion.getId(), routeProcessId))
                 .thenReturn(null);
+        when(schedulerWorkbenchService.getPolicySettings()).thenReturn(defaultPolicySettings());
+        when(scheduleCalendarRuleMapper.selectByTenantId(1L)).thenReturn(MesProScheduleCalendarRuleDO.builder()
+                .id(7001L)
+                .build());
         org.mockito.Mockito.doAnswer(invocation -> {
             MesProRouteUseConfigDO data = invocation.getArgument(0);
             data.setId(6001L);
             return 1;
         }).when(routeUseConfigMapper).insert(any(MesProRouteUseConfigDO.class));
 
-        routeService.ensureDefaultScheduleArtifacts(routeId, routeProcessId);
+        TenantContextHolder.setTenantId(1L);
+        try {
+            routeService.ensureDefaultScheduleArtifacts(routeId, routeProcessId);
+        } finally {
+            TenantContextHolder.clear();
+        }
 
         ArgumentCaptor<MesProRouteUseConfigDO> useConfigCaptor = ArgumentCaptor.forClass(MesProRouteUseConfigDO.class);
         verify(routeUseConfigMapper).insert(useConfigCaptor.capture());
@@ -190,12 +208,29 @@ class MesProRouteServiceImplTest {
         assertEquals(routeVersion.getId(), scheduleConfig.getRouteVersionId());
         assertEquals(routeProcessId, scheduleConfig.getRouteProcessId());
         assertEquals(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), scheduleConfig.getCapacityMode());
-        assertEquals(new BigDecimal("1"), scheduleConfig.getHourlyCapacity());
+        assertEquals(new BigDecimal("88"), scheduleConfig.getHourlyCapacity());
         assertNull(scheduleConfig.getInfiniteDurationQuantityFactor());
         assertNull(scheduleConfig.getInfiniteDurationBaseMinutes());
-        assertEquals(Boolean.FALSE, scheduleConfig.getNightShiftEnabled());
-        assertNull(scheduleConfig.getCalendarRuleId());
+        assertEquals(Boolean.TRUE, scheduleConfig.getNightShiftEnabled());
+        assertEquals(7001L, scheduleConfig.getCalendarRuleId());
         assertEquals(MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION, scheduleConfig.getConfigVersion());
         assertEquals("[AUTO_DEFAULT_SCHEDULE_CONFIG]", scheduleConfig.getRemark());
+    }
+
+    private MesProSchedulerWorkbenchPolicySettingsRespVO defaultPolicySettings() {
+        MesProSchedulerWorkbenchPolicySettingsRespVO respVO = new MesProSchedulerWorkbenchPolicySettingsRespVO();
+        respVO.setErpWorkOrderSyncTime("02:00");
+        respVO.setNightlyReplanTime("03:00");
+        respVO.setPriorityRule("PROMISE_DATE");
+        respVO.setProtectReportedTasks(true);
+        respVO.setProtectCompletedTasks(true);
+        respVO.setProtectLockedTasks(true);
+        respVO.setDefaultScheduleUseEnabled(true);
+        respVO.setDefaultScheduleCapacityMode("FINITE_HOURLY");
+        respVO.setDefaultFiniteHourlyCapacity(new BigDecimal("88"));
+        respVO.setDefaultNightShiftEnabled(true);
+        respVO.setDefaultWorkerQuantity(5);
+        respVO.setDefaultWorkerSingleHourlyCapacity(new BigDecimal("30"));
+        return respVO;
     }
 }

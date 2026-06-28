@@ -3,12 +3,16 @@ package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
@@ -26,6 +30,9 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
 
     private static final String POLICY_SETTINGS_CONFIG_KEY = "mes.scheduler-workbench.policy-settings";
     private static final Set<String> PRIORITY_RULES = Set.of("PROMISE_DATE", "ORDER_PRIORITY", "CREATED_TIME");
+    private static final Set<String> DEFAULT_SCHEDULE_CAPACITY_MODES = Set.of(
+            MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
+            MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode());
 
     @Resource
     private MesProSchedulerWorkbenchMapper schedulerWorkbenchMapper;
@@ -33,6 +40,8 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     private MesMdWorkstationMapper workstationMapper;
     @Resource
     private ConfigService configService;
+    @Resource
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
@@ -89,8 +98,9 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     @Override
     public MesProSchedulerWorkbenchPolicySettingsRespVO savePolicySettings(
             MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
-        validatePolicySettings(reqVO);
-        String value = serializePolicySettings(reqVO);
+        MesProSchedulerWorkbenchPolicySettingsRespVO normalizedReqVO = normalizePolicySettings(reqVO);
+        validatePolicySettings(normalizedReqVO);
+        String value = serializePolicySettings(normalizedReqVO);
         ConfigDO config = configService.getConfigByKey(POLICY_SETTINGS_CONFIG_KEY);
         ConfigSaveReqVO saveReqVO = new ConfigSaveReqVO();
         saveReqVO.setId(config == null ? null : config.getId());
@@ -99,13 +109,13 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         saveReqVO.setKey(POLICY_SETTINGS_CONFIG_KEY);
         saveReqVO.setValue(value);
         saveReqVO.setVisible(false);
-        saveReqVO.setRemark("ERP工单同步时间、自动重排时间、排产优先级规则、发布/重排保护规则");
+        saveReqVO.setRemark("ERP工单同步时间、自动重排时间、排产优先级规则、发布/重排保护规则、默认排产补齐规则");
         if (config == null) {
             configService.createConfig(saveReqVO);
         } else {
             configService.updateConfig(saveReqVO);
         }
-        return reqVO;
+        return normalizedReqVO;
     }
 
     private String buildDeviationText(BigDecimal deviationQuantity) {
@@ -191,13 +201,22 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         respVO.setProtectReportedTasks(true);
         respVO.setProtectCompletedTasks(true);
         respVO.setProtectLockedTasks(true);
-        return respVO;
+        respVO.setDefaultScheduleUseEnabled(true);
+        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        respVO.setDefaultFiniteHourlyCapacity(new BigDecimal("30"));
+        respVO.setDefaultInfiniteDurationQuantityFactorHours(null);
+        respVO.setDefaultInfiniteDurationBaseHours(null);
+        respVO.setDefaultNightShiftEnabled(false);
+        respVO.setDefaultWorkerQuantity(5);
+        respVO.setDefaultWorkerSingleHourlyCapacity(new BigDecimal("30"));
+        return normalizePolicySettings(respVO);
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO parsePolicySettings(String value) {
         try {
             MesProSchedulerWorkbenchPolicySettingsRespVO settings = objectMapper.readValue(value,
                     MesProSchedulerWorkbenchPolicySettingsRespVO.class);
+            settings = normalizePolicySettings(settings);
             validatePolicySettings(settings);
             return settings;
         } catch (JsonProcessingException ex) {
@@ -217,6 +236,109 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         if (!PRIORITY_RULES.contains(reqVO.getPriorityRule())) {
             throw new IllegalArgumentException("Unsupported scheduler priority rule: " + reqVO.getPriorityRule());
         }
+        if (!DEFAULT_SCHEDULE_CAPACITY_MODES.contains(reqVO.getDefaultScheduleCapacityMode())) {
+            throw new IllegalArgumentException("Unsupported default schedule capacity mode: "
+                    + reqVO.getDefaultScheduleCapacityMode());
+        }
+        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getDefaultScheduleCapacityMode())) {
+            if (!positiveInteger(reqVO.getDefaultFiniteHourlyCapacity())) {
+                throw new IllegalArgumentException("默认有限产能必须为大于 0 的整数");
+            }
+        } else if (!positive(reqVO.getDefaultInfiniteDurationQuantityFactorHours())
+                || reqVO.getDefaultInfiniteDurationBaseHours() == null
+                || reqVO.getDefaultInfiniteDurationBaseHours().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("默认无限产能公式必须完整且有效");
+        }
+        if (reqVO.getDefaultWorkerQuantity() == null || reqVO.getDefaultWorkerQuantity() <= 0) {
+            throw new IllegalArgumentException("默认人工人数必须大于 0");
+        }
+        if (!positive(reqVO.getDefaultWorkerSingleHourlyCapacity())) {
+            throw new IllegalArgumentException("默认单人产能必须大于 0");
+        }
+        if (Boolean.TRUE.equals(reqVO.getDefaultNightShiftEnabled())) {
+            resolveCurrentTenantCalendarRule();
+        }
+    }
+
+    private MesProSchedulerWorkbenchPolicySettingsRespVO normalizePolicySettings(
+            MesProSchedulerWorkbenchPolicySettingsRespVO source) {
+        MesProSchedulerWorkbenchPolicySettingsRespVO defaults = buildPolicySettingsDefaults();
+        MesProSchedulerWorkbenchPolicySettingsRespVO target = new MesProSchedulerWorkbenchPolicySettingsRespVO();
+        target.setErpWorkOrderSyncTime(defaultIfBlank(source == null ? null : source.getErpWorkOrderSyncTime(),
+                defaults.getErpWorkOrderSyncTime()));
+        target.setNightlyReplanTime(defaultIfBlank(source == null ? null : source.getNightlyReplanTime(),
+                defaults.getNightlyReplanTime()));
+        target.setPriorityRule(defaultIfBlank(source == null ? null : source.getPriorityRule(),
+                defaults.getPriorityRule()));
+        target.setProtectReportedTasks(source == null || source.getProtectReportedTasks() == null
+                ? defaults.getProtectReportedTasks() : source.getProtectReportedTasks());
+        target.setProtectCompletedTasks(source == null || source.getProtectCompletedTasks() == null
+                ? defaults.getProtectCompletedTasks() : source.getProtectCompletedTasks());
+        target.setProtectLockedTasks(source == null || source.getProtectLockedTasks() == null
+                ? defaults.getProtectLockedTasks() : source.getProtectLockedTasks());
+        target.setDefaultScheduleUseEnabled(source == null || source.getDefaultScheduleUseEnabled() == null
+                ? defaults.getDefaultScheduleUseEnabled() : source.getDefaultScheduleUseEnabled());
+        target.setDefaultScheduleCapacityMode(defaultIfBlank(
+                source == null ? null : source.getDefaultScheduleCapacityMode(),
+                defaults.getDefaultScheduleCapacityMode()));
+        target.setDefaultFiniteHourlyCapacity(source == null || source.getDefaultFiniteHourlyCapacity() == null
+                ? defaults.getDefaultFiniteHourlyCapacity() : source.getDefaultFiniteHourlyCapacity());
+        target.setDefaultInfiniteDurationQuantityFactorHours(
+                source == null ? null : source.getDefaultInfiniteDurationQuantityFactorHours());
+        target.setDefaultInfiniteDurationBaseHours(source == null ? null : source.getDefaultInfiniteDurationBaseHours());
+        target.setDefaultNightShiftEnabled(source == null || source.getDefaultNightShiftEnabled() == null
+                ? defaults.getDefaultNightShiftEnabled() : source.getDefaultNightShiftEnabled());
+        target.setDefaultWorkerQuantity(source == null || source.getDefaultWorkerQuantity() == null
+                ? defaults.getDefaultWorkerQuantity() : source.getDefaultWorkerQuantity());
+        target.setDefaultWorkerSingleHourlyCapacity(
+                source == null || source.getDefaultWorkerSingleHourlyCapacity() == null
+                        ? defaults.getDefaultWorkerSingleHourlyCapacity()
+                        : source.getDefaultWorkerSingleHourlyCapacity());
+        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(target.getDefaultScheduleCapacityMode())) {
+            target.setDefaultInfiniteDurationQuantityFactorHours(null);
+            target.setDefaultInfiniteDurationBaseHours(null);
+        } else {
+            target.setDefaultFiniteHourlyCapacity(null);
+        }
+        return target;
+    }
+
+    private MesProSchedulerWorkbenchPolicySettingsRespVO buildPolicySettingsDefaults() {
+        MesProSchedulerWorkbenchPolicySettingsRespVO respVO = new MesProSchedulerWorkbenchPolicySettingsRespVO();
+        respVO.setErpWorkOrderSyncTime("02:00");
+        respVO.setNightlyReplanTime("02:00");
+        respVO.setPriorityRule("PROMISE_DATE");
+        respVO.setProtectReportedTasks(true);
+        respVO.setProtectCompletedTasks(true);
+        respVO.setProtectLockedTasks(true);
+        respVO.setDefaultScheduleUseEnabled(true);
+        respVO.setDefaultScheduleCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        respVO.setDefaultFiniteHourlyCapacity(new BigDecimal("30"));
+        respVO.setDefaultNightShiftEnabled(false);
+        respVO.setDefaultWorkerQuantity(5);
+        respVO.setDefaultWorkerSingleHourlyCapacity(new BigDecimal("30"));
+        return respVO;
+    }
+
+    private MesProScheduleCalendarRuleDO resolveCurrentTenantCalendarRule() {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesProScheduleCalendarRuleDO rule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
+        if (rule == null || rule.getId() == null) {
+            throw new IllegalStateException("默认夜班已开启，但当前租户缺少排程日历规则");
+        }
+        return rule;
+    }
+
+    private String defaultIfBlank(String value, String defaultValue) {
+        return value == null || value.isBlank() ? defaultValue : value;
+    }
+
+    private boolean positive(BigDecimal value) {
+        return value != null && value.compareTo(BigDecimal.ZERO) > 0;
+    }
+
+    private boolean positiveInteger(BigDecimal value) {
+        return positive(value) && value.stripTrailingZeros().scale() <= 0;
     }
 
     private Long nvl(Long value) {

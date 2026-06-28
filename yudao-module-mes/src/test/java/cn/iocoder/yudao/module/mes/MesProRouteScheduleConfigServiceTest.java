@@ -1,15 +1,18 @@
 package cn.iocoder.yudao.module.mes;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigServiceImpl;
 import org.junit.jupiter.api.Test;
@@ -43,6 +46,8 @@ class MesProRouteScheduleConfigServiceTest {
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock
     private MesMdWorkstationService workstationService;
 
@@ -88,8 +93,16 @@ class MesProRouteScheduleConfigServiceTest {
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
         when(routeProcessMapper.selectById(200L)).thenReturn(process());
         when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(100L, 200L)).thenReturn(null);
+        when(scheduleCalendarRuleMapper.selectByTenantId(1L)).thenReturn(MesProScheduleCalendarRuleDO.builder()
+                .id(900L)
+                .build());
 
-        service.saveConfig(reqVO);
+        TenantContextHolder.setTenantId(1L);
+        try {
+            service.saveConfig(reqVO);
+        } finally {
+            TenantContextHolder.clear();
+        }
 
         ArgumentCaptor<MesProRouteScheduleConfigDO> captor =
                 ArgumentCaptor.forClass(MesProRouteScheduleConfigDO.class);
@@ -99,6 +112,7 @@ class MesProRouteScheduleConfigServiceTest {
         assertEquals(new BigDecimal("2.5"), saved.getInfiniteDurationQuantityFactor());
         assertEquals(new BigDecimal("8"), saved.getInfiniteDurationBaseMinutes());
         assertEquals(Boolean.TRUE, saved.getNightShiftEnabled());
+        assertEquals(900L, saved.getCalendarRuleId());
         assertEquals("DAY_AND_NIGHT", saved.getRemark());
     }
 

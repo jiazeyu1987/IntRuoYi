@@ -2,15 +2,18 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import jakarta.annotation.Resource;
@@ -40,6 +43,8 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
+    @Resource
     private MesMdWorkstationService workstationService;
 
     @Override
@@ -52,11 +57,9 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         validateCapacity(reqVO);
 
         MesProRouteScheduleConfigDO config = BeanUtils.toBean(reqVO, MesProRouteScheduleConfigDO.class);
-        if (Boolean.TRUE.equals(reqVO.getNightShiftEnabled())) {
-            config.setRemark(appendNightShiftMark(config.getRemark()));
-        }
         MesProRouteScheduleConfigDO existing = routeScheduleConfigMapper
                 .selectByRouteVersionIdAndRouteProcessId(reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
+        normalizeConfig(config, existing);
         if (existing == null) {
             routeScheduleConfigMapper.insert(config);
             return config.getId();
@@ -114,6 +117,43 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
     }
 
+    private void normalizeConfig(MesProRouteScheduleConfigDO config, MesProRouteScheduleConfigDO existing) {
+        boolean finiteCapacityMode = MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(config.getCapacityMode());
+        if (finiteCapacityMode) {
+            config.setInfiniteDurationQuantityFactor(null);
+            config.setInfiniteDurationBaseMinutes(null);
+        } else {
+            config.setHourlyCapacity(null);
+        }
+        if (Boolean.TRUE.equals(config.getNightShiftEnabled())) {
+            config.setCalendarRuleId(resolveCalendarRuleId(config.getCalendarRuleId()));
+            config.setRemark(appendNightShiftMark(config.getRemark()));
+        } else {
+            config.setCalendarRuleId(null);
+            config.setRemark(removeNightShiftMark(config.getRemark()));
+        }
+        if (StrUtil.isBlank(config.getConfigVersion()) && existing != null
+                && !MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION.equals(existing.getConfigVersion())) {
+            config.setConfigVersion(existing.getConfigVersion());
+        }
+    }
+
+    private Long resolveCalendarRuleId(Long calendarRuleId) {
+        if (calendarRuleId != null) {
+            MesProScheduleCalendarRuleDO rule = scheduleCalendarRuleMapper.selectById(calendarRuleId);
+            if (rule == null) {
+                throw new IllegalStateException("当前租户排程日历规则不存在，calendarRuleId=" + calendarRuleId);
+            }
+            return calendarRuleId;
+        }
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesProScheduleCalendarRuleDO rule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
+        if (rule == null || rule.getId() == null) {
+            throw new IllegalStateException("夜班已启用，但当前租户缺少排程日历规则");
+        }
+        return rule.getId();
+    }
+
     private boolean positive(BigDecimal value) {
         return value != null && value.compareTo(BigDecimal.ZERO) > 0;
     }
@@ -164,6 +204,13 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             return remark;
         }
         return remark + "\n" + NIGHT_SHIFT_MARK;
+    }
+
+    private String removeNightShiftMark(String remark) {
+        if (StrUtil.isBlank(remark) || !remark.contains(NIGHT_SHIFT_MARK)) {
+            return remark;
+        }
+        return StrUtil.trim(remark.replace(NIGHT_SHIFT_MARK, ""));
     }
 
 }

@@ -7,9 +7,11 @@ import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -21,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfig
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -31,15 +34,18 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMappe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -69,7 +75,6 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     public static final String DEFAULT_SCHEDULE_REMARK = "[AUTO_DEFAULT_SCHEDULE_CONFIG]";
     private static final String DEFAULT_SCHEDULE_USE_CONFIG_VERSION = "AUTO-SCHEDULE";
     private static final String DEFAULT_SCHEDULE_USE_REMARK = "[AUTO_DEFAULT_SCHEDULE_USE]";
-    private static final java.math.BigDecimal DEFAULT_HOURLY_CAPACITY = java.math.BigDecimal.ONE;
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -104,6 +109,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     @Resource
     @Lazy
     private MesMdItemService itemService;
+    @Resource
+    private MesProSchedulerWorkbenchService schedulerWorkbenchService;
+    @Resource
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
 
     @Override
     public Long createRoute(MesProRouteSaveReqVO createReqVO) {
@@ -385,6 +394,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private void ensureDefaultScheduleUseConfig(MesProRouteDO route, MesProRouteProcessDO routeProcess) {
+        MesProSchedulerWorkbenchPolicySettingsRespVO defaults = schedulerWorkbenchService.getPolicySettings();
         MesProRouteUseConfigDO useConfig =
                 routeUseConfigMapper.selectByRouteIdAndUseType(route.getId(), MesProRouteUseTypeEnum.SCHEDULE.getType());
         if (useConfig == null) {
@@ -406,7 +416,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 .routeId(route.getId())
                 .routeProcessId(routeProcess.getId())
                 .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
-                .enabled(Boolean.TRUE)
+                .enabled(defaults.getDefaultScheduleUseEnabled())
                 .executionMode("SEQUENTIAL")
                 .batchRecordReportId(null)
                 .remark(DEFAULT_SCHEDULE_USE_REMARK)
@@ -414,6 +424,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private void ensureDefaultRouteScheduleConfig(MesProRouteDO route, MesProRouteProcessDO routeProcess) {
+        MesProSchedulerWorkbenchPolicySettingsRespVO defaults = schedulerWorkbenchService.getPolicySettings();
         MesProRouteVersionDO activeVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
         if (activeVersion == null) {
             throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
@@ -423,19 +434,40 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         if (existing != null) {
             return;
         }
+        boolean finiteCapacityMode = MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode()
+                .equals(defaults.getDefaultScheduleCapacityMode());
+        boolean nightShiftEnabled = Boolean.TRUE.equals(defaults.getDefaultNightShiftEnabled());
         routeScheduleConfigMapper.insert(MesProRouteScheduleConfigDO.builder()
                 .routeVersionId(activeVersion.getId())
                 .routeProcessId(routeProcess.getId())
-                .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
-                .hourlyCapacity(DEFAULT_HOURLY_CAPACITY)
-                .infiniteDurationQuantityFactor(null)
-                .infiniteDurationBaseMinutes(null)
-                .nightShiftEnabled(Boolean.FALSE)
-                .calendarRuleId(null)
+                .capacityMode(defaults.getDefaultScheduleCapacityMode())
+                .hourlyCapacity(finiteCapacityMode ? defaults.getDefaultFiniteHourlyCapacity() : null)
+                .infiniteDurationQuantityFactor(finiteCapacityMode
+                        ? null : hoursToMinutes(defaults.getDefaultInfiniteDurationQuantityFactorHours()))
+                .infiniteDurationBaseMinutes(finiteCapacityMode
+                        ? null : hoursToMinutes(defaults.getDefaultInfiniteDurationBaseHours()))
+                .nightShiftEnabled(nightShiftEnabled)
+                .calendarRuleId(resolveDefaultCalendarRuleId(nightShiftEnabled))
                 .configVersion(DEFAULT_SCHEDULE_CONFIG_VERSION)
                 .copiedFromConfigId(null)
                 .remark(DEFAULT_SCHEDULE_REMARK)
                 .build());
+    }
+
+    private Long resolveDefaultCalendarRuleId(boolean nightShiftEnabled) {
+        if (!nightShiftEnabled) {
+            return null;
+        }
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesProScheduleCalendarRuleDO calendarRule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
+        if (calendarRule == null || calendarRule.getId() == null) {
+            throw new IllegalStateException("默认夜班已开启，但当前租户缺少排程日历规则");
+        }
+        return calendarRule.getId();
+    }
+
+    private BigDecimal hoursToMinutes(BigDecimal hours) {
+        return hours == null ? null : hours.multiply(BigDecimal.valueOf(60L));
     }
 
     private String nextVersionNo(Long routeId) {

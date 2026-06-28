@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +43,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
 
     @Mock
     private ConfigService configService;
+    @Mock
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
 
     @Test
     void getSummary_shouldAggregateTodayStatsAndFixedSchedulerSteps() {
@@ -165,13 +168,23 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(true, settings.getProtectReportedTasks());
         assertEquals(true, settings.getProtectCompletedTasks());
         assertEquals(true, settings.getProtectLockedTasks());
+        assertEquals(true, settings.getDefaultScheduleUseEnabled());
+        assertEquals("FINITE_HOURLY", settings.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
+        assertEquals(false, settings.getDefaultNightShiftEnabled());
+        assertEquals(5, settings.getDefaultWorkerQuantity());
+        assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
+        assertEquals(null, settings.getDefaultInfiniteDurationQuantityFactorHours());
+        assertEquals(null, settings.getDefaultInfiniteDurationBaseHours());
     }
 
     @Test
     void savePolicySettings_shouldCreateInfraConfigWhenMissing() {
         when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(null);
         MesProSchedulerWorkbenchPolicySettingsRespVO reqVO = policySettings("01:30", "03:15",
-                "ORDER_PRIORITY", true, false, true);
+                "ORDER_PRIORITY", true, false, true,
+                true, "FINITE_HOURLY", new BigDecimal("96"), null, null,
+                false, 6, new BigDecimal("28.5"));
 
         MesProSchedulerWorkbenchPolicySettingsRespVO saved = service.savePolicySettings(reqVO);
 
@@ -179,9 +192,14 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("03:15", saved.getNightlyReplanTime());
         assertEquals("ORDER_PRIORITY", saved.getPriorityRule());
         assertEquals(false, saved.getProtectCompletedTasks());
+        assertEquals("FINITE_HOURLY", saved.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("96"), saved.getDefaultFiniteHourlyCapacity());
+        assertEquals(6, saved.getDefaultWorkerQuantity());
         verify(configService).createConfig(argThat((ConfigSaveReqVO config) ->
                 "mes.scheduler-workbench.policy-settings".equals(config.getKey())
                         && config.getValue().contains("\"erpWorkOrderSyncTime\":\"01:30\"")
+                        && config.getValue().contains("\"defaultFiniteHourlyCapacity\":96")
+                        && config.getValue().contains("\"defaultWorkerQuantity\":6")
                         && Boolean.FALSE.equals(config.getVisible())));
     }
 
@@ -193,12 +211,36 @@ class MesProSchedulerWorkbenchServiceImplTest {
         when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
 
         service.savePolicySettings(policySettings("05:00", "06:00", "CREATED_TIME",
-                false, true, true));
+                false, true, true,
+                true, "FINITE_HOURLY", new BigDecimal("88"), null, null,
+                false, 4, new BigDecimal("32")));
 
         verify(configService).updateConfig(argThat((ConfigSaveReqVO update) ->
                 Long.valueOf(9001L).equals(update.getId())
                         && "mes.scheduler-workbench.policy-settings".equals(update.getKey())
-                        && update.getValue().contains("\"priorityRule\":\"CREATED_TIME\"")));
+                        && update.getValue().contains("\"priorityRule\":\"CREATED_TIME\"")
+                        && update.getValue().contains("\"defaultWorkerSingleHourlyCapacity\":32")));
+    }
+
+    @Test
+    void getPolicySettings_shouldMergeDefaultSchedulingFieldsWhenInfraConfigStillUsesLegacyJson() {
+        ConfigDO config = new ConfigDO();
+        config.setId(9002L);
+        config.setValue("""
+                {"erpWorkOrderSyncTime":"02:00","nightlyReplanTime":"03:00","priorityRule":"PROMISE_DATE","protectReportedTasks":true,"protectCompletedTasks":true,"protectLockedTasks":true}
+                """);
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
+
+        MesProSchedulerWorkbenchPolicySettingsRespVO settings = service.getPolicySettings();
+
+        assertEquals("02:00", settings.getErpWorkOrderSyncTime());
+        assertEquals("03:00", settings.getNightlyReplanTime());
+        assertEquals(true, settings.getDefaultScheduleUseEnabled());
+        assertEquals("FINITE_HOURLY", settings.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
+        assertEquals(false, settings.getDefaultNightShiftEnabled());
+        assertEquals(5, settings.getDefaultWorkerQuantity());
+        assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO policySettings(String erpSyncTime,
@@ -206,7 +248,15 @@ class MesProSchedulerWorkbenchServiceImplTest {
                                                                         String priorityRule,
                                                                         Boolean protectReported,
                                                                         Boolean protectCompleted,
-                                                                        Boolean protectLocked) {
+                                                                        Boolean protectLocked,
+                                                                        Boolean defaultScheduleUseEnabled,
+                                                                        String defaultScheduleCapacityMode,
+                                                                        BigDecimal defaultFiniteHourlyCapacity,
+                                                                        BigDecimal defaultInfiniteDurationQuantityFactorHours,
+                                                                        BigDecimal defaultInfiniteDurationBaseHours,
+                                                                        Boolean defaultNightShiftEnabled,
+                                                                        Integer defaultWorkerQuantity,
+                                                                        BigDecimal defaultWorkerSingleHourlyCapacity) {
         MesProSchedulerWorkbenchPolicySettingsRespVO reqVO = new MesProSchedulerWorkbenchPolicySettingsRespVO();
         reqVO.setErpWorkOrderSyncTime(erpSyncTime);
         reqVO.setNightlyReplanTime(replanTime);
@@ -214,6 +264,14 @@ class MesProSchedulerWorkbenchServiceImplTest {
         reqVO.setProtectReportedTasks(protectReported);
         reqVO.setProtectCompletedTasks(protectCompleted);
         reqVO.setProtectLockedTasks(protectLocked);
+        reqVO.setDefaultScheduleUseEnabled(defaultScheduleUseEnabled);
+        reqVO.setDefaultScheduleCapacityMode(defaultScheduleCapacityMode);
+        reqVO.setDefaultFiniteHourlyCapacity(defaultFiniteHourlyCapacity);
+        reqVO.setDefaultInfiniteDurationQuantityFactorHours(defaultInfiniteDurationQuantityFactorHours);
+        reqVO.setDefaultInfiniteDurationBaseHours(defaultInfiniteDurationBaseHours);
+        reqVO.setDefaultNightShiftEnabled(defaultNightShiftEnabled);
+        reqVO.setDefaultWorkerQuantity(defaultWorkerQuantity);
+        reqVO.setDefaultWorkerSingleHourlyCapacity(defaultWorkerSingleHourlyCapacity);
         return reqVO;
     }
 
