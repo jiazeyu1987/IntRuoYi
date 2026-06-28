@@ -20,7 +20,13 @@ def main() -> None:
     assert "VIEW_MATRIX_TEST_PREREQ_USER_RESOLUTION_FAILED" in sql
     assert "VIEW_MATRIX_TEST_PREREQ_LEADER_RESOLUTION_FAILED" in sql
     assert "tenant_id = @dcc_view_matrix_test_tenant_id" in sql
-    assert "JOIN tmp_dcc_view_matrix_test_dept_plan parent_plan" not in sql
+    assert "CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_parent_plan AS" in sql
+    assert "CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_grand_plan AS" in sql
+    assert "parent_resolved.dept_id AS parent_dept_id" in sql
+    assert "ON parent_plan.dept_key = plan.parent_key" in sql
+    assert "ON parent_resolved.dept_key = plan.dept_key" in sql
+    assert "dept.parent_id = parent_resolved.dept_id" in sql
+    assert "OR (plan.parent_key <> 'ROOT' AND parent_dept.name = plan.parent_name)" not in sql
     assert re.search(r"tenant_id\s*=\s*1\b", sql) is None
 
     expected_departments = [

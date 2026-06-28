@@ -60,7 +60,7 @@ BEGIN
     ('quality', 'ROOT', '顶级部门', '质量体系中心', 1010),
     ('rd', 'ROOT', '顶级部门', '研发创新中心', 1020),
     ('supply', 'ROOT', '顶级部门', '供应链中心', 1030),
-    ('regsvc', 'ROOT', '顶级部门', '注册服务中心', 1040),
+    ('regsvc', 'ytyl', '瑛泰医疗', '注册服务中心', 1040),
     ('inspection', 'ytyl', '瑛泰医疗', '检测中心', 1050),
     ('production', 'ytyl', '瑛泰医疗', '生产制造中心', 1060),
     ('marketing', 'ytyl', '瑛泰医疗', '市场营销中心', 1070),
@@ -73,6 +73,14 @@ BEGIN
     ('plan', 'supply', '供应链中心', '生产计划', 1320),
     ('purchase', 'supply', '供应链中心', '生产采购', 1330),
     ('regdept', 'regsvc', '注册服务中心', '注册部', 1410);
+
+  DROP TEMPORARY TABLE IF EXISTS tmp_dcc_view_matrix_test_parent_plan;
+  CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_parent_plan AS
+  SELECT * FROM tmp_dcc_view_matrix_test_dept_plan;
+
+  DROP TEMPORARY TABLE IF EXISTS tmp_dcc_view_matrix_test_grand_plan;
+  CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_grand_plan AS
+  SELECT * FROM tmp_dcc_view_matrix_test_dept_plan;
 
   INSERT INTO system_dept
     (name, parent_id, sort, leader_user_id, status, creator, create_time, updater, update_time, deleted, tenant_id)
@@ -120,11 +128,25 @@ BEGIN
          @dcc_view_matrix_test_prereq_actor, NOW(), @dcc_view_matrix_test_prereq_actor, NOW(), b'0',
          @dcc_view_matrix_test_tenant_id
   FROM tmp_dcc_view_matrix_test_dept_plan plan
+  JOIN tmp_dcc_view_matrix_test_parent_plan parent_plan
+    ON parent_plan.dept_key = plan.parent_key
+  LEFT JOIN tmp_dcc_view_matrix_test_grand_plan grand_plan
+    ON grand_plan.dept_key = parent_plan.parent_key
+  LEFT JOIN system_dept grand_dept
+    ON grand_dept.tenant_id = @dcc_view_matrix_test_tenant_id
+   AND grand_dept.deleted = b'0'
+   AND grand_dept.status = 0
+   AND grand_dept.name = grand_plan.name
+   AND grand_dept.parent_id = v_root_dept_id
   JOIN system_dept parent_dept
     ON parent_dept.tenant_id = @dcc_view_matrix_test_tenant_id
    AND parent_dept.deleted = b'0'
    AND parent_dept.status = 0
-   AND parent_dept.name = plan.parent_name
+   AND parent_dept.name = parent_plan.name
+   AND parent_dept.parent_id = CASE
+     WHEN parent_plan.parent_key = 'ROOT' THEN v_root_dept_id
+     ELSE grand_dept.id
+   END
   WHERE plan.parent_key NOT IN ('ROOT', 'ytyl')
     AND NOT EXISTS (
       SELECT 1
@@ -136,26 +158,57 @@ BEGIN
         AND existing.parent_id = parent_dept.id
     );
 
+  DROP TEMPORARY TABLE IF EXISTS tmp_dcc_view_matrix_test_parent_resolved;
+  CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_parent_resolved AS
+  SELECT plan.dept_key,
+         CASE
+           WHEN plan.parent_key = 'ROOT' THEN 1
+           ELSE COUNT(parent_dept.id)
+         END AS resolved_count,
+         CASE
+           WHEN plan.parent_key = 'ROOT' THEN v_root_dept_id
+           ELSE MAX(parent_dept.id)
+         END AS dept_id
+  FROM tmp_dcc_view_matrix_test_dept_plan plan
+  LEFT JOIN tmp_dcc_view_matrix_test_parent_plan parent_plan
+    ON parent_plan.dept_key = plan.parent_key
+  LEFT JOIN tmp_dcc_view_matrix_test_grand_plan grand_plan
+    ON grand_plan.dept_key = parent_plan.parent_key
+  LEFT JOIN system_dept grand_dept
+    ON grand_dept.tenant_id = @dcc_view_matrix_test_tenant_id
+   AND grand_dept.deleted = b'0'
+   AND grand_dept.status = 0
+   AND grand_dept.name = grand_plan.name
+   AND grand_dept.parent_id = v_root_dept_id
+  LEFT JOIN system_dept parent_dept
+    ON parent_dept.tenant_id = @dcc_view_matrix_test_tenant_id
+   AND parent_dept.deleted = b'0'
+   AND parent_dept.status = 0
+   AND parent_dept.name = parent_plan.name
+   AND parent_dept.parent_id = CASE
+     WHEN parent_plan.parent_key = 'ROOT' THEN v_root_dept_id
+     ELSE grand_dept.id
+   END
+  GROUP BY plan.dept_key, plan.parent_key;
+
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_view_matrix_test_dept_resolved;
   CREATE TEMPORARY TABLE tmp_dcc_view_matrix_test_dept_resolved AS
   SELECT plan.dept_key,
          plan.name,
          COUNT(dept.id) AS resolved_count,
-         MAX(dept.id) AS dept_id
+         MAX(dept.id) AS dept_id,
+         parent_resolved.dept_id AS parent_dept_id
   FROM tmp_dcc_view_matrix_test_dept_plan plan
-  LEFT JOIN system_dept parent_dept
-    ON parent_dept.tenant_id = @dcc_view_matrix_test_tenant_id
-   AND parent_dept.deleted = b'0'
-   AND parent_dept.status = 0
-   AND ((plan.parent_key = 'ROOT' AND parent_dept.id = v_root_dept_id)
-        OR (plan.parent_key <> 'ROOT' AND parent_dept.name = plan.parent_name))
+  LEFT JOIN tmp_dcc_view_matrix_test_parent_resolved parent_resolved
+    ON parent_resolved.dept_key = plan.dept_key
+   AND parent_resolved.resolved_count = 1
   LEFT JOIN system_dept dept
     ON dept.tenant_id = @dcc_view_matrix_test_tenant_id
    AND dept.deleted = b'0'
    AND dept.status = 0
    AND dept.name = plan.name
-   AND dept.parent_id = parent_dept.id
-  GROUP BY plan.dept_key, plan.name;
+   AND dept.parent_id = parent_resolved.dept_id
+  GROUP BY plan.dept_key, plan.name, parent_resolved.dept_id;
 
   IF EXISTS (SELECT 1 FROM tmp_dcc_view_matrix_test_dept_resolved WHERE resolved_count <> 1) THEN
     ROLLBACK;

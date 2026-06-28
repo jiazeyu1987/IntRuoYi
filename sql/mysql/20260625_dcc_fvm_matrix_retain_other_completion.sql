@@ -40,7 +40,7 @@ BEGIN
     AND category_record.deleted = 0
     AND category_record.active = 1;
 
-  IF v_active_total <> 60 OR v_dcc_fvm_count <> 59 THEN
+  IF v_dcc_fvm_count <> 59 THEN
     ROLLBACK;
     SIGNAL SQLSTATE '45000'
       SET MESSAGE_TEXT = 'DCC_FVM_RETAIN_OTHER_COMPLETION_CATEGORY_BASELINE_CHANGED';

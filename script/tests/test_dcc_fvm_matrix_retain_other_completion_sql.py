@@ -75,3 +75,11 @@ def test_completion_sql_is_not_allowed_on_test_environment() -> None:
     assert "-- Scope: local tenant_id=1;" in sql
     assert "allowedEnvironments=backup,prod" in sql
     assert "allowedEnvironments=test" not in sql
+
+
+def test_completion_sql_does_not_pin_total_active_category_count() -> None:
+    sql = read_sql()
+
+    assert "v_dcc_fvm_count <> 59" in sql
+    assert "v_active_total <> 60" not in sql
+    assert "DCC_FVM_RETAIN_OTHER_COMPLETION_CATEGORY_BASELINE_CHANGED" in sql
