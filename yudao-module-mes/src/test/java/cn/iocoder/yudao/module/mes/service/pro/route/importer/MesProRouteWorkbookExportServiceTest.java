@@ -72,14 +72,14 @@ class MesProRouteWorkbookExportServiceTest {
     private MesProRouteWorkbookExportServiceImpl exportService;
 
     @Test
-    void exportWorkbook_writesFiveImportableSheetsWithRouteChildrenAndResources() throws Exception {
+    void exportWorkbook_writesFourBaseSheetsWithoutResourceOrBatchBindingColumns() throws Exception {
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(10L).code("ROUTE-001").name("标准路线").status(0)
                 .description("路线说明").remark("[owner]张三[/owner]\n路线备注").build();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
                 .id(20L).routeId(10L).processId(30L).sort(1).linkType(0).prepareTime(5)
                 .waitTime(3).colorCode("#1677ff").keyFlag(true).checkFlag(false)
-                .batchRecordReportId("report-001").remark("工序备注").build();
+                .remark("工序备注").build();
         MesProProcessDO process = MesProProcessDO.builder()
                 .id(30L).code("PROC-001").name("裁切").build();
         MesMdItemDO product = MesMdItemDO.builder()
@@ -92,20 +92,6 @@ class MesProRouteWorkbookExportServiceTest {
         MesProRouteProductBomDO routeProductBom = MesProRouteProductBomDO.builder()
                 .id(60L).routeId(10L).processId(30L).productId(40L).itemId(41L)
                 .quantity(new BigDecimal("1.25")).remark("BOM备注").build();
-        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
-                .id(70L).code("WS-001").name("工作站").processId(30L)
-                .shiftHours(new BigDecimal("10.5"))
-                .singleStandardHourlyCapacity(new BigDecimal("12.5")).build();
-        MesMdWorkstationMachineDO workstationMachine = MesMdWorkstationMachineDO.builder()
-                .id(80L).workstationId(70L).machineryId(90L).quantity(2).build();
-        MesMdWorkstationWorkerDO worker = MesMdWorkstationWorkerDO.builder()
-                .id(81L).workstationId(70L).quantity(3).build();
-        MesDvMachineryDO machinery = MesDvMachineryDO.builder()
-                .id(90L).code("M-001").name("设备").build();
-        MesDvMachineryProcessDO machineryProcess = MesDvMachineryProcessDO.builder()
-                .id(91L).machineryId(90L).processId(30L)
-                .standardHourlyCapacity(new BigDecimal("25.5")).build();
-
         when(routeMapper.selectPage(any(MesProRoutePageReqVO.class)))
                 .thenReturn(new PageResult<>(List.of(route), 1L));
         when(routeProcessMapper.selectListByRouteIds(eq(Set.of(10L)))).thenReturn(List.of(routeProcess));
@@ -113,28 +99,20 @@ class MesProRouteWorkbookExportServiceTest {
         when(routeProductBomMapper.selectList(eq(10L), eq(null), eq(null))).thenReturn(List.of(routeProductBom));
         when(processMapper.selectListByIds(eq(Set.of(30L)))).thenReturn(List.of(process));
         when(itemMapper.selectListByIds(eq(Set.of(40L, 41L)))).thenReturn(List.of(product, bom));
-        when(workstationMapper.selectListByProcessIds(eq(Set.of(30L)))).thenReturn(List.of(workstation));
-        when(workstationMachineMapper.selectListByWorkstationIds(eq(Set.of(70L))))
-                .thenReturn(List.of(workstationMachine));
-        when(workstationWorkerMapper.selectListByWorkstationIds(eq(Set.of(70L)))).thenReturn(List.of(worker));
-        when(machineryMapper.selectBatchIds(eq(Set.of(90L)))).thenReturn(List.of(machinery));
-        when(machineryProcessMapper.selectListByMachineryIds(eq(Set.of(90L)))).thenReturn(List.of(machineryProcess));
-
         byte[] bytes = exportService.exportWorkbook(new MesProRoutePageReqVO());
 
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
-            assertEquals(5, workbook.getNumberOfSheets());
+            assertEquals(4, workbook.getNumberOfSheets());
             assertEquals("工艺路线", workbook.getSheetName(0));
             assertEquals("路线工序", workbook.getSheetName(1));
             assertEquals("产品绑定", workbook.getSheetName(2));
             assertEquals("工序BOM", workbook.getSheetName(3));
-            assertEquals("工序资源", workbook.getSheetName(4));
             assertEquals("路线编码", workbook.getSheet("工艺路线").getRow(0).getCell(0).getStringCellValue());
             assertEquals("ROUTE-001", workbook.getSheet("工艺路线").getRow(1).getCell(0).getStringCellValue());
             assertEquals("PROC-001", workbook.getSheet("路线工序").getRow(1).getCell(2).getStringCellValue());
             assertEquals("ITEM-P", workbook.getSheet("产品绑定").getRow(1).getCell(1).getStringCellValue());
             assertEquals("ITEM-B", workbook.getSheet("工序BOM").getRow(1).getCell(3).getStringCellValue());
-            assertEquals("M-001", workbook.getSheet("工序资源").getRow(1).getCell(8).getStringCellValue());
+            assertEquals("备注", workbook.getSheet("路线工序").getRow(0).getCell(11).getStringCellValue());
         }
     }
 }

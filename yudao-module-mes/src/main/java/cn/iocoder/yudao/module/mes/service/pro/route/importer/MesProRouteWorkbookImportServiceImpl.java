@@ -6,15 +6,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSave
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.productbom.MesProRouteProductBomSaveReqVO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
@@ -63,8 +57,6 @@ import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRoute
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PROCESS_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PRODUCT_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PRODUCT_SHEET;
-import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.RESOURCE_HEADERS;
-import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.RESOURCE_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.ROUTE_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.ROUTE_SHEET;
 
@@ -78,12 +70,6 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
     private MesProProcessMapper processMapper;
     @Resource
     private MesMdItemMapper itemMapper;
-    @Resource
-    private MesMdWorkstationMapper workstationMapper;
-    @Resource
-    private MesMdWorkstationMachineMapper workstationMachineMapper;
-    @Resource
-    private MesDvMachineryMapper machineryMapper;
     @Resource
     private MesProRouteService routeService;
     @Resource
@@ -126,7 +112,6 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
             reqVO.setColorCode(row.colorCode());
             reqVO.setKeyFlag(row.keyFlag());
             reqVO.setCheckFlag(row.checkFlag());
-            reqVO.setBatchRecordReportId(row.batchRecordReportId());
             reqVO.setRemark(row.remark());
             routeProcessService.createRouteProcess(reqVO);
         }
@@ -161,7 +146,6 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
         result.setRouteProcessCount(workbook.processes().size());
         result.setRouteProductCount(workbook.products().size());
         result.setRouteProductBomCount(workbook.boms().size());
-        result.setResourceCount(workbook.resources().size());
         result.setRouteCodes(new ArrayList<>(routeIdByCode.keySet()));
         return result;
     }
@@ -180,8 +164,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
                     parseRoutes(requiredSheet(workbook, ROUTE_SHEET), formatter),
                     parseProcesses(requiredSheet(workbook, PROCESS_SHEET), formatter),
                     parseProducts(requiredSheet(workbook, PRODUCT_SHEET), formatter),
-                    parseBoms(requiredSheet(workbook, BOM_SHEET), formatter),
-                    parseResources(requiredSheet(workbook, RESOURCE_SHEET), formatter));
+                    parseBoms(requiredSheet(workbook, BOM_SHEET), formatter));
         } catch (ServiceException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -241,7 +224,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
                     parseIntegerOrNull(cell(row, 6, formatter), PROCESS_SHEET, row),
                     parseIntegerOrNull(cell(row, 7, formatter), PROCESS_SHEET, row),
                     cell(row, 8, formatter), parseBoolean(cell(row, 9, formatter)),
-                    parseBoolean(cell(row, 10, formatter)), cell(row, 11, formatter), cell(row, 12, formatter)));
+                    parseBoolean(cell(row, 10, formatter)), cell(row, 11, formatter)));
         }
         return rows;
     }
@@ -289,23 +272,6 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
         return rows;
     }
 
-    private List<RouteResourceRow> parseResources(Sheet sheet, DataFormatter formatter) {
-        validateHeaders(sheet, RESOURCE_SHEET, RESOURCE_HEADERS, formatter);
-        List<RouteResourceRow> rows = new ArrayList<>();
-        for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
-            Row row = sheet.getRow(rowIndex);
-            if (isBlankRow(row, RESOURCE_HEADERS.size(), formatter)) {
-                continue;
-            }
-            rows.add(new RouteResourceRow(
-                    requiredCell(sheet, row, 0, "路线编码", formatter),
-                    requiredCell(sheet, row, 1, "工序编码", formatter),
-                    requiredCell(sheet, row, 2, "工作站编码", formatter),
-                    cell(row, 8, formatter)));
-        }
-        return rows;
-    }
-
     private ResolvedWorkbook resolveAndValidate(ParsedWorkbook workbook) {
         Map<String, RouteRow> routeByCode = new LinkedHashMap<>();
         for (RouteRow route : workbook.routes()) {
@@ -319,7 +285,6 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
         validateProcesses(workbook, routeByCode, processByCode);
         validateProducts(workbook, routeByCode, itemByCode);
         validateBoms(workbook, routeByCode, processByCode, itemByCode);
-        validateResources(workbook, routeByCode, processByCode);
         return new ResolvedWorkbook(processByCode, itemByCode);
     }
 
@@ -386,38 +351,6 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
             }
             if (itemByCode.computeIfAbsent(row.bomItemCode(), code -> itemMapper.selectByCode(code)) == null) {
                 throw exception(PRO_ROUTE_IMPORT_WORKBOOK_MASTER_MISSING, "BOM物料 " + row.bomItemCode());
-            }
-        }
-    }
-
-    private void validateResources(ParsedWorkbook workbook, Map<String, RouteRow> routeByCode,
-                                   Map<String, MesProProcessDO> processByCode) {
-        for (RouteResourceRow row : workbook.resources()) {
-            requireRoute(routeByCode, row.routeCode());
-            MesProProcessDO process = processByCode.computeIfAbsent(row.processCode(), code -> processMapper.selectByCode(code));
-            if (process == null) {
-                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_MASTER_MISSING, "工序 " + row.processCode());
-            }
-            MesMdWorkstationDO workstation = workstationMapper.selectByCode(row.workstationCode());
-            if (workstation == null) {
-                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_MASTER_MISSING, "工作站 " + row.workstationCode());
-            }
-            if (!process.getId().equals(workstation.getProcessId())) {
-                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
-                        "工作站 " + row.workstationCode() + " 未绑定工序 " + row.processCode());
-            }
-            if (row.machineryCode() == null) {
-                continue;
-            }
-            MesDvMachineryDO machinery = machineryMapper.selectByCode(row.machineryCode());
-            if (machinery == null) {
-                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_MASTER_MISSING, "设备 " + row.machineryCode());
-            }
-            MesMdWorkstationMachineDO binding = workstationMachineMapper
-                    .selectByWorkstationIdAndMachineryId(workstation.getId(), machinery.getId());
-            if (binding == null) {
-                throw exception(PRO_ROUTE_IMPORT_WORKBOOK_RESOURCE_INVALID,
-                        "工作站 " + row.workstationCode() + " 未绑定设备 " + row.machineryCode());
             }
         }
     }
@@ -511,8 +444,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
     private record ParsedWorkbook(List<RouteRow> routes,
                                   List<RouteProcessRow> processes,
                                   List<RouteProductRow> products,
-                                  List<RouteBomRow> boms,
-                                  List<RouteResourceRow> resources) {
+                                  List<RouteBomRow> boms) {
     }
 
     private record ResolvedWorkbook(Map<String, MesProProcessDO> processByCode,
@@ -524,7 +456,7 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
 
     private record RouteProcessRow(String routeCode, Integer sort, String processCode, String nextProcessCode,
                                    Integer linkType, Integer prepareTime, Integer waitTime, String colorCode,
-                                   Boolean keyFlag, Boolean checkFlag, String batchRecordReportId, String remark) {
+                                   Boolean keyFlag, Boolean checkFlag, String remark) {
     }
 
     private record RouteProductRow(String routeCode, String productCode, Integer quantity, BigDecimal productionTime,
@@ -535,6 +467,4 @@ public class MesProRouteWorkbookImportServiceImpl implements MesProRouteWorkbook
                                BigDecimal quantity, String remark) {
     }
 
-    private record RouteResourceRow(String routeCode, String processCode, String workstationCode, String machineryCode) {
-    }
 }

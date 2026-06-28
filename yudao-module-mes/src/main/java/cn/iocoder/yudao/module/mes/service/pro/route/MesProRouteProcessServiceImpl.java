@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 import cn.hutool.core.collection.CollUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -21,7 +20,6 @@ import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NOT_EXISTS;
 
 /**
  * MES 工艺路线工序 Service 实现类
@@ -34,8 +32,6 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
 
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
-    @Resource
-    private MesProBatchRecordReportMapper batchRecordReportMapper;
 
     @Resource
     @Lazy
@@ -54,7 +50,6 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         routeService.validateRouteNotEnable(createReqVO.getRouteId());
         // 1.1 校验工艺路线、工序存在
         validateRouteAndProcessExists(createReqVO.getRouteId(), createReqVO.getProcessId());
-        validateBatchRecordReportExists(createReqVO.getBatchRecordReportId());
         // 1.2 校验唯一性
         validateSortUnique(null, createReqVO.getRouteId(), createReqVO.getSort());
         validateProcessUnique(null, createReqVO.getRouteId(), createReqVO.getProcessId());
@@ -80,7 +75,6 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         validateRouteProcessExists(updateReqVO.getId());
         // 1.2 校验工艺路线、工序存在
         validateRouteAndProcessExists(updateReqVO.getRouteId(), updateReqVO.getProcessId());
-        validateBatchRecordReportExists(updateReqVO.getBatchRecordReportId());
         // 1.3 校验唯一性
         validateSortUnique(updateReqVO.getId(), updateReqVO.getRouteId(), updateReqVO.getSort());
         validateProcessUnique(updateReqVO.getId(), updateReqVO.getRouteId(), updateReqVO.getProcessId());
@@ -148,15 +142,6 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
         }
         if (processService.getProcess(processId) == null) {
             throw exception(PRO_ROUTE_PROCESS_NOT_EXISTS);
-        }
-    }
-
-    private void validateBatchRecordReportExists(String batchRecordReportId) {
-        if (batchRecordReportId == null || batchRecordReportId.isBlank()) {
-            return;
-        }
-        if (batchRecordReportMapper.selectByReportId(batchRecordReportId) == null) {
-            throw exception(PRO_BATCH_RECORD_REPORT_NOT_EXISTS);
         }
     }
 

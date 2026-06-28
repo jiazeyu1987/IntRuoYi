@@ -35,7 +35,7 @@ public class MesProRouteUseConfigController {
     @Operation(summary = "获得工艺路线用途工序配置列表")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true)
     @Parameter(name = "useType", description = "用途类型：SCHEDULE/BATCH", required = true)
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
     public CommonResult<List<MesProRouteUseProcessConfigRespVO>> getRouteUseProcessConfigList(
             @RequestParam("routeId") Long routeId,
             @RequestParam("useType") String useType) {
@@ -44,7 +44,7 @@ public class MesProRouteUseConfigController {
 
     @PostMapping("/save")
     @Operation(summary = "保存工艺路线用途配置")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:update', 'mes:pro-schedule-order:create', 'mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')")
     public CommonResult<Boolean> saveRouteUseConfig(@Valid @RequestBody MesProRouteUseConfigSaveReqVO saveReqVO) {
         routeUseConfigService.saveRouteUseConfig(saveReqVO);
         return success(true);

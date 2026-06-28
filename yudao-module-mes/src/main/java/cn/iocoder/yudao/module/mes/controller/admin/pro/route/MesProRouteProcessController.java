@@ -6,6 +6,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessBaseRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessMachineryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.process.MesProRouteProcessSaveReqVO;
@@ -135,7 +136,7 @@ public class MesProRouteProcessController {
     @GetMapping("/get")
     @Operation(summary = "获得工艺路线工序")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
     public CommonResult<MesProRouteProcessRespVO> getRouteProcess(@RequestParam("id") Long id) {
         MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcess(id);
         return success(buildRouteProcessRespVO(routeProcess, null, LocalDate.now()));
@@ -144,17 +145,27 @@ public class MesProRouteProcessController {
     @GetMapping("/list-by-product")
     @Operation(summary = "按产品获得工序列表", description = "根据产品查找关联的工艺路线，返回该路线的工序列表")
     @Parameter(name = "productId", description = "产品编号", required = true, example = "1")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
     public CommonResult<List<MesProRouteProcessRespVO>> getRouteProcessListByProduct(@RequestParam("productId") Long productId) {
         List<MesProRouteProcessDO> list = routeProcessService.getRouteProcessListByProductId(productId);
         return success(buildRouteProcessRespVOList(list, null, LocalDate.now()));
+    }
+
+    @GetMapping("/list-base-by-route")
+    @Operation(summary = "按工艺路线获得基础工序列表")
+    @Parameter(name = "routeId", description = "工艺路线编号", required = true, example = "1")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
+    public CommonResult<List<MesProRouteProcessBaseRespVO>> getRouteBaseProcessListByRoute(
+            @RequestParam("routeId") Long routeId) {
+        return success(buildRouteProcessBaseRespVOList(
+                routeProcessService.getRouteProcessListByRouteId(routeId)));
     }
 
     @GetMapping("/list-by-route")
     @Operation(summary = "按工艺路线获得工序列表")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true, example = "1")
     @Parameter(name = "calendarDate", description = "生效日期，默认今天")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
     public CommonResult<List<MesProRouteProcessRespVO>> getRouteProcessListByRoute(
             @RequestParam("routeId") Long routeId,
             @RequestParam(value = "calendarDate", required = false) LocalDate calendarDate) {
@@ -166,12 +177,32 @@ public class MesProRouteProcessController {
     @Operation(summary = "按工艺路线+工序获得工序配置")
     @Parameter(name = "routeId", description = "工艺路线编号", required = true, example = "1")
     @Parameter(name = "processId", description = "工序编号", required = true, example = "1")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
     public CommonResult<MesProRouteProcessRespVO> getRouteProcessByRouteAndProcess(
             @RequestParam("routeId") Long routeId,
             @RequestParam("processId") Long processId) {
         MesProRouteProcessDO routeProcess = routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId);
         return success(buildRouteProcessRespVO(routeProcess, routeId, LocalDate.now()));
+    }
+
+    private List<MesProRouteProcessBaseRespVO> buildRouteProcessBaseRespVOList(List<MesProRouteProcessDO> list) {
+        if (CollUtil.isEmpty(list)) {
+            return Collections.emptyList();
+        }
+        Set<Long> processIds = new LinkedHashSet<>(convertSet(list, MesProRouteProcessDO::getProcessId));
+        list.forEach(item -> {
+            if (item.getNextProcessId() != null) {
+                processIds.add(item.getNextProcessId());
+            }
+        });
+        Map<Long, MesProProcessDO> processMap = convertMap(
+                processService.getProcessList(new ArrayList<>(processIds)), MesProProcessDO::getId);
+        return BeanUtils.toBean(list, MesProRouteProcessBaseRespVO.class, vo -> {
+            MapUtils.findAndThen(processMap, vo.getProcessId(),
+                    process -> vo.setProcessCode(process.getCode()).setProcessName(process.getName()));
+            MapUtils.findAndThen(processMap, vo.getNextProcessId(),
+                    nextProcess -> vo.setNextProcessName(nextProcess.getName()));
+        });
     }
 
     private List<MesProRouteProcessRespVO> buildRouteProcessRespVOList(List<MesProRouteProcessDO> list,

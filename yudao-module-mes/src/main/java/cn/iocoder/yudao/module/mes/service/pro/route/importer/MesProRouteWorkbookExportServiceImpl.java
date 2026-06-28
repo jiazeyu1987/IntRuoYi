@@ -2,23 +2,13 @@ package cn.iocoder.yudao.module.mes.service.pro.route.importer;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
@@ -54,8 +44,6 @@ import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRoute
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PROCESS_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PRODUCT_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.PRODUCT_SHEET;
-import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.RESOURCE_HEADERS;
-import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.RESOURCE_SHEET;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.ROUTE_HEADERS;
 import static cn.iocoder.yudao.module.mes.service.pro.route.importer.MesProRouteWorkbookConstants.ROUTE_SHEET;
 
@@ -78,16 +66,6 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
     private MesProProcessMapper processMapper;
     @Resource
     private MesMdItemMapper itemMapper;
-    @Resource
-    private MesMdWorkstationMapper workstationMapper;
-    @Resource
-    private MesMdWorkstationMachineMapper workstationMachineMapper;
-    @Resource
-    private MesMdWorkstationWorkerMapper workstationWorkerMapper;
-    @Resource
-    private MesDvMachineryMapper machineryMapper;
-    @Resource
-    private MesDvMachineryProcessMapper machineryProcessMapper;
 
     @Override
     public byte[] exportWorkbook(MesProRoutePageReqVO pageReqVO) {
@@ -100,7 +78,6 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
             writeProcesses(workbook, data);
             writeProducts(workbook, data);
             writeBoms(workbook, data);
-            writeResources(workbook, data);
             workbook.write(outputStream);
             return outputStream.toByteArray();
         } catch (Exception ex) {
@@ -111,8 +88,7 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
     private WorkbookData loadWorkbookData(List<MesProRouteDO> routes) {
         if (routes.isEmpty()) {
             return new WorkbookData(routes, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
-                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
-                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap());
+                    Collections.emptyMap(), Collections.emptyMap());
         }
         Set<Long> routeIds = routes.stream().map(MesProRouteDO::getId).collect(Collectors.toCollection(LinkedHashSet::new));
         List<MesProRouteProcessDO> routeProcesses = new ArrayList<>(safeList(routeProcessMapper.selectListByRouteIds(routeIds)));
@@ -142,39 +118,7 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
         });
         Map<Long, MesMdItemDO> itemMap = itemIds.isEmpty() ? Collections.emptyMap()
                 : toMap(itemMapper.selectListByIds(itemIds), MesMdItemDO::getId);
-
-        List<MesMdWorkstationDO> workstations = processIds.isEmpty() ? new ArrayList<>()
-                : new ArrayList<>(safeList(workstationMapper.selectListByProcessIds(processIds)));
-        workstations.sort(Comparator.comparing(MesMdWorkstationDO::getId, Comparator.nullsLast(Long::compareTo)));
-        Set<Long> workstationIds = workstations.stream()
-                .map(MesMdWorkstationDO::getId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, List<MesMdWorkstationDO>> workstationsByProcess = workstations.stream()
-                .collect(Collectors.groupingBy(MesMdWorkstationDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
-        List<MesMdWorkstationMachineDO> workstationMachines = workstationIds.isEmpty() ? Collections.emptyList()
-                : safeList(workstationMachineMapper.selectListByWorkstationIds(workstationIds));
-        Map<Long, List<MesMdWorkstationMachineDO>> machinesByWorkstation = workstationMachines.stream()
-                .collect(Collectors.groupingBy(MesMdWorkstationMachineDO::getWorkstationId, LinkedHashMap::new, Collectors.toList()));
-        List<MesMdWorkstationWorkerDO> workstationWorkers = workstationIds.isEmpty() ? Collections.emptyList()
-                : safeList(workstationWorkerMapper.selectListByWorkstationIds(workstationIds));
-        Map<Long, Integer> workerQuantityByWorkstation = new HashMap<>();
-        for (MesMdWorkstationWorkerDO worker : workstationWorkers) {
-            workerQuantityByWorkstation.merge(worker.getWorkstationId(), worker.getQuantity() == null ? 0 : worker.getQuantity(), Integer::sum);
-        }
-
-        Set<Long> machineryIds = workstationMachines.stream()
-                .map(MesMdWorkstationMachineDO::getMachineryId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesDvMachineryDO> machineryMap = machineryIds.isEmpty() ? Collections.emptyMap()
-                : toMap(machineryMapper.selectBatchIds(machineryIds), MesDvMachineryDO::getId);
-        Map<String, MesDvMachineryProcessDO> machineryProcessMap = new HashMap<>();
-        List<MesDvMachineryProcessDO> machineryProcesses = machineryIds.isEmpty() ? Collections.emptyList()
-                : safeList(machineryProcessMapper.selectListByMachineryIds(machineryIds));
-        for (MesDvMachineryProcessDO machineryProcess : machineryProcesses) {
-            machineryProcessMap.put(machineryProcess.getMachineryId() + ":" + machineryProcess.getProcessId(), machineryProcess);
-        }
-        return new WorkbookData(routes, routeProcesses, routeProducts, routeProductBoms, processMap, itemMap,
-                workstationsByProcess, machinesByWorkstation, workerQuantityByWorkstation, machineryMap, machineryProcessMap);
+        return new WorkbookData(routes, routeProcesses, routeProducts, routeProductBoms, processMap, itemMap);
     }
 
     private void writeRoutes(Workbook workbook, List<MesProRouteDO> routes) {
@@ -197,8 +141,7 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
             MesProProcessDO nextProcess = data.processMap().get(routeProcess.getNextProcessId());
             writeRow(sheet.createRow(rowIndex++), routeCode(route), routeProcess.getSort(), code(process), name(process),
                     code(nextProcess), routeProcess.getLinkType(), routeProcess.getPrepareTime(), routeProcess.getWaitTime(),
-                    routeProcess.getColorCode(), routeProcess.getKeyFlag(), routeProcess.getCheckFlag(),
-                    routeProcess.getBatchRecordReportId(), routeProcess.getRemark());
+                    routeProcess.getColorCode(), routeProcess.getKeyFlag(), routeProcess.getCheckFlag(), routeProcess.getRemark());
         }
     }
 
@@ -225,42 +168,6 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
             writeRow(sheet.createRow(rowIndex++), routeCode(routeMap.get(bom.getRouteId())), code(process), code(product),
                     code(item), name(item), item == null ? null : item.getSpecification(), bom.getQuantity(), bom.getRemark());
         }
-    }
-
-    private void writeResources(Workbook workbook, WorkbookData data) {
-        Sheet sheet = createSheet(workbook, RESOURCE_SHEET, RESOURCE_HEADERS);
-        int rowIndex = 1;
-        Map<Long, MesProRouteDO> routeMap = toMap(data.routes(), MesProRouteDO::getId);
-        for (MesProRouteProcessDO routeProcess : data.routeProcesses()) {
-            MesProRouteDO route = routeMap.get(routeProcess.getRouteId());
-            MesProProcessDO process = data.processMap().get(routeProcess.getProcessId());
-            for (MesMdWorkstationDO workstation : data.workstationsByProcess().getOrDefault(routeProcess.getProcessId(), Collections.emptyList())) {
-                List<MesMdWorkstationMachineDO> machines = data.machinesByWorkstation()
-                        .getOrDefault(workstation.getId(), Collections.emptyList());
-                if (machines.isEmpty()) {
-                    writeResourceRow(sheet.createRow(rowIndex++), route, process, workstation, "WORKER",
-                            data.workerQuantityByWorkstation().getOrDefault(workstation.getId(), 0), null, null, data);
-                    continue;
-                }
-                for (MesMdWorkstationMachineDO machine : machines) {
-                    writeResourceRow(sheet.createRow(rowIndex++), route, process, workstation, "MACHINE",
-                            data.workerQuantityByWorkstation().getOrDefault(workstation.getId(), 0), machine,
-                            data.machineryMap().get(machine.getMachineryId()), data);
-                }
-            }
-        }
-    }
-
-    private void writeResourceRow(Row row, MesProRouteDO route, MesProProcessDO process, MesMdWorkstationDO workstation,
-                                  String capacitySource, Integer workerQuantity, MesMdWorkstationMachineDO machine,
-                                  MesDvMachineryDO machinery, WorkbookData data) {
-        MesDvMachineryProcessDO machineryProcess = machine == null ? null
-                : data.machineryProcessMap().get(machine.getMachineryId() + ":" + process.getId());
-        writeRow(row, routeCode(route), code(process), workstation.getCode(), workstation.getName(), capacitySource,
-                workstation.getShiftHours(), workerQuantity, workstation.getSingleStandardHourlyCapacity(),
-                machinery == null ? null : machinery.getCode(), machinery == null ? null : machinery.getName(),
-                machine == null ? null : machine.getQuantity(),
-                machineryProcess == null ? null : machineryProcess.getStandardHourlyCapacity());
     }
 
     private Sheet createSheet(Workbook workbook, String sheetName, List<String> headers) {
@@ -356,11 +263,6 @@ public class MesProRouteWorkbookExportServiceImpl implements MesProRouteWorkbook
                                 List<MesProRouteProductDO> routeProducts,
                                 List<MesProRouteProductBomDO> routeProductBoms,
                                 Map<Long, MesProProcessDO> processMap,
-                                Map<Long, MesMdItemDO> itemMap,
-                                Map<Long, List<MesMdWorkstationDO>> workstationsByProcess,
-                                Map<Long, List<MesMdWorkstationMachineDO>> machinesByWorkstation,
-                                Map<Long, Integer> workerQuantityByWorkstation,
-                                Map<Long, MesDvMachineryDO> machineryMap,
-                                Map<String, MesDvMachineryProcessDO> machineryProcessMap) {
+                                Map<Long, MesMdItemDO> itemMap) {
     }
 }

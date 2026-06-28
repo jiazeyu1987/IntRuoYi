@@ -16,7 +16,7 @@ class MesProRouteUseConfigControllerPermissionTest {
                 "getRouteUseProcessConfigList", Long.class, String.class);
 
         assertEquals(
-                "@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-order:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')",
+                "@ss.hasAnyPermissions('mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')",
                 method.getAnnotation(PreAuthorize.class).value());
     }
 
@@ -26,7 +26,7 @@ class MesProRouteUseConfigControllerPermissionTest {
                 "saveRouteUseConfig", MesProRouteUseConfigSaveReqVO.class);
 
         assertEquals(
-                "@ss.hasAnyPermissions('mes:pro-route:update', 'mes:pro-schedule-order:create', 'mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')",
+                "@ss.hasAnyPermissions('mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')",
                 method.getAnnotation(PreAuthorize.class).value());
     }
 }

@@ -66,7 +66,7 @@ public class MesProRouteController {
     }
 
     @PostMapping("/copy")
-    @Operation(summary = "复制工艺路线并继承排产配置")
+    @Operation(summary = "复制工艺路线并继承排产/批记录子配置")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
     public CommonResult<Long> copyRoute(@Valid @RequestBody MesProRouteCopyReqVO reqVO) {
         return success(routeService.copyRoute(reqVO.getSourceRouteId(), reqVO.getTargetCode(), reqVO.getTargetName()));
@@ -145,7 +145,7 @@ public class MesProRouteController {
     @GetMapping("/get")
     @Operation(summary = "获得工艺路线")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
-    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-schedule-route:query', 'mes:pro-batch-record-route:query')")
     public CommonResult<MesProRouteRespVO> getRoute(@RequestParam("id") Long id) {
         return success(routeService.getRouteRespVO(id));
     }

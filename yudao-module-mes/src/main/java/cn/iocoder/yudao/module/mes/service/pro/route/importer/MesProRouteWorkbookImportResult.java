@@ -11,7 +11,6 @@ public class MesProRouteWorkbookImportResult {
     private int routeProcessCount;
     private int routeProductCount;
     private int routeProductBomCount;
-    private int resourceCount;
     private List<String> routeCodes;
 
 }

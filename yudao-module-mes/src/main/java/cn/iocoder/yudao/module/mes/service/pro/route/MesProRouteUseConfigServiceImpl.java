@@ -124,10 +124,16 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             }
             MesProRouteUseProcessConfigDO config = useProcessConfigMap.get(routeProcess.getId());
             if (config == null) {
-                throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+                vo.setEnabled(Boolean.FALSE);
+                vo.setExecutionMode(routeUseType == MesProRouteUseTypeEnum.BATCH ? EXECUTION_MODE_SEQUENTIAL : null);
+                vo.setBatchRecordReports(Collections.emptyList());
+                result.add(vo);
+                continue;
             }
             vo.setEnabled(config.getEnabled());
-            vo.setExecutionMode(config.getExecutionMode());
+            vo.setExecutionMode(routeUseType == MesProRouteUseTypeEnum.BATCH
+                    ? StrUtil.blankToDefault(config.getExecutionMode(), EXECUTION_MODE_SEQUENTIAL)
+                    : config.getExecutionMode());
             vo.setBatchRecordReports(toBatchRecordRespList(
                     batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList()), reportMap));
             vo.setRemark(config.getRemark());
@@ -146,7 +152,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 .setObjectId(String.valueOf(route.getId()))
                 .setAbility("ROUTE_EDIT")
                 .setRouteId(route.getId())
-                .setPermissionCode("mes:pro-route-use-config:save")
+                .setPermissionCode(resolveRouteUsePermissionCode(routeUseType))
                 .setActionName("保存路线工序使用配置"));
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(saveReqVO.getRouteId());
         Map<Long, MesProRouteProcessDO> routeProcessMap =
@@ -222,7 +228,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 .setActionName("保存路线工序使用配置")
                 .setActorUserId(currentUserId())
                 .setActorUsername(SecurityFrameworkUtils.getLoginUserNickname())
-                .setPermissionCode("mes:pro-route-use-config:save")
+                .setPermissionCode(resolveRouteUsePermissionCode(routeUseType))
                 .setPermissionDecision("ALLOW")
                 .setResultStatus("SUCCESS")
                 .setMetadataJson("{\"processConfigCount\":" + saveReqVO.getProcessConfigs().size() + "}"));
@@ -268,6 +274,16 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             throw exception(PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID);
         }
         return resolved;
+    }
+
+    private String resolveRouteUsePermissionCode(MesProRouteUseTypeEnum routeUseType) {
+        if (routeUseType == MesProRouteUseTypeEnum.SCHEDULE) {
+            return "mes:pro-schedule-route:update";
+        }
+        if (routeUseType == MesProRouteUseTypeEnum.BATCH) {
+            return "mes:pro-batch-record-route:update";
+        }
+        throw exception(PRO_ROUTE_USE_TYPE_INVALID);
     }
 
     private void replaceBatchRecordReports(MesProRouteDO route, MesProRouteUseTypeEnum routeUseType,

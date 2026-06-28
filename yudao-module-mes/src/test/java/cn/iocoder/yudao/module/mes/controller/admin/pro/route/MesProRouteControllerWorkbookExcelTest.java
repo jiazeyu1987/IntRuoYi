@@ -65,7 +65,6 @@ class MesProRouteControllerWorkbookExcelTest {
         result.setRouteProcessCount(2);
         result.setRouteProductCount(3);
         result.setRouteProductBomCount(4);
-        result.setResourceCount(5);
         result.setRouteCodes(List.of("ROUTE-001"));
         when(routeWorkbookImportService.importWorkbook(eq(file))).thenReturn(result);
 
