@@ -1027,7 +1027,7 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
-    void getWorkOrderAnalysis_shouldReturnExplicitConflictWhenTasksCrossLines() {
+    void getWorkOrderAnalysis_shouldAllowCrossLineTasksAndReturnCombinedLineSummary() {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
                 .id(200L)
                 .code("WO-001")
@@ -1069,13 +1069,21 @@ class MesProScheduleCalendarServiceImplTest {
         when(workOrderService.getWorkOrder(200L)).thenReturn(workOrder);
         when(taskMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(process1Task, process2Task));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(line1Process, line2Process));
+        when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(List.of(line1Process, line2Process));
         when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, line1, 601L, line2));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(
+                400L, MesProProcessDO.builder().id(400L).name("工序1").build(),
+                401L, MesProProcessDO.builder().id(401L).name("工序2").build()));
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, product));
 
         var analysis = service.getWorkOrderAnalysis(200L);
 
-        assertTrue(readBooleanField(analysis, "conflict"));
-        assertTrue(readRequiredField(analysis, "conflictMessage", String.class).contains("跨多条产线"));
+        assertFalse(readBooleanField(analysis, "conflict"));
+        assertNull(readOptionalField(analysis, "lineId", Long.class));
+        assertEquals("LINE-01 / Line 01 / LINE-02 / Line 02", readRequiredField(analysis, "lineName", String.class));
+        @SuppressWarnings("unchecked")
+        List<Object> processes = readRequiredField(analysis, "processes", List.class);
+        assertEquals(2, processes.size());
     }
 
     private MesMdWorkstationCapacityMetrics buildCapacityMetrics(int configuredWorkerCount,
@@ -1105,6 +1113,20 @@ class MesProScheduleCalendarServiceImplTest {
             Object value = field.get(target);
             assertNotNull(value, "Expected field '" + fieldName + "' to be populated");
             return type.cast(value);
+        } catch (NoSuchFieldException e) {
+            fail("Expected field '" + fieldName + "' on " + target.getClass().getSimpleName());
+            return null;
+        } catch (IllegalAccessException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private <T> T readOptionalField(Object target, String fieldName, Class<T> type) {
+        try {
+            var field = target.getClass().getDeclaredField(fieldName);
+            field.setAccessible(true);
+            Object value = field.get(target);
+            return value == null ? null : type.cast(value);
         } catch (NoSuchFieldException e) {
             fail("Expected field '" + fieldName + "' on " + target.getClass().getSimpleName());
             return null;

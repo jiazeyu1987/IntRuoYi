@@ -36,6 +36,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
+import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.EdhrScheduleCompletionCreateCommand;
@@ -412,7 +413,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldExplainWhenRouteProcessesHaveNoCommonSingleLine() {
+    void preview_shouldAllowCrossLineSchedulingWhenEachProcessHasOwnEnabledLine() {
         MesProRouteProcessDO secondRouteProcess = MesProRouteProcessDO.builder()
                 .id(4L)
                 .routeId(20L)
@@ -442,6 +443,10 @@ class MesProAutoScheduleServiceImplTest {
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine, 41L, secondLine));
         when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
         when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(
+                        30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE),
+                        31L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
         when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan,
                 MesProCapacityPlanDO.builder()
                         .id(71L)
@@ -455,10 +460,17 @@ class MesProAutoScheduleServiceImplTest {
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
-        assertEquals(1, preview.getSummary().getBlockingIssueCount());
-        assertEquals("LINE", preview.getIssues().get(0).getIssueType());
-        assertEquals("工单工艺路线没有共同可用单产线，请为所有工序配置同一条启用产线的工作站",
-                preview.getIssues().get(0).getMessage());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(2, preview.getSummary().getGeneratedTaskCount());
+        assertTrue(preview.getIssues().isEmpty());
+        assertEquals(3, preview.getTasks().size());
+        assertEquals(2L, preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, readRequiredField(task, "type", Integer.class)))
+                .count());
+        assertEquals(Set.of("LINE-1", "LINE-2"), preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, readRequiredField(task, "type", Integer.class)))
+                .map(task -> readRequiredStringField(task, "line"))
+                .collect(Collectors.toSet()));
     }
 
     @Test

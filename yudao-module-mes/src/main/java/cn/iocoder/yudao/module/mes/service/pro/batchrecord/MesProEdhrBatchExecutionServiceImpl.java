@@ -103,6 +103,7 @@ import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeC
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS;
@@ -169,7 +170,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
+    private static final String PRINTABLE_ARCHIVE_SCHEMA_VERSION = "EDHR_BATCH_PRINTABLE_ARCHIVE_V1";
     private static final String BATCH_ARCHIVE_PDF_FONT_PATH = "C:/Windows/Fonts/simhei.ttf";
+    private static final String BATCH_ARCHIVE_PDF_SYMBOL_FONT_PATH = "C:/Windows/Fonts/seguisym.ttf";
     private static final float BATCH_ARCHIVE_PDF_MARGIN = 48F;
     private static final float BATCH_ARCHIVE_PDF_FONT_SIZE = 10F;
     private static final float BATCH_ARCHIVE_PDF_TITLE_FONT_SIZE = 16F;
@@ -1202,7 +1205,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         List<MesProEdhrBatchExecutionArchiveDO> existing = batchArchiveMapper.selectListByBatchExecutionId(batch.getId());
         int nextVersion = existing.isEmpty() ? 1 : existing.get(0).getArchiveVersion() + 1;
-        String manifest = buildArchiveManifest(batch);
+        LocalDateTime generatedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        String manifest = buildArchiveManifest(batch, generatedAt);
         byte[] pdfBytes = buildPdfBytes(manifest);
         MesProEdhrBatchExecutionArchiveDO archive = new MesProEdhrBatchExecutionArchiveDO()
                 .setBatchExecutionId(batch.getId())
@@ -1215,7 +1219,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setContentHash(DigestUtil.sha256Hex(pdfBytes))
                 .setSourceManifestJson(manifest)
                 .setGeneratedBy(currentUserId())
-                .setGeneratedAt(LocalDateTime.now());
+                .setGeneratedAt(generatedAt);
         batchArchiveMapper.insert(archive);
         if (!Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED)) {
             batch.setStatus(BATCH_STATUS_ARCHIVED);
@@ -2046,68 +2050,29 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setVerifiedAt(execution.getDomainTraceVerifiedAt());
     }
 
-    private String buildArchiveManifest(MesProEdhrBatchExecutionDO batch) {
+    private String buildArchiveManifest(MesProEdhrBatchExecutionDO batch, LocalDateTime generatedAt) {
         Map<String, Object> manifest = new LinkedHashMap<>();
+        MesProRouteDO route = batch.getRouteId() == null ? null : routeMapper.selectById(batch.getRouteId());
+        List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(batch.getId()).stream()
+                .sorted(this::compareRouteProcessOrder)
+                .toList();
+        manifest.put("schemaVersion", PRINTABLE_ARCHIVE_SCHEMA_VERSION);
         manifest.put("batchExecutionId", batch.getId());
         manifest.put("batchCode", batch.getBatchCode());
         manifest.put("routeId", batch.getRouteId());
+        manifest.put("routeCode", route == null ? null : route.getCode());
+        manifest.put("routeName", route == null ? null : route.getName());
         manifest.put("aggregateHash", batch.getAggregateHash());
-        manifest.put("tasks", batchTaskMapper.selectListByBatchExecutionId(batch.getId()).stream()
-                .map(task -> {
-                    Map<String, Object> taskManifest = new LinkedHashMap<>();
-                    taskManifest.put("taskId", task.getId());
-                    taskManifest.put("nodeType", task.getNodeType());
-                    taskManifest.put("routeProcessId", task.getRouteProcessId());
-                    taskManifest.put("executionId", task.getExecutionId());
-                    taskManifest.put("processCode", task.getProcessCode());
-                    taskManifest.put("processName", task.getProcessName());
-                    taskManifest.put("batchRecordReportName", task.getBatchRecordReportName());
-                    taskManifest.put("status", task.getStatus());
-                    taskManifest.put("skippedBy", task.getSkippedBy());
-                    taskManifest.put("skippedAt", task.getSkippedAt());
-                    taskManifest.put("specialPayloadJson", task.getSpecialPayloadJson());
-                    MesProBatchRecordExecutionDO execution = task.getExecutionId() == null
-                            ? null : executionMapper.selectById(task.getExecutionId());
-                    taskManifest.put("executionCode", execution == null ? null : execution.getExecutionCode());
-                    taskManifest.put("domainTraceStatus", execution == null ? null : execution.getDomainTraceStatus());
-                    taskManifest.put("domainTraceHash", execution == null ? null : execution.getDomainTraceHash());
-                    taskManifest.put("fieldAuditRevision", execution == null ? null : execution.getFieldAuditRevision());
-                    taskManifest.put("fieldAuditHeadHash", execution == null ? null : execution.getFieldAuditHeadHash());
-                    taskManifest.put("signatures", task.getExecutionId() == null ? List.of()
-                            : executionSignatureMapper.selectListByExecutionId(task.getExecutionId()).stream()
-                                    .map(signature -> {
-                                        Map<String, Object> signatureManifest = new LinkedHashMap<>();
-                                        signatureManifest.put("actionType", signature.getActionType());
-                                        signatureManifest.put("actorName", signature.getActorName());
-                                        signatureManifest.put("signedAt", signature.getSignedAt());
-                                        signatureManifest.put("approvalResult", signature.getApprovalResult());
-                                        return signatureManifest;
-                                    })
-                                    .toList());
-                    MesProBatchRecordApprovalSnapshotDO approvalSnapshot = task.getExecutionId() == null
-                            ? null : approvalSnapshotMapper.selectByExecutionId(task.getExecutionId());
-                    taskManifest.put("approvalStatus", approvalSnapshot == null ? null : approvalSnapshot.getApprovalStatus());
-                    taskManifest.put("approvalSnapshotHash", approvalSnapshot == null ? null : approvalSnapshot.getSnapshotHash());
-                    List<MesProBatchRecordExecutionAttachmentDO> formAttachments = task.getExecutionId() == null
-                            ? List.of() : attachmentMapper.selectListByExecutionId(task.getExecutionId());
-                    List<MesProBatchRecordExecutionAttachmentDO> specialAttachments =
-                            task.getExecutionId() == null ? attachmentMapper.selectListByBatchTaskId(task.getId()).stream()
-                                    .filter(attachment -> Objects.equals(attachment.getExecutionId(),
-                                            SPECIAL_NODE_ATTACHMENT_EXECUTION_ID))
-                                    .toList() : List.of();
-                    List<MesProBatchRecordExecutionAttachmentDO> attachments = new ArrayList<>(formAttachments);
-                    attachments.addAll(specialAttachments);
-                    taskManifest.put("attachmentCount", attachments.size());
-                    taskManifest.put("attachmentManifests", attachments.stream()
-                            .map(this::toArchiveAttachmentManifest)
-                            .toList());
-                    taskManifest.put("specialAttachmentCount", specialAttachments.size());
-                    taskManifest.put("specialAttachments", specialAttachments.stream()
-                            .map(this::toArchiveAttachmentManifest)
-                            .toList());
-                    taskManifest.put("attachmentRuleSummaries", buildArchiveAttachmentRuleSummaries(task));
-                    return taskManifest;
-                })
+        manifest.put("generatedAt", generatedAt);
+        manifest.put("tasks", buildArchiveTaskManifests(tasks));
+        manifest.put("bodyForms", tasks.stream()
+                .filter(this::isRouteForm)
+                .filter(task -> task.getExecutionId() != null)
+                .map(this::toPrintableBodyFormSnapshot)
+                .toList());
+        manifest.put("appendixSpecialNodes", tasks.stream()
+                .filter(this::isSpecialNode)
+                .map(this::toPrintableSpecialNodeSnapshot)
                 .toList());
         manifest.put("dossierItems", dossierItemMapper.selectListByBatchExecutionId(batch.getId()).stream()
                 .map(this::toArchiveDossierItemManifest)
@@ -2135,6 +2100,160 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 })
                 .toList());
         return JSON.toJSONString(manifest);
+    }
+
+    private List<Map<String, Object>> buildArchiveTaskManifests(List<MesProEdhrBatchExecutionTaskDO> tasks) {
+        return tasks.stream()
+                .map(task -> {
+                    Map<String, Object> taskManifest = new LinkedHashMap<>();
+                    taskManifest.put("taskId", task.getId());
+                    taskManifest.put("nodeType", resolveNodeType(task));
+                    taskManifest.put("routeProcessId", task.getRouteProcessId());
+                    taskManifest.put("executionId", task.getExecutionId());
+                    taskManifest.put("processCode", task.getProcessCode());
+                    taskManifest.put("processName", task.getProcessName());
+                    taskManifest.put("batchRecordReportName", task.getBatchRecordReportName());
+                    taskManifest.put("status", task.getStatus());
+                    taskManifest.put("skippedBy", task.getSkippedBy());
+                    taskManifest.put("skippedAt", task.getSkippedAt());
+                    taskManifest.put("specialPayloadJson", task.getSpecialPayloadJson());
+                    MesProBatchRecordExecutionDO execution = task.getExecutionId() == null
+                            ? null : executionMapper.selectById(task.getExecutionId());
+                    taskManifest.put("executionCode", execution == null ? null : execution.getExecutionCode());
+                    taskManifest.put("domainTraceStatus", execution == null ? null : execution.getDomainTraceStatus());
+                    taskManifest.put("domainTraceHash", execution == null ? null : execution.getDomainTraceHash());
+                    taskManifest.put("fieldAuditRevision", execution == null ? null : execution.getFieldAuditRevision());
+                    taskManifest.put("fieldAuditHeadHash", execution == null ? null : execution.getFieldAuditHeadHash());
+                    taskManifest.put("signatures", task.getExecutionId() == null ? List.of()
+                            : executionSignatureMapper.selectListByExecutionId(task.getExecutionId()).stream()
+                            .map(signature -> {
+                                Map<String, Object> signatureManifest = new LinkedHashMap<>();
+                                signatureManifest.put("actionType", signature.getActionType());
+                                signatureManifest.put("actorName", signature.getActorName());
+                                signatureManifest.put("signedAt", signature.getSignedAt());
+                                signatureManifest.put("approvalResult", signature.getApprovalResult());
+                                return signatureManifest;
+                            })
+                            .toList());
+                    MesProBatchRecordApprovalSnapshotDO approvalSnapshot = task.getExecutionId() == null
+                            ? null : approvalSnapshotMapper.selectByExecutionId(task.getExecutionId());
+                    taskManifest.put("approvalStatus", approvalSnapshot == null ? null : approvalSnapshot.getApprovalStatus());
+                    taskManifest.put("approvalSnapshotHash", approvalSnapshot == null ? null : approvalSnapshot.getSnapshotHash());
+                    List<MesProBatchRecordExecutionAttachmentDO> formAttachments = task.getExecutionId() == null
+                            ? List.of() : attachmentMapper.selectListByExecutionId(task.getExecutionId());
+                    List<MesProBatchRecordExecutionAttachmentDO> specialAttachments =
+                            task.getExecutionId() == null ? attachmentMapper.selectListByBatchTaskId(task.getId()).stream()
+                                    .filter(attachment -> Objects.equals(attachment.getExecutionId(),
+                                            SPECIAL_NODE_ATTACHMENT_EXECUTION_ID))
+                                    .toList() : List.of();
+                    List<MesProBatchRecordExecutionAttachmentDO> attachments = new ArrayList<>(formAttachments);
+                    attachments.addAll(specialAttachments);
+                    taskManifest.put("attachmentCount", attachments.size());
+                    taskManifest.put("attachmentManifests", attachments.stream()
+                            .map(this::toArchiveAttachmentManifest)
+                            .toList());
+                    taskManifest.put("specialAttachmentCount", specialAttachments.size());
+                    taskManifest.put("specialAttachments", specialAttachments.stream()
+                            .map(this::toArchiveAttachmentManifest)
+                            .toList());
+                    taskManifest.put("attachmentRuleSummaries", buildArchiveAttachmentRuleSummaries(task));
+                    return taskManifest;
+                })
+                .toList();
+    }
+
+    private Map<String, Object> toPrintableBodyFormSnapshot(MesProEdhrBatchExecutionTaskDO task) {
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
+        if (execution == null) {
+            throw new IllegalStateException("eDHR batch archive printable snapshot missing execution: taskId=" + task.getId());
+        }
+        List<MesProBatchRecordExecutionSignatureDO> executionSignatures =
+                executionSignatureMapper.selectTimelineListByExecutionId(execution.getId());
+        List<MesProBatchRecordExecutionFieldAuditBatchDO> auditBatches =
+                fieldAuditBatchMapper.selectListByExecutionId(execution.getId());
+        MesProBatchRecordApprovalSnapshotDO approvalSnapshot =
+                approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        MesProBatchRecordDomainTraceSnapshotDO domainTraceSnapshot =
+                domainTraceSnapshotMapper.selectLatestByExecutionId(execution.getId());
+        List<MesProBatchRecordExecutionAttachmentDO> attachments =
+                attachmentMapper.selectListByExecutionId(execution.getId());
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("taskId", task.getId());
+        snapshot.put("nodeType", resolveNodeType(task));
+        snapshot.put("routeProcessId", task.getRouteProcessId());
+        snapshot.put("routeProcessSort", task.getRouteProcessSort());
+        snapshot.put("processCode", task.getProcessCode());
+        snapshot.put("processName", task.getProcessName());
+        snapshot.put("batchRecordReportId", task.getBatchRecordReportId());
+        snapshot.put("batchRecordReportName", task.getBatchRecordReportName());
+        snapshot.put("executionId", execution.getId());
+        snapshot.put("executionCode", execution.getExecutionCode());
+        snapshot.put("status", execution.getStatus());
+        snapshot.put("submittedAt", execution.getSubmittedAt());
+        snapshot.put("approvedAt", execution.getApprovedAt());
+        snapshot.put("sheetLayoutJson", execution.getSheetLayoutJson());
+        snapshot.put("metaJson", execution.getMetaJson());
+        snapshot.put("executionSnapshotJson", execution.getExecutionSnapshotJson());
+        snapshot.put("cellValuesJson", execution.getCellValuesJson());
+        snapshot.put("remark", execution.getRemark());
+        snapshot.put("signatureCellMarkers", resolveArchiveSignatureCellMarkers(execution));
+        snapshot.put("signatureSummary", toSignatureSummary(executionSignatures));
+        snapshot.put("signatureRecords", executionSignatures.stream()
+                .map(signature -> toExecutionSignatureRecord(signature, execution))
+                .toList());
+        snapshot.put("fieldAuditSummary", toFieldAuditSummary(execution, auditBatches));
+        snapshot.put("approvalSummary", toApprovalSummary(task, execution, approvalSnapshot, executionSignatures));
+        snapshot.put("domainTraceSummary", toDomainTraceSummary(execution, domainTraceSnapshot));
+        snapshot.put("attachmentCount", attachments.size());
+        snapshot.put("attachmentSummaries", attachments.stream()
+                .map(this::toTimelineAttachmentSummary)
+                .toList());
+        snapshot.put("attachmentRuleSummaries", buildArchiveAttachmentRuleSummaries(task));
+        return snapshot;
+    }
+
+    private List<EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker> resolveArchiveSignatureCellMarkers(
+            MesProBatchRecordExecutionDO execution) {
+        List<EdhrBatchExecutionReviewTimelineRespVO.SignatureCellMarker> snapshotMarkers =
+                extractSignatureCellMarkers(execution.getExecutionSnapshotJson());
+        if (!snapshotMarkers.isEmpty()) {
+            return snapshotMarkers;
+        }
+        return extractSignatureCellMarkers(execution.getSheetLayoutJson());
+    }
+
+    private Map<String, Object> toPrintableSpecialNodeSnapshot(MesProEdhrBatchExecutionTaskDO task) {
+        JSONObject payload = StrUtil.isBlank(task.getSpecialPayloadJson()) ? new JSONObject()
+                : JSON.parseObject(task.getSpecialPayloadJson());
+        List<MesProBatchRecordExecutionAttachmentDO> specialAttachments =
+                attachmentMapper.selectListByBatchTaskId(task.getId()).stream()
+                        .filter(attachment -> Objects.equals(attachment.getExecutionId(),
+                                SPECIAL_NODE_ATTACHMENT_EXECUTION_ID))
+                        .toList();
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("taskId", task.getId());
+        snapshot.put("nodeType", resolveNodeType(task));
+        snapshot.put("routeProcessId", task.getRouteProcessId());
+        snapshot.put("routeProcessSort", task.getRouteProcessSort());
+        snapshot.put("processCode", task.getProcessCode());
+        snapshot.put("processName", task.getProcessName());
+        snapshot.put("status", task.getStatus());
+        snapshot.put("skippedBy", task.getSkippedBy());
+        snapshot.put("skippedAt", task.getSkippedAt());
+        snapshot.put("approvedAt", task.getApprovedAt());
+        snapshot.put("operatorId", firstNonBlank(
+                payload.get("skippedBy"),
+                firstNonBlank(payload.get("completedBy"), task.getSkippedBy())));
+        snapshot.put("operatedAt", firstNonBlank(
+                payload.get("skippedAt"),
+                firstNonBlank(payload.get("completedAt"),
+                        firstNonBlank(task.getSkippedAt(), task.getApprovedAt()))));
+        snapshot.put("specialPayloadJson", task.getSpecialPayloadJson());
+        snapshot.put("specialAttachments", specialAttachments.stream()
+                .map(this::toArchiveAttachmentManifest)
+                .toList());
+        snapshot.put("attachmentCount", specialAttachments.size());
+        return snapshot;
     }
 
     private List<Map<String, Object>> buildArchiveAttachmentRuleSummaries(MesProEdhrBatchExecutionTaskDO task) {
@@ -2224,24 +2343,34 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private byte[] buildPdfBytes(String manifest) {
-        List<String> lines = buildPdfLines(manifest);
-        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            File fontFile = new File(BATCH_ARCHIVE_PDF_FONT_PATH);
-            if (!fontFile.isFile()) {
-                throw new IllegalStateException("EDHR batch archive PDF font is missing: "
-                        + BATCH_ARCHIVE_PDF_FONT_PATH);
+        ensurePrintableArchiveSnapshot(manifest);
+        return MesProEdhrBatchArchivePrintablePdfRenderer.render(
+                manifest, BATCH_ARCHIVE_PDF_FONT_PATH, BATCH_ARCHIVE_PDF_SYMBOL_FONT_PATH);
+    }
+
+    private void ensurePrintableArchiveSnapshot(String manifest) {
+        if (StrUtil.isBlank(manifest)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED);
+        }
+        try {
+            JSONObject snapshot = JSON.parseObject(manifest);
+            if (snapshot == null || !PRINTABLE_ARCHIVE_SCHEMA_VERSION.equals(snapshot.getString("schemaVersion"))) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED);
             }
-            PDType0Font font = PDType0Font.load(document, fontFile);
-            BatchArchivePdfWriter writer = new BatchArchivePdfWriter(document, font);
-            writer.writeTitle("eDHR Batch Final Archive");
-            for (String line : lines) {
-                writer.writeLine(line);
+            if (snapshot.getJSONArray("bodyForms") == null || snapshot.getJSONArray("appendixSpecialNodes") == null) {
+                throw exception(PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED);
             }
-            writer.close();
-            document.save(out);
-            return out.toByteArray();
-        } catch (IOException ex) {
-            throw new IllegalStateException("Failed to render eDHR batch archive PDF", ex);
+            for (JSONObject form : jsonArrayObjects(snapshot, "bodyForms")) {
+                if (StrUtil.isBlank(form.getString("sheetLayoutJson"))
+                        || StrUtil.isBlank(form.getString("executionSnapshotJson"))
+                        || StrUtil.isBlank(form.getString("cellValuesJson"))) {
+                    throw exception(PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED);
+                }
+            }
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED);
         }
     }
 

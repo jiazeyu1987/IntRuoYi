@@ -88,6 +88,7 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_CLOSED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID;
@@ -960,6 +961,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         completeFinalInspectionDossier(batch.getId());
         markBatchOwner(batch.getId(), 188L);
         MesProEdhrBatchExecutionDO before = batchExecutionMapper.selectById(batch.getId());
+        int signatureCountBefore = batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).size();
         doThrow(new ServiceException(USER_PASSWORD_FAILED))
                 .when(adminUserApi).validatePassword(188L, "wrong-pass");
 
@@ -977,7 +979,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(before.getStatus(), after.getStatus());
         assertNull(after.getClosedAt());
         assertNull(after.getCloseSignatureId());
-        assertTrue(batchSignatureMapper.selectListByBatchExecutionId(batch.getId()).isEmpty());
+        List<MesProEdhrBatchExecutionSignatureDO> signatures =
+                batchSignatureMapper.selectListByBatchExecutionId(batch.getId());
+        assertEquals(signatureCountBefore, signatures.size());
+        assertTrue(signatures.stream().noneMatch(item -> "BATCH_CLOSE".equals(item.getActionType())));
     }
 
     @Test
@@ -1237,6 +1242,48 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void generateArchive_manifestUsesPrintableSnapshotSchema() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-PRINTABLE-SCHEMA")
+                .setRouteId(fixture.routeId()));
+        bindApprovedExecutionPrintable(routeTask(batch, 0).getId(), 8401L, "首件确认");
+        skipAllSpecialNodes(batch);
+        completeFinalInspectionDossier(batch.getId());
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_CLOSED)
+                .setAggregateHash("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+                .setClosedAt(LocalDateTime.now()));
+        when(workTaskService.validateArchiveTask(9933L, batch.getId()))
+                .thenReturn(new MesProEdhrWorkTaskDO()
+                        .setId(9933L)
+                        .setBatchExecutionId(batch.getId())
+                        .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_ARCHIVE));
+
+        EdhrBatchExecutionArchiveRespVO archive = batchExecutionService.generateArchive(new EdhrBatchExecutionArchiveGenerateReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setArtifactType("BATCH_FINAL_PDF")
+                .setWorkTaskId(9933L));
+
+        String manifest = batchArchiveMapper.selectById(archive.getId()).getSourceManifestJson();
+        assertTrue(manifest.contains("\"schemaVersion\":\"EDHR_BATCH_PRINTABLE_ARCHIVE_V1\""));
+        assertTrue(manifest.contains("\"bodyForms\""));
+        assertTrue(manifest.contains("\"appendixSpecialNodes\""));
+        assertTrue(manifest.contains("\"sheetLayoutJson\""));
+        assertTrue(manifest.contains("\"executionSnapshotJson\""));
+        assertTrue(manifest.contains("\"cellValuesJson\""));
+        assertTrue(manifest.contains("\"signatureCellMarkers\""));
+        assertTrue(manifest.contains("\"signatureRecords\""));
+        assertTrue(manifest.contains("\"remark\":\"首件确认\""));
+        assertTrue(manifest.contains("\"executionCode\":\"BRE-8401\""));
+        assertTrue(manifest.contains("\"processName\":\"第一工序\""));
+        assertTrue(manifest.contains("\"nodeType\":\"INCOMING_INSPECTION_REPORT\""));
+        assertTrue(manifest.contains("批次演练跳过无模板特殊节点"));
+    }
+
+    @Test
     void generateArchive_manifestIncludesEdhrRecordChangeEvents() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -1329,7 +1376,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setRouteId(fixture.routeId()));
         skipAllSpecialNodes(batch);
         Long taskId = routeTask(batch, 0).getId();
-        bindApprovedExecution(taskId, 8301L, true, true, true);
+        bindApprovedExecutionPrintable(taskId, 8301L, "归档备注：首件确认完成");
         insertAttachmentEvent(batch.getId(), taskId, 8301L, "qa-readable-photo.jpg",
                 "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
         completeFinalInspectionDossier(batch.getId());
@@ -1366,28 +1413,69 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         try (PDDocument document = PDDocument.load(new ByteArrayInputStream(download.getContent()))) {
             text = new PDFTextStripper().getText(document);
         }
+        assertTrue(text.contains("打印版 eDHR 已填表单归档"));
         assertTrue(text.contains("批次摘要"));
         assertTrue(text.contains("BATCH-QA-PDF"));
-        assertTrue(text.contains("普通表单与特殊节点"));
-        assertTrue(text.contains("跳过"));
+        assertTrue(text.contains("已填表单正文"));
+        assertTrue(text.contains("第一工序"));
+        assertTrue(text.contains("工序一记录表"));
+        assertTrue(text.contains("BRE-8301"));
+        assertTrue(text.contains("产品信息"));
+        assertTrue(text.contains("首件确认"));
+        assertTrue(text.contains("37.5 kg"));
+        assertTrue(text.contains("☑"));
+        assertTrue(text.contains("签名人"));
+        assertTrue(text.contains("2026-06-15 09:45"));
+        assertTrue(text.contains("必需附件，至少 1 个，最多 3 个，组"));
+        assertTrue(text.contains("photo-1"));
+        assertTrue(text.contains("备注"));
+        assertTrue(text.contains("归档备注：首件确认完成"));
+        assertTrue(text.contains("特殊节点附录"));
+        assertTrue(text.contains("来料检报告"));
+        assertTrue(text.contains("跳过原因"));
+        assertTrue(text.contains("批次演练跳过无模板特殊节点"));
         assertTrue(text.contains("操作人"));
         assertTrue(text.contains("操作时间"));
-        assertTrue(text.contains("BRE-8301"));
-        assertTrue(text.contains("签名记录"));
-        assertTrue(text.contains("审核/批准记录"));
-        assertTrue(text.contains("审核"));
-        assertTrue(text.contains("批准"));
-        assertTrue(text.contains("FORM_REVIEW"));
         assertTrue(text.contains("附件清单"));
         assertTrue(text.contains("qa-readable-photo.jpg"));
         assertTrue(text.contains("卷宗项"));
         assertTrue(text.contains("OQC-FINAL-" + batch.getId()));
         assertTrue(text.contains("返工/驳回/变更事件"));
         assertTrue(text.contains("EDHR-REWORK-QA-PDF"));
+        assertTrue(text.contains("归档证据附录"));
         assertTrue(text.contains("审计追踪"));
-        assertTrue(text.contains("审计"));
-        assertTrue(text.contains("追踪"));
         assertTrue(text.contains("归档哈希"));
+    }
+
+    @Test
+    void downloadArchive_legacyManifestFailsFast() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-LEGACY-ARCHIVE")
+                .setRouteId(fixture.routeId()));
+        batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
+                .setId(batch.getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_ARCHIVED)
+                .setAggregateHash("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
+                .setClosedAt(LocalDateTime.now()));
+        MesProEdhrBatchExecutionArchiveDO legacyArchive = new MesProEdhrBatchExecutionArchiveDO()
+                .setBatchExecutionId(batch.getId())
+                .setArtifactType("BATCH_FINAL_PDF")
+                .setArchiveVersion(1)
+                .setArchiveStatus("SEALED")
+                .setFileName("legacy-manifest.pdf")
+                .setContentType("application/pdf")
+                .setFileSize(128L)
+                .setContentHash("legacy-content-hash")
+                .setSourceManifestJson("{\"batchExecutionId\":" + batch.getId() + ",\"batchCode\":\""
+                        + batch.getBatchCode() + "\",\"tasks\":[]}")
+                .setGeneratedBy(1L)
+                .setGeneratedAt(LocalDateTime.now());
+        batchArchiveMapper.insert(legacyArchive);
+
+        assertServiceException(() -> batchExecutionService.downloadArchive(legacyArchive.getId()),
+                PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED);
     }
 
     @Test
@@ -1900,7 +1988,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setSheetLayoutJson("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"产品信息\"}}}}}")
                 .setMetaJson("{\"tableTitle\":\"产品信息\"}")
                 .setExecutionSnapshotJson("{}")
-                .setCellValuesJson("{}")
+                .setCellValuesJson("[]")
                 .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
                 .setFieldAuditRevision(1L)
                 .setFieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
@@ -1931,7 +2019,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setSheetLayoutJson("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"产品信息\"}}}}}")
                 .setMetaJson("{\"tableTitle\":\"产品信息\"}")
                 .setExecutionSnapshotJson(executionSnapshotJson)
-                .setCellValuesJson("{}")
+                .setCellValuesJson("[]")
                 .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
                 .setFieldAuditRevision(1L)
                 .setFieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
@@ -1941,15 +2029,54 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         insertSignature(executionId, "APPROVE");
     }
 
+    private void bindApprovedExecutionPrintable(Long taskId, Long executionId, String remark) {
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(taskId)
+                .setExecutionId(executionId)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
+                .setApprovedAt(LocalDateTime.of(2026, 6, 15, 10, 15)));
+        executionMapper.insert(new MesProBatchRecordExecutionDO()
+                .setId(executionId)
+                .setExecutionCode("BRE-" + executionId)
+                .setWorkOrderId(1L)
+                .setWorkOrderCode("WO")
+                .setBatchCode("BATCH")
+                .setStatus(3)
+                .setSubmittedAt(LocalDateTime.of(2026, 6, 15, 9, 30))
+                .setApprovedAt(LocalDateTime.of(2026, 6, 15, 10, 15))
+                .setSheetLayoutJson("""
+                        {"cols":{"0":{"width":180},"1":{"width":220},"2":{"width":160},"3":{"width":200}},"rows":{"0":{"height":36,"cells":{"0":{"text":"产品信息","merge":[0,3]}}},"1":{"cells":{"0":{"text":"项目"},"1":{"text":"","fillForm":{"field":"item","value":"首件确认"}},"2":{"text":"重量"},"3":{"text":"","fillForm":{"field":"weight"}}}},"2":{"cells":{"0":{"text":"是否通过"},"1":{"text":"","fillForm":{"field":"pass"}},"2":{"text":"审核签名"},"3":{"text":"","edhrSignature":{"enabled":true,"actionType":"FORM_REVIEW","label":"审核签名","displayFormat":"ACTOR_SIGNED_AT"}}}}}}
+                        """)
+                .setMetaJson("{\"tableTitle\":\"工序一记录表\"}")
+                .setExecutionSnapshotJson("""
+                        {"layout":{"cols":{"0":{"width":180},"1":{"width":220},"2":{"width":160},"3":{"width":200}},"rows":{"0":{"height":36,"cells":{"0":{"text":"产品信息","merge":[0,3]}}},"1":{"cells":{"0":{"text":"项目"},"1":{"text":"","fillForm":{"field":"item","value":"首件确认"}},"2":{"text":"重量"},"3":{"text":"","fillForm":{"field":"weight"}}}},"2":{"cells":{"0":{"text":"是否通过"},"1":{"text":"","fillForm":{"field":"pass"}},"2":{"text":"审核签名"},"3":{"text":"","edhrSignature":{"enabled":true,"actionType":"FORM_REVIEW","label":"审核签名","displayFormat":"ACTOR_SIGNED_AT"}}}}}},"fields":[{"fieldPath":"rows[2].cells[3].photo","fieldKey":"photo","label":"现场照片","rowIndex":2,"columnIndex":3,"attachmentRule":{"required":true,"minCount":1,"maxCount":3,"attachmentType":"IMAGE","groupKey":"photo-1"}}]}
+                        """)
+                .setCellValuesJson("""
+                        [{"rowIndex":1,"columnIndex":1,"valueType":"STRING","value":"首件确认","valueDisplay":"首件确认"},{"rowIndex":1,"columnIndex":3,"valueType":"NUMBER","value":37.5,"valueDisplay":"37.5","unit":"kg"},{"rowIndex":2,"columnIndex":1,"valueType":"BOOLEAN","value":true,"valueDisplay":"是"}]
+                        """)
+                .setRemark(remark)
+                .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .setFieldAuditRevision(1L)
+                .setFieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+                .setDomainTraceStatus("VERIFIED"));
+        insertSignature(executionId, "SUBMIT", "提交人", LocalDateTime.of(2026, 6, 15, 9, 35));
+        insertSignature(executionId, "FORM_REVIEW", "签名人", LocalDateTime.of(2026, 6, 15, 9, 45));
+        insertSignature(executionId, "APPROVE", "批准人", LocalDateTime.of(2026, 6, 15, 10, 15));
+    }
+
     private void insertSignature(Long executionId, String actionType) {
+        insertSignature(executionId, actionType, "签名人", LocalDateTime.now());
+    }
+
+    private void insertSignature(Long executionId, String actionType, String actorName, LocalDateTime signedAt) {
         signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
                 .executionId(executionId)
                 .actorId(1L)
-                .actorName("签名人")
+                .actorName(actorName)
                 .actionType(actionType)
                 .signatureMode("PASSWORD")
                 .passwordVerified(true)
-                .signedAt(LocalDateTime.now())
+                .signedAt(signedAt)
                 .cellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
                 .fieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
                 .fieldAuditRevision(1L)

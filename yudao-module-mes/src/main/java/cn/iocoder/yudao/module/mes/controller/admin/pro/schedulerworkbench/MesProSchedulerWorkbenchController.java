@@ -1,18 +1,22 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchRouteConfigImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStartReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStatusRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchRouteConfigPackageService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchSmokeTestService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,7 +28,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.time.LocalDate;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -40,6 +46,8 @@ public class MesProSchedulerWorkbenchController {
     private MesProSchedulerWorkbenchService schedulerWorkbenchService;
     @Resource
     private MesProSchedulerWorkbenchSmokeTestService smokeTestService;
+    @Resource
+    private MesProSchedulerWorkbenchRouteConfigPackageService routeConfigPackageService;
 
     @GetMapping("/summary")
     @Operation(summary = "获得排产员工作台汇总")
@@ -78,6 +86,25 @@ public class MesProSchedulerWorkbenchController {
     public CommonResult<MesProSchedulerWorkbenchPolicySettingsRespVO> savePolicySettings(
             @Valid @RequestBody MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
         return success(schedulerWorkbenchService.savePolicySettings(reqVO));
+    }
+
+    @GetMapping("/route-config/export")
+    @Operation(summary = "导出排产工艺路线配置包")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public void exportRouteConfigPackage(HttpServletResponse response) throws IOException {
+        byte[] data = routeConfigPackageService.exportPackage();
+        response.addHeader("Content-Disposition",
+                "attachment;filename=" + HttpUtils.encodeUtf8("排产工艺路线配置包.json"));
+        response.setContentType("application/json;charset=UTF-8");
+        response.getOutputStream().write(data);
+    }
+
+    @PostMapping("/route-config/import")
+    @Operation(summary = "导入排产工艺路线配置包")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:update')")
+    public CommonResult<MesProSchedulerWorkbenchRouteConfigImportRespVO> importRouteConfigPackage(
+            @RequestParam("file") MultipartFile file) throws IOException {
+        return success(routeConfigPackageService.importPackage(file.getBytes()));
     }
 
     @GetMapping("/smoke-test/status")

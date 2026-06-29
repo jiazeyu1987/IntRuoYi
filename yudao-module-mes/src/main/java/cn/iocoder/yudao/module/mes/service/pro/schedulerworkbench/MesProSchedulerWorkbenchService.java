@@ -18,5 +18,4 @@ public interface MesProSchedulerWorkbenchService {
     MesProSchedulerWorkbenchPolicySettingsRespVO getPolicySettings();
 
     MesProSchedulerWorkbenchPolicySettingsRespVO savePolicySettings(MesProSchedulerWorkbenchPolicySettingsRespVO reqVO);
-
 }

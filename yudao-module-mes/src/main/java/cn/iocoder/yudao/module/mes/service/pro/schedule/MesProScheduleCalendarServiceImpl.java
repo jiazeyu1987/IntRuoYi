@@ -490,46 +490,37 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(lineIds);
         validateIdsFound(lineIds, lineMap, MD_PRODUCTION_LINE_NOT_EXISTS);
-        if (lineIds.size() > 1) {
-            return MesProScheduleCalendarWorkOrderAnalysisRespVO.builder()
-                    .workOrderId(workOrder.getId())
-                    .workOrderCode(workOrder.getCode())
-                    .productId(workOrder.getProductId())
-                    .productCode(product != null ? product.getCode() : null)
-                    .productName(product != null ? product.getName() : null)
-                    .quantity(workOrder.getQuantity())
-                    .conflict(Boolean.TRUE)
-                    .conflictMessage("正式排程中的同一工单跨多条产线，无法生成唯一产线分析："
-                            + lineMap.values().stream()
-                            .sorted(Comparator.comparing(MesMdProductionLineDO::getId))
-                            .map(lineItem -> buildCalendarLineLabel(lineItem.getCode(), lineItem.getName()))
-                            .collect(Collectors.joining(" / ")))
-                    .processes(Collections.emptyList())
-                    .build();
-        }
-
-        Long lineId = lineIds.stream().findFirst().orElse(null);
-        MesMdProductionLineDO line = lineId == null ? null : lineMap.get(lineId);
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(tasks.stream()
                 .map(MesProTaskDO::getProcessId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new)));
         List<MesMdWorkstationDO> lineWorkstations = workstationMapper.selectListByProcessIds(
-                        processMap.keySet(), cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus())
-                .stream()
-                .filter(workstation -> ObjUtil.equal(workstation.getProductionLineId(), lineId))
-                .toList();
+                processMap.keySet(), cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus());
         Map<String, CalendarProcessResourcePool> resourcePoolMap = buildCalendarProcessResourcePools(lineWorkstations, processMap);
         Map<Long, List<MesProTaskDO>> tasksByProcess = tasks.stream()
                 .collect(Collectors.groupingBy(MesProTaskDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
 
         List<MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem> processItems = new ArrayList<>();
+        LinkedHashSet<String> lineLabels = new LinkedHashSet<>();
         int processSort = 1;
         for (Map.Entry<Long, List<MesProTaskDO>> entry : tasksByProcess.entrySet()) {
             Long processId = entry.getKey();
             MesProProcessDO process = processMap.get(processId);
-            CalendarProcessResourcePool pool = resourcePoolMap.get(calendarLineProcessKey(lineId, processId));
             List<MesProTaskDO> processTasks = entry.getValue();
+            Set<Long> processLineIds = processTasks.stream()
+                    .map(MesProTaskDO::getWorkstationId)
+                    .map(workstationMap::get)
+                    .filter(Objects::nonNull)
+                    .map(MesMdWorkstationDO::getProductionLineId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            processLineIds.stream()
+                    .map(lineMap::get)
+                    .filter(Objects::nonNull)
+                    .sorted(Comparator.comparing(MesMdProductionLineDO::getId))
+                    .map(lineItem -> buildCalendarLineLabel(lineItem.getCode(), lineItem.getName()))
+                    .forEach(lineLabels::add);
+            CalendarProcessResourcePool pool = selectCalendarProcessPool(resourcePoolMap, processLineIds, processId);
             LocalDateTime startTime = processTasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null);
             LocalDateTime endTime = processTasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
             processItems.add(MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem.builder()
@@ -558,6 +549,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .filter(item -> Boolean.TRUE.equals(item.getBottleneck()))
                 .findFirst()
                 .orElse(null);
+        Long lineId = lineIds.size() == 1 ? lineIds.iterator().next() : null;
+        MesMdProductionLineDO line = lineId == null ? null : lineMap.get(lineId);
         return MesProScheduleCalendarWorkOrderAnalysisRespVO.builder()
                 .workOrderId(workOrder.getId())
                 .workOrderCode(workOrder.getCode())
@@ -566,9 +559,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .productName(product != null ? product.getName() : null)
                 .quantity(workOrder.getQuantity())
                 .conflict(Boolean.FALSE)
+                .conflictMessage(null)
                 .lineId(line != null ? line.getId() : null)
                 .lineCode(line != null ? line.getCode() : null)
-                .lineName(line != null ? line.getName() : null)
+                .lineName(line != null ? line.getName() : String.join(" / ", lineLabels))
                 .startTime(tasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null))
                 .endTime(tasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null))
                 .bottleneckProcessId(bottleneck != null ? bottleneck.getProcessId() : null)
@@ -576,6 +570,20 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .bottleneckHourlyCapacity(bottleneck != null ? bottleneck.getEffectiveHourlyCapacity() : null)
                 .processes(processItems)
                 .build();
+    }
+
+    private CalendarProcessResourcePool selectCalendarProcessPool(Map<String, CalendarProcessResourcePool> resourcePoolMap,
+                                                                  Set<Long> processLineIds,
+                                                                  Long processId) {
+        if (processId == null || CollUtil.isEmpty(processLineIds) || resourcePoolMap.isEmpty()) {
+            return null;
+        }
+        return processLineIds.stream()
+                .map(lineId -> resourcePoolMap.get(calendarLineProcessKey(lineId, processId)))
+                .filter(Objects::nonNull)
+                .max(Comparator.comparing((CalendarProcessResourcePool pool) -> pool.effectiveHourlyCapacity)
+                        .thenComparing(pool -> ObjUtil.defaultIfNull(pool.lineId, Long.MAX_VALUE), Comparator.reverseOrder()))
+                .orElse(null);
     }
 
     private CalendarContext buildContext(LocalDate startDate, LocalDate endDate) {
