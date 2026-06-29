@@ -179,6 +179,25 @@ def test_srm_code_rule_menu_permissions_and_runtime_component_are_declared() -> 
     ), "menu SQL must grant roles idempotently without duplicate role-menu rows"
 
 
+def test_srm_d7_1_sql_normalizes_legacy_srm_root_menu_before_clean_range_guard() -> None:
+    sql = read_sql()
+
+    assert (
+        "UPDATE `system_menu`\n"
+        "  SET `name` = 'SRM',\n"
+        "      `updater` = 'srm-d7-1',\n"
+        "      `update_time` = NOW()\n"
+        "  WHERE `deleted` = b'0'\n"
+        "    AND `id` = 991000\n"
+        "    AND `path` = '/srm'\n"
+        "    AND `name` = '供应商关系管理';"
+    ) in sql
+
+    update_pos = sql.index("UPDATE `system_menu`")
+    guard_pos = sql.index("Missing SRM clean menu id range; conflicting system_menu rows exist")
+    assert update_pos < guard_pos
+
+
 def test_srm_d7_1_sql_is_fail_fast_and_non_destructive() -> None:
     sql = read_sql()
     upper_sql = sql.upper()

@@ -67,6 +67,15 @@ BEGIN
       SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge SRM get-permission-info menus';
   END IF;
 
+  UPDATE `system_menu`
+  SET `name` = 'SRM',
+      `updater` = 'srm-d7-1',
+      `update_time` = NOW()
+  WHERE `deleted` = b'0'
+    AND `id` = 991000
+    AND `path` = '/srm'
+    AND `name` = '供应商关系管理';
+
   IF EXISTS (
     SELECT 1
     FROM `system_menu`
