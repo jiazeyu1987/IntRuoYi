@@ -14,6 +14,33 @@ PROJECT_CODE_LINK_COLUMNS = [
     "project_code_recognized_by",
     "project_code_recognized_time",
 ]
+LEDGER_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recognition_record.sql"
+CLAIM_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recognition_claim.sql"
+LEDGER_TABLE_COLUMNS = [
+    "controlled_file_id",
+    "recognition_scope",
+    "recognition_method",
+    "recognition_version",
+    "status",
+    "matched_project_code_id",
+    "recognized_product_code",
+    "recognized_product_name",
+    "match_type",
+    "match_text",
+    "failure_message",
+    "recognized_by",
+    "recognized_time",
+    "source_file_id",
+    "tenant_id",
+]
+CLAIM_TABLE_COLUMNS = [
+    "controlled_file_id",
+    "recognition_scope",
+    "claimed_by",
+    "claim_task_id",
+    "claimed_at",
+    "tenant_id",
+]
 
 
 def read(path: Path) -> str:
@@ -53,3 +80,36 @@ def test_dcc_base_and_test_schema_cover_project_code_recognition_columns():
         for column in PROJECT_CODE_LINK_COLUMNS:
             assert re.search(rf"`{column}`\s+", schema, re.I), f"missing {column}"
         assert "idx_dcc_controlled_file_project_code" in schema
+
+
+def test_dcc_recognition_ledger_migration_is_idempotent_and_non_destructive():
+    assert LEDGER_MIGRATION.exists(), "recognition ledger migration must exist"
+    sql = read(LEDGER_MIGRATION)
+
+    assert_non_destructive(sql)
+    assert "CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record`" in sql
+    for column in LEDGER_TABLE_COLUMNS:
+        assert re.search(rf"`{column}`\s+", sql, re.I), f"missing ledger column {column}"
+    assert "uk_dcc_file_recognition_record_biz" in sql
+    assert "`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`" in sql
+
+
+def test_dcc_test_schema_and_batch_task_schema_cover_recognition_version_contract():
+    test_schema = read(TEST_SCHEMA)
+    batch_task_schema = read(ROOT / "sql" / "mysql" / "20260623_dcc_browser_batch_recognition_task.sql")
+
+    assert re.search(r"`recognition_version_snapshot`\s+", batch_task_schema, re.I)
+    assert re.search(r"`recognition_version_snapshot`\s+", test_schema, re.I)
+    assert "dcc_controlled_file_recognition_record" in test_schema
+
+
+def test_dcc_recognition_claim_migration_is_idempotent_and_non_destructive():
+    assert CLAIM_MIGRATION.exists(), "recognition claim migration must exist"
+    sql = read(CLAIM_MIGRATION)
+
+    assert_non_destructive(sql)
+    assert "CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_claim`" in sql
+    for column in CLAIM_TABLE_COLUMNS:
+        assert re.search(rf"`{column}`\s+", sql, re.I), f"missing claim column {column}"
+    assert "uk_dcc_file_recognition_claim_scope" in sql
+    assert "`controlled_file_id`, `recognition_scope`" in sql

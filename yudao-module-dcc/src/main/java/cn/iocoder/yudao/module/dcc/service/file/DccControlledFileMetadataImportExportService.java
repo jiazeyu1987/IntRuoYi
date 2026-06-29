@@ -1,0 +1,21 @@
+package cn.iocoder.yudao.module.dcc.service.file;
+
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataExportExcelVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportPreviewRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+public interface DccControlledFileMetadataImportExportService {
+
+    List<DccControlledFileMetadataExportExcelVO> getExportList(Long userId, DccControlledFilePageReqVO reqVO);
+
+    byte[] buildImportTemplate();
+
+    byte[] buildExportExcel(Long userId, DccControlledFilePageReqVO reqVO);
+
+    DccControlledFileMetadataImportPreviewRespVO previewImport(Long userId, MultipartFile file);
+
+    DccControlledFileMetadataImportPreviewRespVO confirmImport(Long userId, MultipartFile file);
+}

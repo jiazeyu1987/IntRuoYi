@@ -1079,6 +1079,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `operator_user_id` bigint NOT NULL,
   `scope_type` varchar(16) NOT NULL COMMENT 'CURRENT or GLOBAL',
+  `recognition_version_snapshot` varchar(64) NOT NULL,
   `directory_id` bigint DEFAULT NULL,
   `directory_path_snapshot` varchar(512) DEFAULT NULL,
   `keyword` varchar(255) DEFAULT NULL,
@@ -1106,4 +1107,49 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   PRIMARY KEY (`id`),
   KEY `idx_dcc_batch_recognition_task_status` (`status`, `id`),
   KEY `idx_dcc_batch_recognition_task_operator` (`operator_user_id`, `create_time`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `recognition_scope` varchar(32) NOT NULL,
+  `recognition_method` varchar(32) NOT NULL,
+  `recognition_version` varchar(64) NOT NULL,
+  `status` varchar(16) NOT NULL,
+  `matched_project_code_id` bigint DEFAULT NULL,
+  `recognized_product_code` varchar(255) DEFAULT NULL,
+  `recognized_product_name` varchar(255) DEFAULT NULL,
+  `match_type` varchar(32) DEFAULT NULL,
+  `match_text` varchar(255) DEFAULT NULL,
+  `failure_message` varchar(512) DEFAULT NULL,
+  `recognized_by` bigint DEFAULT NULL,
+  `recognized_time` datetime DEFAULT NULL,
+  `source_file_id` bigint DEFAULT NULL,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_file_recognition_record_biz`
+    (`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`)
+);
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_claim` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `recognition_scope` varchar(32) NOT NULL,
+  `claimed_by` bigint NOT NULL,
+  `claim_task_id` bigint DEFAULT NULL,
+  `claimed_at` datetime NOT NULL,
+  `creator` varchar(64) DEFAULT '',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT '',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_file_recognition_claim_scope`
+    (`controlled_file_id`, `recognition_scope`)
 );

@@ -163,6 +163,8 @@ public interface ErrorCodeConstants {
             "DCC project-code recognition returned an invalid DCC basic-data candidate");
     ErrorCode CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS = new ErrorCode(1_080_000_136,
             "DCC project-code recognition is ambiguous: {}");
+    ErrorCode CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_IN_PROGRESS = new ErrorCode(1_080_000_137,
+            "DCC project-code recognition is already running for controlled file: {}");
     ErrorCode PROJECT_CODE_NOT_EXISTS = new ErrorCode(1_080_000_139, "DCC project code does not exist");
     ErrorCode PROJECT_CODE_DUPLICATE = new ErrorCode(1_080_000_140, "DCC project code already exists");
     ErrorCode PROJECT_CODE_DELETE_REFERENCED = new ErrorCode(1_080_000_141,

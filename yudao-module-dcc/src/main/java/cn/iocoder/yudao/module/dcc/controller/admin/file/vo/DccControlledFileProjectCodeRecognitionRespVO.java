@@ -11,4 +11,6 @@ public class DccControlledFileProjectCodeRecognitionRespVO {
     private String projectCode;
     private String matchType;
     private String matchText;
+    private String recognitionMethod;
+    private String recognitionVersion;
 }

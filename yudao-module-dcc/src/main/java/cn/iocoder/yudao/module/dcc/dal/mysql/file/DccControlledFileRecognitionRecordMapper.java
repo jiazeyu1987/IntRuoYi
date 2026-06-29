@@ -1,0 +1,81 @@
+package cn.iocoder.yudao.module.dcc.dal.mysql.file;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+
+@Mapper
+public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<DccControlledFileRecognitionRecordDO> {
+
+    @Insert("""
+            INSERT INTO dcc_controlled_file_recognition_record (
+                tenant_id, controlled_file_id, recognition_scope, recognition_method, recognition_version,
+                status, matched_project_code_id, recognized_product_code, recognized_product_name,
+                match_type, match_text, failure_message, recognized_by, recognized_time, source_file_id,
+                creator, updater, deleted
+            ) VALUES (
+                #{tenantId}, #{controlledFileId}, #{recognitionScope}, #{recognitionMethod}, #{recognitionVersion},
+                #{status}, #{matchedProjectCodeId}, #{recognizedProductCode}, #{recognizedProductName},
+                #{matchType}, #{matchText}, #{failureMessage}, #{recognizedBy}, #{recognizedTime}, #{sourceFileId},
+                '', '', 0
+            )
+            ON DUPLICATE KEY UPDATE
+                status = VALUES(status),
+                matched_project_code_id = VALUES(matched_project_code_id),
+                recognized_product_code = VALUES(recognized_product_code),
+                recognized_product_name = VALUES(recognized_product_name),
+                match_type = VALUES(match_type),
+                match_text = VALUES(match_text),
+                failure_message = VALUES(failure_message),
+                recognized_by = VALUES(recognized_by),
+                recognized_time = VALUES(recognized_time),
+                source_file_id = VALUES(source_file_id),
+                updater = '',
+                update_time = CURRENT_TIMESTAMP
+            """)
+    int upsert(DccControlledFileRecognitionRecordDO record);
+
+    @Select("""
+            SELECT *
+            FROM dcc_controlled_file_recognition_record
+            WHERE controlled_file_id = #{controlledFileId}
+              AND recognition_scope = #{recognitionScope}
+              AND recognition_method = #{recognitionMethod}
+              AND recognition_version = #{recognitionVersion}
+              AND deleted = 0
+            ORDER BY id DESC
+            LIMIT 1
+            """)
+    DccControlledFileRecognitionRecordDO selectLatestByBizKey(@Param("controlledFileId") Long controlledFileId,
+                                                              @Param("recognitionScope") String recognitionScope,
+                                                              @Param("recognitionMethod") String recognitionMethod,
+                                                              @Param("recognitionVersion") String recognitionVersion);
+
+    @Select("""
+            <script>
+            SELECT *
+            FROM dcc_controlled_file_recognition_record
+            WHERE controlled_file_id = #{controlledFileId}
+              AND recognition_scope = #{recognitionScope}
+              AND recognition_version = #{recognitionVersion}
+              AND status = 'SUCCESS'
+              AND deleted = 0
+              AND recognition_method IN
+              <foreach collection="recognitionMethods" item="method" open="(" separator="," close=")">
+                #{method}
+              </foreach>
+            ORDER BY recognized_time DESC, id DESC
+            LIMIT 1
+            </script>
+            """)
+    DccControlledFileRecognitionRecordDO selectLatestSuccessfulByFileAndVersion(
+            @Param("controlledFileId") Long controlledFileId,
+            @Param("recognitionScope") String recognitionScope,
+            @Param("recognitionVersion") String recognitionVersion,
+            @Param("recognitionMethods") List<String> recognitionMethods);
+}

@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `operator_user_id` bigint NOT NULL,
   `scope_type` varchar(16) NOT NULL COMMENT 'CURRENT or GLOBAL',
+  `recognition_version_snapshot` varchar(64) NOT NULL,
   `directory_id` bigint DEFAULT NULL,
   `directory_path_snapshot` varchar(512) DEFAULT NULL,
   `keyword` varchar(255) DEFAULT NULL,

@@ -294,6 +294,7 @@ yudao:
       base-url: ${PRODUCTION_PLAN_ERP_K3CLOUD_BASE_URL:}
       acct-id: ${PRODUCTION_PLAN_ERP_K3CLOUD_ACCT_ID:}
       username: 贾泽宇
+      version: ${DCC_PROJECT_CODE_RECOGNITION_VERSION}
       password: ${PRODUCTION_PLAN_ERP_K3CLOUD_PASSWORD:}
       lcid: ${PRODUCTION_PLAN_ERP_K3CLOUD_LCID:2052}
       product:

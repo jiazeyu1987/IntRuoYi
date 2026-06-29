@@ -5,4 +5,6 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePro
 public interface DccControlledFileProjectCodeRecognitionService {
 
     DccControlledFileProjectCodeRecognitionRespVO recognizeProjectCode(Long userId, Long id);
+
+    DccControlledFileProjectCodeRecognitionRespVO recognizeProjectCode(Long userId, Long id, Long claimTaskId);
 }

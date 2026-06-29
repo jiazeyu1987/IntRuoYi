@@ -3,12 +3,16 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
@@ -24,7 +28,10 @@ import java.util.List;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_IN_PROGRESS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_SOURCE_MISSING;
@@ -32,8 +39,11 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,11 +58,17 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     @Mock
     private DccFileDirectoryMapper directoryMapper;
     @Mock
+    private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
+    @Mock
+    private DccControlledFileRecognitionClaimMapper recognitionClaimMapper;
+    @Mock
     private FileService fileService;
     @Mock
     private PermissionApi permissionApi;
     @Mock
     private DccProjectCodeRecognitionCodexCliClient codexCliClient;
+    @Mock
+    private DccProjectCodeRecognitionProperties recognitionProperties;
 
     @InjectMocks
     private DccControlledFileProjectCodeRecognitionServiceImpl recognitionService;
@@ -62,11 +78,13 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         byte[] sourceContent = new byte[] {1, 2, 3, 4};
         DccProjectCodeDO candidate = projectCode(700L, "万级净化车间沉降菌测试报告", "CODE-A");
         mockReadableFile(sourceContent, List.of(candidate));
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
                 .thenReturn(new DccProjectCodeRecognitionResult(700L,
                         DccProjectCodeRecognitionMatchType.PROJECT_NAME, "万级净化车间沉降菌测试报告"));
         when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
         when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+        when(recognitionRecordMapper.upsert(any(DccControlledFileRecognitionRecordDO.class))).thenReturn(1);
 
         DccControlledFileProjectCodeRecognitionRespVO respVO =
                 recognitionService.recognizeProjectCode(99L, 900L);
@@ -77,6 +95,8 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertEquals("CODE-A", respVO.getProjectCode());
         assertEquals("PROJECT_NAME", respVO.getMatchType());
         assertEquals("万级净化车间沉降菌测试报告", respVO.getMatchText());
+        assertEquals("CODEX_CLI_CONTENT", respVO.getRecognitionMethod());
+        assertEquals("project-code-v1", respVO.getRecognitionVersion());
 
         ArgumentCaptor<DccProjectCodeRecognitionCommand> commandCaptor =
                 ArgumentCaptor.forClass(DccProjectCodeRecognitionCommand.class);
@@ -105,6 +125,22 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccControlledFileMasterDO updatedMaster = captureUpdatedMaster();
         assertEquals(800L, updatedMaster.getId());
         assertEquals("万级净化车间沉降菌测试报告", updatedMaster.getFileName());
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals(900L, record.getControlledFileId());
+        assertEquals("BASIC_INFO", record.getRecognitionScope());
+        assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
+        assertEquals("project-code-v1", record.getRecognitionVersion());
+        assertEquals("SUCCESS", record.getStatus());
+        assertEquals(700L, record.getMatchedProjectCodeId());
+        assertEquals("CODE-A", record.getRecognizedProductCode());
+        assertEquals("万级净化车间沉降菌测试报告", record.getRecognizedProductName());
+        assertEquals("PROJECT_NAME", record.getMatchType());
+        assertEquals("万级净化车间沉降菌测试报告", record.getMatchText());
+        assertEquals(99L, record.getRecognizedBy());
+        assertEquals(321L, record.getSourceFileId());
+        assertEquals(0L, record.getTenantId());
+        assertNotNull(record.getRecognizedTime());
     }
 
     @Test
@@ -112,8 +148,10 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccProjectCodeDO candidate = projectCode(700L, "万级浮游菌控制趋势图", "RE-STM-MM-017-04");
         mockReadableFile(fileWithSource(), sourceFile("RE-STM-MM-017-04（A∕0）万级浮游菌控制趋势图.pdf"),
                 null, List.of(candidate));
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
         when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+        when(recognitionRecordMapper.upsert(any(DccControlledFileRecognitionRecordDO.class))).thenReturn(1);
 
         DccControlledFileProjectCodeRecognitionRespVO respVO =
                 recognitionService.recognizeProjectCode(99L, 900L);
@@ -123,6 +161,8 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertEquals("RE-STM-MM-017-04", respVO.getProjectCode());
         assertEquals("PROJECT_CODE", respVO.getMatchType());
         assertEquals("RE-STM-MM-017-04", respVO.getMatchText());
+        assertEquals("FILE_NAME_SHORTCUT", respVO.getRecognitionMethod());
+        assertEquals("project-code-v1", respVO.getRecognitionVersion());
         verify(fileService, never()).getFileContent(28L, "qms/6.4-51.xls");
         verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
 
@@ -133,6 +173,70 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertEquals("RE-STM-MM-017-04", updated.getProductCode());
         assertEquals("PROJECT_CODE", updated.getProjectCodeRecognitionType());
         assertEquals("RE-STM-MM-017-04", updated.getProjectCodeRecognitionText());
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("FILE_NAME_SHORTCUT", record.getRecognitionMethod());
+        assertEquals("project-code-v1", record.getRecognitionVersion());
+        assertEquals("SUCCESS", record.getStatus());
+        assertEquals("PROJECT_CODE", record.getMatchType());
+    }
+
+    @Test
+    void recognizeProjectCode_missingRecognitionVersionFailsFastBeforeAnyWrite() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(recognitionProperties.getVersion()).thenReturn(" ");
+
+        assertEquals(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING.getCode(),
+                assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                        () -> recognitionService.recognizeProjectCode(99L, 900L)).getCode());
+
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        verify(recognitionRecordMapper, never()).upsert(any(DccControlledFileRecognitionRecordDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_failurePersistsFailedLedgerBeforeThrowing() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenThrow(new IllegalStateException("codex timeout"));
+        when(recognitionRecordMapper.upsert(any(DccControlledFileRecognitionRecordDO.class))).thenReturn(1);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> recognitionService.recognizeProjectCode(99L, 900L));
+        assertEquals("codex timeout", ex.getMessage());
+
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("BASIC_INFO", record.getRecognitionScope());
+        assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
+        assertEquals("project-code-v1", record.getRecognitionVersion());
+        assertEquals("FAILED", record.getStatus());
+        assertEquals("codex timeout", record.getFailureMessage());
+    }
+
+    @Test
+    void recognizeProjectCode_failsFastWhenBasicInfoRecognitionAlreadyClaimed() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(recognitionClaimMapper.tryClaimBasicInfo(eq(0L), eq(900L), eq("BASIC_INFO"), eq(99L), eq(null), any()))
+                .thenReturn(0);
+        when(recognitionClaimMapper.selectByFileAndScope(900L, "BASIC_INFO")).thenReturn(
+                DccControlledFileRecognitionClaimDO.builder()
+                        .controlledFileId(900L)
+                        .recognitionScope("BASIC_INFO")
+                        .claimedBy(1000L)
+                        .claimTaskId(300L)
+                        .build());
+
+        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
+                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_IN_PROGRESS, "900");
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        verify(recognitionRecordMapper, never()).upsert(any(DccControlledFileRecognitionRecordDO.class));
     }
 
     @Test
@@ -435,16 +539,18 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     private void mockReadableFile(DccControlledFileDO file, FileDO sourceFile, byte[] sourceContent,
                                   List<DccProjectCodeDO> candidates) throws Exception {
         mockDocControl();
-        when(controlledFileMapper.selectById(900L)).thenReturn(file);
-        when(fileService.getFile(321L)).thenReturn(sourceFile);
+        lenient().when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        lenient().when(fileService.getFile(321L)).thenReturn(sourceFile);
         if (sourceContent != null) {
-            when(fileService.getFileContent(28L, "qms/6.4-51.xls")).thenReturn(sourceContent);
+            lenient().when(fileService.getFileContent(28L, "qms/6.4-51.xls")).thenReturn(sourceContent);
         }
-        when(projectCodeMapper.selectEnabledList()).thenReturn(candidates);
+        lenient().when(projectCodeMapper.selectEnabledList()).thenReturn(candidates);
     }
 
     private void mockDocControl() {
         when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(true);
+        lenient().when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
+        lenient().when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
     }
 
     private DccControlledFileDO captureUpdatedFile() {
@@ -459,9 +565,17 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         return updateCaptor.getValue();
     }
 
+    private DccControlledFileRecognitionRecordDO captureRecognitionRecord() {
+        ArgumentCaptor<DccControlledFileRecognitionRecordDO> updateCaptor =
+                ArgumentCaptor.forClass(DccControlledFileRecognitionRecordDO.class);
+        verify(recognitionRecordMapper).upsert(updateCaptor.capture());
+        return updateCaptor.getValue();
+    }
+
     private DccControlledFileDO fileWithSource() {
         return DccControlledFileDO.builder()
                 .id(900L)
+                .tenantId(0L)
                 .masterId(800L)
                 .sourceFileId(321L)
                 .build();

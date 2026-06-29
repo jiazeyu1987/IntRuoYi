@@ -9,10 +9,14 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBat
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileBatchRecognitionTaskDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileBatchRecognitionTaskMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -54,7 +58,13 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     @Resource
     private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
     @Resource
+    private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
+    @Resource
+    private DccControlledFileRecognitionClaimMapper recognitionClaimMapper;
+    @Resource
     private PlatformTransactionManager transactionManager;
+    @Resource
+    private DccProjectCodeRecognitionProperties recognitionProperties;
 
     @Override
     public DccControlledFileBatchRecognitionTaskRespVO createTask(Long userId,
@@ -64,6 +74,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             return toRespVO(activeTask);
         }
         String scope = normalizeScope(reqVO.getScope());
+        String recognitionVersion = requireRecognitionVersion();
         Long directoryId = resolveDirectoryId(scope, reqVO.getDirectoryId());
         String directoryPathSnapshot = directoryId == null ? null : buildDirectoryPathSnapshot(directoryId);
         DccControlledFilePageReqVO pageReqVO = buildBrowserCandidateReq(reqVO, scope, directoryId);
@@ -76,6 +87,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             DccControlledFileBatchRecognitionTaskDO task = DccControlledFileBatchRecognitionTaskDO.builder()
                     .operatorUserId(userId)
                     .scopeType(scope)
+                    .recognitionVersionSnapshot(recognitionVersion)
                     .directoryId(directoryId)
                     .directoryPathSnapshot(directoryPathSnapshot)
                     .keyword(normalizeKeyword(reqVO.getKeyword()))
@@ -176,10 +188,11 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             if (file == null) {
                 throw new IllegalStateException("controlled file not found: " + fileId);
             }
-            if (!Boolean.TRUE.equals(task.getOverwriteExisting()) && hasExistingRecognition(file)) {
+            if (!Boolean.TRUE.equals(task.getOverwriteExisting()) && hasExistingRecognition(file, task)) {
                 progress.skippedExistingCount++;
             } else {
-                projectCodeRecognitionService.recognizeProjectCode(task.getOperatorUserId(), fileId);
+                acquireBatchFileClaim(task, file);
+                projectCodeRecognitionService.recognizeProjectCode(task.getOperatorUserId(), fileId, task.getId());
                 progress.successCount++;
             }
         } catch (RuntimeException exception) {
@@ -192,10 +205,42 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         }
     }
 
-    private boolean hasExistingRecognition(DccControlledFileDO file) {
-        return file.getDccProjectCodeId() != null
-                || StrUtil.isNotBlank(file.getProductCode())
-                || StrUtil.isNotBlank(file.getProductName());
+    private boolean hasExistingRecognition(DccControlledFileDO file, DccControlledFileBatchRecognitionTaskDO task) {
+        String recognitionVersion = StrUtil.blankToDefault(
+                StrUtil.trimToNull(task.getRecognitionVersionSnapshot()),
+                requireRecognitionVersion());
+        DccControlledFileRecognitionRecordDO successRecord =
+                recognitionRecordMapper.selectLatestSuccessfulByFileAndVersion(
+                        file.getId(),
+                        DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                        recognitionVersion,
+                        List.of(
+                                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_METHOD_FILE_NAME_SHORTCUT,
+                                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_METHOD_CODEX_CLI_CONTENT));
+        return successRecord != null
+                && file.getDccProjectCodeId() != null
+                && StrUtil.isNotBlank(file.getProductCode())
+                && StrUtil.isNotBlank(file.getProductName());
+    }
+
+    private void acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {
+        if (recognitionClaimMapper.tryClaimBasicInfo(
+                file.getTenantId(),
+                file.getId(),
+                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                task.getOperatorUserId(),
+                task.getId(),
+                LocalDateTime.now()) > 0) {
+            return;
+        }
+        DccControlledFileRecognitionClaimDO currentClaim = recognitionClaimMapper.selectByFileAndScope(
+                file.getId(), DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO);
+        if (currentClaim != null
+                && Objects.equals(currentClaim.getClaimedBy(), task.getOperatorUserId())
+                && Objects.equals(currentClaim.getClaimTaskId(), task.getId())) {
+            return;
+        }
+        throw new IllegalStateException("controlled file recognition already in progress: " + file.getId());
     }
 
     private void updateTaskProgress(Long taskId, Long totalCount, Long processedCount, Long successCount,
@@ -311,6 +356,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setTaskId(task.getId());
         respVO.setStatus(task.getStatus());
         respVO.setScope(task.getScopeType());
+        respVO.setRecognitionVersionSnapshot(task.getRecognitionVersionSnapshot());
         respVO.setDirectoryId(task.getDirectoryId());
         respVO.setDirectoryPath(task.getDirectoryPathSnapshot());
         respVO.setKeyword(task.getKeyword());
@@ -351,6 +397,14 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             return normalized;
         }
         return normalized.substring(0, MAX_LAST_FAILURE_MESSAGE_LENGTH);
+    }
+
+    private String requireRecognitionVersion() {
+        String version = StrUtil.trimToNull(recognitionProperties.getVersion());
+        if (version == null) {
+            throw new IllegalStateException("project-code recognition version is required");
+        }
+        return version;
     }
 
     private TransactionTemplate tx() {

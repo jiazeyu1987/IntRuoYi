@@ -12,6 +12,7 @@ public class DccControlledFileBatchRecognitionTaskRespVO {
     private Long taskId;
     private String status;
     private String scope;
+    private String recognitionVersionSnapshot;
     private Long directoryId;
     private String directoryPath;
     private String keyword;

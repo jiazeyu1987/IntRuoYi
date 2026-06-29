@@ -30,6 +30,8 @@ public class DccControlledFileBatchRecognitionTaskDO extends BaseDO {
 
     private String scopeType;
 
+    private String recognitionVersionSnapshot;
+
     private Long directoryId;
 
     private String directoryPathSnapshot;

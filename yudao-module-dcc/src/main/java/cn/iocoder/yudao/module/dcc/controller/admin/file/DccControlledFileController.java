@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBat
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileCreateSignTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMessageJobReplayReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportBatchReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportChunkReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileLocalFolderImportChunkRespVO;
@@ -52,6 +53,7 @@ import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataUpdateS
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileObsoleteService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMessageReplayService;
+import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileMetadataImportExportService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBatchRecognitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileNasTransferService;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileProjectCodeRecognitionService;
@@ -83,6 +85,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -120,6 +123,8 @@ public class DccControlledFileController {
     private DccControlledFileQueryService queryService;
     @Resource
     private DccControlledFileMetadataUpdateService metadataUpdateService;
+    @Resource
+    private DccControlledFileMetadataImportExportService metadataImportExportService;
     @Resource
     private DccControlledFileProjectCodeRecognitionService projectCodeRecognitionService;
     @Resource
@@ -361,6 +366,52 @@ public class DccControlledFileController {
                                                 @Valid @RequestBody DccControlledFileMetadataUpdateReqVO reqVO) {
         metadataUpdateService.updateMetadata(getLoginUserId(), id, reqVO);
         return success(true);
+    }
+
+    @GetMapping("/metadata/export-excel")
+    @Operation(summary = "Export controlled file recognized file-name and file-number metadata")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public ResponseEntity<byte[]> exportMetadataExcel(@Valid DccControlledFilePageReqVO reqVO) {
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename("受控文件基础信息.xlsx", StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(metadataImportExportService.buildExportExcel(getLoginUserId(), reqVO));
+    }
+
+    @GetMapping("/metadata/import-template")
+    @Operation(summary = "Download controlled file metadata import template")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public ResponseEntity<byte[]> downloadMetadataImportTemplate() {
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename("受控文件基础信息导入模板.xlsx", StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(metadataImportExportService.buildImportTemplate());
+    }
+
+    @PostMapping("/metadata/import-preview")
+    @Operation(summary = "Preview controlled file metadata import")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileMetadataImportPreviewRespVO> previewMetadataImport(
+            @RequestParam("file") MultipartFile file) {
+        return success(metadataImportExportService.previewImport(getLoginUserId(), file));
+    }
+
+    @PostMapping("/metadata/import-confirm")
+    @Operation(summary = "Confirm controlled file metadata import")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileMetadataImportPreviewRespVO> confirmMetadataImport(
+            @RequestParam("file") MultipartFile file) {
+        return success(metadataImportExportService.confirmImport(getLoginUserId(), file));
     }
 
     @PostMapping("/{id:\\d+}/recognize-project-code")

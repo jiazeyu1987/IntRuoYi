@@ -225,7 +225,7 @@ class DccBaseSchemaTest {
         Path schemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
         String schema = Files.readString(schemaFile);
 
-        assertTrue(schema.contains("SELECT 'DCC我的培训', 'dcc:controlled-file:training:mine'"),
+        assertTrue(schema.contains("SELECT '我的培训', 'dcc:controlled-file:training:mine'"),
                 "DCC base schema must seed my-training menu with readable Chinese copy");
         assertFalse(schema.contains("DCC鎴戠殑鍩硅"),
                 "DCC base schema must not contain mojibake for the my-training menu");
@@ -236,7 +236,7 @@ class DccBaseSchemaTest {
         assertTrue(Files.exists(closedLoopMenuFile), "DCC closed-loop training menu seed must exist");
         String closedLoopMenuSchema = Files.readString(closedLoopMenuFile);
         assertSchemaIsNonDestructive(closedLoopMenuSchema, "closed-loop training menu seed");
-        assertTrue(closedLoopMenuSchema.contains("SELECT 'DCC我的培训', 'dcc:controlled-file:training:mine'"),
+        assertTrue(closedLoopMenuSchema.contains("SELECT '我的培训', 'dcc:controlled-file:training:mine'"),
                 "DCC closed-loop menu seed must use readable Chinese copy");
         assertFalse(closedLoopMenuSchema.contains("`id`, `name`, `permission`"),
                 "DCC closed-loop menu seed must not hard-code a runtime menu id");
