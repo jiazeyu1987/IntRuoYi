@@ -3,6 +3,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATION_SQL = REPO_ROOT / "sql/mysql/20260623_dcc_browser_batch_recognition_task.sql"
+REPAIR_SQL = REPO_ROOT / "sql/mysql/20260629_dcc_batch_recognition_task_schema_repair.sql"
 TEST_SCHEMA_SQL = REPO_ROOT / "yudao-module-dcc/src/test/resources/sql/create_tables.sql"
 
 
@@ -30,3 +31,17 @@ def test_batch_recognition_task_table_exists_in_test_schema():
     assert "`candidate_ids_json` longtext NOT NULL" in sql
     assert "`skipped_existing_count` bigint NOT NULL DEFAULT 0" in sql
     assert "`completed_at` datetime DEFAULT NULL" in sql
+
+
+def test_batch_recognition_task_schema_repair_adds_missing_recognition_version_snapshot_column():
+    sql = _read(REPAIR_SQL)
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260623_dcc_browser_batch_recognition_task; type=schema; riskLevel=medium"
+    )
+    assert "information_schema.COLUMNS" in sql
+    assert "TABLE_NAME = 'dcc_controlled_file_batch_recognition_task'" in sql
+    assert "COLUMN_NAME = 'recognition_version_snapshot'" in sql
+    assert "ALTER TABLE `dcc_controlled_file_batch_recognition_task` ADD COLUMN `recognition_version_snapshot`" in sql
+    assert "varchar(64) NOT NULL DEFAULT ''v1''" in sql
