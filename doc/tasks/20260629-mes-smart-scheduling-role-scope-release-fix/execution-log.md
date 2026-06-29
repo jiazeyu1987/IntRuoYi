@@ -15,3 +15,16 @@ GREEN: role-scope-release-compat-fix -> PASS，已将 `20260629_mes_smart_schedu
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，7 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。
+GREEN: publish-test-v5-readonly-followup -> PASS，维护仓真实 `publish-test` 已进一步跨过“缺少车间主任角色”阻塞，但在同一 SQL 上命中新阻塞：`ERROR 1062 (23000) at line 242: Duplicate entry '910238' for key 'system_role.PRIMARY'`。
+GREEN: readonly-test-role-id-conflict -> PASS，测试服 `172.30.30.58` / `ruoyi-vue-pro` 真实回查确认：
+- `system_role.id=910238` 已被历史角色 `报工冒烟非审批员 / post_release_mes_smoke_non_approver` 占用
+- `tenant_id=1` 真实仍不存在 `name=车间主任` 且不存在 `code=mes_workshop_director`
+结论：首轮兼容修复已证明必须自动补 `mes_workshop_director`，但固定写死 `id=910238` 与测试服历史角色主键发生冲突，仍不满足真实升级路径。
+RED: fixed-role-id-release-compat -> FAIL，当前 SQL 仍把车间主任写死为 `id=910238`，无法兼容测试服历史冒烟角色主键占用。
+GREEN: dynamic-role-id-release-compat -> PASS，已将车间主任插入策略收口为：
+- 仅在 `tenant_id=1` 不存在 `name=车间主任` 或 `code=mes_workshop_director` 时插入
+- 新角色 `id` 改为 `COALESCE(MAX(id), 910237) + 1`，避免与测试服已有 `910238` 历史角色冲突
+- 角色菜单与账号分配仍按 `name/code` 解析，不依赖固定主键
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，7 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。

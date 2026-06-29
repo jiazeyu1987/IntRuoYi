@@ -93,7 +93,8 @@ def test_role_scope_sql_creates_team_leader_role_when_missing() -> None:
 def test_role_scope_sql_creates_workshop_director_role_when_missing() -> None:
     text = _read_sql()
 
-    assert "910238, '车间主任', 'mes_workshop_director'" in text
+    assert "'车间主任', 'mes_workshop_director'" in text
     assert "'MES 智能排产车间主任'" in text
+    assert "COALESCE(MAX(`id`), 910237) + 1" in text
     assert "WHERE NOT EXISTS (" in text
     assert "Missing enabled MES workshop director role in tenant 1" not in text
