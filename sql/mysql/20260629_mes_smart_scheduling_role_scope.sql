@@ -36,9 +36,13 @@ BEGIN
     `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
   )
   SELECT
-    COALESCE(MAX(`id`), 910237) + 1, '车间主任', 'mes_workshop_director', 238, 2, '', 0, 2, 'MES 智能排产车间主任',
+    (
+      SELECT COALESCE(MAX(`existing_role`.`id`), 910237) + 1
+      FROM `system_role` AS `existing_role`
+    ),
+    '车间主任', 'mes_workshop_director', 238, 2, '', 0, 2, 'MES 智能排产车间主任',
     'codex', NOW(), 'codex', NOW(), b'0', 1
-  FROM `system_role`
+  FROM DUAL
   WHERE NOT EXISTS (
     SELECT 1
     FROM `system_role`
@@ -52,9 +56,13 @@ BEGIN
     `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
   )
   SELECT
-    COALESCE(MAX(`id`), 910238) + 1, '班组长', 'mes_team_leader', 239, 2, '', 0, 2, 'MES 智能排产报工班组长',
+    (
+      SELECT COALESCE(MAX(`existing_role`.`id`), 910238) + 1
+      FROM `system_role` AS `existing_role`
+    ),
+    '班组长', 'mes_team_leader', 239, 2, '', 0, 2, 'MES 智能排产报工班组长',
     'codex', NOW(), 'codex', NOW(), b'0', 1
-  FROM `system_role`
+  FROM DUAL
   WHERE NOT EXISTS (
     SELECT 1
     FROM `system_role`

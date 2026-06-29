@@ -55,4 +55,9 @@
 
 ## 当前状态
 
-IN_PROGRESS：真实 `publish-test` 已进一步跨过 `910238` 角色主键冲突，但在同一 SQL 上暴露新的单点阻塞：`班组长 / mes_team_leader` 仍硬编码 `910239`，而测试服历史数据已占用该主键。当前正在补齐班组长动态主键兼容与对应测试，然后重新提交、重建干净 release worktree，并由维护仓重跑真实 `build-release -> publish-test`。
+IN_PROGRESS：维护仓真实 `publish-test` 已进一步证明当前唯一剩余 blocker 仍在 `20260629_mes_smart_scheduling_role_scope.sql`，但根因已从“固定主键冲突”收敛到“`INSERT ... SELECT MAX(id) ... FROM system_role WHERE NOT EXISTS (...)` 在 `NOT EXISTS` 为假时仍返回聚合默认行”，导致：
+
+- 当测试服已存在 `tenant_id=1 / mes_workshop_director / id=910240` 时，后续 `班组长` 插入语句仍会从空结果聚合回退到 `COALESCE(NULL, 910238) + 1 = 910239` 或 `910238` 一类固定基线
+- 真实 `publish-test` 日志因此在 `release-20260629-2035-committed-head-v8` 上再次报 `Duplicate entry '910238' for key 'system_role.PRIMARY'`
+
+当前已进入第三轮发布兼容修复：将两段角色创建统一改为 `FROM DUAL + 子查询 SELECT MAX(existing_role.id)` 的安全写法，并补充 RED/GREEN 契约测试，随后重新提交、重建干净 release worktree，并由维护仓重跑真实 `build-release -> publish-test`。

@@ -15,6 +15,21 @@ GREEN: role-scope-release-compat-fix -> PASS，已将 `20260629_mes_smart_schedu
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，7 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。
+GREEN: publish-test-v8-readonly-followup -> PASS，维护仓真实 `publish-test` operation `op-2026-06-29T122410252644100Z-9ba2cd36-8610-4350-a4d5-7df446a17a5d` 已真实跨过维护仓构建上下文、镜像加载、`.env IMAGE_TAG`、required SQL 传输与大部分迁移登记，但在同一 SQL `20260629_mes_smart_scheduling_role_scope.sql` 上暴露第三轮阻塞：`ERROR 1062 (23000) at line 244: Duplicate entry '910238' for key 'system_role.PRIMARY'`。
+GREEN: readonly-v8-role-id-regression-root-cause -> PASS，测试服 `172.30.30.58` / `ruoyi-vue-pro` 真实回查确认：
+- `tenant_id=1` 当前已存在 `910240 / mes_workshop_director / 车间主任`
+- `tenant_id=1` 当前仍不存在 `mes_team_leader / 班组长`
+- `system_role.id=910238` 已被历史角色 `报工冒烟非审批员 / post_release_mes_smoke_non_approver` 占用
+- 当前 SQL 的两段角色创建语句仍采用 `INSERT ... SELECT COALESCE(MAX(id), ...) + 1 FROM system_role WHERE NOT EXISTS (...)`
+结论：当 `mes_workshop_director` 已存在时，`WHERE NOT EXISTS (...)` 使聚合源为空，但 MySQL 仍返回 1 行 `NULL` 聚合结果，从而把后续主键再次回退到固定基线 `910238/910239`，这是第三轮真实冲突根因。
+RED: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> FAIL，新增“角色创建必须使用 \`FROM DUAL + 独立 MAX(id)\` 子查询，避免 \`WHERE NOT EXISTS\` 为假时仍返回聚合默认行”的契约断言前，当前 SQL 仍采用不安全聚合写法。
+GREEN: safe-role-id-select-pattern-release-compat -> PASS，已将 `车间主任 / 班组长` 两段角色创建统一收口为：
+- `SELECT (SELECT COALESCE(MAX(existing_role.id), ...) + 1 FROM system_role AS existing_role), ... FROM DUAL`
+- `WHERE NOT EXISTS (...)`
+- 从而把“是否插入”与“如何取下一个主键”解耦，避免已有角色时仍回退到固定基线主键
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，8 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。
 GREEN: publish-test-v6-readonly-followup -> PASS，维护仓真实 `publish-test` 已继续跨过 `910238` 冲突与此前缺失车间主任角色阻塞，但在同一 required SQL `20260629_mes_smart_scheduling_role_scope.sql` 上命中新阻塞：`ERROR 1062 (23000) at line 243: Duplicate entry '910239' for key 'system_role.PRIMARY'`。
 GREEN: readonly-team-leader-id-conflict -> PASS，测试服 `172.30.30.58` / `ruoyi-vue-pro` 真实回查确认：
 - `tenant_id=1` 当前已经新增成功 `910240 / 车间主任 / mes_workshop_director`

@@ -87,7 +87,7 @@ def test_role_scope_sql_creates_team_leader_role_when_missing() -> None:
     assert "INSERT INTO `system_role`" in text
     assert "'mes_team_leader'" in text
     assert "'班组长'" in text
-    assert "COALESCE(MAX(`id`), 910238) + 1" in text
+    assert "SELECT COALESCE(MAX(`existing_role`.`id`), 910238) + 1" in text
     assert "WHERE NOT EXISTS (" in text
 
 
@@ -96,6 +96,14 @@ def test_role_scope_sql_creates_workshop_director_role_when_missing() -> None:
 
     assert "'车间主任', 'mes_workshop_director'" in text
     assert "'MES 智能排产车间主任'" in text
-    assert "COALESCE(MAX(`id`), 910237) + 1" in text
+    assert "SELECT COALESCE(MAX(`existing_role`.`id`), 910237) + 1" in text
     assert "WHERE NOT EXISTS (" in text
     assert "Missing enabled MES workshop director role in tenant 1" not in text
+
+
+def test_role_scope_sql_uses_insert_select_where_false_safe_pattern_for_role_creation() -> None:
+    text = _read_sql()
+
+    assert "FROM DUAL" in text
+    assert "WHERE NOT EXISTS (\n    SELECT 1\n    FROM `system_role`\n    WHERE `deleted` = b'0'\n      AND `tenant_id` = 1\n      AND (`name` = '车间主任' OR `code` = 'mes_workshop_director')\n  );" in text
+    assert "WHERE NOT EXISTS (\n    SELECT 1\n    FROM `system_role`\n    WHERE `deleted` = b'0'\n      AND `tenant_id` = 1\n      AND (`name` = '班组长' OR `code` = 'mes_team_leader')\n  );" in text
