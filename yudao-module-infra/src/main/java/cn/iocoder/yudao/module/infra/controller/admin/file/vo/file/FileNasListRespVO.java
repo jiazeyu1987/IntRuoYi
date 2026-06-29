@@ -39,6 +39,12 @@ public class FileNasListRespVO {
         @Schema(description = "是否目录", requiredMode = Schema.RequiredMode.REQUIRED, example = "true")
         private Boolean dir;
 
+        @Schema(description = "是否系统目录/文件", example = "false")
+        private Boolean system;
+
+        @Schema(description = "是否隐藏目录/文件", example = "false")
+        private Boolean hidden;
+
         @Schema(description = "大小，目录固定为 0", requiredMode = Schema.RequiredMode.REQUIRED, example = "0")
         private Long size;
 

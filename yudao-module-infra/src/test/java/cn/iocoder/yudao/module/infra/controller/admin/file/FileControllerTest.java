@@ -134,7 +134,7 @@ class FileControllerTest extends BaseMockitoUnitTest {
         FileNasConfigRespVO respVO = new FileNasConfigRespVO()
                 .setServer("172.30.30.4")
                 .setShare("it共享")
-                .setUsername("ceshi")
+                .setUsername("int")
                 .setPassword("Kdlyx123");
         when(nasSettingsService.getNasConfig()).thenReturn(respVO);
 
@@ -149,7 +149,7 @@ class FileControllerTest extends BaseMockitoUnitTest {
         FileNasConfigSaveReqVO reqVO = new FileNasConfigSaveReqVO();
         reqVO.setServer("172.30.30.4");
         reqVO.setShare("it共享");
-        reqVO.setUsername("ceshi");
+        reqVO.setUsername("int");
         reqVO.setPassword("Kdlyx123");
 
         CommonResult<Boolean> result = fileController.saveNasConfig(reqVO);
@@ -163,9 +163,9 @@ class FileControllerTest extends BaseMockitoUnitTest {
         FileNasConfigSaveReqVO reqVO = new FileNasConfigSaveReqVO();
         reqVO.setServer("172.30.30.4");
         reqVO.setShare("it共享");
-        reqVO.setUsername("ceshi");
+        reqVO.setUsername("int");
         reqVO.setPassword("Kdlyx123");
-        NasConnectionConfig config = new NasConnectionConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123");
+        NasConnectionConfig config = new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123");
         FileNasConfigTestRespVO respVO = new FileNasConfigTestRespVO()
                 .setRootPath("\\\\172.30.30.4\\it共享")
                 .setItemCount(3)

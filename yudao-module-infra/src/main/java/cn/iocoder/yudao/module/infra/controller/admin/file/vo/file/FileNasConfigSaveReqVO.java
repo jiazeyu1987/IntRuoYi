@@ -19,7 +19,7 @@ public class FileNasConfigSaveReqVO {
     @Size(max = 100, message = "NAS 共享名长度不能超过 100 个字符")
     private String share;
 
-    @Schema(description = "NAS 用户名", requiredMode = Schema.RequiredMode.REQUIRED, example = "ceshi")
+    @Schema(description = "NAS 用户名", requiredMode = Schema.RequiredMode.REQUIRED, example = "int")
     @NotBlank(message = "NAS 用户名不能为空")
     @Size(max = 100, message = "NAS 用户名长度不能超过 100 个字符")
     private String username;

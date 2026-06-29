@@ -1,3 +1,5 @@
+DELETE FROM "srm_nas_locator_entry";
+DELETE FROM "srm_nas_locator_refresh_task";
 DELETE FROM "srm_payment_execution_event";
 DELETE FROM "srm_payment_execution";
 DELETE FROM "srm_reconciliation";

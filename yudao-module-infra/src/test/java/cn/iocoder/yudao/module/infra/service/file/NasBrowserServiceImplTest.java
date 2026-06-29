@@ -5,9 +5,11 @@ import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigTestRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasDirectoryTreeRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasListRespVO;
+import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
 import com.hierynomus.mssmb2.SMB2CreateDisposition;
 import com.hierynomus.msdtyp.ACL;
 import com.hierynomus.msdtyp.AccessMask;
+import com.hierynomus.msdtyp.FileTime;
 import com.hierynomus.msdtyp.SID;
 import com.hierynomus.msdtyp.SecurityDescriptor;
 import com.hierynomus.msdtyp.ace.ACE;
@@ -17,8 +19,10 @@ import com.hierynomus.smbj.share.DiskShare;
 import com.hierynomus.smbj.share.File;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.List;
 import java.util.Set;
 
@@ -99,6 +103,42 @@ class NasBrowserServiceImplTest {
     }
 
     @Test
+    void testListFiles_preservesTrailingNonBreakingSpaceWithinPathSegment() {
+        final String[] captured = new String[1];
+        String path = "3.DMR/01.图纸/02配件图纸/04 输注类_配件/按压式球囊扩充压力泵 IDI\u00A0";
+        NasSettingsService nasSettingsService = savedConfigService();
+        NasBrowserServiceImpl service = new NasBrowserServiceImpl(
+                nasSettingsService,
+                config -> new NasBrowserServiceImpl.NasSession() {
+                    @Override
+                    public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+                        captured[0] = normalizedRelativePath;
+                        return List.of();
+                    }
+
+                    @Override
+                    public NasFileReadResult readFile(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+                        throw new UnsupportedOperationException();
+                    }
+
+                    @Override
+                    public void close() {
+                    }
+                }
+        );
+
+        FileNasListRespVO result = service.listFiles(path.replace("/", "\\"));
+
+        assertEquals(path, captured[0]);
+        assertEquals(path, result.getCurrentPath());
+        assertEquals("3.DMR/01.图纸/02配件图纸/04 输注类_配件", result.getParentPath());
+    }
+
+    @Test
     void testListFiles_authFailed() {
         NasSettingsService nasSettingsService = savedConfigService();
         NasBrowserServiceImpl service = new NasBrowserServiceImpl(
@@ -134,7 +174,7 @@ class NasBrowserServiceImplTest {
                 ))
         );
 
-        FileNasConfigTestRespVO result = service.testConnection(new NasConnectionConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123"));
+        FileNasConfigTestRespVO result = service.testConnection(new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123"));
 
         assertEquals("\\\\172.30.30.4\\it共享", result.getRootPath());
         assertEquals(1, result.getItemCount());
@@ -253,6 +293,89 @@ class NasBrowserServiceImplTest {
         assertEquals("INT∕RE∕6.3-01-05  (E∕0)  检验设备（仪器）使用记录.docx", result.name());
         assertEquals("docx-content", new String(result.bytes(), StandardCharsets.UTF_8));
         verify(share).openFile(eq(smbPath), anySet(), isNull(), anySet(), eq(SMB2CreateDisposition.FILE_OPEN), isNull());
+    }
+
+    @Test
+    void testSmbjSessionList_populatesModifiedAtFromLastWriteTime() {
+        DiskShare share = mock(DiskShare.class);
+        FileIdBothDirectoryInformation information = mock(FileIdBothDirectoryInformation.class);
+        when(share.list("")).thenReturn(List.of(information));
+        when(information.getFileName()).thenReturn("规范.docx");
+        when(information.getFileAttributes()).thenReturn(0L);
+        when(information.getEndOfFile()).thenReturn(128L);
+        when(information.getLastWriteTime()).thenReturn(FileTime.ofEpochMillis(1710000000000L));
+
+        NasBrowserServiceImpl.SmbjNasSession session = new NasBrowserServiceImpl.SmbjNasSession(null, null, null, share);
+
+        List<FileNasListRespVO.Item> result = session.list("");
+
+        assertEquals(1, result.size());
+        assertEquals(Long.valueOf(1710000000000L), result.get(0).getModifiedAt());
+    }
+
+    @Test
+    void testWriteFileTo_streamsBytesWithoutBufferingWholeResponseInServiceLayer() {
+        DiskShare share = mock(DiskShare.class);
+        File file = mock(File.class);
+        String path = "3.DMR/设计转移方案和报告/spec.docx";
+        String smbPath = path.replace("/", "\\");
+        when(share.openFile(eq(smbPath), anySet(), isNull(), anySet(), eq(SMB2CreateDisposition.FILE_OPEN), isNull()))
+                .thenReturn(file);
+        when(file.getInputStream()).thenReturn(new ByteArrayInputStream("stream-content".getBytes(StandardCharsets.UTF_8)));
+        NasBrowserServiceImpl.SmbjNasSession session = new NasBrowserServiceImpl.SmbjNasSession(null, null, null, share);
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+
+        session.writeFile(path, outputStream);
+
+        assertEquals("stream-content", outputStream.toString(StandardCharsets.UTF_8));
+        verify(share).openFile(eq(smbPath), anySet(), isNull(), anySet(), eq(SMB2CreateDisposition.FILE_OPEN), isNull());
+    }
+
+    @Test
+    void testExecuteInSession_reusesSingleSessionAcrossMultipleOperations() {
+        AtomicInteger createdSessions = new AtomicInteger();
+        NasSettingsService nasSettingsService = savedConfigService();
+        NasBrowserServiceImpl service = new NasBrowserServiceImpl(
+                nasSettingsService,
+                config -> {
+                    createdSessions.incrementAndGet();
+                    return new NasBrowserServiceImpl.NasSession() {
+                        @Override
+                        public List<FileNasListRespVO.Item> list(String normalizedRelativePath) {
+                            return List.of(new FileNasListRespVO.Item()
+                                    .setName(normalizedRelativePath)
+                                    .setPath(normalizedRelativePath)
+                                    .setDir(true)
+                                    .setSize(0L)
+                                    .setModifiedAt(1L));
+                        }
+
+                        @Override
+                        public NasFileReadResult readFile(String normalizedRelativePath) {
+                            return new NasFileReadResult("file.txt", normalizedRelativePath, "text/plain",
+                                    normalizedRelativePath.getBytes(StandardCharsets.UTF_8));
+                        }
+
+                        @Override
+                        public SecurityDescriptor readDirectoryAcl(String normalizedRelativePath) {
+                            return aclDescriptor(Set.of(SecurityDescriptor.Control.DP), List.of());
+                        }
+
+                        @Override
+                        public void close() {
+                        }
+                    };
+                }
+        );
+
+        String result = service.executeInSession(new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123"), scope -> {
+            scope.listFiles("A");
+            scope.listFiles("B");
+            return scope.readFile("C/file.txt").path();
+        });
+
+        assertEquals(1, createdSessions.get());
+        assertEquals("C/file.txt", result);
     }
 
     @Test
@@ -381,7 +504,7 @@ class NasBrowserServiceImplTest {
                 return new cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigRespVO()
                         .setServer("172.30.30.4")
                         .setShare("it共享")
-                        .setUsername("ceshi")
+                        .setUsername("int")
                         .setPassword("Kdlyx123");
             }
 
@@ -396,7 +519,7 @@ class NasBrowserServiceImplTest {
 
             @Override
             public NasConnectionConfig getRequiredNasConfig() {
-                return new NasConnectionConfig("172.30.30.4", "it共享", "ceshi", "Kdlyx123");
+                return new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123");
             }
         };
     }

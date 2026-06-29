@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -54,6 +55,36 @@ final class RuntimeControlNasBrowserServiceStub implements NasBrowserService {
     @Override
     public FileNasListRespVO listFiles(NasConnectionConfig config, String path) {
         return listFiles(path);
+    }
+
+    @Override
+    public <T> T executeInSession(NasConnectionConfig config, NasSessionCallback<T> callback) {
+        return callback.execute(new NasSessionScope() {
+            @Override
+            public FileNasListRespVO listFiles(String path) {
+                return RuntimeControlNasBrowserServiceStub.this.listFiles(config, path);
+            }
+
+            @Override
+            public NasFileReadResult readFile(String path) {
+                return RuntimeControlNasBrowserServiceStub.this.readFile(config, path);
+            }
+
+            @Override
+            public void writeFileTo(String path, OutputStream outputStream) {
+                NasFileReadResult result = readFile(path);
+                try {
+                    outputStream.write(result.bytes());
+                } catch (IOException ex) {
+                    throw exception(FILE_NAS_READ_FAILED, ex.getMessage());
+                }
+            }
+
+            @Override
+            public NasAclReadResult readDirectoryAcl(String path) {
+                return RuntimeControlNasBrowserServiceStub.this.readDirectoryAcl(path);
+            }
+        });
     }
 
     @Override

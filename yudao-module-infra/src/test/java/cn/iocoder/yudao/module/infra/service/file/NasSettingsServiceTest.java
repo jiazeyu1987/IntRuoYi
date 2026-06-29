@@ -30,14 +30,14 @@ class NasSettingsServiceTest extends BaseMockitoUnitTest {
     void testGetNasConfig() {
         when(configService.getConfigByKey(eq(NasSettingsServiceImpl.KEY_SERVER))).thenReturn(config(NasSettingsServiceImpl.KEY_SERVER, "172.30.30.4", 1L));
         when(configService.getConfigByKey(eq(NasSettingsServiceImpl.KEY_SHARE))).thenReturn(config(NasSettingsServiceImpl.KEY_SHARE, "it共享", 2L));
-        when(configService.getConfigByKey(eq(NasSettingsServiceImpl.KEY_USERNAME))).thenReturn(config(NasSettingsServiceImpl.KEY_USERNAME, "ceshi", 3L));
+        when(configService.getConfigByKey(eq(NasSettingsServiceImpl.KEY_USERNAME))).thenReturn(config(NasSettingsServiceImpl.KEY_USERNAME, "int", 3L));
         when(configService.getConfigByKey(eq(NasSettingsServiceImpl.KEY_PASSWORD))).thenReturn(config(NasSettingsServiceImpl.KEY_PASSWORD, "Kdlyx123", 4L));
 
         FileNasConfigRespVO result = nasSettingsService.getNasConfig();
 
         assertEquals("172.30.30.4", result.getServer());
         assertEquals("it共享", result.getShare());
-        assertEquals("ceshi", result.getUsername());
+        assertEquals("int", result.getUsername());
         assertEquals("Kdlyx123", result.getPassword());
     }
 
@@ -51,7 +51,7 @@ class NasSettingsServiceTest extends BaseMockitoUnitTest {
         FileNasConfigSaveReqVO reqVO = new FileNasConfigSaveReqVO();
         reqVO.setServer("172.30.30.4");
         reqVO.setShare("it共享");
-        reqVO.setUsername("ceshi");
+        reqVO.setUsername("int");
         reqVO.setPassword("Kdlyx123");
 
         nasSettingsService.saveNasConfig(reqVO);

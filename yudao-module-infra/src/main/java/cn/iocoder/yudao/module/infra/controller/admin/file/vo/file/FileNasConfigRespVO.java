@@ -15,7 +15,7 @@ public class FileNasConfigRespVO {
     @Schema(description = "NAS 共享名", requiredMode = Schema.RequiredMode.REQUIRED, example = "it共享")
     private String share = "";
 
-    @Schema(description = "NAS 用户名", requiredMode = Schema.RequiredMode.REQUIRED, example = "ceshi")
+    @Schema(description = "NAS 用户名", requiredMode = Schema.RequiredMode.REQUIRED, example = "int")
     private String username = "";
 
     @Schema(description = "NAS 密码", requiredMode = Schema.RequiredMode.REQUIRED, example = "Kdlyx123")

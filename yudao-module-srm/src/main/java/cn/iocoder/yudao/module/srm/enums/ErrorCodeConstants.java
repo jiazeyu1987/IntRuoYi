@@ -169,4 +169,12 @@ public interface ErrorCodeConstants {
     ErrorCode PAYMENT_EXECUTION_REJECT_REMARK_REQUIRED = new ErrorCode(1_090_800_006, "驳回付款申请时必须填写驳回原因");
     ErrorCode PAYMENT_EXECUTION_PUSH_REMARK_REQUIRED = new ErrorCode(1_090_800_007, "记录财务推送状态时必须填写说明");
 
+    // ========== SRM NAS 定位（1-090-900-000） ==========
+    ErrorCode NAS_LOCATOR_NO_SUCCESS_SNAPSHOT = new ErrorCode(1_090_900_000, "请先刷新 NAS 索引");
+    ErrorCode NAS_LOCATOR_REFRESH_RUNNING = new ErrorCode(1_090_900_001, "当前租户已有 NAS 索引刷新任务正在执行，请稍后再试");
+    ErrorCode NAS_LOCATOR_ENTRY_NOT_EXISTS = new ErrorCode(1_090_900_002, "NAS 索引文件记录不存在");
+    ErrorCode NAS_LOCATOR_ENTRY_NOT_FILE = new ErrorCode(1_090_900_003, "该 NAS 索引记录不是文件，不能下载");
+    ErrorCode NAS_LOCATOR_SHARE_CONFIG_INVALID = new ErrorCode(1_090_900_004, "当前 NAS 配置不是受保护共享 \\\\172.30.30.4\\质量体系文件");
+    ErrorCode NAS_LOCATOR_REFRESH_TASK_NOT_EXISTS = new ErrorCode(1_090_900_005, "NAS 索引刷新任务不存在");
+
 }

@@ -8,6 +8,7 @@ T2_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260619_srm_d7_3_plan_framework.sq
 T3_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260619_srm_d8_1_non_bidding.sql"
 T4_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260620_srm_d10_1_tender.sql"
 T5_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260620_srm_d9_1_contract.sql"
+T6_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260628_srm_t6_nas_locator.sql"
 ERROR_CODE_PATH = (
     REPO_ROOT / "yudao-module-srm" / "src" / "main" / "java" / "cn" / "iocoder" / "yudao"
     / "module" / "srm" / "enums" / "ErrorCodeConstants.java"
@@ -74,6 +75,7 @@ def test_srm_d7_d10_release_migration_metadata_uses_manifest_contract() -> None:
         T3_SQL_PATH: "dependsOn=20260619_srm_d7_3_plan_framework; type=schema; riskLevel=medium",
         T4_SQL_PATH: "dependsOn=20260619_srm_d8_1_non_bidding; type=schema; riskLevel=medium",
         T5_SQL_PATH: "dependsOn=20260620_srm_d10_1_tender; type=schema; riskLevel=medium",
+        T6_SQL_PATH: "dependsOn=20260621_srm_phase45_simulated_execution; type=schema; riskLevel=medium",
     }
     for sql_path, suffix in expected_metadata.items():
         first_line = read(sql_path).splitlines()[0]
@@ -613,3 +615,77 @@ def test_srm_t5_contract_schema_menu_and_services_are_contractual() -> None:
     mapper = read(SOURCING_PROJECT_MAPPER_PATH)
     assert "clearContractAndRestoreStatus" in mapper
     assert ".set(SrmSourcingProjectDO::getContractId, null)" in mapper
+
+
+def test_srm_t6_nas_locator_schema_menu_and_guards_are_contractual() -> None:
+    sql = read(T6_SQL_PATH)
+    for table_name in [
+        "srm_nas_locator_refresh_task",
+        "srm_nas_locator_entry",
+    ]:
+        assert f"CREATE TABLE IF NOT EXISTS `{table_name}`" in sql
+
+    for snippet in [
+        "`tenant_id` bigint NOT NULL",
+        "`status` varchar(16) NOT NULL",
+        "`scope_share` varchar(255) NOT NULL",
+        "`root_path` varchar(255) NOT NULL",
+        "`directory_count` bigint NOT NULL DEFAULT 0",
+        "`file_count` bigint NOT NULL DEFAULT 0",
+        "`error_message` varchar(1000) DEFAULT NULL",
+        "`refresh_task_id` bigint NOT NULL",
+        "`entry_type` varchar(16) NOT NULL",
+        "`name` varchar(255) NOT NULL",
+        "`path` varchar(1000) NOT NULL",
+        "`path_hash` char(64) NOT NULL",
+        "`parent_path` varchar(1000) NOT NULL",
+        "`modified_at` bigint DEFAULT NULL",
+        "UNIQUE KEY `uk_srm_nas_locator_entry_task_type_path_hash`",
+        "KEY `idx_srm_nas_locator_refresh_task_tenant_status`",
+        "KEY `idx_srm_nas_locator_refresh_task_tenant_finish`",
+        "KEY `idx_srm_nas_locator_entry_tenant_task_type`",
+        "KEY `idx_srm_nas_locator_entry_tenant_name`",
+        "SELECT 991100, 'NAS定位'",
+        "SELECT 991101, 'NAS定位查询'",
+        "SELECT 991102, 'NAS定位刷新'",
+        "SELECT 991103, 'NAS定位下载'",
+        "`path` = 'nas-locator'",
+        "`component` = 'srm/nas-locator/index'",
+        "`component_name` = 'SrmNasLocator'",
+        "'srm:nas-locator:query'",
+        "'srm:nas-locator:refresh'",
+        "'srm:nas-locator:download'",
+        "`system_role_menu`",
+        "`system_tenant_package`",
+        "JSON_VALID",
+        "SIGNAL SQLSTATE '45000'",
+        "JSON_CONTAINS(`package`.`menu_ids`, CAST('991000' AS JSON), '$')",
+        "Missing SRM nas-locator route menu for get-permission-info",
+        "Invalid system_tenant_package.menu_ids JSON",
+        "缺少 SRM 基础菜单，禁止安装 T6 NAS定位 菜单",
+    ]:
+        assert snippet in sql
+
+    upper_sql = sql.upper()
+    for forbidden in [
+        "INSERT INTO `ERP_",
+        "UPDATE `ERP_",
+        "DELETE FROM `ERP_",
+        "INSERT INTO `K3_",
+        "UPDATE `K3_",
+        "DELETE FROM `K3_",
+        "INSERT INTO `FINANCE_",
+        "UPDATE `FINANCE_",
+        "DELETE FROM `FINANCE_",
+        "INSERT IGNORE",
+        "ON DUPLICATE KEY UPDATE",
+        "DROP TABLE",
+        "TRUNCATE TABLE",
+    ]:
+        assert forbidden not in upper_sql
+
+    assert re.search(
+        r"INSERT\s+INTO\s+`system_role_menu`[\s\S]+NOT\s+EXISTS",
+        sql,
+        re.IGNORECASE,
+    ), "role-menu grant must stay idempotent"
