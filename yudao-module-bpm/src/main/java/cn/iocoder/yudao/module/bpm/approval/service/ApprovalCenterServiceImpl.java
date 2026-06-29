@@ -22,8 +22,18 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     }
 
     @Override
-    public List<ApprovalProviderDescriptor> listProviders() {
-        return providerRegistry.listProviderDescriptors();
+    public List<ApprovalProviderDescriptor> listProviders(Long loginUserId) {
+        Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
+        return providerRegistry.listProviders().stream()
+                .filter(provider -> provider.isVisibleTo(loginUserId))
+                .map(provider -> new ApprovalProviderDescriptor()
+                        .setModuleCode(provider.getModuleCode())
+                        .setModuleName(provider.getModuleName())
+                        .setProviderCode(provider.getProviderCode())
+                        .setProviderVersion(provider.getProviderVersion())
+                        .setSupportedViewTypes(Objects.requireNonNull(provider.getSupportedViewTypes()))
+                        .setCapabilities(Objects.requireNonNull(provider.getCapabilities())))
+                .toList();
     }
 
     @Override
@@ -34,11 +44,13 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
                 "APPROVAL_VIEW_TYPE_REQUIRED");
         if (safeQuery.getModuleCode() != null) {
             ApprovalTaskProvider provider = providerRegistry.requireProvider(safeQuery.getModuleCode());
+            assertProviderVisible(provider, loginUserId);
             assertViewSupported(provider, viewType);
             return requirePage(provider.page(toContext(loginUserId, provider, safeQuery)));
         }
 
         List<ApprovalTaskProvider> matchedProviders = providerRegistry.listProviders().stream()
+                .filter(provider -> provider.isVisibleTo(loginUserId))
                 .filter(provider -> provider.getSupportedViewTypes().contains(viewType))
                 .toList();
         if (matchedProviders.isEmpty()) {
@@ -60,6 +72,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         Objects.requireNonNull(query.getModuleCode(), "APPROVAL_MODULE_REQUIRED");
         requireText(query.getSourceTaskType(), "APPROVAL_SOURCE_TASK_TYPE_REQUIRED");
         ApprovalTaskProvider provider = providerRegistry.requireProvider(query.getModuleCode());
+        assertProviderVisible(provider, loginUserId);
         if (!Objects.requireNonNull(provider.getCapabilities(), "APPROVAL_ADAPTER_CAPABILITIES_REQUIRED")
                 .contains(ApprovalTaskCapability.TIMELINE)) {
             throw new IllegalArgumentException("APPROVAL_TIMELINE_UNSUPPORTED: "
@@ -85,6 +98,13 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         if (!provider.getSupportedViewTypes().contains(viewType)) {
             throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: "
                     + provider.getModuleCode() + " does not support " + viewType);
+        }
+    }
+
+    private static void assertProviderVisible(ApprovalTaskProvider provider, Long loginUserId) {
+        if (!provider.isVisibleTo(loginUserId)) {
+            throw new IllegalArgumentException("APPROVAL_MODULE_FORBIDDEN: "
+                    + provider.getModuleCode() + " is not visible to user " + loginUserId);
         }
     }
 

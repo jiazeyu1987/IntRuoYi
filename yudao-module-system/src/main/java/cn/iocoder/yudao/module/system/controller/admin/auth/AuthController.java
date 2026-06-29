@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.enums.logger.LoginLogTypeEnum;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.service.auth.AdminAuthService;
 import cn.iocoder.yudao.module.system.service.permission.MenuService;
 import cn.iocoder.yudao.module.system.service.permission.PermissionService;
@@ -35,6 +36,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
@@ -46,6 +48,8 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @Validated
 @Slf4j
 public class AuthController {
+
+    private static final String SRM_ROOT_PATH = "/srm";
 
     @Resource
     private AdminAuthService authService;
@@ -112,9 +116,43 @@ public class AuthController {
         Set<Long> menuIds = permissionService.getRoleMenuListByRoleId(convertSet(roles, RoleDO::getId));
         List<MenuDO> menuList = menuService.getMenuList(menuIds);
         menuList = menuService.filterDisableMenus(menuList);
+        if (roles.stream().noneMatch(role -> RoleCodeEnum.SRM_ADMIN.getCode().equals(role.getCode()))) {
+            menuList = filterSrmMenus(menuList);
+        }
 
         // 2. 拼接结果返回
         return success(AuthConvert.INSTANCE.convert(user, roles, menuList));
+    }
+
+    private static List<MenuDO> filterSrmMenus(List<MenuDO> menuList) {
+        return menuList.stream()
+                .filter(menu -> !isSrmMenu(menu, menuList))
+                .collect(Collectors.toList());
+    }
+
+    private static boolean isSrmMenu(MenuDO menu, List<MenuDO> allMenus) {
+        if (menu == null) {
+            return false;
+        }
+        if (SRM_ROOT_PATH.equals(menu.getPath())) {
+            return true;
+        }
+        Long currentParentId = menu.getParentId();
+        while (currentParentId != null && currentParentId > 0) {
+            Long parentId = currentParentId;
+            MenuDO parent = allMenus.stream()
+                    .filter(item -> item != null && parentId.equals(item.getId()))
+                    .findFirst()
+                    .orElse(null);
+            if (parent == null) {
+                return false;
+            }
+            if (SRM_ROOT_PATH.equals(parent.getPath())) {
+                return true;
+            }
+            currentParentId = parent.getParentId();
+        }
+        return false;
     }
 
     @PostMapping("/register")

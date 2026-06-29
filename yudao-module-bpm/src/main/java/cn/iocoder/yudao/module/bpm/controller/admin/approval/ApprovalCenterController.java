@@ -36,7 +36,7 @@ public class ApprovalCenterController {
     @Operation(summary = "获取统一审批中心已接入模块")
     @PreAuthorize("@ss.hasPermission('bpm:task:query')")
     public CommonResult<List<ApprovalProviderDescriptor>> getModules() {
-        return success(approvalCenterService.listProviders());
+        return success(approvalCenterService.listProviders(getLoginUserId()));
     }
 
     @GetMapping("/tasks/page")

@@ -47,11 +47,15 @@ class ApprovalCenterControllerTest {
                 .setProviderVersion("phase1")
                 .setSupportedViewTypes(Set.of(ApprovalTaskViewType.TODO))
                 .setCapabilities(Set.of(ApprovalTaskCapability.TIMELINE)));
-        when(approvalCenterService.listProviders()).thenReturn(descriptors);
+        when(approvalCenterService.listProviders(100L)).thenReturn(descriptors);
 
-        assertSame(descriptors, controller.getModules().getData());
+        try (MockedStatic<WebFrameworkUtils> webFrameworkUtils = mockStatic(WebFrameworkUtils.class)) {
+            webFrameworkUtils.when(WebFrameworkUtils::getLoginUserId).thenReturn(100L);
 
-        verify(approvalCenterService).listProviders();
+            assertSame(descriptors, controller.getModules().getData());
+        }
+
+        verify(approvalCenterService).listProviders(100L);
     }
 
     @Test

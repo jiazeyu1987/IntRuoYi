@@ -13,6 +13,7 @@ import cn.iocoder.yudao.module.srm.dal.dataobject.supplier.SrmSupplierPortalAppl
 import cn.iocoder.yudao.module.srm.dal.mysql.supplier.SrmSupplierPortalApplicationMapper;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierPortalApplicationStatusEnum;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,20 @@ class SrmSupplierPortalApprovalTaskAdapterTest {
         assertTrue(adapter.getCapabilities().contains(ApprovalTaskCapability.AUDIT));
         assertFalse(adapter.getCapabilities().contains(ApprovalTaskCapability.SIGNATURE_AUTHORIZATION));
         assertFalse(adapter.getCapabilities().contains(ApprovalTaskCapability.EVIDENCE_LEDGER));
+    }
+
+    @Test
+    void isVisibleToReturnsFalseWhenUserLacksSrmAdminRole() {
+        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.SRM_ADMIN.getCode())).thenReturn(false);
+
+        assertFalse(adapter.isVisibleTo(100L));
+    }
+
+    @Test
+    void isVisibleToReturnsTrueWhenUserHasSrmAdminRole() {
+        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.SRM_ADMIN.getCode())).thenReturn(true);
+
+        assertTrue(adapter.isVisibleTo(100L));
     }
 
     @Test

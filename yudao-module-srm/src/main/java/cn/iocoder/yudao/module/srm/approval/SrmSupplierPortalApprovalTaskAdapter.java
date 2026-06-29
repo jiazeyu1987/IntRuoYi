@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.srm.dal.dataobject.supplier.SrmSupplierPortalAppl
 import cn.iocoder.yudao.module.srm.dal.mysql.supplier.SrmSupplierPortalApplicationMapper;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierPortalApplicationStatusEnum;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -87,6 +88,12 @@ public class SrmSupplierPortalApprovalTaskAdapter implements ApprovalTaskProvide
     @Override
     public Set<ApprovalTaskCapability> getCapabilities() {
         return CAPABILITIES;
+    }
+
+    @Override
+    public boolean isVisibleTo(Long loginUserId) {
+        Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
+        return permissionApi.hasAnyRoles(loginUserId, RoleCodeEnum.SRM_ADMIN.getCode());
     }
 
     @Override

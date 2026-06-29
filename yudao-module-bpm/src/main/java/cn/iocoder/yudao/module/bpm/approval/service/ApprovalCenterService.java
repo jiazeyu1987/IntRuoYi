@@ -6,7 +6,7 @@ import java.util.List;
 
 public interface ApprovalCenterService {
 
-    List<ApprovalProviderDescriptor> listProviders();
+    List<ApprovalProviderDescriptor> listProviders(Long loginUserId);
 
     PageResult<ApprovalTaskSummary> getTaskPage(Long loginUserId, ApprovalTaskQuery query);
 

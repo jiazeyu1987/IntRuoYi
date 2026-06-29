@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,7 +38,8 @@ class ApprovalCenterServiceImplTest {
     @Test
     void getTaskPageFailsFastWhenModuleDoesNotSupportViewType() {
         ApprovalTaskProvider provider = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
-                List.of(summary("showroom-old", LocalDateTime.parse("2026-06-23T09:00:00"))));
+                List.of(summary("showroom-old", LocalDateTime.parse("2026-06-23T09:00:00"))),
+                loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of(provider)));
         ApprovalTaskQuery query = new ApprovalTaskQuery()
                 .setViewType(ApprovalTaskViewType.CC)
@@ -56,9 +58,11 @@ class ApprovalCenterServiceImplTest {
     @Test
     void getTaskPageAggregatesProvidersAndSortsByTaskCreatedAtDesc() {
         ApprovalTaskProvider showroom = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
-                List.of(summary("showroom-new", LocalDateTime.parse("2026-06-23T11:00:00"))));
+                List.of(summary("showroom-new", LocalDateTime.parse("2026-06-23T11:00:00"))),
+                loginUserId -> true);
         ApprovalTaskProvider edhr = provider(ApprovalModuleCode.EDHR, Set.of(ApprovalTaskViewType.TODO),
-                List.of(summary("edhr-old", LocalDateTime.parse("2026-06-23T10:00:00"))));
+                List.of(summary("edhr-old", LocalDateTime.parse("2026-06-23T10:00:00"))),
+                loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
                 new ApprovalTaskProviderRegistry(List.of(showroom, edhr)));
         ApprovalTaskQuery query = new ApprovalTaskQuery()
@@ -73,9 +77,44 @@ class ApprovalCenterServiceImplTest {
         assertEquals("edhr-old", page.getList().get(1).getId());
     }
 
+    @Test
+    void listProvidersHidesSrmModuleWhenUserLacksSrmAdminRole() {
+        ApprovalTaskProvider showroom = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(summary("showroom-new", LocalDateTime.parse("2026-06-23T11:00:00"))),
+                loginUserId -> true);
+        ApprovalTaskProvider srm = provider(ApprovalModuleCode.SRM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(summary("srm-new", LocalDateTime.parse("2026-06-23T12:00:00"))),
+                loginUserId -> false);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(showroom, srm)));
+
+        List<ApprovalProviderDescriptor> descriptors = service.listProviders(100L);
+
+        assertEquals(1, descriptors.size());
+        assertEquals(ApprovalModuleCode.SHOWROOM, descriptors.get(0).getModuleCode());
+    }
+
+    @Test
+    void listProvidersKeepsSrmModuleWhenUserHasSrmAdminRole() {
+        ApprovalTaskProvider showroom = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(summary("showroom-new", LocalDateTime.parse("2026-06-23T11:00:00"))),
+                loginUserId -> true);
+        ApprovalTaskProvider srm = provider(ApprovalModuleCode.SRM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(summary("srm-new", LocalDateTime.parse("2026-06-23T12:00:00"))),
+                loginUserId -> true);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(showroom, srm)));
+
+        List<ApprovalProviderDescriptor> descriptors = service.listProviders(100L);
+
+        assertEquals(2, descriptors.size());
+        assertTrue(descriptors.stream().anyMatch(item -> item.getModuleCode() == ApprovalModuleCode.SRM));
+    }
+
     private static ApprovalTaskProvider provider(ApprovalModuleCode moduleCode,
                                                  Set<ApprovalTaskViewType> supportedViewTypes,
-                                                 List<ApprovalTaskSummary> rows) {
+                                                 List<ApprovalTaskSummary> rows,
+                                                 Predicate<Long> visibilityPredicate) {
         return new ApprovalTaskProvider() {
 
             @Override
@@ -106,6 +145,11 @@ class ApprovalCenterServiceImplTest {
             @Override
             public Set<ApprovalTaskCapability> getCapabilities() {
                 return Set.of(ApprovalTaskCapability.TIMELINE);
+            }
+
+            @Override
+            public boolean isVisibleTo(Long loginUserId) {
+                return visibilityPredicate.test(loginUserId);
             }
 
             @Override

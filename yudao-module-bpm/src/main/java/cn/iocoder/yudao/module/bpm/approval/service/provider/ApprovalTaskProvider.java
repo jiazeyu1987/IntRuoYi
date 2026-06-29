@@ -31,6 +31,10 @@ public interface ApprovalTaskProvider {
 
     Set<ApprovalTaskCapability> getCapabilities();
 
+    default boolean isVisibleTo(Long loginUserId) {
+        return true;
+    }
+
     PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context);
 
     List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context);
