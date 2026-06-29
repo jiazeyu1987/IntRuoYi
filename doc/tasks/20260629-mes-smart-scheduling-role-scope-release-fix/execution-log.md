@@ -15,6 +15,20 @@ GREEN: role-scope-release-compat-fix -> PASS，已将 `20260629_mes_smart_schedu
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，7 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。
+GREEN: publish-test-v6-readonly-followup -> PASS，维护仓真实 `publish-test` 已继续跨过 `910238` 冲突与此前缺失车间主任角色阻塞，但在同一 required SQL `20260629_mes_smart_scheduling_role_scope.sql` 上命中新阻塞：`ERROR 1062 (23000) at line 243: Duplicate entry '910239' for key 'system_role.PRIMARY'`。
+GREEN: readonly-team-leader-id-conflict -> PASS，测试服 `172.30.30.58` / `ruoyi-vue-pro` 真实回查确认：
+- `tenant_id=1` 当前已经新增成功 `910240 / 车间主任 / mes_workshop_director`
+- `system_role.id=910239` 已被其他历史角色占用，`name` 显示为乱码、`code=doc_control`、`tenant_id=122`
+- `tenant_id=1` 真实仍不存在 `班组长 / mes_team_leader`
+结论：第二轮兼容修复证明 `车间主任` 动态主键策略有效，但 `班组长` 仍写死为 `910239`，导致同一 SQL 后续步骤继续与历史主键冲突。
+RED: fixed-team-leader-id-release-compat -> FAIL，当前 SQL 仍把 `班组长 / mes_team_leader` 写死为 `id=910239`，无法兼容测试服历史角色主键占用。
+GREEN: dynamic-team-leader-id-release-compat -> PASS，已将班组长插入策略收口为：
+- 仅在 `tenant_id=1` 不存在 `name=班组长` 或 `code=mes_team_leader` 时插入
+- 新角色 `id` 改为 `COALESCE(MAX(id), 910238) + 1`，避免与测试服已有 `910239` 历史角色冲突
+- 后续角色菜单收敛与账号分配仍按 `name/code` 解析，不依赖固定主键
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，7 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。
 GREEN: publish-test-v5-readonly-followup -> PASS，维护仓真实 `publish-test` 已进一步跨过“缺少车间主任角色”阻塞，但在同一 SQL 上命中新阻塞：`ERROR 1062 (23000) at line 242: Duplicate entry '910238' for key 'system_role.PRIMARY'`。
 GREEN: readonly-test-role-id-conflict -> PASS，测试服 `172.30.30.58` / `ruoyi-vue-pro` 真实回查确认：
 - `system_role.id=910238` 已被历史角色 `报工冒烟非审批员 / post_release_mes_smoke_non_approver` 占用

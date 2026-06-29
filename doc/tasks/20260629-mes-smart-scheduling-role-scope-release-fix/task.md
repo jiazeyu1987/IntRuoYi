@@ -55,4 +55,4 @@
 
 ## 当前状态
 
-IN_PROGRESS：已完成测试服真实阻塞复核、RED 契约补充与 SQL 最小修复；当前定向 pytest 已全部通过，下一步是最小提交后端修复、重建干净 release worktree，并由维护仓重新执行真实 `build-release -> publish-test`。
+IN_PROGRESS：真实 `publish-test` 已进一步跨过 `910238` 角色主键冲突，但在同一 SQL 上暴露新的单点阻塞：`班组长 / mes_team_leader` 仍硬编码 `910239`，而测试服历史数据已占用该主键。当前正在补齐班组长动态主键兼容与对应测试，然后重新提交、重建干净 release worktree，并由维护仓重跑真实 `build-release -> publish-test`。

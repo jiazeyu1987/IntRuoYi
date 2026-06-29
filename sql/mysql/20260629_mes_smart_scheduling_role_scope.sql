@@ -52,8 +52,9 @@ BEGIN
     `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
   )
   SELECT
-    910239, '班组长', 'mes_team_leader', 239, 2, '', 0, 2, 'MES 智能排产报工班组长',
+    COALESCE(MAX(`id`), 910238) + 1, '班组长', 'mes_team_leader', 239, 2, '', 0, 2, 'MES 智能排产报工班组长',
     'codex', NOW(), 'codex', NOW(), b'0', 1
+  FROM `system_role`
   WHERE NOT EXISTS (
     SELECT 1
     FROM `system_role`

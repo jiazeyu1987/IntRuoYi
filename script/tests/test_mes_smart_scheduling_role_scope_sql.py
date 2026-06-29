@@ -87,6 +87,7 @@ def test_role_scope_sql_creates_team_leader_role_when_missing() -> None:
     assert "INSERT INTO `system_role`" in text
     assert "'mes_team_leader'" in text
     assert "'班组长'" in text
+    assert "COALESCE(MAX(`id`), 910238) + 1" in text
     assert "WHERE NOT EXISTS (" in text
 
 
