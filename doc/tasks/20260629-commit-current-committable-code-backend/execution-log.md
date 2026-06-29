@@ -13,3 +13,7 @@ GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --chec
 GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro status --short` -> PASS，第一批 DCC 提交完成后，剩余后端未提交改动已重新收敛为菜单文案、SRM/NAS、Quartz、MES、Showroom 等独立候选集。
 
 GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only` -> PASS，当前第二批 staged 内容已收敛为 `20260629-dcc-subtab-four-char-rename`、`20260629-menu-title-srm-dcc-rename`、`20260629-srm-nas-locator-production-share-scope` 三项已完成任务及其验证材料。
+
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_dcc_subtab_four_char_menu_sql.py -q` -> PASS，DCC 四字页签契约在当前工作区仍通过，残留 SQL 文案改动符合已完成任务要求。
+
+GREEN: `python -X utf8` 定向读取 `sql/mysql/20260515_dcc_governance_split_menu.sql`、`script/e2e/dcc_screenshot_navigation_e2e.py`、`script/e2e/dcc_approval_print_template_r12_e2e.py` -> PASS，残留未提交后端文件已确认仅包含 `文件分发` / `培训规则`、`文件提交` / `文件查阅` / `个人文件`、`模板配置` 等已闭环文案同步。

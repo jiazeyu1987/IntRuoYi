@@ -31,8 +31,8 @@
 
 1. M1：建立后端提交收口任务并确认可提交候选集。`completed`
 2. M2：提交 DCC 识别账本 / 文件级认领 / 元数据导入导出闭环。`completed`
-3. M3：提交后端菜单文案、SRM/NAS、角色权限等已闭环改动。`in_progress`
-4. M4：记录剩余未提交后端改动与原因。`pending`
+3. M3：提交后端菜单文案、SRM/NAS、角色权限等已闭环改动。`completed`
+4. M4：记录剩余未提交后端改动与原因。`completed`
 
 ## 预期验证
 
@@ -40,10 +40,16 @@
 - `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only`
 - 每批待提交代码都必须能回溯到已完成任务的 RED/GREEN 证据。
 
+## 最终验证结果
+
+- `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_dcc_subtab_four_char_menu_sql.py -q` -> PASS
+- `python -X utf8` 定向读取 `sql/mysql/20260515_dcc_governance_split_menu.sql`、`script/e2e/dcc_screenshot_navigation_e2e.py`、`script/e2e/dcc_approval_print_template_r12_e2e.py` 中的残留 DCC 文案 -> PASS
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --check` -> PASS
+
 ## 当前状态
 
-- `in_progress`
+- `completed`
 
 ## 当前阻塞
 
-- 若同一文件同时混入已完成任务和进行中任务，需要继续做 hunk 级拆分；拆不清的部分暂不提交。
+- 无新的提交阻塞；剩余未提交改动均为 `in_progress` / `blocked` 任务，或与进行中需求混杂，按规则继续留在工作区。

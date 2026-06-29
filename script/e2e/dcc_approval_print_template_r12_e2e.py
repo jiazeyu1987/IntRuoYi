@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS `dcc_approval_print_template` (
 
 INSERT INTO `system_menu`
   (`name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 'DCC审批打印模板', '{PRINT_TEMPLATE_PERMISSION}', 2, 14, 6800, 'controlled-file/print-template', 'ep:document-copy',
+SELECT '模板配置', '{PRINT_TEMPLATE_PERMISSION}', 2, 14, 6800, 'controlled-file/print-template', 'ep:document-copy',
        'dcc/controlled-file/print-template/index', 'DccApprovalPrintTemplate', 0, b'1', b'1', b'1',
        'codex-e2e', NOW(), 'codex-e2e', NOW(), b'0'
 WHERE NOT EXISTS (
