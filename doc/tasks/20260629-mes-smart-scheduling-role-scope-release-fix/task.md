@@ -55,9 +55,13 @@
 
 ## 当前状态
 
-IN_PROGRESS：维护仓真实 `publish-test` 已进一步证明当前唯一剩余 blocker 仍在 `20260629_mes_smart_scheduling_role_scope.sql`，但根因已从“固定主键冲突”收敛到“`INSERT ... SELECT MAX(id) ... FROM system_role WHERE NOT EXISTS (...)` 在 `NOT EXISTS` 为假时仍返回聚合默认行”，导致：
+IN_PROGRESS：维护仓真实 `publish-test(v9)` 已继续跨过 `20260629_mes_smart_scheduling_role_scope.sql`，但失败点后移到 `20260629_mes_smart_scheduling_role_assignment.sql`，错误为：
 
-- 当测试服已存在 `tenant_id=1 / mes_workshop_director / id=910240` 时，后续 `班组长` 插入语句仍会从空结果聚合回退到 `COALESCE(NULL, 910238) + 1 = 910239` 或 `910238` 一类固定基线
-- 真实 `publish-test` 日志因此在 `release-20260629-2035-committed-head-v8` 上再次报 `Duplicate entry '910238' for key 'system_role.PRIMARY'`
+- `ERROR 1644 (45000) at line 121: Missing enabled MES workshop director role in tenant 1 for assignment`
 
-当前已进入第三轮发布兼容修复：将两段角色创建统一改为 `FROM DUAL + 子查询 SELECT MAX(existing_role.id)` 的安全写法，并补充 RED/GREEN 契约测试，随后重新提交、重建干净 release worktree，并由维护仓重跑真实 `build-release -> publish-test`。
+当前根因已进一步收敛：
+
+- `role_scope.sql` 本轮已被真实标记 `APPLIED`
+- 但测试服历史上若已存在同名或同 code 的 `车间主任 / 班组长` 角色，且其状态为禁用或软删，当前 `role_scope.sql` 只会在“完全不存在”时新建角色，无法保证后续 `role_assignment.sql` 一定能拿到“启用且未删除”的目标角色
+
+当前已进入第四轮发布兼容修复：在 `20260629_mes_smart_scheduling_role_scope.sql` 中先恢复 `车间主任 / 班组长` 历史角色为启用未删除，再在缺失时补建，并显式解析单一可用角色 ID 供后续角色菜单/角色分配复用；对应契约测试已补齐并通过，随后继续最小提交、重建干净 release worktree，并由维护仓重跑真实 `build-release -> publish-test`。

@@ -101,9 +101,33 @@ def test_role_scope_sql_creates_workshop_director_role_when_missing() -> None:
     assert "Missing enabled MES workshop director role in tenant 1" not in text
 
 
+def test_role_scope_sql_recovers_disabled_or_deleted_director_and_team_leader_roles() -> None:
+    text = _read_sql()
+
+    assert "UPDATE `system_role`" in text
+    assert "SET `name` = '车间主任'," in text
+    assert "`code` = 'mes_workshop_director'" in text
+    assert "SET `name` = '班组长'," in text
+    assert "`code` = 'mes_team_leader'" in text
+    assert "`status` = 0," in text
+    assert "`deleted` = b'0'," in text
+    assert "WHERE `tenant_id` = 1\n    AND (`name` = '车间主任' OR `code` = 'mes_workshop_director');" in text
+    assert "WHERE `tenant_id` = 1\n    AND (`name` = '班组长' OR `code` = 'mes_team_leader');" in text
+
+
 def test_role_scope_sql_uses_insert_select_where_false_safe_pattern_for_role_creation() -> None:
     text = _read_sql()
 
     assert "FROM DUAL" in text
     assert "WHERE NOT EXISTS (\n    SELECT 1\n    FROM `system_role`\n    WHERE `deleted` = b'0'\n      AND `tenant_id` = 1\n      AND (`name` = '车间主任' OR `code` = 'mes_workshop_director')\n  );" in text
     assert "WHERE NOT EXISTS (\n    SELECT 1\n    FROM `system_role`\n    WHERE `deleted` = b'0'\n      AND `tenant_id` = 1\n      AND (`name` = '班组长' OR `code` = 'mes_team_leader')\n  );" in text
+
+
+def test_role_scope_sql_resolves_single_enabled_target_role_ids_for_followup_assignment() -> None:
+    text = _read_sql()
+
+    assert "DECLARE v_workshop_director_role_id BIGINT DEFAULT NULL;" in text
+    assert "SELECT `id`\n  INTO v_workshop_director_role_id" in text
+    assert "ORDER BY CASE WHEN `code` = 'mes_workshop_director' THEN 0 ELSE 1 END, `id`" in text
+    assert "SELECT 'workshop_director', v_workshop_director_role_id, 1" in text
+    assert "SELECT `id`\n  INTO v_team_leader_role_id" in text

@@ -6,6 +6,7 @@ DROP PROCEDURE IF EXISTS ensure_mes_smart_scheduling_role_scope;
 DELIMITER //
 CREATE PROCEDURE ensure_mes_smart_scheduling_role_scope()
 BEGIN
+  DECLARE v_workshop_director_role_id BIGINT DEFAULT NULL;
   DECLARE v_team_leader_role_id BIGINT DEFAULT NULL;
 
   IF (
@@ -31,6 +32,21 @@ BEGIN
       SET MESSAGE_TEXT = 'Missing enabled MES scheduler role in tenant 1';
   END IF;
 
+  UPDATE `system_role`
+  SET `name` = '车间主任',
+      `code` = 'mes_workshop_director',
+      `sort` = 238,
+      `data_scope` = 2,
+      `data_scope_dept_ids` = '',
+      `status` = 0,
+      `type` = 2,
+      `remark` = 'MES 智能排产车间主任',
+      `deleted` = b'0',
+      `updater` = 'codex',
+      `update_time` = NOW()
+  WHERE `tenant_id` = 1
+    AND (`name` = '车间主任' OR `code` = 'mes_workshop_director');
+
   INSERT INTO `system_role` (
     `id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`,
     `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
@@ -50,6 +66,31 @@ BEGIN
       AND `tenant_id` = 1
       AND (`name` = '车间主任' OR `code` = 'mes_workshop_director')
   );
+
+  SELECT `id`
+  INTO v_workshop_director_role_id
+  FROM `system_role`
+  WHERE `deleted` = b'0'
+    AND `tenant_id` = 1
+    AND `status` = 0
+    AND (`name` = '车间主任' OR `code` = 'mes_workshop_director')
+  ORDER BY CASE WHEN `code` = 'mes_workshop_director' THEN 0 ELSE 1 END, `id`
+  LIMIT 1;
+
+  UPDATE `system_role`
+  SET `name` = '班组长',
+      `code` = 'mes_team_leader',
+      `sort` = 239,
+      `data_scope` = 2,
+      `data_scope_dept_ids` = '',
+      `status` = 0,
+      `type` = 2,
+      `remark` = 'MES 智能排产报工班组长',
+      `deleted` = b'0',
+      `updater` = 'codex',
+      `update_time` = NOW()
+  WHERE `tenant_id` = 1
+    AND (`name` = '班组长' OR `code` = 'mes_team_leader');
 
   INSERT INTO `system_role` (
     `id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`,
@@ -97,12 +138,8 @@ BEGIN
     AND (`name` = '排产员' OR `code` = 'mes_scheduler');
 
   INSERT INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
-  SELECT 'workshop_director', `id`, `tenant_id`
-  FROM `system_role`
-  WHERE `deleted` = b'0'
-    AND `tenant_id` = 1
-    AND `status` = 0
-    AND (`name` = '车间主任' OR `code` = 'mes_workshop_director');
+  SELECT 'workshop_director', v_workshop_director_role_id, 1
+  WHERE v_workshop_director_role_id IS NOT NULL;
 
   INSERT INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
   SELECT 'team_leader', v_team_leader_role_id, 1

@@ -15,6 +15,27 @@ GREEN: role-scope-release-compat-fix -> PASS，已将 `20260629_mes_smart_schedu
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，7 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
 GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。
+GREEN: publish-test-v9-readonly-followup -> PASS，维护仓真实 `publish-test` operation `op-2026-06-29T125803742596500Z-cf9b40cd-ac0d-47f7-b4d4-6d21a200fcd3` 已继续跨过：
+- `20260629_mes_smart_scheduling_role_scope.sql`，并在真实发布日志中登记为 `APPLIED`
+- `20260629_srm_admin_role_visibility.sql`
+- `20260629_dcc_controlled_file_recognition_claim.sql`
+
+新的真实失败点后移到 `20260629_mes_smart_scheduling_role_assignment.sql`：
+- `ERROR 1644 (45000) at line 121: Missing enabled MES workshop director role in tenant 1 for assignment`
+
+GREEN: role-assignment-followup-root-cause -> PASS，基于真实发布日志与当前 SQL 合同核对确认：
+- `role_assignment.sql` 明确要求 `tenant_id=1` 下必须存在 `deleted=b'0'` 且 `status=0` 的 `车间主任 / mes_workshop_director`
+- 当前 `role_scope.sql` 虽已在“完全不存在角色”时补建，但对历史上已存在同名或同 code、却被禁用或软删的角色没有恢复逻辑
+- 因此真实链路可能出现：`role_scope.sql` 已执行完成，但 `role_assignment.sql` 仍拿不到可用车间主任角色
+
+RED: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> FAIL，新增“恢复已存在但被禁用/软删的车间主任与班组长角色，并解析单一可用角色 ID 供后续分配复用”的契约断言前，当前 SQL 尚未覆盖该真实发布场景。
+GREEN: role-scope-reactivate-disabled-role-release-compat -> PASS，已将 `20260629_mes_smart_scheduling_role_scope.sql` 收口为：
+- 先把 `tenant_id=1` 下命中 `车间主任 / mes_workshop_director`、`班组长 / mes_team_leader` 的历史角色统一恢复为 `status=0`、`deleted=b'0'`
+- 若仍不存在再按动态主键安全模式补建
+- 分别解析 `v_workshop_director_role_id` 与 `v_team_leader_role_id`，后续菜单权限收口与角色分配统一复用单一可用角色 ID
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_sql.py -q` -> PASS，10 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_scope_related_tabs_sql.py -q` -> PASS，3 passed。
+GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\script\tests\test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，3 passed。
 GREEN: publish-test-v8-readonly-followup -> PASS，维护仓真实 `publish-test` operation `op-2026-06-29T122410252644100Z-9ba2cd36-8610-4350-a4d5-7df446a17a5d` 已真实跨过维护仓构建上下文、镜像加载、`.env IMAGE_TAG`、required SQL 传输与大部分迁移登记，但在同一 SQL `20260629_mes_smart_scheduling_role_scope.sql` 上暴露第三轮阻塞：`ERROR 1062 (23000) at line 244: Duplicate entry '910238' for key 'system_role.PRIMARY'`。
 GREEN: readonly-v8-role-id-regression-root-cause -> PASS，测试服 `172.30.30.58` / `ruoyi-vue-pro` 真实回查确认：
 - `tenant_id=1` 当前已存在 `910240 / mes_workshop_director / 车间主任`
