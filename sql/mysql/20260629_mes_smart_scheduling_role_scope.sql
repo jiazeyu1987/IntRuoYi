@@ -31,17 +31,20 @@ BEGIN
       SET MESSAGE_TEXT = 'Missing enabled MES scheduler role in tenant 1';
   END IF;
 
-  IF NOT EXISTS (
+  INSERT INTO `system_role` (
+    `id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`,
+    `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
+  )
+  SELECT
+    910238, '车间主任', 'mes_workshop_director', 238, 2, '', 0, 2, 'MES 智能排产车间主任',
+    'codex', NOW(), 'codex', NOW(), b'0', 1
+  WHERE NOT EXISTS (
     SELECT 1
     FROM `system_role`
     WHERE `deleted` = b'0'
       AND `tenant_id` = 1
-      AND `status` = 0
       AND (`name` = '车间主任' OR `code` = 'mes_workshop_director')
-  ) THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing enabled MES workshop director role in tenant 1';
-  END IF;
+  );
 
   INSERT INTO `system_role` (
     `id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`,
