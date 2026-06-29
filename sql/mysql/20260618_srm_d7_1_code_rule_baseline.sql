@@ -72,7 +72,7 @@ BEGIN
     FROM `system_menu`
     WHERE `deleted` = b'0'
       AND (
-        (`id` = 991000 AND (`path` <> '/srm' OR `name` <> '供应商关系管理'))
+        (`id` = 991000 AND (`path` <> '/srm' OR `name` <> 'SRM'))
         OR (`id` = 991001 AND (`path` <> 'base' OR `name` <> '基础配置'))
         OR (`id` = 991002 AND (`path` <> 'code-rule' OR `component` <> 'srm/code-rule/index' OR `component_name` <> 'SrmCodeRule'))
         OR (`id` = 991003 AND `permission` <> 'srm:code-rule:query')
@@ -87,7 +87,7 @@ BEGIN
 
   INSERT INTO `system_menu`
   (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-  SELECT 991000, '供应商关系管理', '', 1, 70, 0, '/srm', 'ep:connection', '', '', 0, b'1', b'1', b'1', 'srm-d7-1', NOW(), 'srm-d7-1', NOW(), b'0'
+  SELECT 991000, 'SRM', '', 1, 70, 0, '/srm', 'ep:connection', '', '', 0, b'1', b'1', b'1', 'srm-d7-1', NOW(), 'srm-d7-1', NOW(), b'0'
   WHERE NOT EXISTS (
     SELECT 1 FROM `system_menu`
     WHERE `deleted` = b'0'

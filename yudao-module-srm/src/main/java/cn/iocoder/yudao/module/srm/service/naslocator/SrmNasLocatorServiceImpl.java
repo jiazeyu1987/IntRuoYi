@@ -29,13 +29,18 @@ import org.springframework.validation.annotation.Validated;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_READ_FAILED;
@@ -58,9 +63,14 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
     static final String ENTRY_TYPE_FILE = "FILE";
     static final String ENTRY_TYPE_DIRECTORY = "DIRECTORY";
     static final String PROTECTED_SERVER = "172.30.30.4";
-    static final String PROTECTED_SHARE = "质量体系文件";
-    static final String PROTECTED_SCOPE_SHARE = "\\\\" + PROTECTED_SERVER + "\\" + PROTECTED_SHARE;
+    static final String PROTECTED_SHARE_QUALITY = "质量体系文件";
+    static final String PROTECTED_SHARE_PRODUCTION = "生产部";
+    static final Set<String> PROTECTED_SHARES = Set.of(PROTECTED_SHARE_QUALITY, PROTECTED_SHARE_PRODUCTION);
+    static final String PROTECTED_SCOPE_SHARE_DISPLAY = "\\\\" + PROTECTED_SERVER + "\\" + PROTECTED_SHARE_QUALITY
+            + "；\\\\" + PROTECTED_SERVER + "\\" + PROTECTED_SHARE_PRODUCTION;
     static final String ROOT_PATH = "";
+    static final Duration STALE_RUNNING_TASK_TIMEOUT = Duration.ofMinutes(10);
+    private static final Map<Long, RunningProgress> RUNNING_PROGRESS = new ConcurrentHashMap<>();
 
     @Resource
     private SrmNasLocatorRefreshTaskMapper refreshTaskMapper;
@@ -83,7 +93,7 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
         SrmNasLocatorRefreshTaskDO successTask = refreshTaskMapper.selectLatestSuccessTask(tenantId);
 
         SrmNasLocatorStatusRespVO respVO = new SrmNasLocatorStatusRespVO();
-        respVO.setScopeShare(PROTECTED_SCOPE_SHARE);
+        respVO.setScopeShare(PROTECTED_SCOPE_SHARE_DISPLAY);
         respVO.setRootPath(ROOT_PATH);
         respVO.setLatestTaskStatus(latestTask == null ? STATUS_IDLE : latestTask.getStatus());
         if (successTask != null) {
@@ -96,12 +106,27 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
             respVO.setFileCount(0L);
             respVO.setDirectoryCount(0L);
         }
+        if (latestTask != null && STATUS_RUNNING.equals(latestTask.getStatus())) {
+            RunningProgress runningProgress = RUNNING_PROGRESS.get(latestTask.getId());
+            if (runningProgress != null) {
+                respVO.setRunningShare(runningProgress.share());
+                respVO.setRunningPath(runningProgress.path());
+                respVO.setRunningDirectoryCount(runningProgress.directoryCount());
+                respVO.setRunningFileCount(runningProgress.fileCount());
+                respVO.setRunningShareIndex(runningProgress.shareIndex());
+                respVO.setRunningShareTotal(runningProgress.shareTotal());
+            }
+        }
         if (latestTask == null) {
             respVO.setMessage("请先刷新 NAS 索引");
         } else if (STATUS_FAILED.equals(latestTask.getStatus())) {
             respVO.setMessage(StrUtil.blankToDefault(latestTask.getErrorMessage(), "最近一次刷新失败"));
         } else if (STATUS_RUNNING.equals(latestTask.getStatus())) {
-            respVO.setMessage("NAS 索引刷新进行中");
+            if (respVO.getRunningPath() != null) {
+                respVO.setMessage("NAS 索引刷新进行中，当前正在扫描 " + respVO.getRunningPath());
+            } else {
+                respVO.setMessage("NAS 索引刷新进行中");
+            }
         } else {
             respVO.setMessage("最近一次刷新成功");
         }
@@ -122,12 +147,17 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
     public void triggerRefresh() {
         verifyProtectedConfig(nasSettingsService.getRequiredNasConfig());
         Long tenantId = getRequiredTenantId();
-        if (refreshTaskMapper.selectRunningTask(tenantId) != null) {
+        SrmNasLocatorRefreshTaskDO runningTask = refreshTaskMapper.selectRunningTask(tenantId);
+        if (runningTask != null && isStaleRunningTask(runningTask)) {
+            markTaskFailed(runningTask.getId(), "stale running task: previous refresh did not finish before timeout");
+            runningTask = null;
+        }
+        if (runningTask != null) {
             throw exception(NAS_LOCATOR_REFRESH_RUNNING);
         }
         SrmNasLocatorRefreshTaskDO task = SrmNasLocatorRefreshTaskDO.builder()
                 .status(STATUS_RUNNING)
-                .scopeShare(PROTECTED_SCOPE_SHARE)
+                .scopeShare(PROTECTED_SCOPE_SHARE_DISPLAY)
                 .rootPath(ROOT_PATH)
                 .startedTime(LocalDateTime.now())
                 .directoryCount(0L)
@@ -154,6 +184,7 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
             throw exception(NAS_LOCATOR_ENTRY_NOT_EXISTS);
         }
         verifyProtectedConfig(nasSettingsService.getRequiredNasConfig());
+        ShareResolvedPath shareResolvedPath = resolveSharePath(entry.getPath());
         String fileName = entry.getName();
         response.setContentType(StrUtil.blankToDefault(FileTypeUtils.getMineType(fileName), "application/octet-stream"));
         response.setHeader("Content-Disposition", ContentDisposition.attachment()
@@ -164,7 +195,8 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
         if (entry.getSize() != null && entry.getSize() >= 0) {
             response.setContentLengthLong(entry.getSize());
         }
-        nasBrowserService.writeFileTo(entry.getPath(), response.getOutputStream());
+        nasBrowserService.writeFileTo(toShareConfig(nasSettingsService.getRequiredNasConfig(), shareResolvedPath.share()),
+                shareResolvedPath.relativePath(), response.getOutputStream());
     }
 
     void runRefreshNow(Long taskId) {
@@ -184,19 +216,48 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
         SrmNasLocatorRefreshTaskDO task = requireRunningTask(taskId);
         NasConnectionConfig config = nasSettingsService.getRequiredNasConfig();
         verifyProtectedConfig(config);
-        RefreshSnapshot snapshot = nasBrowserService.executeInSession(config, this::loadSnapshot);
+        RUNNING_PROGRESS.put(taskId, RunningProgress.initial(orderedProtectedShares().size()));
+        RefreshSnapshot snapshot = loadSnapshot(taskId, config);
         persistSuccessSnapshot(task, snapshot);
         cleanupOldSnapshots(task.getTenantId());
     }
 
-    private RefreshSnapshot loadSnapshot(NasBrowserService.NasSessionScope nasSessionScope) {
+    private RefreshSnapshot loadSnapshot(Long taskId, NasConnectionConfig config) {
+        long directoryCount = 0L;
+        long fileCount = 0L;
+        List<SrmNasLocatorEntryDO> entries = new ArrayList<>();
+        List<String> shares = orderedProtectedShares();
+        for (int i = 0; i < shares.size(); i++) {
+            String share = shares.get(i);
+            int shareIndex = i + 1;
+            long baseDirectoryCount = directoryCount;
+            long baseFileCount = fileCount;
+            updateRunningProgress(taskId, share, share, baseDirectoryCount, baseFileCount, shareIndex, shares.size());
+            NasConnectionConfig shareConfig = toShareConfig(config, share);
+            RefreshSnapshot shareSnapshot = nasBrowserService.executeInSession(shareConfig,
+                    scope -> loadSnapshotForShare(taskId, share, shareIndex, shares.size(),
+                            baseDirectoryCount, baseFileCount, scope));
+            directoryCount += shareSnapshot.directoryCount();
+            fileCount += shareSnapshot.fileCount();
+            entries.addAll(shareSnapshot.entries());
+        }
+        return new RefreshSnapshot(entries, directoryCount, fileCount);
+    }
+
+    private RefreshSnapshot loadSnapshotForShare(Long taskId, String share, int shareIndex, int shareTotal,
+                                                 long baseDirectoryCount, long baseFileCount,
+                                                 NasBrowserService.NasSessionScope nasSessionScope) {
         long directoryCount = 0L;
         long fileCount = 0L;
         List<SrmNasLocatorEntryDO> entries = new ArrayList<>();
         Deque<QueuedDirectory> queue = new ArrayDeque<>();
-        queue.add(QueuedDirectory.rootDirectory());
+        entries.add(buildDirectoryEntry(share, share, "", null));
+        queue.add(QueuedDirectory.rootDirectory(share));
         while (!queue.isEmpty()) {
             QueuedDirectory currentDirectory = queue.removeFirst();
+            String currentScopedPath = currentDirectory.root() ? share : buildScopedPath(share, currentDirectory.path());
+            updateRunningProgress(taskId, share, currentScopedPath,
+                    baseDirectoryCount + directoryCount, baseFileCount + fileCount, shareIndex, shareTotal);
             FileNasListRespVO response;
             try {
                 response = nasSessionScope.listFiles(currentDirectory.path());
@@ -210,17 +271,13 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
             }
             if (!currentDirectory.root()) {
                 FileNasListRespVO.Item currentItem = currentDirectory.item();
-                String parentPath = resolveParentPath(currentItem.getPath());
                 directoryCount++;
-                entries.add(SrmNasLocatorEntryDO.builder()
-                        .entryType(ENTRY_TYPE_DIRECTORY)
-                        .name(currentItem.getName())
-                        .path(currentItem.getPath())
-                        .pathHash(DigestUtil.sha256Hex(currentItem.getPath()))
-                        .parentPath(parentPath)
-                        .size(0L)
-                        .modifiedAt(currentItem.getModifiedAt())
-                        .build());
+                entries.add(buildDirectoryEntry(
+                        share,
+                        currentItem.getName(),
+                        currentItem.getPath(),
+                        currentItem.getModifiedAt()
+                ));
             }
             List<FileNasListRespVO.Item> items = response.getItems().stream()
                     .sorted(Comparator.comparing(FileNasListRespVO.Item::getName, String.CASE_INSENSITIVE_ORDER))
@@ -229,17 +286,19 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
                 if (shouldSkipFromSnapshot(item)) {
                     continue;
                 }
-                String parentPath = resolveParentPath(item.getPath());
                 if (Boolean.TRUE.equals(item.getDir())) {
-                    queue.addLast(QueuedDirectory.fromItem(item));
+                    queue.addLast(QueuedDirectory.fromItem(share, item));
                 } else {
                     fileCount++;
+                    String fullPath = buildScopedPath(share, item.getPath());
+                    updateRunningProgress(taskId, share, fullPath,
+                            baseDirectoryCount + directoryCount, baseFileCount + fileCount, shareIndex, shareTotal);
                     entries.add(SrmNasLocatorEntryDO.builder()
                             .entryType(ENTRY_TYPE_FILE)
                             .name(item.getName())
-                            .path(item.getPath())
-                            .pathHash(DigestUtil.sha256Hex(item.getPath()))
-                            .parentPath(parentPath)
+                            .path(fullPath)
+                            .pathHash(DigestUtil.sha256Hex(fullPath))
+                            .parentPath(resolveParentPath(fullPath))
                             .size(item.getSize())
                             .modifiedAt(item.getModifiedAt())
                             .build());
@@ -263,6 +322,7 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
             task.setErrorMessage(null);
             refreshTaskMapper.updateById(task);
         });
+        RUNNING_PROGRESS.remove(task.getId());
     }
 
     protected void markTaskFailed(Long taskId, String message) {
@@ -276,6 +336,7 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
             task.setErrorMessage(StrUtil.blankToDefault(message, "NAS 索引刷新失败"));
             refreshTaskMapper.updateById(task);
         });
+        RUNNING_PROGRESS.remove(taskId);
     }
 
     protected void cleanupOldSnapshots(Long tenantId) {
@@ -291,6 +352,13 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
                 refreshTaskMapper.deleteById(staleTask.getId());
             }
         });
+    }
+
+    private boolean isStaleRunningTask(SrmNasLocatorRefreshTaskDO runningTask) {
+        if (runningTask == null || runningTask.getStartedTime() == null) {
+            return false;
+        }
+        return runningTask.getStartedTime().isBefore(LocalDateTime.now().minus(STALE_RUNNING_TASK_TIMEOUT));
     }
 
     private void deleteSnapshot(Long refreshTaskId) {
@@ -318,7 +386,7 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
     private void verifyProtectedConfig(NasConnectionConfig config) {
         if (config == null
                 || !PROTECTED_SERVER.equals(StrUtil.trim(config.server()))
-                || !PROTECTED_SHARE.equals(StrUtil.trim(config.share()))) {
+                || !PROTECTED_SHARES.contains(StrUtil.trim(config.share()))) {
             throw exception(NAS_LOCATOR_SHARE_CONFIG_INVALID);
         }
     }
@@ -327,11 +395,62 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
         return TenantContextHolder.getRequiredTenantId();
     }
 
+    private void updateRunningProgress(Long taskId, String share, String path, long directoryCount, long fileCount,
+                                       int shareIndex, int shareTotal) {
+        RUNNING_PROGRESS.put(taskId, new RunningProgress(
+                share,
+                StrUtil.blankToDefault(path, share),
+                directoryCount,
+                fileCount,
+                shareIndex,
+                shareTotal
+        ));
+    }
+
     private String resolveParentPath(String path) {
         if (StrUtil.isBlank(path) || !path.contains("/")) {
             return "";
         }
         return path.substring(0, path.lastIndexOf('/'));
+    }
+
+    private String buildScopedPath(String share, String relativePath) {
+        return StrUtil.isBlank(relativePath) ? share : share + "/" + relativePath;
+    }
+
+    private SrmNasLocatorEntryDO buildDirectoryEntry(String share, String name, String relativePath, Long modifiedAt) {
+        String fullPath = buildScopedPath(share, relativePath);
+        return SrmNasLocatorEntryDO.builder()
+                .entryType(ENTRY_TYPE_DIRECTORY)
+                .name(name)
+                .path(fullPath)
+                .pathHash(DigestUtil.sha256Hex(fullPath))
+                .parentPath(resolveParentPath(fullPath))
+                .size(0L)
+                .modifiedAt(modifiedAt)
+                .build();
+    }
+
+    private NasConnectionConfig toShareConfig(NasConnectionConfig baseConfig, String share) {
+        return new NasConnectionConfig(baseConfig.server(), share, baseConfig.username(), baseConfig.password());
+    }
+
+    private List<String> orderedProtectedShares() {
+        return List.of(PROTECTED_SHARE_QUALITY, PROTECTED_SHARE_PRODUCTION);
+    }
+
+    private ShareResolvedPath resolveSharePath(String fullPath) {
+        if (StrUtil.isBlank(fullPath)) {
+            throw exception(NAS_LOCATOR_SHARE_CONFIG_INVALID);
+        }
+        String clean = fullPath.replace("\\", "/");
+        int slashIndex = clean.indexOf('/');
+        String share = slashIndex >= 0 ? clean.substring(0, slashIndex) : clean;
+        String relativePath = slashIndex >= 0 ? clean.substring(slashIndex + 1) : "";
+        if (!PROTECTED_SHARES.contains(share) || StrUtil.isBlank(relativePath)) {
+            throw exception(NAS_LOCATOR_SHARE_CONFIG_INVALID);
+        }
+        return new ShareResolvedPath(share, relativePath);
     }
 
     private boolean shouldSkipFromSnapshot(FileNasListRespVO.Item item) {
@@ -368,14 +487,25 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
     private record RefreshSnapshot(List<SrmNasLocatorEntryDO> entries, long directoryCount, long fileCount) {
     }
 
-    private record QueuedDirectory(FileNasListRespVO.Item item, String path, boolean root) {
+    private record RunningProgress(String share, String path, long directoryCount, long fileCount,
+                                   int shareIndex, int shareTotal) {
 
-        private static QueuedDirectory rootDirectory() {
-            return new QueuedDirectory(null, ROOT_PATH, true);
+        private static RunningProgress initial(int shareTotal) {
+            return new RunningProgress(null, null, 0L, 0L, 0, shareTotal);
+        }
+    }
+
+    private record QueuedDirectory(String share, FileNasListRespVO.Item item, String path, boolean root) {
+
+        private static QueuedDirectory rootDirectory(String share) {
+            return new QueuedDirectory(share, null, ROOT_PATH, true);
         }
 
-        private static QueuedDirectory fromItem(FileNasListRespVO.Item item) {
-            return new QueuedDirectory(item, item.getPath(), false);
+        private static QueuedDirectory fromItem(String share, FileNasListRespVO.Item item) {
+            return new QueuedDirectory(share, item, item.getPath(), false);
         }
+    }
+
+    private record ShareResolvedPath(String share, String relativePath) {
     }
 }

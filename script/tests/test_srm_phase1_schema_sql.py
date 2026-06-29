@@ -153,7 +153,7 @@ def test_srm_code_rule_menu_permissions_and_runtime_component_are_declared() -> 
     sql = read_sql()
 
     for snippet in [
-        "供应商关系管理",
+        "SRM",
         "`path` = '/srm'",
         "基础配置",
         "编码规则",

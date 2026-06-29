@@ -9,3 +9,7 @@ GREEN: `Get-Content -Encoding utf8 D:\ProjectPackage\Int\IntRuoyi\docs\experienc
 GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only` -> PASS，当前第一批 staged 内容已收敛为 DCC 识别账本、文件级认领、文件名/编号导入导出三项已完成任务及其验证材料。
 
 GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --check` -> PASS（修正 staged patch 行尾格式后）/ 若后续再次暂存新批次则重复校验。
+
+GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro status --short` -> PASS，第一批 DCC 提交完成后，剩余后端未提交改动已重新收敛为菜单文案、SRM/NAS、Quartz、MES、Showroom 等独立候选集。
+
+GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only` -> PASS，当前第二批 staged 内容已收敛为 `20260629-dcc-subtab-four-char-rename`、`20260629-menu-title-srm-dcc-rename`、`20260629-srm-nas-locator-production-share-scope` 三项已完成任务及其验证材料。

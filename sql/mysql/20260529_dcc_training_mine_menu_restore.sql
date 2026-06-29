@@ -5,7 +5,7 @@
 INSERT INTO `system_menu`
 (`name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`,
  `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 'DCC我的培训', 'dcc:controlled-file:training:mine', 2, 13, 6800,
+SELECT '我的培训', 'dcc:controlled-file:training:mine', 2, 13, 6800,
        'controlled-file/training-mine', 'ep:reading', 'dcc/controlled-file/training/mine/index',
        'DccControlledFileTrainingMine', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (
@@ -14,7 +14,7 @@ WHERE NOT EXISTS (
 );
 
 UPDATE `system_menu`
-SET `name` = 'DCC我的培训',
+SET `name` = '我的培训',
     `permission` = 'dcc:controlled-file:training:mine',
     `component` = 'dcc/controlled-file/training/mine/index',
     `component_name` = 'DccControlledFileTrainingMine',

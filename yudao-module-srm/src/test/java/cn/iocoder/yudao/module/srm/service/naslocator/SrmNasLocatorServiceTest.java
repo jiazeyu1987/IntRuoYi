@@ -26,6 +26,9 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.io.OutputStream;
 import java.time.LocalDateTime;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -67,8 +70,13 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
 
         assertEquals(SrmNasLocatorServiceImpl.STATUS_IDLE, status.getLatestTaskStatus());
         assertEquals("请先刷新 NAS 索引", status.getMessage());
+        assertEquals(SrmNasLocatorServiceImpl.PROTECTED_SCOPE_SHARE_DISPLAY, status.getScopeShare());
         assertEquals(0L, status.getFileCount());
         assertEquals(0L, status.getDirectoryCount());
+        assertEquals(null, status.getRunningShare());
+        assertEquals(null, status.getRunningPath());
+        assertEquals(null, status.getRunningDirectoryCount());
+        assertEquals(null, status.getRunningFileCount());
         AssertUtils.assertServiceException(
                 () -> nasLocatorService.getFilePage(buildPageReq(null)),
                 NAS_LOCATOR_NO_SUCCESS_SNAPSHOT
@@ -81,6 +89,25 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         refreshTaskMapper.insert(buildTask(1L, SrmNasLocatorServiceImpl.STATUS_RUNNING, 0L, 0L, null));
 
         AssertUtils.assertServiceException(nasLocatorService::triggerRefresh, NAS_LOCATOR_REFRESH_RUNNING);
+    }
+
+    @Test
+    void triggerRefresh_shouldFailStaleRunningTaskThenStartNewRefresh() {
+        mockProtectedConfig();
+        SrmNasLocatorRefreshTaskDO staleTask = buildTask(1L, SrmNasLocatorServiceImpl.STATUS_RUNNING, 0L, 0L, null);
+        staleTask.setStartedTime(LocalDateTime.now().minusHours(1));
+        staleTask.setFinishedTime(null);
+        refreshTaskMapper.insert(staleTask);
+
+        nasLocatorService.triggerRefresh();
+
+        SrmNasLocatorRefreshTaskDO savedStaleTask = refreshTaskMapper.selectById(staleTask.getId());
+        assertEquals(SrmNasLocatorServiceImpl.STATUS_FAILED, savedStaleTask.getStatus());
+        assertTrue(savedStaleTask.getErrorMessage().contains("stale running task"));
+
+        SrmNasLocatorRefreshTaskDO latestTask = refreshTaskMapper.selectLatestTask(1L);
+        assertEquals(SrmNasLocatorServiceImpl.STATUS_RUNNING, latestTask.getStatus());
+        assertTrue(latestTask.getId() > staleTask.getId());
     }
 
     @Test
@@ -117,14 +144,14 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         assertEquals(SrmNasLocatorServiceImpl.STATUS_SUCCESS, savedTask.getStatus());
         assertEquals(2L, savedTask.getDirectoryCount());
         assertEquals(2L, savedTask.getFileCount());
-        assertEquals(4, entryMapper.selectListByRefreshTaskId(runningTask.getId()).size());
+        assertEquals(6, entryMapper.selectListByRefreshTaskId(runningTask.getId()).size());
 
         PageResult<SrmNasLocatorFileRespVO> page = nasLocatorService.getFilePage(buildPageReq(""));
         assertEquals(2L, page.getTotal());
         assertEquals(List.of("程序文件.pdf", "质量手册.docx"),
                 page.getList().stream().map(SrmNasLocatorFileRespVO::getFileName).toList());
-        assertEquals("制度", page.getList().get(0).getDirectoryPath());
-        assertEquals("", page.getList().get(1).getDirectoryPath());
+        assertEquals("质量体系文件/制度", page.getList().get(0).getDirectoryPath());
+        assertEquals("质量体系文件", page.getList().get(1).getDirectoryPath());
     }
 
     @Test
@@ -161,7 +188,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         assertEquals(SrmNasLocatorServiceImpl.STATUS_SUCCESS, savedTask.getStatus());
         assertEquals(1L, savedTask.getDirectoryCount());
         assertEquals(2L, savedTask.getFileCount());
-        assertEquals(List.of("制度", "制度/程序文件.pdf", "质量手册.docx"),
+        assertEquals(List.of("生产部", "质量体系文件", "质量体系文件/制度", "质量体系文件/制度/程序文件.pdf", "质量体系文件/质量手册.docx"),
                 entryMapper.selectListByRefreshTaskId(runningTask.getId()).stream()
                         .map(SrmNasLocatorEntryDO::getPath)
                         .sorted()
@@ -201,11 +228,142 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         assertEquals(SrmNasLocatorServiceImpl.STATUS_SUCCESS, savedTask.getStatus());
         assertEquals(1L, savedTask.getDirectoryCount());
         assertEquals(2L, savedTask.getFileCount());
-        assertEquals(List.of("1. QMS documents", "1. QMS documents/程序文件.pdf", "质量手册.docx"),
+        assertEquals(List.of(
+                        "生产部",
+                        "质量体系文件",
+                        "质量体系文件/1. QMS documents",
+                        "质量体系文件/1. QMS documents/程序文件.pdf",
+                        "质量体系文件/质量手册.docx"
+                ),
                 entryMapper.selectListByRefreshTaskId(runningTask.getId()).stream()
                         .map(SrmNasLocatorEntryDO::getPath)
                         .sorted()
                         .toList());
+    }
+
+    @Test
+    void runRefreshNow_shouldMergeQualityAndProductionSharesIntoSingleSnapshot() {
+        mockProtectedConfig();
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")), any()))
+                .thenAnswer(invocation -> {
+                    NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
+                    return callback.execute(new StaticNasSessionScope(List.of(
+                            rootDir("1. QMS documents"),
+                            rootFile("质量手册.docx", 1024L)
+                    )));
+                });
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "生产部", "tester", "secret")), any()))
+                .thenAnswer(invocation -> {
+                    NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
+                    return callback.execute(new StaticNasSessionScope(List.of(
+                            rootDir("工艺资料"),
+                            rootFile("生产流程.pdf", 2048L)
+                    )));
+                });
+
+        SrmNasLocatorRefreshTaskDO runningTask = buildTask(
+                1L,
+                SrmNasLocatorServiceImpl.STATUS_RUNNING,
+                0L,
+                0L,
+                null
+        );
+        refreshTaskMapper.insert(runningTask);
+
+        nasLocatorService.runRefreshNow(runningTask.getId());
+
+        SrmNasLocatorRefreshTaskDO savedTask = refreshTaskMapper.selectById(runningTask.getId());
+        assertEquals(SrmNasLocatorServiceImpl.STATUS_SUCCESS, savedTask.getStatus());
+        assertEquals(SrmNasLocatorServiceImpl.PROTECTED_SCOPE_SHARE_DISPLAY, savedTask.getScopeShare());
+        assertEquals(2L, savedTask.getDirectoryCount());
+        assertEquals(2L, savedTask.getFileCount());
+        assertEquals(List.of(
+                        "生产部",
+                        "生产部/工艺资料",
+                        "生产部/生产流程.pdf",
+                        "质量体系文件",
+                        "质量体系文件/1. QMS documents",
+                        "质量体系文件/质量手册.docx"
+                ),
+                entryMapper.selectListByRefreshTaskId(runningTask.getId()).stream()
+                        .map(SrmNasLocatorEntryDO::getPath)
+                        .sorted()
+                        .toList());
+    }
+
+    @Test
+    void getStatus_shouldExposeRunningProgressWhileRefreshIsInFlight() throws Exception {
+        mockProtectedConfig();
+        CountDownLatch enteredRootDirectory = new CountDownLatch(1);
+        CountDownLatch allowRefreshContinue = new CountDownLatch(1);
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")), any()))
+                .thenAnswer(invocation -> {
+                    NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
+                    return callback.execute(new NasBrowserService.NasSessionScope() {
+                        @Override
+                        public FileNasListRespVO listFiles(String path) {
+                            if (path == null || path.isBlank()) {
+                                enteredRootDirectory.countDown();
+                                try {
+                                    assertTrue(allowRefreshContinue.await(5, TimeUnit.SECONDS));
+                                } catch (InterruptedException exception) {
+                                    throw new RuntimeException(exception);
+                                }
+                                return new FileNasListRespVO()
+                                        .setCurrentPath("")
+                                        .setItems(List.of(rootDir("1. QMS documents"), rootFile("质量手册.docx", 1024L)));
+                            }
+                            return new FileNasListRespVO()
+                                    .setCurrentPath(path)
+                                    .setItems(List.of());
+                        }
+
+                        @Override
+                        public NasFileReadResult readFile(String path) {
+                            throw new UnsupportedOperationException();
+                        }
+
+                        @Override
+                        public void writeFileTo(String path, OutputStream outputStream) {
+                            throw new UnsupportedOperationException();
+                        }
+
+                        @Override
+                        public NasAclReadResult readDirectoryAcl(String path) {
+                            throw new UnsupportedOperationException();
+                        }
+                    });
+                });
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "生产部", "tester", "secret")), any()))
+                .thenAnswer(invocation -> {
+                    NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
+                    return callback.execute(new StaticNasSessionScope(List.of()));
+                });
+
+        SrmNasLocatorRefreshTaskDO runningTask = buildTask(
+                1L,
+                SrmNasLocatorServiceImpl.STATUS_RUNNING,
+                0L,
+                0L,
+                null
+        );
+        refreshTaskMapper.insert(runningTask);
+
+        CompletableFuture<Void> refreshFuture = CompletableFuture.runAsync(() -> nasLocatorService.runRefreshNow(runningTask.getId()));
+        assertTrue(enteredRootDirectory.await(5, TimeUnit.SECONDS));
+
+        SrmNasLocatorStatusRespVO status = nasLocatorService.getStatus();
+        assertEquals(SrmNasLocatorServiceImpl.STATUS_RUNNING, status.getLatestTaskStatus());
+        assertEquals("质量体系文件", status.getRunningShare());
+        assertEquals("质量体系文件", status.getRunningPath());
+        assertEquals(0L, status.getRunningDirectoryCount());
+        assertEquals(0L, status.getRunningFileCount());
+        assertEquals(1, status.getRunningShareIndex());
+        assertEquals(2, status.getRunningShareTotal());
+        assertTrue(status.getMessage().contains("质量体系文件"));
+
+        allowRefreshContinue.countDown();
+        refreshFuture.join();
     }
 
     @Test
@@ -252,6 +410,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         SrmNasLocatorStatusRespVO status = nasLocatorService.getStatus();
         assertEquals(SrmNasLocatorServiceImpl.STATUS_FAILED, status.getLatestTaskStatus());
         assertTrue(status.getMessage().contains("根目录读取失败"));
+        assertEquals(SrmNasLocatorServiceImpl.PROTECTED_SCOPE_SHARE_DISPLAY, status.getScopeShare());
         assertEquals(1L, status.getFileCount());
         assertEquals(1L, status.getDirectoryCount());
     }
@@ -271,8 +430,8 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         SrmNasLocatorEntryDO oldFile = buildEntry(oldSuccessTask.getId(),
                 SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
                 "旧版保留文件.pdf",
-                "历史/旧版保留文件.pdf",
-                "历史",
+                "质量体系文件/历史/旧版保留文件.pdf",
+                "质量体系文件/历史",
                 321L,
                 1710000100000L);
         entryMapper.insert(oldFile);
@@ -289,17 +448,20 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         SrmNasLocatorEntryDO directory = buildEntry(latestSuccessTask.getId(),
                 SrmNasLocatorServiceImpl.ENTRY_TYPE_DIRECTORY,
                 "制度",
-                "制度",
-                "",
+                "质量体系文件/制度",
+                "质量体系文件",
                 0L,
                 1710000200000L);
         entryMapper.insert(directory);
 
         doAnswer(invocation -> {
-            OutputStream outputStream = invocation.getArgument(1);
+            OutputStream outputStream = invocation.getArgument(2);
             outputStream.write("pdf-content".getBytes(StandardCharsets.UTF_8));
             return null;
-        }).when(nasBrowserService).writeFileTo(eq("历史/旧版保留文件.pdf"), any(OutputStream.class));
+        }).when(nasBrowserService).writeFileTo(
+                eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")),
+                eq("历史/旧版保留文件.pdf"),
+                any(OutputStream.class));
 
         MockHttpServletResponse response = new MockHttpServletResponse();
         nasLocatorService.download(oldFile.getId(), response);
@@ -310,7 +472,10 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         assertEquals("application/pdf", response.getContentType());
         assertEquals(321, response.getContentLength());
         assertEquals("pdf-content", response.getContentAsString(StandardCharsets.UTF_8));
-        verify(nasBrowserService).writeFileTo(eq("历史/旧版保留文件.pdf"), any(OutputStream.class));
+        verify(nasBrowserService).writeFileTo(
+                eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")),
+                eq("历史/旧版保留文件.pdf"),
+                any(OutputStream.class));
 
         AssertUtils.assertServiceException(
                 () -> nasLocatorService.download(directory.getId(), new MockHttpServletResponse()),
@@ -379,7 +544,11 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
                 new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")
         );
         doAnswer(invocation -> {
+            NasConnectionConfig config = invocation.getArgument(0);
             NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
+            if (SrmNasLocatorServiceImpl.PROTECTED_SHARE_PRODUCTION.equals(config.share())) {
+                return callback.execute(new StaticNasSessionScope(List.of()));
+            }
             return callback.execute(new NasBrowserService.NasSessionScope() {
                 @Override
                 public FileNasListRespVO listFiles(String path) {
@@ -402,6 +571,14 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
                 }
             });
         }).when(nasBrowserService).executeInSession(any(NasConnectionConfig.class), any());
+    }
+
+    private static FileNasListRespVO.Item rootDir(String name) {
+        return buildItem(name, name, true, 0L, 1710000000000L);
+    }
+
+    private static FileNasListRespVO.Item rootFile(String name, Long size) {
+        return buildItem(name, name, false, size, 1710000000000L);
     }
 
     private static SrmNasLocatorPageReqVO buildPageReq(String keyword) {
@@ -436,7 +613,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
     ) {
         SrmNasLocatorRefreshTaskDO task = SrmNasLocatorRefreshTaskDO.builder()
                 .status(status)
-                .scopeShare(SrmNasLocatorServiceImpl.PROTECTED_SCOPE_SHARE)
+                .scopeShare(SrmNasLocatorServiceImpl.PROTECTED_SCOPE_SHARE_DISPLAY)
                 .rootPath(SrmNasLocatorServiceImpl.ROOT_PATH)
                 .startedTime(LocalDateTime.now().minusMinutes(5))
                 .finishedTime(SrmNasLocatorServiceImpl.STATUS_RUNNING.equals(status) ? null : LocalDateTime.now().minusMinutes(1))
@@ -469,5 +646,41 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
                 .build();
         entry.setTenantId(1L);
         return entry;
+    }
+
+    private static final class StaticNasSessionScope implements NasBrowserService.NasSessionScope {
+
+        private final List<FileNasListRespVO.Item> rootItems;
+
+        private StaticNasSessionScope(List<FileNasListRespVO.Item> rootItems) {
+            this.rootItems = rootItems;
+        }
+
+        @Override
+        public FileNasListRespVO listFiles(String path) {
+            if (path == null || path.isBlank()) {
+                return new FileNasListRespVO()
+                        .setCurrentPath("")
+                        .setItems(rootItems);
+            }
+            return new FileNasListRespVO()
+                    .setCurrentPath(path)
+                    .setItems(List.of());
+        }
+
+        @Override
+        public NasFileReadResult readFile(String path) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void writeFileTo(String path, OutputStream outputStream) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public NasAclReadResult readDirectoryAcl(String path) {
+            throw new UnsupportedOperationException();
+        }
     }
 }

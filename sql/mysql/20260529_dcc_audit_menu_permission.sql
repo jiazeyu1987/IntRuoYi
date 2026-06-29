@@ -6,7 +6,7 @@
 INSERT INTO `system_menu`
 (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`,
  `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-SELECT 6818, 'DCC受控文件审计', 'dcc:controlled-file:audit:query', 2, 13, 6800,
+SELECT 6818, '文件审计', 'dcc:controlled-file:audit:query', 2, 13, 6800,
        'controlled-file/audit', 'ep:document-checked', 'dcc/controlled-file/audit/index',
        'DccControlledFileAudit', 0, b'1', b'1', b'1', '1', NOW(), '1', NOW(), b'0'
 WHERE NOT EXISTS (
