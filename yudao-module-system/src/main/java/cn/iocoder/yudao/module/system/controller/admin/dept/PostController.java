@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.post.PostPageReqVO;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.system.controller.admin.dept.vo.post.PostSaveReqV
 import cn.iocoder.yudao.module.system.controller.admin.dept.vo.post.PostSimpleRespVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
 import cn.iocoder.yudao.module.system.service.dept.PostService;
+import cn.iocoder.yudao.module.system.service.dept.PostConfigPackageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -39,6 +41,8 @@ public class PostController {
 
     @Resource
     private PostService postService;
+    @Resource
+    private PostConfigPackageService postConfigPackageService;
 
     @PostMapping("/create")
     @Operation(summary = "创建岗位")
@@ -109,6 +113,27 @@ public class PostController {
         // 输出
         ExcelUtils.write(response, "岗位数据.xls", "岗位列表", PostRespVO.class,
                 BeanUtils.toBean(list, PostRespVO.class));
+    }
+
+    @GetMapping("/config-package/export")
+    @Operation(summary = "导出岗位配置包")
+    @PreAuthorize("@ss.hasPermission('system:post:export')")
+    @ApiAccessLog(operateType = EXPORT)
+    public void exportConfigPackage(HttpServletResponse response) throws IOException {
+        byte[] data = postConfigPackageService.exportPackage();
+        response.addHeader("Content-Disposition",
+                "attachment;filename=" + HttpUtils.encodeUtf8("组织角色配置包.json"));
+        response.setContentType("application/json;charset=UTF-8");
+        response.getOutputStream().write(data);
+    }
+
+    @PostMapping("/config-package/import")
+    @Operation(summary = "导入岗位配置包")
+    @PreAuthorize("@ss.hasPermission('system:post:create') and @ss.hasPermission('system:post:update')")
+    public CommonResult<Boolean> importConfigPackage(@RequestParam("file") org.springframework.web.multipart.MultipartFile file)
+            throws IOException {
+        postConfigPackageService.importPackage(file.getBytes());
+        return success(true);
     }
 
 }
