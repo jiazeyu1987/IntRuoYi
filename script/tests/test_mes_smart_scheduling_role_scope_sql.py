@@ -139,6 +139,48 @@ def test_role_scope_sql_keeps_scheduler_schedule_order_update_only_for_scheduler
     assert "5583" not in team_leader_block, "team leader block must not grow into scheduler-only schedule-order update scope"
 
 
+def test_role_scope_sql_keeps_scheduler_work_order_button_permissions_only_for_scheduler() -> None:
+    text = _read_sql()
+
+    scheduler_block = text.split("INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'scheduler'")[1].split(
+        "INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'workshop_director'"
+    )[0]
+    workshop_block = text.split("INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'workshop_director'")[1].split(
+        "INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'team_leader'"
+    )[0]
+    team_leader_block = text.split("INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'team_leader'")[1]
+
+    for menu_id in ["5532", "5535", "900200"]:
+        assert menu_id in scheduler_block, f"scheduler block must keep work-order button permission {menu_id}"
+        assert menu_id not in workshop_block, f"workshop director block must not grow into scheduler-only work-order button permission {menu_id}"
+        assert menu_id not in team_leader_block, f"team leader block must not grow into scheduler-only work-order button permission {menu_id}"
+
+
+def test_role_scope_sql_keeps_scheduler_feedback_button_permissions_without_expanding_other_roles() -> None:
+    text = _read_sql()
+
+    scheduler_block = text.split("INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'scheduler'")[1].split(
+        "INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'workshop_director'"
+    )[0]
+    workshop_block = text.split("INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'workshop_director'")[1].split(
+        "INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'team_leader'"
+    )[0]
+    team_leader_block = text.split("INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'team_leader'")[1]
+
+    assert "5552" in scheduler_block, "scheduler block must keep feedback create permission"
+    for menu_id in ["5555", "5969"]:
+        assert menu_id in scheduler_block, f"scheduler block must keep feedback button permission {menu_id}"
+        assert menu_id not in workshop_block, f"workshop director block must not grow into scheduler-only feedback button permission {menu_id}"
+        assert menu_id not in team_leader_block, f"team leader block must not grow into scheduler-only feedback button permission {menu_id}"
+
+
+def test_role_scope_sql_declares_button_permission_menu_baseline() -> None:
+    text = _read_sql()
+
+    assert "WHERE `id` IN (900120, 5590, 5580, 5550, 5262, 900121, 5540, 900104, 5985, 5551, 5552, 5553, 5532, 5535, 5555, 5969, 900200)" in text
+    assert ") <> 17 THEN" in text
+
+
 def test_role_scope_sql_keeps_minimum_schedule_order_query_for_workshop_director() -> None:
     text = _read_sql()
 
