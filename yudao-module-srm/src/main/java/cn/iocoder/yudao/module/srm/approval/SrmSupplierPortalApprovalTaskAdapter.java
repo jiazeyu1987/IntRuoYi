@@ -89,7 +89,6 @@ public class SrmSupplierPortalApprovalTaskAdapter implements ApprovalTaskProvide
         return CAPABILITIES;
     }
 
-    @Override
     public boolean isVisibleTo(Long loginUserId) {
         return true;
     }

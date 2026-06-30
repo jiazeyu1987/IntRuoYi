@@ -87,7 +87,7 @@ class DccNasPermissionSnapshotCaptureServiceImplTest extends BaseMockitoUnitTest
         when(taskMapper.selectById(taskId)).thenReturn(task);
         when(taskItemMapper.selectById(taskItemId)).thenReturn(taskItem);
         when(nasSettingsService.getRequiredNasConfig())
-                .thenReturn(new NasConnectionConfig("172.30.30.4", null, "质量体系文件", null, "int", "secret"));
+                .thenReturn(new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "int", "secret"));
         doAnswer(invocation -> {
             DccNasAclSnapshotDO snapshot = invocation.getArgument(0);
             snapshot.setId(7001L);
@@ -476,7 +476,7 @@ class DccNasPermissionSnapshotCaptureServiceImplTest extends BaseMockitoUnitTest
     }
 
     private static NasConnectionConfig sampleConfig() {
-        return new NasConnectionConfig("172.30.30.4", null, "质量体系文件", null, "int", "secret");
+        return new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "int", "secret");
     }
 
     private static NasAclReadResult sampleAcl(String path) {
