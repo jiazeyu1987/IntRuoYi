@@ -11,3 +11,4 @@ GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\sc
 GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only` -> PASS，staged 内容已收敛为 `MES 人工完成/完成筛选`、`NAS 完整参数`、`NAS 未设置可选值隐藏语义` 与本次提交台账。
 GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --check` -> PASS。
 RED: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro commit -m "任务: 提交排产工单人工完成与NAS参数语义"` -> FAIL，仓库 pre-commit 要求显式设置 `TDD_TASK_DIR`。
+GREEN: `TDD_TASK_DIR=doc/tasks/20260630-commit-backend-code git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro commit -m "任务: 提交排产工单人工完成与NAS参数语义"` -> PASS，创建 commit `c13d90bf7a`。

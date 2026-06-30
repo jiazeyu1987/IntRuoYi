@@ -3,7 +3,7 @@
 - Task ID: `20260630-commit-backend-code`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `in_progress`
+- Current Status: `completed`
 
 ## Task Goal
 
@@ -35,7 +35,7 @@
 1. M1：建立后端提交收口任务并锁定候选任务。`completed`
 2. M2：核对候选文件与进行中任务是否混杂。`completed`
 3. M3：补跑必要验证并完成暂存。`completed`
-4. M4：完成后端提交并记录剩余未提交项。`pending`
+4. M4：完成后端提交并记录剩余未提交项。`completed`
 
 ## Expected Verification
 
@@ -43,6 +43,17 @@
 - `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --check`
 - 每批待提交改动都必须能回溯到已完成任务的 GREEN 证据。
 
+## Final Verification Result
+
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro rev-parse --short HEAD` -> `c13d90bf7a`
+- 提交结果：`c13d90bf7a` `任务: 提交排产工单人工完成与NAS参数语义`
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only` -> PASS
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --check` -> PASS
+
+## Current Status
+
+- `completed`
+
 ## Current Blockers
 
-- `git commit` 首次被仓库 pre-commit TDD 门禁阻断：需显式设置 `TDD_TASK_DIR` 指向本任务目录后才能提交；代码与测试本身已通过本轮定向验证并完成暂存。
+- 无新的提交阻塞；剩余未提交改动均属于 `in_progress` / `blocked` 任务或与进行中需求混杂，继续留在工作区。
