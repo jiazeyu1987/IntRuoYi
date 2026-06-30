@@ -131,3 +131,17 @@ def test_mes_workstation_shift_hours_sql_is_idempotent() -> None:
     assert "CREATE PROCEDURE intruoyi_add_mes_md_workstation_shift_hours" in text
     assert "CALL intruoyi_add_mes_md_workstation_shift_hours()" in text
     assert "ALTER TABLE `mes_md_workstation`\n    ADD COLUMN" not in text
+
+
+def test_mes_schedule_issue_structured_backflow_sql_is_idempotent() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260624_mes_schedule_issue_structured_backflow.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert "information_schema.columns" in text
+    assert "information_schema.statistics" in text
+    assert "PREPARE mes_schedule_issue_status_stmt FROM @mes_schedule_issue_status_sql;" in text
+    assert "PREPARE mes_schedule_issue_status_index_stmt FROM @mes_schedule_issue_status_index_sql;" in text
+    assert "PREPARE mes_schedule_issue_source_index_stmt FROM @mes_schedule_issue_source_index_sql;" in text
+    assert "ALTER TABLE `mes_pro_schedule_issue`\n    ADD COLUMN `status`" not in text
+    assert "ALTER TABLE `mes_pro_schedule_issue`\n    ADD KEY `idx_mes_pro_schedule_issue_status`" not in text
