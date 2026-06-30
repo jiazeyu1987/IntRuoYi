@@ -56,6 +56,17 @@ def test_local_restart_applies_scheduler_workbench_permission_split_migration() 
     assert "`menu_id` = 900171" in text
 
 
+def test_local_restart_scheduler_workbench_probe_uses_literal_powershell_here_string() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+    start = text.index("Name = 'MES scheduler workbench permission split'")
+    end = text.index("ScriptPath = Join-Path $RepoRoot 'sql\\mysql\\20260624_mes_scheduler_workbench_permission_split.sql'", start)
+    block = text[start:end]
+
+    assert "ProbeSql = @'" in block
+    assert 'ProbeSql = @"' not in block
+
+
 def test_local_restart_applies_edhr_flow_intervention_runtime_table_migration() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")

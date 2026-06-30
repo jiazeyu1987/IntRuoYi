@@ -32,6 +32,10 @@ def test_system_nas_management_menu_sql_declares_page_and_permissions() -> None:
     for snippet in required_snippets:
         assert snippet in text
 
+    assert "WHERE `existing`.`role_id` = `role`.`id`" in text
+    assert "SELECT`role`.`id`," not in text.replace(" ", "")
+    assert "SELECT\n    `role`.`id`," in text
+
     forbidden_snippets = [
         "NAS??",
         "NAS????",

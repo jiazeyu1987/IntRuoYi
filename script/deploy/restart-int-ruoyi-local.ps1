@@ -194,7 +194,7 @@ THEN 1 ELSE 0 END;
     },
     [PSCustomObject]@{
         Name = 'MES scheduler workbench permission split'
-        ProbeSql = @"
+        ProbeSql = @'
 SELECT CASE WHEN
   EXISTS (
     SELECT 1
@@ -227,7 +227,7 @@ SELECT CASE WHEN
       AND `deleted` = b'0'
   )
 THEN 1 ELSE 0 END;
-"@
+'@
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260624_mes_scheduler_workbench_permission_split.sql'
     },
     [PSCustomObject]@{

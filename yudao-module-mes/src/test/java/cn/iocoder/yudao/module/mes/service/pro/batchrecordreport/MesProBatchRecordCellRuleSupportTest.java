@@ -10,6 +10,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordCellRuleSupportTest {
 
@@ -77,6 +78,38 @@ class MesProBatchRecordCellRuleSupportTest {
         assertEquals(1, attachmentRule.getInteger("minCount"));
         assertEquals("FILE", attachmentRule.getString("attachmentType"));
         assertEquals("sterilization-report", attachmentRule.getString("groupKey"));
+    }
+
+    @Test
+    void buildSuggestions_includesStructuredHeaderBlankCellsWithEntryCues() {
+        JSONObject root = JSON.parseObject("""
+                {
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"设备编码"},
+                        "1":{"text":"设备名称"},
+                        "2":{"text":"设备型号"},
+                        "3":{"text":"设备编号"},
+                        "4":{"text":"是否在计量效期内"},
+                        "5":{"text":"","fillForm":{"field":"ebr_r0_c5","component":"Input","componentFlag":"input-text"}},
+                        "6":{"text":"操作人"},
+                        "7":{"text":"","fillForm":{"field":"ebr_r0_c7","component":"Input","componentFlag":"input-text"}},
+                        "8":{"text":"复核人"},
+                        "9":{"text":"","fillForm":{"field":"ebr_r0_c9","component":"Input","componentFlag":"input-text"}}
+                      }
+                    }
+                  }
+                }
+                """);
+
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+
+        assertTrue(suggestions.stream().anyMatch(item -> item.getRowIndex() == 0 && item.getColumnIndex() == 5),
+                "entry-cue blank should appear in suggestions");
+        assertEquals("BOOLEAN", findRule(suggestions, 0, 5).getValueType());
+        assertEquals("操作人", findRule(suggestions, 0, 7).getLabel());
+        assertEquals("复核人", findRule(suggestions, 0, 9).getLabel());
     }
 
     private BatchRecordReportCellRuleVO findRule(List<BatchRecordReportCellRuleVO> suggestions,

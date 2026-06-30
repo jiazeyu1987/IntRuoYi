@@ -1109,6 +1109,38 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldAutoFillStructuredHeaderBlankCellsWhenRowCarriesEntryCues() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("structured header blanks")
+                .rowCount(1)
+                .columnCount(10)
+                .rows(List.of(List.of(
+                        MesProBatchRecordParsedCell.builder().text("设备编码").widthPx(96).build(),
+                        MesProBatchRecordParsedCell.builder().text("设备名称").widthPx(120).build(),
+                        MesProBatchRecordParsedCell.builder().text("设备型号").widthPx(120).build(),
+                        MesProBatchRecordParsedCell.builder().text("设备编号").widthPx(96).build(),
+                        MesProBatchRecordParsedCell.builder().text("是否在计量效期内").widthPx(132).build(),
+                        MesProBatchRecordParsedCell.builder().text("").widthPx(72).build(),
+                        MesProBatchRecordParsedCell.builder().text("操作人").widthPx(84).build(),
+                        MesProBatchRecordParsedCell.builder().text("").widthPx(72).build(),
+                        MesProBatchRecordParsedCell.builder().text("复核人").widthPx(84).build(),
+                        MesProBatchRecordParsedCell.builder().text("").widthPx(72).build()
+                )))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+        JSONObject cells = root.getJSONObject("rows").getJSONObject("0").getJSONObject("cells");
+
+        assertNotNull(cells.getJSONObject("5").getJSONObject("fillForm"),
+                "structured header blank after entry cue should stay fillable");
+        assertNotNull(cells.getJSONObject("7").getJSONObject("fillForm"),
+                "operator blank in structured header should stay fillable");
+        assertNotNull(cells.getJSONObject("9").getJSONObject("fillForm"),
+                "reviewer blank in structured header should stay fillable");
+    }
+
+    @Test
     void build_shouldKeepPureSpacerRowsBlank() {
         MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(1)

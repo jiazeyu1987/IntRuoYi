@@ -898,6 +898,24 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getCellRules_returnsStructuredHeaderBlankSuggestions() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                47L, "sample-structured-header-layout", 1, "structured-header-rule-1", "EBR_LAYOUT_T03",
+                "结构化灰色格表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        when(jimuReportGateway.getReportJson("structured-header-rule-1"))
+                .thenReturn(sampleStructuredHeaderBlankRuleReportJson());
+
+        BatchRecordReportCellRulesRespVO cellRules =
+                reportService.getCellRules("structured-header-rule-1");
+
+        assertEquals(3, cellRules.getSuggestions().size());
+        assertEquals("BOOLEAN", cellRules.getSuggestions().get(0).getValueType());
+        assertEquals("操作人", cellRules.getSuggestions().get(1).getLabel());
+        assertEquals("复核人", cellRules.getSuggestions().get(2).getLabel());
+    }
+
+    @Test
     void getCellRules_rejectsRowsWithoutRenderableCells() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 46L, "sample-empty-layout", 1, "empty-layout-report-1", "EBR_LAYOUT_T02",
@@ -1063,6 +1081,48 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                   "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
                   "printConfig":{"paper":"A4"},
                   "dataRectWidth":260
+                }
+                """;
+    }
+
+    private String sampleStructuredHeaderBlankRuleReportJson() {
+        return """
+                {
+                  "name":"structured-header-blank-demo",
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"设备编码"},
+                        "1":{"text":"设备名称"},
+                        "2":{"text":"设备型号"},
+                        "3":{"text":"设备编号"},
+                        "4":{"text":"是否在计量效期内"},
+                        "5":{"text":"","fillForm":{"field":"ebr_rule_r0_c5","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                        "6":{"text":"操作人"},
+                        "7":{"text":"","fillForm":{"field":"ebr_rule_r0_c7","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                        "8":{"text":"复核人"},
+                        "9":{"text":"","fillForm":{"field":"ebr_rule_r0_c9","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}
+                      },
+                      "height":24
+                    }
+                  },
+                  "cols":{
+                    "0":{"width":88},
+                    "1":{"width":120},
+                    "2":{"width":120},
+                    "3":{"width":96},
+                    "4":{"width":132},
+                    "5":{"width":72},
+                    "6":{"width":84},
+                    "7":{"width":72},
+                    "8":{"width":84},
+                    "9":{"width":72},
+                    "len":10
+                  },
+                  "merges":[],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":940
                 }
                 """;
     }

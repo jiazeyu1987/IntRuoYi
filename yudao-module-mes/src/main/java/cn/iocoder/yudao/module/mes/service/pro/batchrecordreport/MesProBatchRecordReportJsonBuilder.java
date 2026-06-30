@@ -678,7 +678,8 @@ public class MesProBatchRecordReportJsonBuilder {
         }
         return switch (rowType) {
             case FIELD, DETAIL_DATA -> true;
-            case TITLE, LONG_DESCRIPTION, TABLE_HEADER, SUMMARY, FOOTER -> false;
+            case TABLE_HEADER -> hasStructuredBlankEntryCues(sourceRow);
+            case TITLE, LONG_DESCRIPTION, SUMMARY, FOOTER -> false;
         };
     }
 
@@ -759,6 +760,52 @@ public class MesProBatchRecordReportJsonBuilder {
             }
         }
         return false;
+    }
+
+    private boolean hasStructuredBlankEntryCues(List<MesProBatchRecordParsedCell> sourceRow) {
+        if (sourceRow == null || sourceRow.isEmpty()) {
+            return false;
+        }
+        int blankCells = 0;
+        int cueCells = 0;
+        int slashOnlyCells = 0;
+        for (MesProBatchRecordParsedCell cell : sourceRow) {
+            String text = compactText(cell == null ? null : cell.getText());
+            if (text.isEmpty()) {
+                blankCells++;
+                continue;
+            }
+            if ("/".equals(text)) {
+                slashOnlyCells++;
+                continue;
+            }
+            if (containsStructuredEntryCue(text)) {
+                cueCells++;
+            }
+        }
+        if (blankCells == 0 || cueCells == 0) {
+            return false;
+        }
+        return cueCells > slashOnlyCells;
+    }
+
+    private boolean containsStructuredEntryCue(String text) {
+        return text.contains("日期")
+                || text.contains("时间")
+                || text.contains("时刻")
+                || text.contains("操作人")
+                || text.contains("复核人")
+                || text.contains("签名")
+                || text.contains("签字")
+                || text.contains("是否")
+                || text.contains("结果")
+                || text.contains("编号")
+                || text.contains("批号")
+                || text.contains("数量")
+                || text.contains("重量")
+                || text.contains("温度")
+                || text.contains("压力")
+                || text.contains("效期");
     }
 
     private PageDecorationPlan resolvePageDecorationPlan(MesProBatchRecordParsedTable parsedTable) {

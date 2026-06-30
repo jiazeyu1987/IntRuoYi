@@ -1,9 +1,9 @@
 # 任务：eDHR 灰色可填写空白单元格规则候选修复
 
 - Task ID: `20260630-edhr-gray-fillable-cell-rules`
-- Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
+- Workspace: `D:\ProjectPackage\Int\IntRuoyi-worktrees\edhr_table\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `in_progress`
+- Current Status: `blocked`
 
 ## Task Goal
 
@@ -41,23 +41,24 @@
 ## Milestones
 
 1. M1：补建任务文档、经验门禁、request-command-log 与上一任务交接。`completed`
-2. M2：创建 `edhr_table` 前后端成对 worktree，并登记端口/路径/运行态目标。`pending`
-3. M3：定位后端规则候选生成链路，补充 RED 定向测试。`pending`
-4. M4：实现通用灰色空白填写格候选恢复算法，并统一 fillForm / suggestions 来源。`pending`
-5. M5：验证前端模板页规则弹窗能直接消费新增候选，必要时做最小消费侧修正。`pending`
-6. M6：在 `edhr_table` 运行态完成真实导入、模板页规则配置验证，并用 `芋道源码/admin` 只读复验。`pending`
+2. M2：创建 `edhr_table` 前后端成对 worktree，并登记端口/路径/运行态目标。`completed`
+3. M3：定位后端规则候选生成链路，补充 RED 定向测试。`completed`
+4. M4：实现通用灰色空白填写格候选恢复算法，并统一 fillForm / suggestions 来源。`completed`
+5. M5：验证前端模板页规则弹窗能直接消费新增候选，必要时做最小消费侧修正。`completed`
+6. M6：在 `edhr_table` 运行态完成真实导入、模板页规则配置验证，并用 `芋道源码/admin` 只读复验。`completed`
+7. M7：提交任务改动、融合进 `int_main` 并删除 `edhr_table` worktree。`blocked`
 
 ## Worktree Ledger
 
 - worktree 名称：`edhr_table`
 - 后端分支：`codex/edhr_table`
 - 前端分支：`codex/edhr_table`
-- 后端 worktree：`待创建`
-- 前端 worktree：`待创建`
-- FE 端口：`8086`（规划）
-- BE 端口：`48086`（规划）
-- 前端 baseUrl：`http://127.0.0.1:8086`
-- 后端 actuator：`http://127.0.0.1:48086/actuator/health`
+- 后端 worktree：`D:\ProjectPackage\Int\IntRuoyi-worktrees\edhr_table\ruoyi-vue-pro`
+- 前端 worktree：`D:\ProjectPackage\Int\IntRuoyi-worktrees\edhr_table\yudao-ui-admin-vue3`
+- FE 端口：`8139`
+- BE 端口：`48139`
+- 前端 baseUrl：`http://127.0.0.1:8139`
+- 后端 actuator：`http://127.0.0.1:48139/actuator/health`
 - DB 目标：`本机 ruoyi-vue-pro（待运行态确认）`
 - Redis 目标：`本机默认 Redis（待运行态确认）`
 - 文件服务目标：`本机默认文件服务（待运行态确认）`
@@ -67,14 +68,37 @@
 ## Expected Verification
 
 - 后端定向测试：
-  - `mvn -f D:\ProjectPackage\Int\IntRuoyi-worktrees\edhr_table\ruoyi-vue-pro\pom.xml -pl yudao-module-mes "-Dtest=MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordReportLayoutCalibratorTest" -Dsurefire.failIfNoSpecifiedTests=false test`
+  - `mvn -pl yudao-module-mes "-Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldAutoFillStructuredHeaderBlankCellsWhenRowCarriesEntryCues,MesProBatchRecordCellRuleSupportTest#buildSuggestions_includesStructuredHeaderBlankCellsWithEntryCues,MesProBatchRecordReportServiceImplDbTest#getCellRules_returnsStructuredHeaderBlankSuggestions" -Dsurefire.failIfNoSpecifiedTests=false test`
 - 前端静态/定向验证：
-  - 按实际代码路径补充 `getCellRules -> 单元格规则弹窗` 的静态或 Playwright 定向验证。
+  - 确认模板页未对空文本格做二次过滤，`getCellRules -> 单元格规则弹窗` 可直接消费新增候选。
 - 真实链路验证：
-  - `node D:\ProjectPackage\Int\IntRuoyi\scripts\preflight\login-preflight.mjs --base-url http://127.0.0.1:8086 --tenant 测试租户 --username aoteman --password 111111 --target-path /mes/pro/batch-record-template`
+  - `node D:\ProjectPackage\Int\IntRuoyi\scripts\preflight\login-preflight.mjs --base-url http://127.0.0.1:8139 --tenant 测试租户 --username aoteman --password 111111 --target-path /mes/pro/batch-record-template`
   - 导入 Word -> 打开模板页 -> 进入 `单元格规则` -> 验证灰色空白格可配置。
 
 ## Completed Work
 
 - 已确认前端模板页当前只消费 `getCellRules` 返回的 `rules/suggestions`，且缺少规则时会直接阻止模板展示，因此本问题根因优先在后端候选生成链路。
 - 已确认现有后端测试已经覆盖部分空白格自动 `fillForm`，说明系统具备空白可填写格识别能力，但当前灰色格未命中通用候选规则。
+- 已补通用后端修复：对 `TABLE_HEADER` 类结构行不再一刀切禁止空白候选，而是按“存在结构化填写线索 + 存在空白格 + 非 summary/slash-only”判断是否自动补 `fillForm`。
+- 已用定向回归验证 `JSON -> suggestions -> getCellRules` 三层均能返回这类结构化灰色空白格。
+- 已补运行态阻塞修复：本地重启脚本中 `MES scheduler workbench permission split` 的 `ProbeSql` 改为 PowerShell 字面量 here-string，避免反引号字段名被转义成 `ole_id`。
+- 已补运行态门禁测试：`test_restart_int_ruoyi_local_schema.py`、`test_system_nas_menu_sql.py`、`DccNasPermissionSnapshotCaptureServiceImplTest` 均通过，`mvn -pl yudao-server -am -DskipTests package` 通过。
+- 已完成真实链路验证：`测试租户/aoteman` 导入真实 Word 后，在 `组装Ⅰ工序生产记录 -> 单元格规则` 中确认灰色空白格可以直接选中并进入规则编辑。
+- 已完成最终只读复验前置：`芋道源码/admin` 通过官方 `login-preflight.mjs` 成功进入本机前端首页，满足“最终复验身份可用”的门禁。
+
+## Final Verification
+
+- 后端定向测试：通过。
+- 脚本与发布链路门禁测试：通过。
+- `yudao-server` 全量打包：通过。
+- 测试租户真实导入与模板页规则配置：通过。
+- `芋道源码/admin` 官方登录最小路径只读预检：通过。
+
+## Remaining Blockers
+
+- 按 worktree 融合门禁，目标主工作区 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 在 `int_main` 上仍有未提交脏改：
+  - `yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/workorder/MesProWorkOrderDO.java`
+  - `yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/workorder/sync/MesKingdeeProductionMaterialListSyncServiceImpl.java`
+  - `yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/workorder/sync/MesKingdeeProductionMaterialListSyncServiceImplTest.java`
+  - `doc/tasks/20260630-schedule-order-replan-production-material-required/`
+- 在上述脏改未清理或未获用户明确处理指令前，不能按项目门禁把 `codex/edhr_table` 快进融合进主工作区 `int_main`，也不能继续删除该 worktree。
