@@ -24,17 +24,23 @@ class MesProSchedulerWorkbenchControllerPermissionContractTest {
 
         assertEndpointPermission(source, "saveShiftHoursSetting", "mes:pro-scheduler-workbench:update");
         assertEndpointPermission(source, "savePolicySettings", "mes:pro-scheduler-workbench:update");
+        assertEndpointPermission(source, "importFullConfigPackage", "mes:pro-scheduler-workbench:update");
         assertEndpointPermission(source, "startSmokeTest", "mes:pro-scheduler-workbench:smoke-test");
         assertEndpointPermission(source, "stopSmokeTest", "mes:pro-scheduler-workbench:smoke-test");
+        assertEndpointPermission(source, "exportFullConfigPackage", "mes:pro-scheduler-workbench:query");
 
         assertFalse(methodBlock(source, "saveShiftHoursSetting").contains("mes:pro-scheduler-workbench:query"),
                 "保存班次小时不得复用工作台查询权限");
         assertFalse(methodBlock(source, "savePolicySettings").contains("mes:pro-scheduler-workbench:query"),
                 "保存策略不得复用工作台查询权限");
+        assertFalse(methodBlock(source, "importFullConfigPackage").contains("mes:pro-scheduler-workbench:query"),
+                "导入全部数据包不得复用工作台查询权限");
         assertFalse(methodBlock(source, "startSmokeTest").contains("mes:pro-scheduler-workbench:query"),
                 "启动冒烟测试不得复用工作台查询权限");
         assertFalse(methodBlock(source, "stopSmokeTest").contains("mes:pro-scheduler-workbench:query"),
                 "停止冒烟测试不得复用工作台查询权限");
+        assertFalse(methodBlock(source, "exportFullConfigPackage").contains("mes:pro-scheduler-workbench:update"),
+                "导出全部数据包不得复用工作台更新权限");
     }
 
     @Test

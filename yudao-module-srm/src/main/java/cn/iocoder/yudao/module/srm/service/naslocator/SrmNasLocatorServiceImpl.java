@@ -432,7 +432,8 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
     }
 
     private NasConnectionConfig toShareConfig(NasConnectionConfig baseConfig, String share) {
-        return new NasConnectionConfig(baseConfig.server(), share, baseConfig.username(), baseConfig.password());
+        return new NasConnectionConfig(baseConfig.server(), baseConfig.port(), share, baseConfig.domain(),
+                baseConfig.username(), baseConfig.password());
     }
 
     private List<String> orderedProtectedShares() {

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchFullConfigImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchRouteConfigImportRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursSaveReqVO;
@@ -9,6 +10,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.Me
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStartReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSmokeTestStatusRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
+import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchFullConfigPackageService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchRouteConfigPackageService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchSmokeTestService;
 import cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench.MesProSchedulerWorkbenchService;
@@ -48,6 +50,8 @@ public class MesProSchedulerWorkbenchController {
     private MesProSchedulerWorkbenchSmokeTestService smokeTestService;
     @Resource
     private MesProSchedulerWorkbenchRouteConfigPackageService routeConfigPackageService;
+    @Resource
+    private MesProSchedulerWorkbenchFullConfigPackageService fullConfigPackageService;
 
     @GetMapping("/summary")
     @Operation(summary = "获得排产员工作台汇总")
@@ -105,6 +109,25 @@ public class MesProSchedulerWorkbenchController {
     public CommonResult<MesProSchedulerWorkbenchRouteConfigImportRespVO> importRouteConfigPackage(
             @RequestParam("file") MultipartFile file) throws IOException {
         return success(routeConfigPackageService.importPackage(file.getBytes()));
+    }
+
+    @GetMapping("/full-config/export")
+    @Operation(summary = "导出排产员工作台全部数据包")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    public void exportFullConfigPackage(HttpServletResponse response) throws IOException {
+        byte[] data = fullConfigPackageService.exportPackage();
+        response.addHeader("Content-Disposition",
+                "attachment;filename=" + HttpUtils.encodeUtf8("排产员工作台全部数据包.json"));
+        response.setContentType("application/json;charset=UTF-8");
+        response.getOutputStream().write(data);
+    }
+
+    @PostMapping("/full-config/import")
+    @Operation(summary = "导入排产员工作台全部数据包")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:update')")
+    public CommonResult<MesProSchedulerWorkbenchFullConfigImportRespVO> importFullConfigPackage(
+            @RequestParam("file") MultipartFile file) throws IOException {
+        return success(fullConfigPackageService.importPackage(file.getBytes()));
     }
 
     @GetMapping("/smoke-test/status")

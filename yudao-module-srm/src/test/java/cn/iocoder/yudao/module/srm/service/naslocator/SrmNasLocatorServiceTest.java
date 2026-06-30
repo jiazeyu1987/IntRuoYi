@@ -244,7 +244,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
     @Test
     void runRefreshNow_shouldMergeQualityAndProductionSharesIntoSingleSnapshot() {
         mockProtectedConfig();
-        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")), any()))
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "tester", "secret")), any()))
                 .thenAnswer(invocation -> {
                     NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
                     return callback.execute(new StaticNasSessionScope(List.of(
@@ -252,7 +252,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
                             rootFile("质量手册.docx", 1024L)
                     )));
                 });
-        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "生产部", "tester", "secret")), any()))
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", 445, "生产部", "", "tester", "secret")), any()))
                 .thenAnswer(invocation -> {
                     NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
                     return callback.execute(new StaticNasSessionScope(List.of(
@@ -296,7 +296,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         mockProtectedConfig();
         CountDownLatch enteredRootDirectory = new CountDownLatch(1);
         CountDownLatch allowRefreshContinue = new CountDownLatch(1);
-        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")), any()))
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "tester", "secret")), any()))
                 .thenAnswer(invocation -> {
                     NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
                     return callback.execute(new NasBrowserService.NasSessionScope() {
@@ -334,7 +334,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
                         }
                     });
                 });
-        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", "生产部", "tester", "secret")), any()))
+        when(nasBrowserService.executeInSession(eq(new NasConnectionConfig("172.30.30.4", 445, "生产部", "", "tester", "secret")), any()))
                 .thenAnswer(invocation -> {
                     NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);
                     return callback.execute(new StaticNasSessionScope(List.of()));
@@ -459,7 +459,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
             outputStream.write("pdf-content".getBytes(StandardCharsets.UTF_8));
             return null;
         }).when(nasBrowserService).writeFileTo(
-                eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")),
+                eq(new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "tester", "secret")),
                 eq("历史/旧版保留文件.pdf"),
                 any(OutputStream.class));
 
@@ -473,7 +473,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         assertEquals(321, response.getContentLength());
         assertEquals("pdf-content", response.getContentAsString(StandardCharsets.UTF_8));
         verify(nasBrowserService).writeFileTo(
-                eq(new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")),
+                eq(new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "tester", "secret")),
                 eq("历史/旧版保留文件.pdf"),
                 any(OutputStream.class));
 
@@ -541,7 +541,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
 
     private void mockProtectedConfig() {
         when(nasSettingsService.getRequiredNasConfig()).thenReturn(
-                new NasConnectionConfig("172.30.30.4", "质量体系文件", "tester", "secret")
+                new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "tester", "secret")
         );
         doAnswer(invocation -> {
             NasConnectionConfig config = invocation.getArgument(0);
