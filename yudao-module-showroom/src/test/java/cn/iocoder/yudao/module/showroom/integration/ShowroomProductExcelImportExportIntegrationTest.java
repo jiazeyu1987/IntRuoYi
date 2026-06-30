@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
+import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageService;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomProductImportMode;
@@ -149,6 +150,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomChangeRequestMapper changeRequestMapper;
     @MockBean
     private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
+    @MockBean
+    private ShowroomHallConfigPackageService hallConfigPackageService;
 
     private final AtomicLong narrationIds = new AtomicLong(10_000L);
     private final Map<Long, ShowroomNarrationVersion> narrationVersions = new HashMap<>();
@@ -1577,9 +1580,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     void importProductExcelShouldCreateInDevelopmentProductWithoutOwnerCompany() throws Exception {
         seedOwnerCompany();
         byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
-                replacementRow("IMPORT-RD-NO-OWNER", "研发中缺少持证公司产品",
-                        "R&D Product Without Owner", "创新展柜",
-                        "", "研发中", "", "", "", "",
+                replacementRow("IMPORT-RD-NO-OWNER", "\u7814\u53d1\u4e2d\u7f3a\u5c11\u6301\u8bc1\u516c\u53f8\u4ea7\u54c1",
+                        "R&D Product Without Owner", "\u521b\u65b0\u5c55\u67dc",
+                        "", "\u7814\u53d1\u4e2d", "", "", "", "",
                         "", "", "")
         ));
 
@@ -1598,7 +1601,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         var createdCurrent = contentService.requireCurrentProductRevision(created.productId());
         assertEquals(1, createdCurrent.revisionNo());
         assertEquals("PUBLISHED", createdCurrent.status());
-        assertEquals("研发中缺少持证公司产品", createdCurrent.nameCn());
+        assertEquals("\u7814\u53d1\u4e2d\u7f3a\u5c11\u6301\u8bc1\u516c\u53f8\u4ea7\u54c1", createdCurrent.nameCn());
         assertEquals("R&D Product Without Owner", createdCurrent.nameEn());
         assertEquals("", responseOrEmpty(createdCurrent.fields().get("owner_company_id")));
         assertEquals("", responseOrEmpty(createdCurrent.fields().get("product_owner_type")));
@@ -1606,7 +1609,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertTrue(contentService.getProduct(created.productId()).incomplete());
 
         var importHall = contentService.listHalls().stream()
-                .filter(item -> "创新展柜".equals(item.name()))
+                .filter(item -> "\u521b\u65b0\u5c55\u67dc".equals(item.name()))
                 .findFirst()
                 .orElseThrow();
         assertEquals(List.of(created.productId()),

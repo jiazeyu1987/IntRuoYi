@@ -12,4 +12,6 @@ public interface MesProRouteUseConfigService {
 
     void saveRouteUseConfig(@Valid MesProRouteUseConfigSaveReqVO saveReqVO);
 
+    void saveRouteUseConfigForConfigPackageImport(@Valid MesProRouteUseConfigSaveReqVO saveReqVO);
+
 }

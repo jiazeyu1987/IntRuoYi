@@ -2,12 +2,14 @@ package cn.iocoder.yudao.module.showroom.controller.admin;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.idev.excel.FastExcelFactory;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHall;
@@ -26,6 +28,8 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRes
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPublishReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardCoverGenerateRespVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.hall.ShowroomHallConfigPackageImportRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelExportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductImportExtra;
@@ -98,6 +102,7 @@ public class ShowroomAdminController {
     private final ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider;
     private final SecurityFrameworkService securityFrameworkService;
     private final FileService fileService;
+    private final ShowroomHallConfigPackageService hallConfigPackageService;
 
     @Autowired
     public ShowroomAdminController(ShowroomApiRuntime runtime, ShowroomWorkflowFacade workflowFacade,
@@ -106,7 +111,8 @@ public class ShowroomAdminController {
                                     ShowroomProductCommentService commentService,
                                     ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider,
                                     SecurityFrameworkService securityFrameworkService,
-                                    FileService fileService) {
+                                    FileService fileService,
+                                    ShowroomHallConfigPackageService hallConfigPackageService) {
         this.runtime = runtime;
         this.workflowFacade = workflowFacade;
         this.assignmentService = assignmentService;
@@ -115,6 +121,7 @@ public class ShowroomAdminController {
         this.mdmProductMappingServiceProvider = mdmProductMappingServiceProvider;
         this.securityFrameworkService = securityFrameworkService;
         this.fileService = fileService;
+        this.hallConfigPackageService = hallConfigPackageService;
     }
 
     @GetMapping("/company/current")
@@ -318,6 +325,14 @@ public class ShowroomAdminController {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "发布奖项");
         return success(runtime.publishAward(reqVO, operatorUserId));
+    }
+
+    @PostMapping("/award/generate-cover-image")
+    public CommonResult<AwardCoverGenerateRespVO> generateAwardCoverImage(
+            @RequestBody AwardCoverGenerateReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "奖项生图");
+        return success(runtime.generateAwardCoverImage(reqVO, operatorUserId));
     }
 
     @DeleteMapping("/award/delete")
@@ -666,6 +681,25 @@ public class ShowroomAdminController {
         requireOperatorUserId();
         requirePublicityRole("发布展柜预览图");
         return success(runtime.publishHallPreviewAsset(reqVO));
+    }
+
+    @GetMapping("/hall/config-package/export")
+    public void exportHallConfigPackage(HttpServletResponse response) throws IOException {
+        requireOperatorUserId();
+        requirePublicityRole("导出展柜配置包");
+        byte[] content = hallConfigPackageService.exportPackage();
+        response.addHeader("Content-Disposition",
+                "attachment;filename=" + HttpUtils.encodeUtf8("showroom-hall-config-package.zip"));
+        response.setContentType("application/zip");
+        response.getOutputStream().write(content);
+    }
+
+    @PostMapping("/hall/config-package/import")
+    public CommonResult<ShowroomHallConfigPackageImportRespVO> importHallConfigPackage(
+            @RequestParam("file") MultipartFile file) throws IOException {
+        requireOperatorUserId();
+        requirePublicityRole("导入展柜配置包");
+        return success(hallConfigPackageService.importPackage(file.getBytes()));
     }
 
     @GetMapping("/hall/product-options")
@@ -1104,6 +1138,9 @@ public class ShowroomAdminController {
     }
 
     public record ProductCoverGenerateRespVO(String coverImage) {
+    }
+
+    public record AwardCoverGenerateReqVO(Long awardId) {
     }
 
     public record ImagePromptCurrentRespVO(Long promptVersionId, String sceneCode, Integer versionNo,

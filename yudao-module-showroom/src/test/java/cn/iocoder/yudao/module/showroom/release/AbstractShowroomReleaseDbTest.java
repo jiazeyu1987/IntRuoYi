@@ -64,7 +64,7 @@ import static org.mockito.Mockito.when;
         ShowroomScopedReleaseController.class,
         ShowroomScopedReleaseAssetController.class
 })
-abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
+public abstract class AbstractShowroomReleaseDbTest extends BaseDbUnitTest {
 
     protected static final Long DEFAULT_TENANT_ID = 1L;
     protected static final String DEFAULT_SITE_KEY = "yingtai-showroom";

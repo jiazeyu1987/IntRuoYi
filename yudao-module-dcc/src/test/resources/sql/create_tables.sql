@@ -129,6 +129,21 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category_training_rule` (
   PRIMARY KEY (`id`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_admin_full_config_managed_scope` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `category_codes_json` LONGTEXT NOT NULL,
+  `directory_paths_json` LONGTEXT NOT NULL,
+  `approval_position_codes_json` LONGTEXT NOT NULL,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_admin_full_config_scope_tenant` UNIQUE (`tenant_id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_category_directory_binding` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_id` BIGINT NOT NULL,

@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDistributionRuleRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryDistributionRuleSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccAdminFullConfigPackageImportRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixImportRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccCategoryApprovalMatrixSaveReqVO;
@@ -31,14 +32,19 @@ import cn.iocoder.yudao.module.dcc.service.category.DccCategoryViewMatrixAdminSe
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryPermissionAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccCategoryTrainingRuleAdminService;
 import cn.iocoder.yudao.module.dcc.service.category.DccFileCategoryAdminService;
+import cn.iocoder.yudao.module.dcc.service.category.DccAdminFullConfigPackageService;
+import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -64,6 +70,8 @@ public class DccFileCategoryController {
     private DccCategoryViewMatrixAdminService viewMatrixAdminService;
     @Resource
     private DccCategoryApprovalMatrixSeedService approvalMatrixSeedService;
+    @Resource
+    private DccAdminFullConfigPackageService adminFullConfigPackageService;
 
     @GetMapping
     @Operation(summary = "获取文件类别列表")
@@ -118,6 +126,25 @@ public class DccFileCategoryController {
         respVO.setSeededCount(result.getSeededCount());
         respVO.setSkippedCount(result.getSkippedCount());
         return success(respVO);
+    }
+
+    @GetMapping("/admin-config-package/export")
+    @Operation(summary = "导出文控管理员全量配置包")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public void exportAdminConfigPackage(HttpServletResponse response) throws IOException {
+        byte[] data = adminFullConfigPackageService.exportPackage();
+        response.addHeader("Content-Disposition",
+                "attachment;filename=" + HttpUtils.encodeUtf8("文控管理员全量配置包.json"));
+        response.setContentType("application/json;charset=UTF-8");
+        response.getOutputStream().write(data);
+    }
+
+    @PostMapping("/admin-config-package/import")
+    @Operation(summary = "导入文控管理员全量配置包")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
+    public CommonResult<DccAdminFullConfigPackageImportRespVO> importAdminConfigPackage(
+            @RequestParam("file") MultipartFile file) throws IOException {
+        return success(adminFullConfigPackageService.importPackage(file.getBytes()));
     }
 
     @PostMapping

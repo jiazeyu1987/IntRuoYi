@@ -48,6 +48,32 @@ def test_restart_script_does_not_hardcode_showroom_public_release_readback_origi
     assert "showroomPublicReleaseOrigin" not in text
 
 
+def test_restart_script_uses_local_profile_quartz_defaults_without_mes_smoke_switch() -> None:
+    script_path = Path(__file__).resolve().parents[3] / "script" / "deploy" / "restart-ruoyi-local-component.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "function Test-MesSmokeRuntime" not in text
+    assert "MES smoke runtime detected; enabling Quartz for local smoke flows." not in text
+    assert "--spring.autoconfigure.exclude=org.springframework.ai.vectorstore.qdrant.autoconfigure.QdrantVectorStoreAutoConfiguration,org.springframework.ai.vectorstore.milvus.autoconfigure.MilvusVectorStoreAutoConfiguration" not in text
+
+
+def test_local_profile_enables_quartz_and_disables_local_auto_jobs_by_default() -> None:
+    local_config_path = Path(__file__).resolve().parents[2] / "yudao-server" / "src" / "main" / "resources" / "application-local.yaml"
+    text = local_config_path.read_text(encoding="utf-8")
+
+    assert "org.springframework.boot.autoconfigure.quartz.QuartzAutoConfiguration" not in text
+    assert "quartz-auto-run-handler-whitelist:" in text
+    assert "- kingdeeProductionOrderSyncJob" in text
+    assert "- kingdeeBomSyncJob" in text
+    assert "dcc-batch-recognition-enabled: false" in text
+    assert "dcc-nas-transfer-enabled: false" in text
+    assert "dcc-nas-permission-restore-enabled: false" in text
+    assert "showroom-release-auto-publish-enabled: false" in text
+    assert "showroom-product-cover-batch-resume-enabled: false" in text
+    assert "showroom-product-batch-narration-audio-auto-check-enabled: false" in text
+    assert "showroom-product-batch-narration-script-auto-check-enabled: false" in text
+
+
 def test_local_profile_sets_showroom_public_release_readback_origin() -> None:
     local_config_path = Path(__file__).resolve().parents[2] / "yudao-server" / "src" / "main" / "resources" / "application-local.yaml"
     text = local_config_path.read_text(encoding="utf-8")

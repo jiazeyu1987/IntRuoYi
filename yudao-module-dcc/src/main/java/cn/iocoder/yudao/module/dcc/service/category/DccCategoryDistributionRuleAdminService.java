@@ -11,4 +11,7 @@ public interface DccCategoryDistributionRuleAdminService {
 
     List<DccFileCategoryDistributionRuleDO> replaceDistributionRules(Long categoryId,
                                                                      List<DccCategoryDistributionRuleSaveReqVO> reqVOList);
+
+    List<DccFileCategoryDistributionRuleDO> importDistributionRules(Long categoryId,
+                                                                    List<DccCategoryDistributionRuleSaveReqVO> reqVOList);
 }

@@ -81,6 +81,9 @@ public class MesProRouteResourceRespVO {
     @Schema(description = "工位人员绑定编号")
     private Long workstationWorkerId;
 
+    @Schema(description = "岗位编号")
+    private Long postId;
+
     @Schema(description = "人工人数")
     private Integer workerQuantity;
 

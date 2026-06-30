@@ -195,23 +195,11 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DccCategoryApprovalRouteDO saveApprovalMatrix(Long categoryId, DccCategoryApprovalMatrixSaveReqVO reqVO) {
-        validateCategoryExists(categoryId);
-        List<DccCategoryApprovalMatrixSaveReqVO.Rule> signoffRules = getStageRules(reqVO, "SIGNOFF");
-        List<DccCategoryApprovalMatrixSaveReqVO.Rule> approvalRules = getStageRules(reqVO, "APPROVAL");
-        if (signoffRules.isEmpty()) {
-            throw exception(CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY);
-        }
-        if (approvalRules.isEmpty()) {
-            throw exception(CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID);
-        }
-        DccApprovalPositionDO docControlPosition = resolveDocControlPosition();
+        MatrixSaveContext context = prepareMatrixSaveContext(categoryId, reqVO);
         DccCategoryReviewMatrixEffectivePreviewRespVO preview = buildMatrixPreview(categoryId,
-                routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
-                        .map(DccCategoryApprovalRouteDO::getVersionNo)
-                        .max(Integer::compareTo)
-                        .orElse(0) + 1,
-                buildDerivedNodes(docControlPosition.getId(), signoffRules, approvalRules),
-                buildActivePositionNameMap());
+                context.nextRouteVersionNo(),
+                context.nodes(),
+                context.positionNameMap());
         if (Boolean.TRUE.equals(preview.getBlocking())) {
             throw exception(CATEGORY_APPROVAL_MATRIX_EFFECTIVE_ACCESS_BLOCKED,
                     preview.getRisks().stream()
@@ -220,33 +208,13 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
                             .distinct()
                             .collect(Collectors.joining("；")));
         }
-        removeMatrixManagedPermissionRules(categoryId);
+        return persistApprovalMatrix(context);
+    }
 
-        Integer maxVersion = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
-                .map(DccCategoryApprovalRouteDO::getVersionNo)
-                .max(Integer::compareTo)
-                .orElse(0);
-        DccCategoryApprovalRouteDO route = DccCategoryApprovalRouteDO.builder()
-                .categoryId(categoryId)
-                .versionNo(maxVersion + 1)
-                .active(Boolean.TRUE)
-                .effectiveTime(reqVO.getEffectiveTime())
-                .remark(reqVO.getRemark())
-                .build();
-        routeMapper.insert(route);
-
-        routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
-                .filter(item -> !item.getId().equals(route.getId()) && Boolean.TRUE.equals(item.getActive()))
-                .forEach(item -> routeMapper.updateById(DccCategoryApprovalRouteDO.builder()
-                        .id(item.getId())
-                        .active(Boolean.FALSE)
-                        .build()));
-
-        buildDerivedNodes(docControlPosition.getId(), signoffRules, approvalRules).forEach(node -> {
-            node.setRouteId(route.getId());
-            routeNodeMapper.insert(node);
-        });
-        return route;
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DccCategoryApprovalRouteDO importApprovalMatrix(Long categoryId, DccCategoryApprovalMatrixSaveReqVO reqVO) {
+        return persistApprovalMatrix(prepareMatrixSaveContext(categoryId, reqVO));
     }
 
     @Override
@@ -573,6 +541,32 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
 
     private boolean isBlockingRisk(String code) {
         return Set.of("MATRIX_NOT_CONFIGURED", "MATRIX_NO_RESOLVED_USER", "POSITION_EMPTY", "DEPT_LEADER_MISSING", "DEPT_LEADER_USER_NOT_FOUND", "ROLE_EMPTY").contains(code);
+    }
+
+    private MatrixSaveContext prepareMatrixSaveContext(Long categoryId, DccCategoryApprovalMatrixSaveReqVO reqVO) {
+        validateCategoryExists(categoryId);
+        List<DccCategoryApprovalMatrixSaveReqVO.Rule> signoffRules = getStageRules(reqVO, "SIGNOFF");
+        List<DccCategoryApprovalMatrixSaveReqVO.Rule> approvalRules = getStageRules(reqVO, "APPROVAL");
+        if (signoffRules.isEmpty()) {
+            throw exception(CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY);
+        }
+        if (approvalRules.isEmpty()) {
+            throw exception(CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID);
+        }
+        DccApprovalPositionDO docControlPosition = resolveDocControlPosition();
+        validatePositionsExist(List.of(docControlPosition.getId()));
+        List<DccCategoryApprovalRouteNodeDO> nodes = buildDerivedNodes(docControlPosition.getId(), signoffRules, approvalRules);
+        validatePositionsExist(nodes.stream()
+                .filter(node -> "DCC_POSITION".equalsIgnoreCase(node.getSubjectType()))
+                .map(DccCategoryApprovalRouteNodeDO::getSubjectId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList());
+        Integer nextRouteVersionNo = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, categoryId).stream()
+                .map(DccCategoryApprovalRouteDO::getVersionNo)
+                .max(Integer::compareTo)
+                .orElse(0) + 1;
+        return new MatrixSaveContext(categoryId, reqVO, nodes, buildActivePositionNameMap(), nextRouteVersionNo);
     }
 
     private List<DccCategoryApprovalRouteNodeDO> buildDerivedNodes(Long docControlPositionId,
@@ -1000,8 +994,41 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
                 .in(DccFileCategoryPermissionRuleDO::getActionType, Set.of("REVIEW", "APPROVE")));
     }
 
+    private DccCategoryApprovalRouteDO persistApprovalMatrix(MatrixSaveContext context) {
+        removeMatrixManagedPermissionRules(context.categoryId());
+
+        DccCategoryApprovalRouteDO route = DccCategoryApprovalRouteDO.builder()
+                .categoryId(context.categoryId())
+                .versionNo(context.nextRouteVersionNo())
+                .active(Boolean.TRUE)
+                .effectiveTime(context.reqVO().getEffectiveTime())
+                .remark(context.reqVO().getRemark())
+                .build();
+        routeMapper.insert(route);
+
+        routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, context.categoryId()).stream()
+                .filter(item -> !item.getId().equals(route.getId()) && Boolean.TRUE.equals(item.getActive()))
+                .forEach(item -> routeMapper.updateById(DccCategoryApprovalRouteDO.builder()
+                        .id(item.getId())
+                        .active(Boolean.FALSE)
+                        .build()));
+
+        context.nodes().forEach(node -> {
+            node.setRouteId(route.getId());
+            routeNodeMapper.insert(node);
+        });
+        return route;
+    }
+
     private record FixedStageDefinition(Integer stageNo, String stageCode, String stageName, Integer stageOrder,
                                         String approveMethod, boolean requireAllApprovals) {
+    }
+
+    private record MatrixSaveContext(Long categoryId,
+                                     DccCategoryApprovalMatrixSaveReqVO reqVO,
+                                     List<DccCategoryApprovalRouteNodeDO> nodes,
+                                     Map<Long, String> positionNameMap,
+                                     Integer nextRouteVersionNo) {
     }
 
     private record NormalizedRuleInput(String stageType, String subjectLabel, String marker, String subjectType,

@@ -5,24 +5,18 @@ import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 展厅产品 AI 封面生成服务。
@@ -34,8 +28,6 @@ public class ShowroomProductCoverImageService {
     private static final String ERROR_CODE = "SHOWROOM_COVER_GENERATION_FAILED";
     private static final String IMAGE_DIRECTORY = "showroom/product/cover";
     private static final String IMAGE_TYPE = "image/png";
-    private static final long CODEX_TIMEOUT_DEFAULT_MS = 240000L;
-    private static final int CODEX_BATCH_PARALLELISM_MAX = 8;
     private static final String ADMIN_FILE_URL_PREFIX = "/admin-api/infra/file/";
     private static final Pattern ADMIN_FILE_URL_PATTERN = Pattern.compile(
             "^/admin-api/infra/file/(\\d+)/get/(.+)$");
@@ -43,11 +35,18 @@ public class ShowroomProductCoverImageService {
             "^product-.+-imported-cover-([0-9a-f]{16})\\.[A-Za-z0-9]+$");
 
     private final FileService fileService;
-    private final YudaoAiProperties yudaoAiProperties;
+    private final ShowroomNativeImageGenerationService nativeImageGenerationService;
 
-    public ShowroomProductCoverImageService(FileService fileService, YudaoAiProperties yudaoAiProperties) {
+    @Autowired
+    public ShowroomProductCoverImageService(FileService fileService,
+                                            ShowroomNativeImageGenerationService nativeImageGenerationService) {
         this.fileService = fileService;
-        this.yudaoAiProperties = yudaoAiProperties;
+        this.nativeImageGenerationService = nativeImageGenerationService;
+    }
+
+    public ShowroomProductCoverImageService(FileService fileService,
+                                            YudaoAiProperties yudaoAiProperties) {
+        this(fileService, new ShowroomNativeImageGenerationService(yudaoAiProperties));
     }
 
     public String generateCoverImage(String productCode, String promptText) {
@@ -58,7 +57,7 @@ public class ShowroomProductCoverImageService {
             throw new IllegalStateException(ERROR_CODE + ": rendered prompt text is required");
         }
 
-        Path generatedFile = generateImageWithCodex(promptText.trim());
+        Path generatedFile = nativeImageGenerationService.generatePng(promptText.trim(), ERROR_CODE, "product cover");
         byte[] content = readGeneratedImageBytes(generatedFile);
         Long fileId = fileService.createFileAndReturnId(content, buildFileName(productCode), IMAGE_DIRECTORY, IMAGE_TYPE);
         if (fileId == null) {
@@ -132,70 +131,11 @@ public class ShowroomProductCoverImageService {
     }
 
     public int resolveBatchParallelism() {
-        YudaoAiProperties.CodexCli codexCli = yudaoAiProperties.getCodexCli();
-        Integer parallelism = resolveCodexCliParallelism(codexCli);
-        if (parallelism == null) {
-            return CODEX_BATCH_PARALLELISM_MAX;
-        }
-        if (parallelism <= 0) {
-            throw new IllegalStateException(ERROR_CODE + ": codex cli parallelism must be greater than 0");
-        }
-        return Math.min(parallelism, CODEX_BATCH_PARALLELISM_MAX);
+        return nativeImageGenerationService.resolveBatchParallelism();
     }
 
-    private Path generateImageWithCodex(String promptText) {
-        YudaoAiProperties.CodexCli codexCli = yudaoAiProperties.getCodexCli();
-        String command = resolveCodexCommand(codexCli);
-        long timeoutMs = resolveTimeoutMs(codexCli);
-        String workingDirectory = resolveWorkingDirectory(codexCli);
-        Path outputFile = null;
-        try {
-            outputFile = Files.createTempFile("codex-cli-cover-path-", ".txt");
-            ProcessBuilder processBuilder = new ProcessBuilder(buildCommand(command, codexCli, outputFile));
-            processBuilder.redirectErrorStream(true);
-            processBuilder.directory(Path.of(workingDirectory).toFile());
-
-            Process process = processBuilder.start();
-            try (OutputStreamWriter writer = new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)) {
-                writer.write(promptText);
-            }
-
-            String stdout = readStdout(process);
-            boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
-            if (!finished) {
-                process.destroyForcibly();
-                throw new IllegalStateException(ERROR_CODE + ": local codex cli timed out after " + timeoutMs + " ms");
-            }
-            if (process.exitValue() != 0) {
-                throw new IllegalStateException(ERROR_CODE + ": local codex cli failed with exit code "
-                        + process.exitValue() + ", stdout: " + trimForError(stdout));
-            }
-
-            String generatedPathText = readGeneratedPath(outputFile);
-            Path generatedFile = resolveGeneratedPath(generatedPathText);
-            if (!Files.isRegularFile(generatedFile)) {
-                throw new IllegalStateException(ERROR_CODE + ": generated product cover file does not exist: "
-                        + generatedFile);
-            }
-            if (!generatedFile.getFileName().toString().toLowerCase().endsWith(".png")) {
-                throw new IllegalStateException(ERROR_CODE + ": generated product cover file must be png: "
-                        + generatedFile);
-            }
-            return generatedFile;
-        } catch (IOException e) {
-            throw new IllegalStateException(ERROR_CODE + ": failed to execute local codex cli command `" + command + "`", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(ERROR_CODE + ": interrupted while waiting for local codex cli", e);
-        } finally {
-            if (outputFile != null) {
-                try {
-                    Files.deleteIfExists(outputFile);
-                } catch (IOException e) {
-                    log.warn("Failed to delete temporary codex cli output file {}", outputFile, e);
-                }
-            }
-        }
+    static String resolveCodexCommand(YudaoAiProperties.CodexCli codexCli) {
+        return ShowroomNativeImageGenerationService.resolveCodexCommand(codexCli);
     }
 
     private static byte[] readGeneratedImageBytes(Path generatedFile) {
@@ -207,34 +147,6 @@ public class ShowroomProductCoverImageService {
             return content;
         } catch (IOException e) {
             throw new IllegalStateException(ERROR_CODE + ": failed to read generated product cover file: " + generatedFile, e);
-        }
-    }
-
-    private static String readGeneratedPath(Path outputFile) throws IOException {
-        if (!Files.isRegularFile(outputFile)) {
-            throw new IllegalStateException(ERROR_CODE + ": codex cli output path file was not created");
-        }
-        String content = Files.readString(outputFile, StandardCharsets.UTF_8).trim();
-        if (content.isEmpty()) {
-            throw new IllegalStateException(ERROR_CODE + ": codex cli returned blank generated path");
-        }
-        for (String line : content.split("\\R")) {
-            if (StrUtil.isNotBlank(line)) {
-                return line.trim();
-            }
-        }
-        throw new IllegalStateException(ERROR_CODE + ": codex cli returned blank generated path");
-    }
-
-    private static Path resolveGeneratedPath(String generatedPathText) {
-        try {
-            Path generatedFile = Path.of(generatedPathText);
-            if (!generatedFile.isAbsolute()) {
-                throw new IllegalStateException(ERROR_CODE + ": generated product cover path must be absolute");
-            }
-            return generatedFile;
-        } catch (InvalidPathException exception) {
-            throw new IllegalStateException(ERROR_CODE + ": " + generatedPathText, exception);
         }
     }
 
@@ -296,83 +208,6 @@ public class ShowroomProductCoverImageService {
             throw new IllegalStateException(ERROR_CODE + ": uploaded product cover file path is empty");
         }
         return "/admin-api/infra/file/" + file.getConfigId() + "/get/" + file.getPath();
-    }
-
-    private static List<String> buildCommand(String command, YudaoAiProperties.CodexCli codexCli, Path outputFile) {
-        List<String> commandLine = new ArrayList<>();
-        commandLine.add(command);
-        commandLine.add("exec");
-        commandLine.add("-");
-        commandLine.add("--skip-git-repo-check");
-        commandLine.add("--dangerously-bypass-approvals-and-sandbox");
-        commandLine.add("--ephemeral");
-        commandLine.add("--output-last-message");
-        commandLine.add(outputFile.toString());
-        if (codexCli != null && StrUtil.isNotBlank(codexCli.getModel())) {
-            commandLine.add("-m");
-            commandLine.add(codexCli.getModel().trim());
-        }
-        if (codexCli != null && StrUtil.isNotBlank(codexCli.getWorkingDirectory())) {
-            commandLine.add("-C");
-            commandLine.add(codexCli.getWorkingDirectory().trim());
-        }
-        return commandLine;
-    }
-
-    private static String resolveCodexCommand(YudaoAiProperties.CodexCli codexCli) {
-        if (codexCli != null && StrUtil.isNotBlank(codexCli.getCommand())) {
-            return codexCli.getCommand().trim();
-        }
-        String osName = System.getProperty("os.name", "").toLowerCase();
-        return osName.contains("win") ? "codex.cmd" : "codex";
-    }
-
-    private static long resolveTimeoutMs(YudaoAiProperties.CodexCli codexCli) {
-        if (codexCli != null && codexCli.getTimeoutMs() != null && codexCli.getTimeoutMs() > 0) {
-            return codexCli.getTimeoutMs();
-        }
-        return CODEX_TIMEOUT_DEFAULT_MS;
-    }
-
-    private static String resolveWorkingDirectory(YudaoAiProperties.CodexCli codexCli) {
-        if (codexCli != null && StrUtil.isNotBlank(codexCli.getWorkingDirectory())) {
-            return codexCli.getWorkingDirectory().trim();
-        }
-        return System.getProperty("user.dir");
-    }
-
-    private static String readStdout(Process process) throws IOException {
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            StringBuilder builder = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                builder.append(line).append(System.lineSeparator());
-            }
-            return builder.toString();
-        }
-    }
-
-    private static String trimForError(String stdout) {
-        return StrUtil.maxLength(StrUtil.blankToDefault(stdout, ""), 4000);
-    }
-
-    private static Integer resolveCodexCliParallelism(YudaoAiProperties.CodexCli codexCli) {
-        if (codexCli == null) {
-            return CODEX_BATCH_PARALLELISM_MAX;
-        }
-        try {
-            Object value = codexCli.getClass().getMethod("getParallelism").invoke(codexCli);
-            if (value instanceof Number number) {
-                return number.intValue();
-            }
-            if (value instanceof String text && StrUtil.isNotBlank(text)) {
-                return Integer.parseInt(text.trim());
-            }
-            return CODEX_BATCH_PARALLELISM_MAX;
-        } catch (ReflectiveOperationException ignored) {
-            return CODEX_BATCH_PARALLELISM_MAX;
-        }
     }
 
     private record AdminFileUrl(Long configId, String path) {

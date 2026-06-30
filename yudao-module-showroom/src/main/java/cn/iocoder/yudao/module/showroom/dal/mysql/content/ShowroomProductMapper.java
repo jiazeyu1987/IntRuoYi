@@ -14,6 +14,13 @@ import java.util.List;
 @Mapper
 public interface ShowroomProductMapper extends BaseMapperX<ShowroomProductDO> {
 
+    default ShowroomProductDO selectByProductCode(String productCode) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomProductDO>()
+                .eq(ShowroomProductDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .eq(ShowroomProductDO::getProductCode, productCode)
+                .last("LIMIT 1"));
+    }
+
     @Select("""
             SELECT id, product_master_id, current_revision_id, current_revision_no, product_code,
                    incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id

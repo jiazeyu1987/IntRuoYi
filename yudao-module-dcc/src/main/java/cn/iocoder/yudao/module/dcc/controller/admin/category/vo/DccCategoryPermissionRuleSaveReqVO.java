@@ -19,5 +19,7 @@ public class DccCategoryPermissionRuleSaveReqVO {
     @NotNull(message = "权限规则启用状态不能为空")
     private Boolean active;
 
+    private String scopeType;
+
     private String remark;
 }

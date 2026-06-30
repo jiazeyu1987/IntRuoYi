@@ -13,3 +13,5 @@
 - `GREEN: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" -Dsurefire.failIfNoSpecifiedTests=false test -> PASS`，`40` 个导入集成测试全部通过。`
 - `GREEN: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-server -am -Dmaven.test.skip=true package -> PASS`，后端最新可执行包已重新构建，可支撑根任务真实回导验收。`
 - `GREEN: root-task-real-import-verification -> PASS`，根任务真实测试租户导入结果为产品 `164/164` 成功、奖项 `46/46` 成功，证明本次后端合同扩展已在本机运行态闭环。`
+RED: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest#importProductExcelShouldPublishChangedRowsSkipUnchangedRowsAndPreserveMediaFields" -Dsurefire.failIfNoSpecifiedTests=false test -> FAIL, 补齐 @MockBean 后原断言仍要求缺失产品 IMPORT-404 导入失败，和“缺失即创建”新合同冲突。
+GREEN: mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" -Dsurefire.failIfNoSpecifiedTests=false test -> PASS, 40 个导入集成测试全部通过并覆盖缺失即创建、软删复活、只读产品列表 sheet。

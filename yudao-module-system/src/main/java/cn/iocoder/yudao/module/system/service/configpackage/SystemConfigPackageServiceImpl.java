@@ -6,19 +6,25 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.system.controller.admin.configpackage.vo.SystemConfigPackageImportRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.configpackage.vo.SystemConfigPackagePrecheckRespVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.UserPostDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dict.DictDataDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.dict.DictTypeDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleMenuDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.tenant.TenantPackageDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.dal.mysql.dept.DeptMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.dept.PostMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.dept.UserPostMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.dict.DictDataMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.dict.DictTypeMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMenuMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.tenant.TenantPackageMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
 import cn.iocoder.yudao.module.system.enums.permission.MenuTypeEnum;
@@ -125,6 +131,12 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
     @Resource
     private DeptMapper deptMapper;
     @Resource
+    private PostMapper postMapper;
+    @Resource
+    private UserPostMapper userPostMapper;
+    @Resource
+    private UserRoleMapper userRoleMapper;
+    @Resource
     private DictTypeMapper dictTypeMapper;
     @Resource
     private DictDataMapper dictDataMapper;
@@ -167,7 +179,7 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         if (!PASSWORD_POLICY_PRESERVE.equals(passwordPolicy)) {
             errors.add("passwordPolicy 只能是 " + PASSWORD_POLICY_PRESERVE + "；禁止导入用户密码摘要");
         }
-        validateSourceTenant(pkg, errors);
+        Long sourceTenantId = validateSourceTenant(pkg, errors);
         if (!errors.isEmpty()) {
             String targetHash = hashSnapshot(loadCurrentSnapshot(true).sheets(), true);
             return new SystemConfigPackagePrecheckRespVO()
@@ -182,7 +194,7 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         validatePackageHash(pkg, packageIncludesPasswordHash, errors);
         validateFrontendComponents(pkg, availableComponents, errors);
         validateReferences(pkg, errors);
-        validatePasswordPolicy(pkg, packageIncludesPasswordHash, errors);
+        validatePasswordPolicy(pkg, packageIncludesPasswordHash, sourceTenantId, errors);
 
         Snapshot current = loadCurrentSnapshot(true);
         String targetHash = hashSnapshot(current.sheets(), true);
@@ -220,9 +232,15 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
             throw exception(CONFIG_PACKAGE_REFERENCE_MISSING, String.join("；", errors));
         }
         boolean restorePasswordHash = PASSWORD_POLICY_RESTORE.equals(pkg.passwordPolicy());
-        Map<Long, AdminUserDO> currentUsers = userMapper.selectList().stream()
-                .collect(Collectors.toMap(AdminUserDO::getId, Function.identity(), (first, second) -> first));
-        replaceAllConfig(pkg, restorePasswordHash, currentUsers);
+        Long sourceTenantId = parseLong(pkg.sourceTenantId());
+        Long targetTenantId = TenantContextHolder.getRequiredTenantId();
+        if (Objects.equals(sourceTenantId, targetTenantId)) {
+            Map<Long, AdminUserDO> currentUsers = userMapper.selectList().stream()
+                    .collect(Collectors.toMap(AdminUserDO::getId, Function.identity(), (first, second) -> first));
+            replaceAllConfig(pkg, restorePasswordHash, currentUsers);
+        } else {
+            replaceCrossTenantConfig(pkg, restorePasswordHash);
+        }
         Map<String, Integer> counts = dataSheetNames().stream().collect(Collectors.toMap(
                 Function.identity(),
                 sheet -> pkg.sheets().getOrDefault(sheet, List.of()).size(),
@@ -271,7 +289,17 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         return jdbcTemplate.query("""
                 SELECT id, name, code, sort, status, remark, tenant_id, creator, create_time, updater, update_time, deleted
                 FROM system_post
-                WHERE tenant_id = ? AND deleted = FALSE
+                WHERE tenant_id = ?
+                  AND (
+                    deleted = FALSE
+                    OR EXISTS (
+                        SELECT 1
+                        FROM system_user_post up
+                        WHERE up.tenant_id = system_post.tenant_id
+                          AND up.post_id = system_post.id
+                          AND up.deleted = FALSE
+                    )
+                  )
                 ORDER BY id
                 """, (rs, rowNum) -> row(
                 "岗位ID", rs.getLong("id"),
@@ -423,6 +451,31 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         pkg.rows(SHEET_USER_POST).forEach(row -> insertUserPost(row, tenantId));
     }
 
+    private void replaceCrossTenantConfig(PackageWorkbook pkg, boolean restorePasswordHash) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        Map<String, AdminUserDO> currentUsersByUsername = userMapper.selectList().stream()
+                .filter(user -> Objects.equals(user.getTenantId(), tenantId))
+                .collect(Collectors.toMap(AdminUserDO::getUsername, Function.identity(), (first, second) -> first));
+
+        jdbcTemplate.update("DELETE FROM system_role_menu WHERE tenant_id = ?", tenantId);
+        jdbcTemplate.update("DELETE FROM system_user_role WHERE tenant_id = ?", tenantId);
+        jdbcTemplate.update("DELETE FROM system_user_post WHERE tenant_id = ?", tenantId);
+        jdbcTemplate.update("DELETE FROM system_users WHERE tenant_id = ?", tenantId);
+        jdbcTemplate.update("DELETE FROM system_role WHERE tenant_id = ?", tenantId);
+        jdbcTemplate.update("DELETE FROM system_dept WHERE tenant_id = ?", tenantId);
+        jdbcTemplate.update("DELETE FROM system_post WHERE tenant_id = ?", tenantId);
+
+        Map<Long, Long> deptIdMap = insertCrossTenantDepts(pkg.rows(SHEET_DEPT), tenantId);
+        Map<Long, Long> postIdMap = insertCrossTenantPosts(pkg.rows(SHEET_POST));
+        Map<Long, Long> roleIdMap = insertCrossTenantRoles(pkg.rows(SHEET_ROLES), tenantId, deptIdMap);
+        Map<Long, Long> userIdMap = insertCrossTenantUsers(pkg.rows(SHEET_USERS), tenantId, restorePasswordHash,
+                currentUsersByUsername, deptIdMap, postIdMap);
+        updateCrossTenantDeptLeaders(pkg.rows(SHEET_DEPT), deptIdMap, userIdMap);
+        insertCrossTenantRoleMenus(pkg.rows(SHEET_ROLE_MENU), tenantId, roleIdMap);
+        insertCrossTenantUserRoles(pkg.rows(SHEET_USER_ROLE), roleIdMap, userIdMap);
+        insertCrossTenantUserPosts(pkg.rows(SHEET_USER_POST), userIdMap, postIdMap);
+    }
+
     private MenuDO toMenu(Map<String, String> row) {
         MenuDO menu = new MenuDO();
         menu.setId(parseLong(row.get("菜单ID")));
@@ -471,10 +524,12 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         } else {
             AdminUserDO currentUser = currentUsers.get(userId);
             if (currentUser == null) {
-                throw exception(CONFIG_PACKAGE_PASSWORD_POLICY_MISMATCH, "用户 " + user.getUsername() + " 在目标环境不存在");
+                user.setPassword("");
+                user.setPasswordUpdateTime(null);
+            } else {
+                user.setPassword(currentUser.getPassword());
+                user.setPasswordUpdateTime(currentUser.getPasswordUpdateTime());
             }
-            user.setPassword(currentUser.getPassword());
-            user.setPasswordUpdateTime(currentUser.getPasswordUpdateTime());
         }
         user.setNickname(row.get("用户昵称"));
         user.setRemark(row.get("备注"));
@@ -584,6 +639,170 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
                 """, parseLong(row.get("ID")), parseLong(row.get("用户ID")), parseLong(row.get("岗位ID")),
                 tenantId, row.get("创建者"), parseDateTime(row.get("创建时间")), row.get("更新者"),
                 parseDateTime(row.get("更新时间")), parseBoolean(row.get("是否删除")));
+    }
+
+    private Map<Long, Long> insertCrossTenantDepts(List<LinkedHashMap<String, String>> rows, Long tenantId) {
+        Map<Long, Long> deptIdMap = new LinkedHashMap<>();
+        Set<Long> pending = rows.stream()
+                .map(row -> parseLong(row.get("部门ID")))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        while (!pending.isEmpty()) {
+            boolean progressed = false;
+            for (Map<String, String> row : rows) {
+                Long sourceDeptId = parseLong(row.get("部门ID"));
+                if (sourceDeptId == null || !pending.contains(sourceDeptId)) {
+                    continue;
+                }
+                Long sourceParentId = parseLong(row.get("父部门ID"));
+                if (!Objects.equals(sourceParentId, DeptDO.PARENT_ID_ROOT)
+                        && !deptIdMap.containsKey(sourceParentId)) {
+                    continue;
+                }
+                DeptDO dept = toDept(row, tenantId);
+                dept.setId(null);
+                dept.setParentId(Objects.equals(sourceParentId, DeptDO.PARENT_ID_ROOT)
+                        ? DeptDO.PARENT_ID_ROOT : deptIdMap.get(sourceParentId));
+                dept.setLeaderUserId(null);
+                deptMapper.insert(dept);
+                deptIdMap.put(sourceDeptId, dept.getId());
+                pending.remove(sourceDeptId);
+                progressed = true;
+            }
+            if (!progressed) {
+                throw new IllegalArgumentException("Cross-tenant dept import cannot resolve parent chain: " + pending);
+            }
+        }
+        return deptIdMap;
+    }
+
+    private Map<Long, Long> insertCrossTenantPosts(List<LinkedHashMap<String, String>> rows) {
+        Map<Long, Long> postIdMap = new LinkedHashMap<>();
+        for (Map<String, String> row : rows) {
+            PostDO post = new PostDO();
+            post.setId(null);
+            post.setName(row.get("岗位名称"));
+            post.setCode(row.get("岗位编码"));
+            post.setSort(parseInteger(row.get("岗位排序")));
+            post.setStatus(parseInteger(row.get("状态")));
+            post.setRemark(row.get("备注"));
+            fillBase(post, row);
+            postMapper.insert(post);
+            postIdMap.put(parseLong(row.get("岗位ID")), post.getId());
+        }
+        return postIdMap;
+    }
+
+    private Map<Long, Long> insertCrossTenantRoles(List<LinkedHashMap<String, String>> rows, Long tenantId,
+                                                   Map<Long, Long> deptIdMap) {
+        Map<Long, Long> roleIdMap = new LinkedHashMap<>();
+        for (Map<String, String> row : rows) {
+            RoleDO role = toRole(row, tenantId);
+            role.setId(null);
+            role.setDataScopeDeptIds(parseLongSet(row.get("数据范围部门ID")).stream()
+                    .map(deptIdMap::get)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new)));
+            roleMapper.insert(role);
+            roleIdMap.put(parseLong(row.get("角色ID")), role.getId());
+        }
+        return roleIdMap;
+    }
+
+    private Map<Long, Long> insertCrossTenantUsers(List<LinkedHashMap<String, String>> rows, Long tenantId,
+                                                   boolean restorePasswordHash,
+                                                   Map<String, AdminUserDO> currentUsersByUsername,
+                                                   Map<Long, Long> deptIdMap, Map<Long, Long> postIdMap) {
+        Map<Long, Long> userIdMap = new LinkedHashMap<>();
+        for (Map<String, String> row : rows) {
+            AdminUserDO currentUser = currentUsersByUsername.get(row.get("用户账号"));
+            AdminUserDO user = toUser(row, tenantId, restorePasswordHash, Map.of());
+            user.setId(null);
+            user.setDeptId(mapNullableId(parseLong(row.get("部门ID")), deptIdMap));
+            user.setPostIds(parseLongSet(row.get("岗位ID集合")).stream()
+                    .map(postIdMap::get)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new)));
+            if (!restorePasswordHash) {
+                if (currentUser != null) {
+                    user.setPassword(currentUser.getPassword());
+                    user.setPasswordUpdateTime(currentUser.getPasswordUpdateTime());
+                } else {
+                    user.setPassword("");
+                    user.setPasswordUpdateTime(null);
+                }
+            }
+            userMapper.insert(user);
+            userIdMap.put(parseLong(row.get("用户ID")), user.getId());
+        }
+        return userIdMap;
+    }
+
+    private void updateCrossTenantDeptLeaders(List<LinkedHashMap<String, String>> rows, Map<Long, Long> deptIdMap,
+                                              Map<Long, Long> userIdMap) {
+        for (Map<String, String> row : rows) {
+            Long sourceDeptId = parseLong(row.get("部门ID"));
+            Long targetDeptId = deptIdMap.get(sourceDeptId);
+            if (targetDeptId == null) {
+                continue;
+            }
+            DeptDO updateObj = new DeptDO();
+            updateObj.setId(targetDeptId);
+            updateObj.setLeaderUserId(mapNullableId(parseLong(row.get("负责人用户ID")), userIdMap));
+            deptMapper.updateById(updateObj);
+        }
+    }
+
+    private void insertCrossTenantRoleMenus(List<LinkedHashMap<String, String>> rows, Long tenantId,
+                                            Map<Long, Long> roleIdMap) {
+        for (Map<String, String> row : rows) {
+            Long targetRoleId = roleIdMap.get(parseLong(row.get("角色ID")));
+            Long menuId = parseLong(row.get("菜单ID"));
+            if (targetRoleId == null || menuId == null) {
+                continue;
+            }
+            RoleMenuDO relation = new RoleMenuDO();
+            relation.setId(null);
+            relation.setRoleId(targetRoleId);
+            relation.setMenuId(menuId);
+            relation.setTenantId(tenantId);
+            fillBase(relation, row);
+            roleMenuMapper.insert(relation);
+        }
+    }
+
+    private void insertCrossTenantUserRoles(List<LinkedHashMap<String, String>> rows, Map<Long, Long> roleIdMap,
+                                            Map<Long, Long> userIdMap) {
+        for (Map<String, String> row : rows) {
+            Long targetUserId = userIdMap.get(parseLong(row.get("用户ID")));
+            Long targetRoleId = roleIdMap.get(parseLong(row.get("角色ID")));
+            if (targetUserId == null || targetRoleId == null) {
+                continue;
+            }
+            UserRoleDO relation = new UserRoleDO();
+            relation.setId(null);
+            relation.setUserId(targetUserId);
+            relation.setRoleId(targetRoleId);
+            fillBase(relation, row);
+            userRoleMapper.insert(relation);
+        }
+    }
+
+    private void insertCrossTenantUserPosts(List<LinkedHashMap<String, String>> rows, Map<Long, Long> userIdMap,
+                                            Map<Long, Long> postIdMap) {
+        for (Map<String, String> row : rows) {
+            Long targetUserId = userIdMap.get(parseLong(row.get("用户ID")));
+            Long targetPostId = postIdMap.get(parseLong(row.get("岗位ID")));
+            if (targetUserId == null || targetPostId == null) {
+                continue;
+            }
+            UserPostDO relation = new UserPostDO();
+            relation.setId(null);
+            relation.setUserId(targetUserId);
+            relation.setPostId(targetPostId);
+            fillBase(relation, row);
+            userPostMapper.insert(relation);
+        }
     }
 
     private void writeManifest(Workbook workbook, String passwordPolicy, String packageSha256) {
@@ -729,23 +948,19 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         }
     }
 
-    private void validateSourceTenant(PackageWorkbook pkg, List<String> errors) {
+    private Long validateSourceTenant(PackageWorkbook pkg, List<String> errors) {
         if (StrUtil.isBlank(pkg.sourceTenantId())) {
             errors.add("manifest 缺少 sourceTenantId");
-            return;
+            return null;
         }
         Long sourceTenantId;
         try {
             sourceTenantId = parseLong(pkg.sourceTenantId());
         } catch (RuntimeException exception) {
             errors.add("manifest sourceTenantId 不是有效数字：" + pkg.sourceTenantId());
-            return;
+            return null;
         }
-        Long targetTenantId = TenantContextHolder.getRequiredTenantId();
-        if (!Objects.equals(sourceTenantId, targetTenantId)) {
-            errors.add("配置包源租户ID与目标租户ID不一致：源租户ID=" + sourceTenantId
-                    + "，目标租户ID=" + targetTenantId);
-        }
+        return sourceTenantId;
     }
 
     private void validateFrontendComponents(PackageWorkbook pkg, Collection<String> availableComponents,
@@ -809,9 +1024,16 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
         }
     }
 
-    private void validatePasswordPolicy(PackageWorkbook pkg, boolean restorePasswordHash, List<String> errors) {
+    private void validatePasswordPolicy(PackageWorkbook pkg, boolean restorePasswordHash, Long sourceTenantId,
+                                        List<String> errors) {
+        Long targetTenantId = TenantContextHolder.getRequiredTenantId();
         Map<Long, AdminUserDO> currentUsers = userMapper.selectList().stream()
+                .filter(user -> Objects.equals(user.getTenantId(), targetTenantId))
                 .collect(Collectors.toMap(AdminUserDO::getId, Function.identity(), (first, second) -> first));
+        Map<String, AdminUserDO> currentUsersByUsername = userMapper.selectList().stream()
+                .filter(user -> Objects.equals(user.getTenantId(), targetTenantId))
+                .collect(Collectors.toMap(AdminUserDO::getUsername, Function.identity(), (first, second) -> first));
+        boolean sameTenant = Objects.equals(sourceTenantId, targetTenantId);
         for (Map<String, String> user : pkg.rows(SHEET_USERS)) {
             Long userId = parseLong(user.get("用户ID"));
             if (restorePasswordHash) {
@@ -820,10 +1042,20 @@ public class SystemConfigPackageServiceImpl implements SystemConfigPackageServic
                 }
                 continue;
             }
-            if (!currentUsers.containsKey(userId)) {
+            if (sameTenant && !currentUsers.containsKey(userId)) {
                 errors.add("用户【" + user.get("用户账号") + "】在目标环境不存在，preserve_existing_passwords 无法创建新用户");
             }
+            if (!sameTenant && currentUsersByUsername.containsKey(user.get("用户账号"))) {
+                continue;
+            }
         }
+    }
+
+    private Long mapNullableId(Long sourceId, Map<Long, Long> idMap) {
+        if (sourceId == null) {
+            return null;
+        }
+        return idMap.get(sourceId);
     }
 
     private List<SystemConfigPackagePrecheckRespVO.SheetDiff> buildDiffs(

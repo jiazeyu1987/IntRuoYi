@@ -12,7 +12,6 @@ spring:
   autoconfigure:
     # noinspection SpringBootApplicationYaml
     exclude:
-      - org.springframework.boot.autoconfigure.quartz.QuartzAutoConfiguration # 默认 local 环境，不开启 Quartz 的自动配置
       - org.springframework.ai.vectorstore.qdrant.autoconfigure.QdrantVectorStoreAutoConfiguration # 禁用 AI 模块的 Qdrant，手动创建
       - org.springframework.ai.vectorstore.milvus.autoconfigure.MilvusVectorStoreAutoConfiguration # 禁用 AI 模块的 Milvus，手动创建
   # 数据源配置项
@@ -96,7 +95,7 @@ spring:
 # Quartz 配置项，对应 QuartzProperties 配置类
 spring:
   quartz:
-    auto-startup: true # 本地开发环境，尽量不要开启 Job
+    auto-startup: true # 本地开发环境默认加载 Quartz，自动任务是否放行由 yudao.local-job-control 显式控制
     scheduler-name: schedulerName # Scheduler 名字。默认为 schedulerName
     job-store-type: jdbc # Job 存储器类型。默认为 memory 表示内存，可选 jdbc 使用数据库。
     wait-for-jobs-to-complete-on-shutdown: true # 应用关闭时，是否等待定时任务执行完成。默认为 false ，建议设置为 true
@@ -264,6 +263,22 @@ signature:
 
 # 瑛泰配置项，设置当前项目所有自定义的配置
 yudao:
+  local-job-control:
+    enabled: true
+    quartz-auto-run-handler-whitelist:
+      - kingdeeProductionOrderSyncJob
+      - kingdeeBomSyncJob
+    dcc-batch-recognition-enabled: false
+    dcc-nas-transfer-enabled: false
+    dcc-nas-permission-restore-enabled: false
+    showroom-release-auto-publish-enabled: false
+    showroom-product-cover-batch-resume-enabled: false
+    showroom-product-batch-narration-audio-auto-check-enabled: false
+    showroom-product-batch-narration-script-auto-check-enabled: false
+  ai:
+    codex-cli:
+      open-ai-api-key: ${SHOWROOM_CODEX_IMAGE_OPENAI_API_KEY:}
+      open-ai-base-url: ${SHOWROOM_CODEX_IMAGE_OPENAI_BASE_URL:}
   dcc:
     int-auth:
       base-url: http://127.0.0.1:8020
@@ -279,6 +294,7 @@ yudao:
     project-code-recognition:
       codex-cli-command: ${DCC_PROJECT_CODE_CODEX_CLI_COMMAND:cmd.exe /c codex.cmd}
       timeout-seconds: ${DCC_PROJECT_CODE_CODEX_TIMEOUT_SECONDS:120}
+      version: ${DCC_PROJECT_CODE_RECOGNITION_VERSION}
     download:
       encryption:
         policy-version: ${DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION}
@@ -294,7 +310,6 @@ yudao:
       base-url: ${PRODUCTION_PLAN_ERP_K3CLOUD_BASE_URL:}
       acct-id: ${PRODUCTION_PLAN_ERP_K3CLOUD_ACCT_ID:}
       username: 贾泽宇
-      version: ${DCC_PROJECT_CODE_RECOGNITION_VERSION}
       password: ${PRODUCTION_PLAN_ERP_K3CLOUD_PASSWORD:}
       lcid: ${PRODUCTION_PLAN_ERP_K3CLOUD_LCID:2052}
       product:

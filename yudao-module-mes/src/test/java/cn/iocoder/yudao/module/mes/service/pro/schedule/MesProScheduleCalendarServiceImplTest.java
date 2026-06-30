@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
@@ -28,9 +29,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtM
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.cal.holiday.MesCalHolidayService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
@@ -42,7 +45,6 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,7 +95,7 @@ class MesProScheduleCalendarServiceImplTest {
     @Mock
     private MesProWorkOrderService workOrderService;
     @Mock
-    private MesProWorkOrderBomService workOrderBomService;
+    private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Mock
     private MesMdWorkstationMapper workstationMapper;
     @Mock
@@ -123,7 +125,7 @@ class MesProScheduleCalendarServiceImplTest {
     void setUp() {
         TenantContextHolder.setTenantId(1L);
         lenient().when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Collections.emptyMap());
-        lenient().when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyMap());
+        lenient().when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
         lenient().when(feedbackMapper.selectListByTaskIds(anyCollection())).thenReturn(Collections.emptyList());
         lenient().when(workstationMachineService.getWorkstationMachineListByWorkstationIds(anyCollection())).thenReturn(Collections.emptyList());
         lenient().when(workstationCapacityService.getCapacityMetrics(anyCollection(), any()))
@@ -360,8 +362,8 @@ class MesProScheduleCalendarServiceImplTest {
         materialItem.setCode("MAT-01");
         materialItem.setName("Material 01");
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem, 501L, materialItem));
-        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection()))
-                .thenReturn(Map.of(200L, Map.of(501L, new BigDecimal("5"))));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, new BigDecimal("5")))));
         when(materialStockMapper.selectListByItemIds(anyCollection())).thenReturn(List.of(
                 MesWmMaterialStockDO.builder().id(920L).itemId(501L).quantity(new BigDecimal("3")).frozen(Boolean.FALSE).build()
         ));
@@ -433,6 +435,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(
                 200L, MesProWorkOrderDO.builder().id(200L).code("WO-ACTIVE").productId(500L).quantity(BigDecimal.ONE).build()
         ));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(502L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
                 MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(600L).build()
         ));
@@ -472,6 +476,90 @@ class MesProScheduleCalendarServiceImplTest {
                         .sourceType("FEEDBACK")
                         .sourceId(910L)
                         .build()));
+
+        var resp = service.getMonth(today.toString().substring(0, 7));
+
+        var day = resp.getDays().stream().filter(item -> today.toString().equals(item.getDate())).findFirst().orElseThrow();
+        assertEquals(1, day.getTotalTaskCount());
+        assertEquals(1, day.getTotalOrderCount());
+        assertEquals(1, resp.getCurrentScheduleStatus().getTotalTaskCount());
+        assertEquals(today + " 09:00:00", resp.getCurrentScheduleStatus().getUpdatedAt());
+    }
+
+    @Test
+    void getMonth_shouldIgnoreFinishedScheduleOrdersInCurrentCalendarContext() {
+        stubRuleAndSimulation();
+        LocalDate today = LocalDate.now();
+        MesProTaskDO activeTask = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-ACTIVE")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(BigDecimal.ONE)
+                .startTime(today.atTime(8, 0))
+                .endTime(today.atTime(16, 0))
+                .build();
+        activeTask.setUpdateTime(today.atTime(9, 0));
+        MesProTaskDO finishedTask = MesProTaskDO.builder()
+                .id(101L)
+                .code("PT-FINISHED")
+                .workOrderId(201L)
+                .workstationId(301L)
+                .processId(401L)
+                .itemId(501L)
+                .quantity(BigDecimal.ONE)
+                .startTime(today.atTime(10, 0))
+                .endTime(today.atTime(18, 0))
+                .build();
+        finishedTask.setUpdateTime(today.atTime(10, 30));
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(activeTask, finishedTask));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(2L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(finishedTask);
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleOrderDO.builder()
+                        .id(900L)
+                        .workOrderId(200L)
+                        .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus())
+                        .build(),
+                MesProScheduleOrderDO.builder()
+                        .id(901L)
+                        .workOrderId(201L)
+                        .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                        .build()
+        ));
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(
+                200L, MesProWorkOrderDO.builder().id(200L).code("WO-ACTIVE").productId(500L).quantity(BigDecimal.ONE).build()
+        ));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(502L, BigDecimal.ONE))));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(600L).build()
+        ));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(
+                600L, MesMdProductionLineDO.builder().id(600L).calendarPlanId(800L).code("LINE-01").name("Line 01").build()
+        ));
+        when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(
+                700L, MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()
+        ));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L, MesProProcessDO.builder().id(400L).name("Cut").build()));
+        MesMdItemDO productItem = new MesMdItemDO();
+        productItem.setId(500L);
+        productItem.setCode("ITEM-01");
+        productItem.setName("Item 01");
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("AUTO").locked(false).riskStatus("NONE").build()
+        ));
+        when(planShiftService.getPlanShiftListByPlanId(800L)).thenReturn(List.of(
+                MesCalPlanShiftDO.builder().id(801L).planId(800L).sort(1).name("Day").startTime("08:00").endTime("16:00").build()
+        ));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(anyCollection(), any())).thenReturn(List.of(
+                MesProCapacityPlanDO.builder().id(950L).lineId(600L).calendarDate(today.atStartOfDay())
+                        .shiftId(801L).capacityMinutes(480).enabled(true).build()
+        ));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
 
         var resp = service.getMonth(today.toString().substring(0, 7));
 
@@ -597,6 +685,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
                 MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
                 MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(null).build()));
         when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
@@ -640,6 +730,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
                 MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(Collections.emptyList());
         when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L,
                 MesProProcessDO.builder().id(400L).name("Cut").build()));
@@ -680,6 +772,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
                 MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
                 MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(null).build()));
         when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
@@ -734,8 +828,8 @@ class MesProScheduleCalendarServiceImplTest {
         materialItem.setCode("MAT-01");
         materialItem.setName("Material 01");
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem, 501L, materialItem));
-        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection()))
-                .thenReturn(Map.of(200L, Map.of(501L, new BigDecimal("5"))));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, new BigDecimal("5")))));
         when(materialStockMapper.selectListByItemIds(anyCollection())).thenReturn(List.of(
                 MesWmMaterialStockDO.builder().id(920L).itemId(501L).quantity(new BigDecimal("3")).frozen(Boolean.FALSE).build()
         ));
@@ -810,6 +904,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
                 MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
                 MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(null).build()));
         when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
@@ -855,6 +951,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
                 MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
                 MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(null).build()));
         when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
@@ -898,6 +996,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
                 MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
                 MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(null).build()));
         when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
@@ -937,6 +1037,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
                 MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(Collections.emptyList());
         when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L,
                 MesProProcessDO.builder().id(400L).name("Cut").build()));
@@ -1182,11 +1284,11 @@ class MesProScheduleCalendarServiceImplTest {
         materialItem.setCode("MAT-01");
         materialItem.setName("Material 01");
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem, 501L, materialItem));
-        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection()))
-                .thenReturn(Map.of(
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(
                         200L, Map.of(501L, new BigDecimal("3")),
                         201L, Map.of(501L, new BigDecimal("4"))
-                ));
+                )));
         when(materialStockMapper.selectListByItemIds(anyCollection())).thenReturn(List.of(
                 MesWmMaterialStockDO.builder().id(920L).itemId(501L).quantity(new BigDecimal("5")).frozen(Boolean.FALSE).build()
         ));
@@ -1256,11 +1358,11 @@ class MesProScheduleCalendarServiceImplTest {
         materialItem.setCode("MAT-01");
         materialItem.setName("Material 01");
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem, 501L, materialItem));
-        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection()))
-                .thenReturn(Map.of(
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(
                         200L, Map.of(501L, new BigDecimal("3")),
                         201L, Map.of(501L, new BigDecimal("4"))
-                ));
+                )));
         when(materialStockMapper.selectListByItemIds(anyCollection())).thenReturn(List.of(
                 MesWmMaterialStockDO.builder().id(920L).itemId(501L).quantity(new BigDecimal("5")).frozen(Boolean.FALSE).build()
         ));
@@ -1344,12 +1446,12 @@ class MesProScheduleCalendarServiceImplTest {
         materialItem.setCode("MAT-01");
         materialItem.setName("Material 01");
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem, 501L, materialItem));
-        when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(anyCollection()))
-                .thenReturn(Map.of(
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(
                         200L, Map.of(501L, new BigDecimal("3")),
                         201L, Map.of(501L, new BigDecimal("4")),
                         202L, Map.of(501L, new BigDecimal("2"))
-                ));
+                )));
         when(materialStockMapper.selectListByItemIds(anyCollection())).thenReturn(List.of(
                 MesWmMaterialStockDO.builder().id(920L).itemId(501L).quantity(new BigDecimal("5")).frozen(Boolean.FALSE).build()
         ));
@@ -1412,6 +1514,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L, MesProWorkOrderDO.builder().id(200L).code("WO-001").build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(600L).build()));
         when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, MesMdProductionLineDO.builder().id(600L).calendarPlanId(800L).code("LINE-01").name("Line 01").build()));
         when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L, MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()));
@@ -1425,6 +1529,34 @@ class MesProScheduleCalendarServiceImplTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> service.getMonth("2026-05"));
 
         assertEquals(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED.getCode(), ex.getCode());
+    }
+
+    @Test
+    void getMonth_shouldFailFastWhenProductionMaterialListMissing() {
+        stubRuleAndSimulation();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-0001")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 16, 0))
+                .build();
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(task));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(
+                200L, MesProWorkOrderDO.builder().id(200L).code("WO-001").build()
+        ));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.getMonth("2026-05"));
+
+        assertEquals(PRO_SCHEDULE_CALENDAR_PRODUCTION_MATERIAL_REQUIRED.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("WO-001"));
     }
 
     @Test
@@ -1469,6 +1601,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
         when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L, MesProWorkOrderDO.builder().id(200L).code("WO-001").build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(600L).build()));
         when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, MesMdProductionLineDO.builder().id(600L).calendarPlanId(800L).code("LINE-01").name("Line 01").build()));
         when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L, MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()));
@@ -1518,6 +1652,25 @@ class MesProScheduleCalendarServiceImplTest {
                 .build();
         when(ruleMapper.selectByTenantId(1L)).thenReturn(rule);
         when(holidayService.getHolidayList(any(), any())).thenReturn(Collections.emptyList());
+    }
+
+    private List<MesKingdeeProductionMaterialListDO> buildProductionMaterialListRows(
+            Map<Long, Map<Long, BigDecimal>> demandByWorkOrderId) {
+        List<MesKingdeeProductionMaterialListDO> rows = new ArrayList<>();
+        long sequence = 1L;
+        for (Map.Entry<Long, Map<Long, BigDecimal>> workOrderEntry : demandByWorkOrderId.entrySet()) {
+            Long workOrderId = workOrderEntry.getKey();
+            for (Map.Entry<Long, BigDecimal> materialEntry : workOrderEntry.getValue().entrySet()) {
+                rows.add(MesKingdeeProductionMaterialListDO.builder()
+                        .id(sequence++)
+                        .workOrderId(workOrderId)
+                        .childMaterialId(materialEntry.getKey())
+                        .childMaterialCode("MAT-" + materialEntry.getKey())
+                        .requiredQuantity(materialEntry.getValue())
+                        .build());
+            }
+        }
+        return rows;
     }
 
 }

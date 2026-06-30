@@ -15,6 +15,8 @@ public interface DccCategoryApprovalMatrixAdminService {
 
     DccCategoryApprovalRouteDO saveApprovalMatrix(Long categoryId, DccCategoryApprovalMatrixSaveReqVO reqVO);
 
+    DccCategoryApprovalRouteDO importApprovalMatrix(Long categoryId, DccCategoryApprovalMatrixSaveReqVO reqVO);
+
     List<DccCategoryReviewMatrixRowRespVO> getReviewMatrixRows(String code, String name, Boolean active,
                                                                Boolean configured);
 

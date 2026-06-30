@@ -24,6 +24,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
+import cn.iocoder.yudao.module.showroom.cover.ShowroomAwardCoverImageService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomProductImportMode;
@@ -31,6 +32,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRes
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPublishReqVO;
+import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardCoverGenerateRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelExportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
@@ -302,6 +304,7 @@ public class ShowroomApiRuntime {
     private final ShowroomProductCommentService commentService;
     private final ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
     private final ShowroomProductCoverImageService productCoverImageService;
+    private final ShowroomAwardCoverImageService awardCoverImageService;
     private final ShowroomImagePromptVersionService imagePromptVersionService;
     private final ShowroomNarrationOperations narrationService;
     private final ShowroomCompanyNarrationCodexService narrationCodexService;
@@ -334,6 +337,64 @@ public class ShowroomApiRuntime {
                               ShowroomProductCommentService commentService,
                               ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
                               ShowroomProductCoverImageService productCoverImageService,
+                              ObjectProvider<ShowroomAwardCoverImageService> awardCoverImageServiceProvider,
+                              ShowroomImagePromptVersionService imagePromptVersionService,
+                              ShowroomPersistentNarrationService narrationService,
+                              ShowroomCompanyNarrationCodexService narrationCodexService,
+                              ShowroomCompanyNarrationTranslationService narrationTranslationService,
+                              ShowroomProductNarrationCodexService productNarrationCodexService,
+                              ShowroomPreviewAssetOperations previewAssetService,
+                              ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
+                              FileMapper fileMapper,
+                              ConfigService configService,
+                              AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
+                              YudaoAiProperties yudaoAiProperties,
+                              ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
+                              ShowroomChangeRequestMapper changeRequestMapper,
+                              ShowroomAssignmentService assignmentService,
+                              ShowroomVersionBundleService versionBundleService) {
+        this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
+                awardCoverImageServiceProvider == null ? null : awardCoverImageServiceProvider.getIfAvailable(),
+                imagePromptVersionService,
+                narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
+                previewAssetService, previewAssetVersionMapper, fileMapper, configService,
+                aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
+                changeRequestMapper, assignmentService, versionBundleService);
+    }
+
+    public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
+                              ShowroomProductCommentService commentService,
+                              ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
+                              ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomImagePromptVersionService imagePromptVersionService,
+                              ShowroomPersistentNarrationService narrationService,
+                              ShowroomCompanyNarrationCodexService narrationCodexService,
+                              ShowroomCompanyNarrationTranslationService narrationTranslationService,
+                              ShowroomProductNarrationCodexService productNarrationCodexService,
+                              ShowroomPreviewAssetOperations previewAssetService,
+                              ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
+                              FileMapper fileMapper,
+                              ConfigService configService,
+                              AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
+                              YudaoAiProperties yudaoAiProperties,
+                              ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
+                              ShowroomChangeRequestMapper changeRequestMapper,
+                              ShowroomAssignmentService assignmentService,
+                              ShowroomVersionBundleService versionBundleService) {
+        this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
+                (ShowroomAwardCoverImageService) null,
+                imagePromptVersionService,
+                narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
+                previewAssetService, previewAssetVersionMapper, fileMapper, configService,
+                aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
+                changeRequestMapper, assignmentService, versionBundleService);
+    }
+
+    public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
+                              ShowroomProductCommentService commentService,
+                              ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
+                              ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomAwardCoverImageService awardCoverImageService,
                               ShowroomImagePromptVersionService imagePromptVersionService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomCompanyNarrationCodexService narrationCodexService,
@@ -359,6 +420,7 @@ public class ShowroomApiRuntime {
         this.commentService = commentService;
         this.productCoverBatchTaskService = productCoverBatchTaskService;
         this.productCoverImageService = productCoverImageService;
+        this.awardCoverImageService = awardCoverImageService;
         this.imagePromptVersionService = imagePromptVersionService;
         this.narrationService = narrationService;
         this.narrationCodexService = narrationCodexService;
@@ -391,6 +453,7 @@ public class ShowroomApiRuntime {
                               ShowroomProductCommentService commentService,
                               ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
                               ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomAwardCoverImageService awardCoverImageService,
                               ShowroomImagePromptVersionService imagePromptVersionService,
                               ShowroomPersistentNarrationService narrationService,
                               ShowroomCompanyNarrationCodexService narrationCodexService,
@@ -407,6 +470,7 @@ public class ShowroomApiRuntime {
                               ShowroomAssignmentService assignmentService,
                               ShowroomVersionBundleService versionBundleService) {
         this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
+                awardCoverImageService,
                 imagePromptVersionService,
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, configService,
@@ -1297,6 +1361,50 @@ public class ShowroomApiRuntime {
         return buildAwardDetail(contentService.getAward(published.awardId()), published, true);
     }
 
+    public AwardCoverGenerateRespVO generateAwardCoverImage(ShowroomAdminController.AwardCoverGenerateReqVO req,
+                                                            Long operatorUserId) {
+        if (awardCoverImageService == null) {
+            throw new IllegalStateException(
+                    "SHOWROOM_AWARD_COVER_GENERATION_FAILED: award cover image service is not configured");
+        }
+        Long awardId = requireId(req.awardId(), "SHOWROOM_TARGET_NOT_FOUND: award id is required");
+        ShowroomAwardSnapshot snapshot = contentService.getAward(awardId);
+        ShowroomAwardRevision currentRevision = contentService.requireCurrentAwardRevision(awardId);
+        validateAwardNarrationReadyForPublish(currentRevision);
+        String currentCoverImage = requireText(currentRevision.fields().get("cover_image"),
+                "SHOWROOM_AWARD_COVER_GENERATION_FAILED: current award cover image is required");
+        Long promptVersionId = imagePromptVersionService.requireCurrentVersionId(
+                ShowroomImagePromptVersionService.SCENE_AWARD_COVER);
+        String renderedPrompt = imagePromptVersionService.renderAwardCoverPrompt(
+                promptVersionId,
+                requireText(currentRevision.nameCn(), "SHOWROOM_AWARD_COVER_GENERATION_FAILED: award chinese name is required"),
+                nullToEmpty(currentRevision.nameEn()),
+                nullToEmpty(currentRevision.fields().get("issuer")),
+                nullToEmpty(currentRevision.fields().get("award_date_text")),
+                nullToEmpty(currentRevision.fields().get("description_zh")));
+        String generatedCoverImage = awardCoverImageService.generateCoverImage(
+                requireText(snapshot.awardCode(), "SHOWROOM_AWARD_COVER_GENERATION_FAILED: award code is required"),
+                renderedPrompt,
+                currentCoverImage);
+        generatedCoverImage = requireText(generatedCoverImage,
+                "SHOWROOM_AWARD_COVER_GENERATION_FAILED: generated award cover image is empty");
+        ShowroomAwardRevision savedDraft = contentService.saveAwardDraft(new ShowroomAwardDraft(
+                currentRevision.awardId(),
+                currentRevision.awardCode(),
+                currentRevision.nameCn(),
+                currentRevision.nameEn(),
+                currentRevision.fields().get("description_zh"),
+                currentRevision.fields().get("description_en"),
+                currentRevision.fields().get("issuer"),
+                currentRevision.fields().get("award_date_text"),
+                generatedCoverImage));
+        cloneAwardPublishedNarrationsToRevision(currentRevision, savedDraft.revisionId());
+        ShowroomAwardRevision published = contentService.publishAwardRevision(savedDraft.revisionId(), operatorUserId);
+        imagePromptVersionService.recordUsage(promptVersionId);
+        return new AwardCoverGenerateRespVO(published.awardId(), published.revisionId(), published.revisionNo(),
+                nullToEmpty(published.fields().get("cover_image")));
+    }
+
     private void validateAwardPublishRequestMatchesRevision(AwardPublishReqVO req, ShowroomAwardRevision revision) {
         if (!Objects.equals(req.awardId(), revision.awardId())) {
             throw new IllegalStateException("SHOWROOM_AWARD_PUBLISH_STALE: awardId does not match revision");
@@ -1323,6 +1431,34 @@ public class ShowroomApiRuntime {
             if (latest.status() != ShowroomNarrationStatus.PUBLISHED) {
                 narrationService.publishDirectly(latest.id());
             }
+        }
+    }
+
+    private void cloneAwardPublishedNarrationsToRevision(ShowroomAwardRevision sourceRevision, Long targetRevisionId) {
+        for (ShowroomNarrationLanguage language : List.of(ShowroomNarrationLanguage.ZH, ShowroomNarrationLanguage.EN)) {
+            ShowroomNarrationKey key = new ShowroomNarrationKey(
+                    ShowroomNarrationTargetType.AWARD,
+                    sourceRevision.awardId(),
+                    ShowroomNarrationAudienceType.PUBLIC,
+                    language);
+            ShowroomNarrationVersion sourceNarration = narrationService.latestPublished(key, sourceRevision.revisionId())
+                    .orElseThrow(() -> new IllegalStateException("AWARD_NARRATION_" + language.name()
+                            + "_MISSING: award narration audio is required before award cover generation"));
+            ShowroomNarrationVersion cloned = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                    ShowroomNarrationTargetType.AWARD,
+                    sourceRevision.awardId(),
+                    targetRevisionId,
+                    ShowroomNarrationAudienceType.PUBLIC,
+                    language,
+                    sourceNarration.scriptText(),
+                    sourceNarration.generatedByAi()));
+            narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                    cloned.id(),
+                    requireId(sourceNarration.audioFileId(), "AWARD_NARRATION_" + language.name()
+                            + "_MISSING: award narration audio file is required"),
+                    sourceNarration.audioDurationSeconds() == null ? 1 : sourceNarration.audioDurationSeconds(),
+                    sourceNarration.voice()));
+            narrationService.publishDirectly(cloned.id());
         }
     }
 
@@ -1453,6 +1589,10 @@ public class ShowroomApiRuntime {
                             + " 存在 " + awardRow.extraImageCount() + " 张额外图片，本次仅导入 E 列首图封面");
                 }
             } catch (RuntimeException exception) {
+                log.warn("Showroom award Excel import row failed. rowNo={}, awardCode={}, message={}",
+                        awardRow == null ? null : awardRow.rowNo(),
+                        awardRow == null ? null : awardRow.awardCode(),
+                        exception.getMessage(), exception);
                 awardFailures.add(new ShowroomAdminController.ShowroomAwardImportFailureRespVO(
                         awardRow == null ? null : awardRow.rowNo(),
                         awardRow == null ? null : awardRow.awardCode(),
@@ -1708,8 +1848,16 @@ public class ShowroomApiRuntime {
             originalIndex++;
         }
         if (products.isEmpty()) {
-            throw new NullPointerException(
-                    "SHOWROOM_REQUIRED_FIELD_MISSING: hall BU layout requires at least one product item");
+            List<ShowroomAdminController.HallItemMappingItemReqVO> calculated = new ArrayList<>();
+            awards.stream()
+                    .sorted(Comparator
+                            .comparingInt((ShowroomAdminController.HallItemMappingItemReqVO item) ->
+                                    item.displayOrder() == null ? Integer.MAX_VALUE : item.displayOrder())
+                            .thenComparing(ShowroomAdminController.HallItemMappingItemReqVO::itemId))
+                    .forEach(item -> calculated.add(new ShowroomAdminController.HallItemMappingItemReqVO(
+                            item.itemType(), item.itemId(), calculated.size() + 1,
+                            item.layoutX(), item.layoutY(), item.layoutWidth(), item.layoutHeight())));
+            return new ShowroomAdminController.HallItemMappingReqVO(hallId, calculated);
         }
         products.sort(Comparator
                 .comparingInt((HallBuLayoutItem item) -> buOrder.get(item.bu()))

@@ -51,6 +51,19 @@ public class DccCategoryDistributionRuleAdminServiceImpl implements DccCategoryD
                                                                             List<DccCategoryDistributionRuleSaveReqVO> reqVOList) {
         DccFileCategoryDO category = validateCategoryExists(categoryId);
         validateRequiredDepartments(category.getDistributionRequired(), reqVOList);
+        return doReplaceDistributionRules(categoryId, reqVOList);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public List<DccFileCategoryDistributionRuleDO> importDistributionRules(Long categoryId,
+                                                                           List<DccCategoryDistributionRuleSaveReqVO> reqVOList) {
+        validateCategoryExists(categoryId);
+        return doReplaceDistributionRules(categoryId, reqVOList);
+    }
+
+    private List<DccFileCategoryDistributionRuleDO> doReplaceDistributionRules(
+            Long categoryId, List<DccCategoryDistributionRuleSaveReqVO> reqVOList) {
         validateDeptIds(reqVOList);
         distributionRuleMapper.deleteByCategoryIdHard(categoryId);
         List<DccFileCategoryDistributionRuleDO> rules = CollectionUtils.convertList(reqVOList, reqVO -> {

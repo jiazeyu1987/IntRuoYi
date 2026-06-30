@@ -145,15 +145,27 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveRouteUseConfig(MesProRouteUseConfigSaveReqVO saveReqVO) {
+        saveRouteUseConfigInternal(saveReqVO, true);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void saveRouteUseConfigForConfigPackageImport(MesProRouteUseConfigSaveReqVO saveReqVO) {
+        saveRouteUseConfigInternal(saveReqVO, false);
+    }
+
+    private void saveRouteUseConfigInternal(MesProRouteUseConfigSaveReqVO saveReqVO, boolean requireRouteEditPermission) {
         MesProRouteUseTypeEnum routeUseType = validateUseType(saveReqVO.getUseType());
         MesProRouteDO route = validateRouteExists(saveReqVO.getRouteId());
-        permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
-                .setObjectType("ROUTE")
-                .setObjectId(String.valueOf(route.getId()))
-                .setAbility("ROUTE_EDIT")
-                .setRouteId(route.getId())
-                .setPermissionCode(resolveRouteUsePermissionCode(routeUseType))
-                .setActionName("保存路线工序使用配置"));
+        if (requireRouteEditPermission) {
+            permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
+                    .setObjectType("ROUTE")
+                    .setObjectId(String.valueOf(route.getId()))
+                    .setAbility("ROUTE_EDIT")
+                    .setRouteId(route.getId())
+                    .setPermissionCode(resolveRouteUsePermissionCode(routeUseType))
+                    .setActionName("保存路线工序使用配置"));
+        }
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(saveReqVO.getRouteId());
         Map<Long, MesProRouteProcessDO> routeProcessMap =
                 convertMap(routeProcesses, MesProRouteProcessDO::getId);

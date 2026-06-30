@@ -112,8 +112,22 @@ public class DccCategoryViewMatrixAdminServiceImpl implements DccCategoryViewMat
                     .distinct()
                     .collect(Collectors.joining("；")));
         }
+        return persistViewMatrix(categoryId, reqVO);
+    }
+
+    @Override
+    public List<DccCategoryViewMatrixRowRespVO.Rule> importViewMatrix(Long categoryId,
+                                                                      DccCategoryViewMatrixSaveReqVO reqVO) {
+        validateCategoryExists(categoryId);
+        return persistViewMatrix(categoryId, reqVO);
+    }
+
+    private List<DccCategoryViewMatrixRowRespVO.Rule> persistViewMatrix(Long categoryId,
+                                                                        DccCategoryViewMatrixSaveReqVO reqVO) {
         ruleMapper.delete(DccCategoryViewMatrixRuleDO::getCategoryId, categoryId);
-        for (DccCategoryViewMatrixSaveReqVO.Rule rule : reqVO.getRules()) {
+        List<DccCategoryViewMatrixSaveReqVO.Rule> rules = reqVO == null || reqVO.getRules() == null
+                ? List.of() : reqVO.getRules();
+        for (DccCategoryViewMatrixSaveReqVO.Rule rule : rules) {
             DccCategoryViewMatrixRuleDO ruleDO = toDO(categoryId, rule);
             ruleMapper.insert(ruleDO);
         }

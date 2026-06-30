@@ -72,6 +72,38 @@ class DccCategoryPermissionAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void replacePermissionRules_sameBusinessKeyRebuildsWithoutUniqueKeyConflict() {
+        DccFileCategoryDO category = createCategory("SOP-REBUILD", Boolean.FALSE, Boolean.FALSE);
+        permissionRuleMapper.insert(DccFileCategoryPermissionRuleDO.builder()
+                .categoryId(category.getId())
+                .actionType("VIEW")
+                .subjectType("DEPT")
+                .subjectId(200L)
+                .scopeType("GLOBAL")
+                .active(Boolean.TRUE)
+                .remark("old")
+                .build());
+
+        DccCategoryPermissionRuleSaveReqVO rebuiltRule = new DccCategoryPermissionRuleSaveReqVO();
+        rebuiltRule.setActionType("VIEW");
+        rebuiltRule.setSubjectType("DEPT");
+        rebuiltRule.setSubjectId(200L);
+        rebuiltRule.setScopeType("PRODUCT_GROUP");
+        rebuiltRule.setActive(Boolean.TRUE);
+        rebuiltRule.setRemark("rebuilt");
+
+        List<DccFileCategoryPermissionRuleDO> saved = permissionAdminService.replacePermissionRules(category.getId(),
+                List.of(rebuiltRule));
+
+        assertEquals(1, saved.size());
+        List<DccFileCategoryPermissionRuleDO> dbRules = permissionRuleMapper.selectList(
+                DccFileCategoryPermissionRuleDO::getCategoryId, category.getId());
+        assertEquals(1, dbRules.size());
+        assertEquals("PRODUCT_GROUP", dbRules.get(0).getScopeType());
+        assertEquals("rebuilt", dbRules.get(0).getRemark());
+    }
+
+    @Test
     void replacePermissionRules_reviewOrApproveRejected() {
         DccFileCategoryDO category = createCategory("SOP", Boolean.FALSE, Boolean.FALSE);
         DccCategoryPermissionRuleSaveReqVO reqVO = new DccCategoryPermissionRuleSaveReqVO();

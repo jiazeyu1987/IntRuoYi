@@ -57,6 +57,9 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         validateCapacity(reqVO);
 
         MesProRouteScheduleConfigDO config = BeanUtils.toBean(reqVO, MesProRouteScheduleConfigDO.class);
+        // Ignore caller-provided ids so create/update semantics are decided only by the
+        // current tenant's routeVersionId + routeProcessId mapping.
+        config.setId(null);
         MesProRouteScheduleConfigDO existing = routeScheduleConfigMapper
                 .selectByRouteVersionIdAndRouteProcessId(reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
         normalizeConfig(config, existing);

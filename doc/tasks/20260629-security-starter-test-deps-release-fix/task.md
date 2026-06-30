@@ -3,7 +3,7 @@
 - Task ID: `20260629-security-starter-test-deps-release-fix`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-29`
-- Current Status: `in_progress`
+- Current Status: `completed`
 
 ## Task Goal
 
@@ -35,7 +35,7 @@
 - M1: 建立任务文档并记录发布阻塞根因。状态：completed。
 - M2: 用定向 Maven 命令复现安全模块测试依赖缺失。状态：completed。
 - M3: 补齐 `pom.xml` 测试依赖并执行 GREEN 验证。状态：completed。
-- M4: 只提交本次发布阻塞修复并回写证据。状态：in_progress。
+- M4: 只提交本次发布阻塞修复并回写证据。状态：completed。
 
 ## Expected Verification
 
@@ -44,4 +44,9 @@
 
 ## Current Blockers
 
-- 暂无。当前修复已通过定向 Maven GREEN 验证，待最小提交后重新走干净发布链路。
+- 暂无。
+
+## Final Verification Result
+
+- `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-framework/yudao-spring-boot-starter-security -DskipTests test -q` -> PASS
+- 提交结果：`7e2fa923c86a7a3db2eabcdbe34288e7cf77e27c` `任务: 补齐安全模块测试依赖放行发布构建`

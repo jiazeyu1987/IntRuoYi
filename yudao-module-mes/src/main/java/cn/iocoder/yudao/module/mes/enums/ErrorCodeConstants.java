@@ -166,7 +166,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_REQUIRED = new ErrorCode(1_040_250_005, "产线缺少排班计划");
     ErrorCode PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED = new ErrorCode(1_040_250_006, "产线班次产能缺失");
     ErrorCode PRO_AUTO_SCHEDULE_ACTUAL_CAPACITY_REQUIRED = new ErrorCode(1_040_250_007, "产线实际产能缺失");
-    ErrorCode PRO_AUTO_SCHEDULE_BOM_REQUIRED = new ErrorCode(1_040_250_008, "工单缺少BOM配置");
+    ErrorCode PRO_AUTO_SCHEDULE_PRODUCTION_MATERIAL_REQUIRED = new ErrorCode(1_040_250_008, "工单缺少生产用料清单");
     ErrorCode PRO_AUTO_SCHEDULE_MATERIAL_SHORTAGE_BLOCKED = new ErrorCode(1_040_250_009, "物料缺料，无法执行自动排产");
     ErrorCode PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT = new ErrorCode(1_040_250_010, "受保护任务冲突，无法拼接现有工序链");
     ErrorCode PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_REQUIRED = new ErrorCode(1_040_250_011, "Auto schedule apply requires a preview calendar context token");
@@ -183,6 +183,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_WEEKEND_MODE = new ErrorCode(1_040_260_002, "排程日历周末模式无效");
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE = new ErrorCode(1_040_260_003, "夜班只能在工序排产配置中设置，排程日历仅支持白班或休息");
     ErrorCode PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED = new ErrorCode(1_040_260_004, "当前正式排程为空，无法加载排程日历");
+    ErrorCode PRO_SCHEDULE_CALENDAR_PRODUCTION_MATERIAL_REQUIRED = new ErrorCode(1_040_260_005, "排程工单缺少生产用料清单");
 
     // ========== MES 排产员工作台（1-040-265-000） ==========
     ErrorCode PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_CONFIG_REQUIRED = new ErrorCode(1_040_265_000,

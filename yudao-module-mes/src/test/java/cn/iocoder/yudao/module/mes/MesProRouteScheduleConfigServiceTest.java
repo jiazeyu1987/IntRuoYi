@@ -85,6 +85,7 @@ class MesProRouteScheduleConfigServiceTest {
     @Test
     void saveConfig_shouldPersistInfiniteFormulaAndNightShiftRequirement() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setId(108L);
         reqVO.setCapacityMode("INFINITE_FORMULA");
         reqVO.setInfiniteDurationQuantityFactor(new BigDecimal("2.5"));
         reqVO.setInfiniteDurationBaseMinutes(new BigDecimal("8"));
@@ -114,6 +115,7 @@ class MesProRouteScheduleConfigServiceTest {
         assertEquals(Boolean.TRUE, saved.getNightShiftEnabled());
         assertEquals(900L, saved.getCalendarRuleId());
         assertEquals("DAY_AND_NIGHT", saved.getRemark());
+        assertEquals(null, saved.getId());
     }
 
     @Test

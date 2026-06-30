@@ -1,6 +1,6 @@
 package cn.iocoder.yudao.module.showroom.release;
 
-record ResolvedBinarySource(
+public record ResolvedBinarySource(
         String assetId,
         String assetType,
         String mimeType,

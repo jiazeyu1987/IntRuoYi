@@ -26,13 +26,13 @@ public class ShowroomReleaseSourceFileReader {
     private final FileMapper fileMapper;
     private final FileService fileService;
 
-    ShowroomReleaseSourceFileReader(FileMapper fileMapper, FileService fileService) {
+    public ShowroomReleaseSourceFileReader(FileMapper fileMapper, FileService fileService) {
         this.fileMapper = fileMapper;
         this.fileService = fileService;
     }
 
-    ResolvedBinarySource readFileById(String assetId, String assetType, Long fileId, Long previewAssetVersionId,
-                                      Long narrationVersionId) {
+    public ResolvedBinarySource readFileById(String assetId, String assetType, Long fileId,
+                                             Long previewAssetVersionId, Long narrationVersionId) {
         FileDO file = fileMapper.selectById(fileId);
         if (file == null) {
             throw new IllegalStateException("SHOWROOM_RELEASE_SOURCE_MISSING: file not found: " + fileId);
@@ -54,7 +54,7 @@ public class ShowroomReleaseSourceFileReader {
         }
     }
 
-    ResolvedBinarySource readByAdminUrl(String assetId, String assetType, String adminUrl) {
+    public ResolvedBinarySource readByAdminUrl(String assetId, String assetType, String adminUrl) {
         Matcher matcher = ADMIN_FILE_URL.matcher(adminUrl);
         if (matcher.matches()) {
             Long configId = Long.valueOf(matcher.group(1));

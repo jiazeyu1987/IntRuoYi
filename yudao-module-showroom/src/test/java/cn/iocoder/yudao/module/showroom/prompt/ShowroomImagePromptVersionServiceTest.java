@@ -51,6 +51,24 @@ class ShowroomImagePromptVersionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void requireCurrentShouldSeedDefaultAwardCoverPromptWhenMissing() {
+        ShowroomImagePromptVersion current = service.requireCurrent(
+                ShowroomImagePromptVersionService.SCENE_AWARD_COVER);
+
+        assertEquals(1, current.versionNo());
+        assertEquals(ShowroomImagePromptVersionService.SCENE_AWARD_COVER, current.sceneCode());
+        assertTrue(current.templateText().contains("{{award_name_cn}}"));
+        assertTrue(current.templateText().contains("centered subject"));
+        assertEquals(List.of(
+                "award_name_cn",
+                "award_name_en",
+                "award_issuer",
+                "award_date_text",
+                "award_description_zh"
+        ), current.placeholderCodes());
+    }
+
+    @Test
     void saveNewVersionShouldFailWhenTemplateBlankOrPlaceholderInvalid() {
         IllegalStateException blank = assertThrows(IllegalStateException.class,
                 () -> service.saveNewVersion(

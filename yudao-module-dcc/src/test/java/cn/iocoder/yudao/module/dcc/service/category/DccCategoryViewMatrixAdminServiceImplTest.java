@@ -150,6 +150,32 @@ class DccCategoryViewMatrixAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importViewMatrix_allowsEmptyRulesWithoutBlockingPreview() {
+        DccFileCategoryDO category = createCategory("VIEW-MATRIX-IMPORT", "导入空矩阵测试");
+        ruleMapper.insert(DccCategoryViewMatrixRuleDO.builder()
+                .categoryId(category.getId())
+                .excelColumnLetter("A")
+                .subjectLabel("文控")
+                .marker("●")
+                .scopeType(DccControlledFileViewMatrixAccessService.SCOPE_ALL_MEMBERS)
+                .subjectType(DccControlledFileViewMatrixAccessService.SUBJECT_USER)
+                .subjectId(201L)
+                .active(Boolean.TRUE)
+                .build());
+
+        DccCategoryViewMatrixSaveReqVO reqVO = saveReq();
+
+        ServiceException saveException = assertThrows(ServiceException.class,
+                () -> viewMatrixAdminService.saveViewMatrix(category.getId(), reqVO));
+        assertEquals(CATEGORY_VIEW_MATRIX_EFFECTIVE_ACCESS_BLOCKED.getCode(), saveException.getCode());
+
+        var importedRules = viewMatrixAdminService.importViewMatrix(category.getId(), reqVO);
+
+        assertTrue(importedRules.isEmpty());
+        assertTrue(ruleMapper.selectList(DccCategoryViewMatrixRuleDO::getCategoryId, category.getId()).isEmpty());
+    }
+
+    @Test
     void getViewMatrixRows_resolvesDepartmentTreePathForDepartmentRule() {
         DccFileCategoryDO category = createCategory("VIEW-MATRIX-3", "部门路径测试");
         ruleMapper.insert(DccCategoryViewMatrixRuleDO.builder()

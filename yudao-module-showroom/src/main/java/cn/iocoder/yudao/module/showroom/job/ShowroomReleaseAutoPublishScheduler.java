@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishServic
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 
 @Component
+@ConditionalOnProperty(prefix = "yudao.local-job-control", name = "showroom-release-auto-publish-enabled", havingValue = "true", matchIfMissing = true)
 @Slf4j
 public class ShowroomReleaseAutoPublishScheduler {
 

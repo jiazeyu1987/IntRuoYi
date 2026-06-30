@@ -653,6 +653,52 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importApprovalMatrix_persistsUploaderDerivedRulesWithoutBlockingPreview() {
+        DccFileCategoryDO category = createCategory("INTAUTH-10C", "导入审批矩阵");
+        DccApprovalPositionDO docControl = createPosition("POS-DOC-10C", "文控");
+        DccApprovalPositionDO qa = createPosition("POS-QA-10C", "QA");
+        DccApprovalPositionDO deptOwner = createPosition("POS-OWNER-10C", "部门负责人");
+        DccApprovalPositionDO delegate = createPosition("POS-DELEGATE-10C", "授权代表");
+        positionAssignmentMapper.insert(createUserAssignment(docControl.getId(), 9201L));
+        positionAssignmentMapper.insert(createUserAssignment(qa.getId(), 9202L));
+        when(positionRuntimeResolver.isUploaderDerivedPosition(docControl.getId())).thenReturn(false);
+        when(positionRuntimeResolver.isUploaderDerivedPosition(qa.getId())).thenReturn(false);
+        when(positionRuntimeResolver.isUploaderDerivedPosition(deptOwner.getId())).thenReturn(true);
+        when(positionRuntimeResolver.isUploaderDerivedPosition(delegate.getId())).thenReturn(true);
+        stubUserNames(9201L, 9202L);
+
+        DccCategoryApprovalMatrixSaveReqVO reqVO = new DccCategoryApprovalMatrixSaveReqVO();
+        reqVO.setEffectiveTime(LocalDateTime.of(2026, 6, 30, 20, 0));
+        reqVO.setRemark("import-uploader-derived");
+        reqVO.setRules(List.of(
+                dccPositionRule("SIGNOFF", "QA", qa.getId(), "QA"),
+                dccPositionRule("APPROVAL", "部门负责人", deptOwner.getId(), "部门负责人"),
+                dccPositionRule("APPROVAL", "授权代表", delegate.getId(), "授权代表")));
+
+        ServiceException saveException = assertThrows(ServiceException.class,
+                () -> matrixAdminService.saveApprovalMatrix(category.getId(), reqVO));
+        assertEquals(DccCategoryApprovalMatrixAdminServiceImpl.CATEGORY_APPROVAL_MATRIX_EFFECTIVE_ACCESS_BLOCKED.getCode(),
+                saveException.getCode());
+
+        DccCategoryApprovalRouteDO route = matrixAdminService.importApprovalMatrix(category.getId(), reqVO);
+
+        assertNotNull(route.getId());
+        DccCategoryApprovalRouteDO savedRoute = routeMapper.selectById(route.getId());
+        assertTrue(Boolean.TRUE.equals(savedRoute.getActive()));
+        List<DccCategoryApprovalRouteNodeDO> nodes = routeNodeMapper.selectListByRouteId(route.getId()).stream()
+                .sorted(Comparator.comparing(DccCategoryApprovalRouteNodeDO::getStageNo)
+                        .thenComparing(DccCategoryApprovalRouteNodeDO::getSort))
+                .toList();
+        assertEquals(5, nodes.size());
+        assertEquals(List.of(docControl.getId(), qa.getId(), deptOwner.getId(), delegate.getId(), docControl.getId()),
+                nodes.stream().map(DccCategoryApprovalRouteNodeDO::getSubjectId).toList());
+        assertEquals(List.of("DCC_POSITION", "DCC_POSITION", "DCC_POSITION", "DCC_POSITION", "DCC_POSITION"),
+                nodes.stream().map(DccCategoryApprovalRouteNodeDO::getSubjectType).toList());
+        assertEquals(List.of("文控", "QA", "部门负责人", "授权代表", "文控"),
+                nodes.stream().map(DccCategoryApprovalRouteNodeDO::getSubjectName).toList());
+    }
+
+    @Test
     void getUserReviewMatrixAccess_returnsCategoryCapabilitiesSourcesAndDownloadRuleReason() {
         DccFileCategoryDO category = createCategory("INTAUTH-11", "外来文件");
         DccApprovalPositionDO docControl = createPosition("POS-DOC", "文控");

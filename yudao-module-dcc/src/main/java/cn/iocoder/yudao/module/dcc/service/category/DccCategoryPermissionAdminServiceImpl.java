@@ -52,7 +52,9 @@ public class DccCategoryPermissionAdminServiceImpl implements DccCategoryPermiss
         if (containsMatrixManagedAction) {
             throw exception(CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN);
         }
-        permissionRuleMapper.delete(DccFileCategoryPermissionRuleDO::getCategoryId, categoryId);
+        // This rule set is rebuilt as configuration state; physical delete prevents
+        // historical logic-deleted rows from continuing to occupy the unique key.
+        permissionRuleMapper.deleteByCategoryIdHard(categoryId);
         List<DccFileCategoryPermissionRuleDO> rules = CollectionUtils.convertList(reqVOList, reqVO -> {
             DccFileCategoryPermissionRuleDO rule = BeanUtils.toBean(reqVO, DccFileCategoryPermissionRuleDO.class);
             rule.setCategoryId(categoryId);

@@ -26,6 +26,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -127,7 +129,7 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void precheckShouldRejectPackageFromDifferentTenant() throws Exception {
+    void precheckShouldAllowPackageFromDifferentTenant() throws Exception {
         seedConfigPackageMenu("配置包中心");
         seedRole(10L, "配置管理员");
         seedUser(20L, "operator", "source-password-hash");
@@ -137,9 +139,40 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
             TenantContextHolder.setTenantId(2L);
             SystemConfigPackagePrecheckRespVO result = service.precheck(exported, AVAILABLE_COMPONENTS);
 
-            assertFalse(result.getValid());
-            assertTrue(result.getBlockingErrors().stream()
-                    .anyMatch(error -> error.contains("源租户ID") && error.contains("目标租户ID")));
+            assertTrue(result.getValid());
+            assertTrue(result.getBlockingErrors().isEmpty());
+        } finally {
+            TenantContextHolder.setTenantId(1L);
+        }
+    }
+
+    @Test
+    void exportPackageShouldIncludePostsStillReferencedByUsersAndUserPosts() throws Exception {
+        seedConfigPackageMenu("配置包中心");
+        seedRole(10L, "配置管理员");
+        seedUser(20L, "operator", "source-password-hash");
+        seedPost(2L, "项目经理", "SE", true);
+        seedPost(8L, "车间主任", "WORKSHOP_DIRECTOR", true);
+        jdbcTemplate.update("UPDATE system_users SET post_ids = '[2,8]' WHERE id = 20");
+        jdbcTemplate.update("""
+                INSERT INTO system_user_post
+                (id, user_id, post_id, creator, create_time, updater, update_time, deleted, tenant_id)
+                VALUES (30, 20, 2, '', CURRENT_TIMESTAMP, '', CURRENT_TIMESTAMP, FALSE, 1),
+                       (31, 20, 8, '', CURRENT_TIMESTAMP, '', CURRENT_TIMESTAMP, FALSE, 1)
+                """);
+
+        byte[] exported = service.exportPackage();
+        List<LinkedHashMap<String, String>> postRows = readSheetRows(exported, "post");
+
+        assertEquals(List.of("2", "8"), postRows.stream().map(row -> row.get("岗位ID")).toList());
+
+        try {
+            TenantContextHolder.setTenantId(122L);
+            seedSystemParentMenu();
+            SystemConfigPackagePrecheckRespVO result = service.precheck(exported, AVAILABLE_COMPONENTS);
+
+            assertTrue(result.getValid());
+            assertTrue(result.getBlockingErrors().isEmpty());
         } finally {
             TenantContextHolder.setTenantId(1L);
         }
@@ -174,6 +207,40 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
         List<RoleMenuDO> roleMenus = roleMenuMapper.selectListByRoleId(10L);
         assertEquals(1, roleMenus.size());
         assertEquals(9000L, roleMenus.get(0).getMenuId());
+    }
+
+    @Test
+    void importPackageShouldAllowCrossTenantNewUserWhenPasswordHashesArePreserved() throws Exception {
+        seedConfigPackageMenu("配置包中心");
+        seedRole(10L, "配置管理员");
+        seedRoleMenu(100L, 10L, 9000L);
+        seedUser(20L, "operator", "source-password-hash");
+        jdbcTemplate.update("""
+                INSERT INTO system_user_role
+                (id, user_id, role_id, creator, create_time, updater, update_time, deleted, tenant_id)
+                VALUES (30, 20, 10, '', CURRENT_TIMESTAMP, '', CURRENT_TIMESTAMP, FALSE, 1)
+                """);
+        byte[] desiredPackage = service.exportPackage();
+
+        try {
+            TenantContextHolder.setTenantId(122L);
+            seedSystemParentMenu();
+            SystemConfigPackagePrecheckRespVO precheck = service.precheck(desiredPackage, AVAILABLE_COMPONENTS);
+            assertTrue(precheck.getValid());
+
+            service.importPackage(desiredPackage, true, precheck.getTargetSnapshotSha256(), AVAILABLE_COMPONENTS);
+
+            AdminUserDO importedUser = userMapper.selectListByUsernames(List.of("operator")).stream()
+                    .filter(user -> Long.valueOf(122L).equals(user.getTenantId()))
+                    .findFirst()
+                    .orElse(null);
+            assertNotNull(importedUser);
+            assertEquals(122L, importedUser.getTenantId());
+            assertEquals("operator", importedUser.getUsername());
+            assertFalse("source-password-hash".equals(importedUser.getPassword()));
+        } finally {
+            TenantContextHolder.setTenantId(1L);
+        }
     }
 
     private void seedConfigPackageMenu(String name) {
@@ -266,6 +333,14 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
         userMapper.insert(user);
     }
 
+    private void seedPost(Long id, String name, String code, boolean deleted) {
+        jdbcTemplate.update("""
+                INSERT INTO system_post
+                (id, code, name, sort, status, remark, creator, create_time, updater, update_time, deleted, tenant_id)
+                VALUES (?, ?, ?, 1, ?, '', '', CURRENT_TIMESTAMP, '', CURRENT_TIMESTAMP, ?, 1)
+                """, id, code, name, CommonStatusEnum.ENABLE.getStatus(), deleted);
+    }
+
     private static List<String> readSheetNames(byte[] bytes) throws Exception {
         try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
             java.util.ArrayList<String> names = new java.util.ArrayList<>();
@@ -306,6 +381,31 @@ class SystemConfigPackageServiceImplTest extends BaseDbUnitTest {
                 headers.add(formatter.formatCellValue(row.getCell(index)));
             }
             return headers;
+        }
+    }
+
+    private static List<LinkedHashMap<String, String>> readSheetRows(byte[] bytes, String sheetName) throws Exception {
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheet(sheetName);
+            Row headerRow = sheet.getRow(0);
+            org.apache.poi.ss.usermodel.DataFormatter formatter = new org.apache.poi.ss.usermodel.DataFormatter();
+            List<String> headers = new ArrayList<>();
+            for (int index = 0; index < headerRow.getLastCellNum(); index++) {
+                headers.add(formatter.formatCellValue(headerRow.getCell(index)));
+            }
+            List<LinkedHashMap<String, String>> rows = new ArrayList<>();
+            for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+                Row row = sheet.getRow(rowIndex);
+                if (row == null) {
+                    continue;
+                }
+                LinkedHashMap<String, String> values = new LinkedHashMap<>();
+                for (int cellIndex = 0; cellIndex < headers.size(); cellIndex++) {
+                    values.put(headers.get(cellIndex), formatter.formatCellValue(row.getCell(cellIndex)));
+                }
+                rows.add(values);
+            }
+            return rows;
         }
     }
 

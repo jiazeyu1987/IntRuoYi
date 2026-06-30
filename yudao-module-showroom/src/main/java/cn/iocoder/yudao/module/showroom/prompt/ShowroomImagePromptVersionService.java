@@ -27,8 +27,14 @@ import java.util.regex.Pattern;
 public class ShowroomImagePromptVersionService {
 
     public static final String SCENE_PRODUCT_COVER = "PRODUCT_COVER";
+    public static final String SCENE_AWARD_COVER = "AWARD_COVER";
     public static final String PLACEHOLDER_PRODUCT_NAME_CN = "product_name_cn";
     public static final String PLACEHOLDER_PRODUCT_NAME_EN = "product_name_en";
+    public static final String PLACEHOLDER_AWARD_NAME_CN = "award_name_cn";
+    public static final String PLACEHOLDER_AWARD_NAME_EN = "award_name_en";
+    public static final String PLACEHOLDER_AWARD_ISSUER = "award_issuer";
+    public static final String PLACEHOLDER_AWARD_DATE_TEXT = "award_date_text";
+    public static final String PLACEHOLDER_AWARD_DESCRIPTION_ZH = "award_description_zh";
     public static final String DEFAULT_PRODUCT_COVER_TEMPLATE = """
             生成一张横向医疗器械产品展示图，用于产品列表卡片缩略图。
             背景：
@@ -47,11 +53,28 @@ public class ShowroomImagePromptVersionService {
             只进行一次原生图片生成。
             最终只返回一个本地 PNG 绝对路径，不要输出其他内容。
             """.trim();
+    public static final String DEFAULT_AWARD_COVER_TEMPLATE = """
+            Create a landscape image enhancement based on the provided existing award cover image for showroom award display.
+            Scene: keep the original award subject and visual meaning, refine composition, clean the background, and preserve the single award-focused subject without introducing unrelated objects.
+            Style: polished premium editorial visual, clean and professional, suitable for an enterprise honor showroom.
+            Composition: centered subject, upright orientation, balanced margins, consistent thumbnail framing, wide landscape layout, clear silhouette.
+            Lighting and mood: bright, soft, controlled lighting, professional and trustworthy, no dramatic shadows.
+            Details: award name "{{award_name_cn}}", optional English name "{{award_name_en}}", issuer "{{award_issuer}}", award date "{{award_date_text}}", Chinese description "{{award_description_zh}}". Use them only to preserve the intended award context; do not render readable text in the image.
+            Constraints: beautify the current award image, unify size and framing, keep the subject centered and visually straight, avoid changing the subject into a different object, do not add people, trophies, certificates, UI, logos, watermark, brand marks, or unrelated scene elements.
+            Avoid: watermark, random logos, distorted text, unintended branding, extra objects.
+            Only perform one native image generation.
+            Return only one local absolute PNG path and nothing else.
+            """.trim();
 
     private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\{\\{\\s*([a-zA-Z0-9_]+)\\s*}}");
     private static final Set<String> SUPPORTED_PLACEHOLDER_CODES = Set.of(
             PLACEHOLDER_PRODUCT_NAME_CN,
-            PLACEHOLDER_PRODUCT_NAME_EN
+            PLACEHOLDER_PRODUCT_NAME_EN,
+            PLACEHOLDER_AWARD_NAME_CN,
+            PLACEHOLDER_AWARD_NAME_EN,
+            PLACEHOLDER_AWARD_ISSUER,
+            PLACEHOLDER_AWARD_DATE_TEXT,
+            PLACEHOLDER_AWARD_DESCRIPTION_ZH
     );
 
     private final ShowroomImagePromptVersionMapper promptVersionMapper;
@@ -64,8 +87,7 @@ public class ShowroomImagePromptVersionService {
         String resolvedSceneCode = requireSupportedSceneCode(sceneCode);
         ShowroomImagePromptVersionDO version = promptVersionMapper.selectLatestBySceneCode(resolvedSceneCode);
         if (version == null) {
-            throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_NOT_FOUND: current prompt version missing for scene "
-                    + resolvedSceneCode);
+            version = ensureDefaultVersionDO(resolvedSceneCode);
         }
         return toDomain(version);
     }
@@ -125,6 +147,33 @@ public class ShowroomImagePromptVersionService {
         return rendered.toString().trim();
     }
 
+    public String renderAwardCoverPrompt(Long promptVersionId, String awardNameCn, String awardNameEn,
+                                         String issuer, String awardDateText, String descriptionZh) {
+        ShowroomImagePromptVersionDO version = requireVersionDO(promptVersionId);
+        if (!SCENE_AWARD_COVER.equals(version.getSceneCode())) {
+            throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_SCENE_UNSUPPORTED: prompt version "
+                    + promptVersionId + " is not AWARD_COVER");
+        }
+        Matcher matcher = PLACEHOLDER_PATTERN.matcher(normalizePromptTextContent(version.getTemplateText()));
+        StringBuffer rendered = new StringBuffer();
+        while (matcher.find()) {
+            String placeholderCode = matcher.group(1).trim();
+            String replacement = switch (placeholderCode) {
+                case PLACEHOLDER_AWARD_NAME_CN -> requirePlaceholderValue(awardNameCn, placeholderCode,
+                        "SHOWROOM_AWARD_COVER_GENERATION_FAILED: award chinese name is required");
+                case PLACEHOLDER_AWARD_NAME_EN -> StrUtil.nullToEmpty(awardNameEn).trim();
+                case PLACEHOLDER_AWARD_ISSUER -> StrUtil.nullToEmpty(issuer).trim();
+                case PLACEHOLDER_AWARD_DATE_TEXT -> StrUtil.nullToEmpty(awardDateText).trim();
+                case PLACEHOLDER_AWARD_DESCRIPTION_ZH -> StrUtil.nullToEmpty(descriptionZh).trim();
+                default -> throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_PLACEHOLDER_UNSUPPORTED: unsupported placeholder "
+                        + placeholderCode);
+            };
+            matcher.appendReplacement(rendered, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(rendered);
+        return rendered.toString().trim();
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void recordUsage(Long promptVersionId) {
         ShowroomImagePromptVersionDO version = requireVersionDO(promptVersionId);
@@ -146,16 +195,40 @@ public class ShowroomImagePromptVersionService {
         return version;
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    protected ShowroomImagePromptVersionDO ensureDefaultVersionDO(String sceneCode) {
+        ShowroomImagePromptVersionDO existing = promptVersionMapper.selectLatestBySceneCode(sceneCode);
+        if (existing != null) {
+            return existing;
+        }
+        ShowroomImagePromptVersion seeded = saveNewVersion(sceneCode, defaultTemplateForScene(sceneCode), "system-default");
+        ShowroomImagePromptVersionDO version = promptVersionMapper.selectById(seeded.id());
+        if (version == null) {
+            throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_NOT_FOUND: failed to initialize default prompt version for scene "
+                    + sceneCode);
+        }
+        return version;
+    }
+
     private static String requireSupportedSceneCode(String sceneCode) {
         String normalized = StrUtil.blankToDefault(sceneCode, "").trim();
         if (normalized.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_SCENE_UNSUPPORTED: scene code is required");
         }
-        if (!SCENE_PRODUCT_COVER.equals(normalized)) {
+        if (!SCENE_PRODUCT_COVER.equals(normalized) && !SCENE_AWARD_COVER.equals(normalized)) {
             throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_SCENE_UNSUPPORTED: unsupported scene code "
                     + normalized);
         }
         return normalized;
+    }
+
+    private static String defaultTemplateForScene(String sceneCode) {
+        return switch (requireSupportedSceneCode(sceneCode)) {
+            case SCENE_PRODUCT_COVER -> DEFAULT_PRODUCT_COVER_TEMPLATE;
+            case SCENE_AWARD_COVER -> DEFAULT_AWARD_COVER_TEMPLATE;
+            default -> throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_SCENE_UNSUPPORTED: unsupported scene code "
+                    + sceneCode);
+        };
     }
 
     private static String normalizeTemplateText(String templateText) {
@@ -181,10 +254,14 @@ public class ShowroomImagePromptVersionService {
             }
             placeholderCodes.add(placeholderCode);
         }
-        if (!placeholderCodes.contains(PLACEHOLDER_PRODUCT_NAME_CN)
-                && !placeholderCodes.contains(PLACEHOLDER_PRODUCT_NAME_EN)) {
+        boolean hasProductPlaceholder = placeholderCodes.contains(PLACEHOLDER_PRODUCT_NAME_CN)
+                || placeholderCodes.contains(PLACEHOLDER_PRODUCT_NAME_EN);
+        boolean hasAwardPlaceholder = placeholderCodes.contains(PLACEHOLDER_AWARD_NAME_CN)
+                || placeholderCodes.contains(PLACEHOLDER_AWARD_NAME_EN);
+        if (!hasProductPlaceholder && !hasAwardPlaceholder) {
             throw new IllegalStateException("SHOWROOM_IMAGE_PROMPT_PLACEHOLDER_REQUIRED: prompt must contain "
-                    + "{{" + PLACEHOLDER_PRODUCT_NAME_CN + "}} or {{" + PLACEHOLDER_PRODUCT_NAME_EN + "}}");
+                    + "{{" + PLACEHOLDER_PRODUCT_NAME_CN + "}} / {{" + PLACEHOLDER_PRODUCT_NAME_EN + "}} / {{"
+                    + PLACEHOLDER_AWARD_NAME_CN + "}} / {{" + PLACEHOLDER_AWARD_NAME_EN + "}}");
         }
         return new ArrayList<>(placeholderCodes);
     }

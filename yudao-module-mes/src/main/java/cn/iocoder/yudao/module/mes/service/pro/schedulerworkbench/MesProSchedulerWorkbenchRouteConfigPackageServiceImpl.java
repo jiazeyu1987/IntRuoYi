@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
+import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRoutePageReqVO;
@@ -13,6 +15,19 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesPr
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseProcessConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesProRouteUseProcessConfigSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchRouteConfigImportRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationMachineService;
+import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationWorkerService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteResourceService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteScheduleConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
@@ -25,7 +40,13 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
@@ -33,6 +54,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
 
     private static final String PACKAGE_VERSION = "scheduler-route-config.v1";
     private static final String SCHEDULE_USE_TYPE = "SCHEDULE";
+    private static final int EXPORT_PAGE_SIZE = 200;
 
     @Resource
     private MesProRouteService routeService;
@@ -42,15 +64,26 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
     private MesProRouteScheduleConfigService routeScheduleConfigService;
     @Resource
     private MesProRouteResourceService routeResourceService;
+    @Resource
+    private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
+    @Resource
+    private MesMdWorkstationMapper workstationMapper;
+    @Resource
+    private MesDvMachineryMapper machineryMapper;
+    @Resource
+    private MesMdWorkstationMachineService workstationMachineService;
+    @Resource
+    private MesMdWorkstationWorkerService workstationWorkerService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public byte[] exportPackage() {
-        MesProRoutePageReqVO pageReqVO = new MesProRoutePageReqVO();
-        pageReqVO.setPageNo(1);
-        pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
-        List<MesProRouteRespVO> routes = routeService.getRoutePageRespVO(pageReqVO).getList();
+        List<MesProRouteRespVO> routes = loadAllRoutes();
 
         RouteConfigPackage payload = new RouteConfigPackage();
         payload.setPackageVersion(PACKAGE_VERSION);
@@ -94,11 +127,12 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         int resourceCount = 0;
         for (RouteConfigRoutePayload route : payload.getRoutes()) {
             validateRoutePayload(route);
-            routeUseConfigService.saveRouteUseConfig(buildUseConfigSaveReq(route));
+            ResolvedRouteContext resolvedContext = resolveRouteContext(route);
+            routeUseConfigService.saveRouteUseConfigForConfigPackageImport(buildUseConfigSaveReq(route, resolvedContext));
             useConfigProcessCount += route.getUseProcessConfigs().size();
 
             for (MesProRouteScheduleConfigRespVO scheduleConfig : route.getScheduleConfigs()) {
-                routeScheduleConfigService.saveConfig(buildScheduleConfigSaveReq(route, scheduleConfig));
+                routeScheduleConfigService.saveConfig(buildScheduleConfigSaveReq(scheduleConfig, resolvedContext));
                 scheduleConfigCount++;
             }
 
@@ -106,7 +140,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                 if ("UNCONFIGURED".equals(resource.getResourceType())) {
                     continue;
                 }
-                routeResourceService.saveResource(buildResourceSaveReq(resource));
+                routeResourceService.saveResource(buildResourceSaveReq(resource, resolvedContext));
                 resourceCount++;
             }
         }
@@ -121,12 +155,38 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
     }
 
     private List<MesProRouteResourceRespVO> loadAllResources(Long routeId) {
-        MesProRouteResourcePageReqVO reqVO = new MesProRouteResourcePageReqVO();
-        reqVO.setPageNo(1);
-        reqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
-        reqVO.setRouteId(routeId);
-        PageResult<MesProRouteResourceRespVO> page = routeResourceService.getResourcePage(reqVO);
-        return page.getList();
+        List<MesProRouteResourceRespVO> result = new ArrayList<>();
+        int pageNo = 1;
+        while (true) {
+            MesProRouteResourcePageReqVO reqVO = new MesProRouteResourcePageReqVO();
+            reqVO.setPageNo(pageNo);
+            reqVO.setPageSize(EXPORT_PAGE_SIZE);
+            reqVO.setRouteId(routeId);
+            PageResult<MesProRouteResourceRespVO> page = routeResourceService.getResourcePage(reqVO);
+            result.addAll(page.getList());
+            if (page.getList().size() < EXPORT_PAGE_SIZE) {
+                break;
+            }
+            pageNo++;
+        }
+        return result;
+    }
+
+    private List<MesProRouteRespVO> loadAllRoutes() {
+        List<MesProRouteRespVO> result = new ArrayList<>();
+        int pageNo = 1;
+        while (true) {
+            MesProRoutePageReqVO pageReqVO = new MesProRoutePageReqVO();
+            pageReqVO.setPageNo(pageNo);
+            pageReqVO.setPageSize(EXPORT_PAGE_SIZE);
+            PageResult<MesProRouteRespVO> page = routeService.getRoutePageRespVO(pageReqVO);
+            result.addAll(page.getList());
+            if (page.getList().size() < EXPORT_PAGE_SIZE) {
+                break;
+            }
+            pageNo++;
+        }
+        return result;
     }
 
     private RouteConfigPackage parsePackage(byte[] content) {
@@ -140,6 +200,9 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
     private void validateRoutePayload(RouteConfigRoutePayload route) {
         if (route.getRouteId() == null) {
             throw new IllegalArgumentException("Route config package missing routeId");
+        }
+        if (StrUtil.isBlank(route.getRouteCode())) {
+            throw new IllegalArgumentException("Route config package missing routeCode for routeId=" + route.getRouteId());
         }
         if (route.getRouteVersionId() == null) {
             throw new IllegalArgumentException("Route config package missing routeVersionId for routeId=" + route.getRouteId());
@@ -155,20 +218,24 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         }
     }
 
-    private MesProRouteUseConfigSaveReqVO buildUseConfigSaveReq(RouteConfigRoutePayload route) {
+    private MesProRouteUseConfigSaveReqVO buildUseConfigSaveReq(RouteConfigRoutePayload route,
+                                                                ResolvedRouteContext resolvedContext) {
         MesProRouteUseConfigSaveReqVO reqVO = new MesProRouteUseConfigSaveReqVO();
-        reqVO.setRouteId(route.getRouteId());
+        reqVO.setRouteId(resolvedContext.routeId());
         reqVO.setUseType(SCHEDULE_USE_TYPE);
         reqVO.setConfigVersion(PACKAGE_VERSION);
         reqVO.setRemark("Imported from scheduler workbench route config package");
-        reqVO.setProcessConfigs(route.getUseProcessConfigs().stream().map(this::buildUseProcessConfigSaveReq).toList());
+        reqVO.setProcessConfigs(route.getUseProcessConfigs().stream()
+                .map(item -> buildUseProcessConfigSaveReq(item, resolvedContext))
+                .toList());
         return reqVO;
     }
 
     private MesProRouteUseProcessConfigSaveReqVO buildUseProcessConfigSaveReq(
-            MesProRouteUseProcessConfigRespVO processConfig) {
+            MesProRouteUseProcessConfigRespVO processConfig, ResolvedRouteContext resolvedContext) {
         MesProRouteUseProcessConfigSaveReqVO reqVO = new MesProRouteUseProcessConfigSaveReqVO();
-        reqVO.setRouteProcessId(processConfig.getRouteProcessId());
+        reqVO.setRouteProcessId(resolvedContext.resolveRouteProcessId(processConfig.getRouteProcessId(),
+                processConfig.getProcessCode(), processConfig.getSort()));
         reqVO.setEnabled(processConfig.getEnabled());
         reqVO.setExecutionMode(processConfig.getExecutionMode());
         reqVO.setRemark(processConfig.getRemark());
@@ -177,11 +244,11 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
     }
 
     private MesProRouteScheduleConfigSaveReqVO buildScheduleConfigSaveReq(
-            RouteConfigRoutePayload route, MesProRouteScheduleConfigRespVO scheduleConfig) {
+            MesProRouteScheduleConfigRespVO scheduleConfig, ResolvedRouteContext resolvedContext) {
         MesProRouteScheduleConfigSaveReqVO reqVO = new MesProRouteScheduleConfigSaveReqVO();
-        reqVO.setId(scheduleConfig.getId());
-        reqVO.setRouteVersionId(route.getRouteVersionId());
-        reqVO.setRouteProcessId(scheduleConfig.getRouteProcessId());
+        reqVO.setRouteVersionId(resolvedContext.routeVersionId());
+        reqVO.setRouteProcessId(resolvedContext.resolveRouteProcessId(scheduleConfig.getRouteProcessId(),
+                null, null));
         reqVO.setCapacityMode(scheduleConfig.getCapacityMode());
         reqVO.setHourlyCapacity(scheduleConfig.getHourlyCapacity());
         reqVO.setInfiniteDurationQuantityFactor(scheduleConfig.getInfiniteDurationQuantityFactor());
@@ -193,17 +260,233 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         return reqVO;
     }
 
-    private MesProRouteResourceSaveReqVO buildResourceSaveReq(MesProRouteResourceRespVO resource) {
+    private MesProRouteResourceSaveReqVO buildResourceSaveReq(MesProRouteResourceRespVO resource,
+                                                              ResolvedRouteContext resolvedContext) {
         MesProRouteResourceSaveReqVO reqVO = new MesProRouteResourceSaveReqVO();
         reqVO.setResourceType(resource.getResourceType());
-        reqVO.setWorkstationId(resource.getWorkstationId());
-        reqVO.setWorkstationMachineId(resource.getWorkstationMachineId());
+        Long workstationId = resolvedContext.resolveWorkstationId(resource.getWorkstationCode(), resource.getWorkstationId());
+        reqVO.setWorkstationId(workstationId);
+        reqVO.setWorkstationMachineId(resolvedContext.resolveWorkstationMachineId(resource, workstationId));
         reqVO.setMachineryQuantity(resource.getMachineryQuantity());
         reqVO.setMachineryStandardHourlyCapacity(resource.getMachineryStandardHourlyCapacity());
-        reqVO.setWorkstationWorkerId(resource.getWorkstationWorkerId());
+        ResolvedWorker worker = resolvedContext.resolveWorker(resource, workstationId);
+        reqVO.setWorkstationWorkerId(worker.workerId());
+        reqVO.setPostId(worker.postId());
         reqVO.setWorkerQuantity(resource.getWorkerQuantity());
         reqVO.setSingleStandardHourlyCapacity(resource.getSingleStandardHourlyCapacity());
+        reqVO.setShiftHours(resource.getBudgetDailyCapacity());
+        reqVO.setRemark(resource.getCapacitySource());
         return reqVO;
+    }
+
+    private ResolvedRouteContext resolveRouteContext(RouteConfigRoutePayload route) {
+        MesProRouteRespVO targetRoute = findTargetRoute(route.getRouteCode());
+        if (targetRoute.getId() == null) {
+            throw new IllegalArgumentException("Target route missing id for routeCode=" + route.getRouteCode());
+        }
+        if (targetRoute.getActiveRouteVersionId() == null) {
+            throw new IllegalArgumentException("Target route missing activeRouteVersionId for routeCode=" + route.getRouteCode());
+        }
+        Map<Long, ProcessMatchKey> sourceProcessKeys = collectSourceProcessKeys(route);
+        Map<Long, Long> routeProcessIdMap = new HashMap<>();
+        for (Map.Entry<Long, ProcessMatchKey> entry : sourceProcessKeys.entrySet()) {
+            routeProcessIdMap.put(entry.getKey(), resolveTargetRouteProcessId(targetRoute.getId(), entry.getValue()));
+        }
+        Map<String, Long> workstationIdByCode = collectWorkstationIds(route.getResources());
+        Map<Long, List<MesMdWorkstationMachineDO>> machineBindings = collectMachineBindings(workstationIdByCode.values());
+        Map<Long, List<MesMdWorkstationWorkerDO>> workerBindings = collectWorkerBindings(workstationIdByCode.values());
+        return new ResolvedRouteContext(targetRoute.getId(), targetRoute.getActiveRouteVersionId(), routeProcessIdMap,
+                workstationIdByCode, machineBindings, workerBindings);
+    }
+
+    private MesProRouteRespVO findTargetRoute(String routeCode) {
+        MesProRoutePageReqVO reqVO = new MesProRoutePageReqVO();
+        reqVO.setCode(routeCode);
+        List<MesProRouteRespVO> routes = routeService.getRoutePageRespVO(reqVO).getList();
+        return routes.stream()
+                .filter(item -> StrUtil.equals(routeCode, item.getCode()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Target route not found for routeCode=" + routeCode));
+    }
+
+    private Map<Long, ProcessMatchKey> collectSourceProcessKeys(RouteConfigRoutePayload route) {
+        Map<Long, ProcessMatchKey> result = new HashMap<>();
+        for (MesProRouteUseProcessConfigRespVO item : route.getUseProcessConfigs()) {
+            if (item.getRouteProcessId() != null) {
+                result.put(item.getRouteProcessId(), new ProcessMatchKey(item.getProcessCode(), item.getSort()));
+            }
+        }
+        for (MesProRouteResourceRespVO item : route.getResources()) {
+            if (item.getRouteProcessId() != null) {
+                result.putIfAbsent(item.getRouteProcessId(), new ProcessMatchKey(item.getProcessCode(), item.getSort()));
+            }
+        }
+        for (MesProRouteScheduleConfigRespVO item : route.getScheduleConfigs()) {
+            if (item.getRouteProcessId() != null) {
+                result.putIfAbsent(item.getRouteProcessId(), new ProcessMatchKey(null, null));
+            }
+        }
+        return result;
+    }
+
+    private Long resolveTargetRouteProcessId(Long targetRouteId, ProcessMatchKey key) {
+        if (key.sort() != null) {
+            MesProRouteProcessDO routeProcess = routeProcessMapper.selectByRouteIdAndSort(targetRouteId, key.sort());
+            if (routeProcess != null) {
+                if (StrUtil.isBlank(key.processCode())) {
+                    return routeProcess.getId();
+                }
+                MesProProcessDO process = processMapper.selectById(routeProcess.getProcessId());
+                if (process != null && StrUtil.equalsIgnoreCase(key.processCode(), process.getCode())) {
+                    return routeProcess.getId();
+                }
+            }
+        }
+        if (StrUtil.isNotBlank(key.processCode())) {
+            for (MesProProcessDO process : processMapper.selectListByCodes(List.of(key.processCode()))) {
+                MesProRouteProcessDO routeProcess = routeProcessMapper.selectByRouteIdAndProcessId(targetRouteId, process.getId());
+                if (routeProcess != null) {
+                    return routeProcess.getId();
+                }
+            }
+        }
+        if (key.sort() != null) {
+            MesProRouteProcessDO routeProcess = routeProcessMapper.selectByRouteIdAndSort(targetRouteId, key.sort());
+            if (routeProcess != null) {
+                return routeProcess.getId();
+            }
+        }
+        throw new IllegalArgumentException("Target route process not found for routeId=" + targetRouteId
+                + ", processCode=" + key.processCode() + ", sort=" + key.sort());
+    }
+
+    private Map<String, Long> collectWorkstationIds(List<MesProRouteResourceRespVO> resources) {
+        Map<String, Long> result = new HashMap<>();
+        for (MesProRouteResourceRespVO resource : resources) {
+            if (StrUtil.isBlank(resource.getWorkstationCode())) {
+                continue;
+            }
+            MesMdWorkstationDO workstation = workstationMapper.selectByCode(resource.getWorkstationCode());
+            if (workstation == null || workstation.getId() == null) {
+                throw new IllegalArgumentException("Target workstation not found for workstationCode="
+                        + resource.getWorkstationCode());
+            }
+            result.put(resource.getWorkstationCode(), workstation.getId());
+        }
+        return result;
+    }
+
+    private Map<Long, List<MesMdWorkstationMachineDO>> collectMachineBindings(Collection<Long> workstationIds) {
+        if (workstationIds.isEmpty()) {
+            return Map.of();
+        }
+        return workstationMachineService.getWorkstationMachineListByWorkstationIds(workstationIds).stream()
+                .collect(Collectors.groupingBy(MesMdWorkstationMachineDO::getWorkstationId));
+    }
+
+    private Map<Long, List<MesMdWorkstationWorkerDO>> collectWorkerBindings(Collection<Long> workstationIds) {
+        if (workstationIds.isEmpty()) {
+            return Map.of();
+        }
+        return workstationWorkerService.getWorkstationWorkerListByWorkstationIds(workstationIds).stream()
+                .collect(Collectors.groupingBy(MesMdWorkstationWorkerDO::getWorkstationId));
+    }
+
+    private record ProcessMatchKey(String processCode, Integer sort) {
+    }
+
+    private record ResolvedWorker(Long workerId, Long postId) {
+    }
+
+    private final class ResolvedRouteContext {
+
+        private final Long routeId;
+        private final Long routeVersionId;
+        private final Map<Long, Long> routeProcessIdMap;
+        private final Map<String, Long> workstationIdByCode;
+        private final Map<Long, List<MesMdWorkstationMachineDO>> machineBindings;
+        private final Map<Long, List<MesMdWorkstationWorkerDO>> workerBindings;
+
+        private ResolvedRouteContext(Long routeId, Long routeVersionId, Map<Long, Long> routeProcessIdMap,
+                                     Map<String, Long> workstationIdByCode,
+                                     Map<Long, List<MesMdWorkstationMachineDO>> machineBindings,
+                                     Map<Long, List<MesMdWorkstationWorkerDO>> workerBindings) {
+            this.routeId = routeId;
+            this.routeVersionId = routeVersionId;
+            this.routeProcessIdMap = routeProcessIdMap;
+            this.workstationIdByCode = workstationIdByCode;
+            this.machineBindings = machineBindings;
+            this.workerBindings = workerBindings;
+        }
+
+        private Long routeId() {
+            return routeId;
+        }
+
+        private Long routeVersionId() {
+            return routeVersionId;
+        }
+
+        private Long resolveRouteProcessId(Long sourceRouteProcessId, String processCode, Integer sort) {
+            Long targetId = routeProcessIdMap.get(sourceRouteProcessId);
+            if (targetId != null) {
+                return targetId;
+            }
+            throw new IllegalArgumentException("Target routeProcessId not resolved for sourceRouteProcessId="
+                    + sourceRouteProcessId + ", processCode=" + processCode + ", sort=" + sort);
+        }
+
+        private Long resolveWorkstationId(String workstationCode, Long sourceWorkstationId) {
+            if (StrUtil.isNotBlank(workstationCode)) {
+                Long targetId = workstationIdByCode.get(workstationCode);
+                if (targetId != null) {
+                    return targetId;
+                }
+            }
+            throw new IllegalArgumentException("Target workstation not resolved for workstationCode="
+                    + workstationCode + ", sourceWorkstationId=" + sourceWorkstationId);
+        }
+
+        private Long resolveWorkstationMachineId(MesProRouteResourceRespVO resource, Long workstationId) {
+            if (!Objects.equals("MACHINE", resource.getResourceType())) {
+                return null;
+            }
+            if (StrUtil.isBlank(resource.getMachineryCode())) {
+                throw new IllegalArgumentException("Machine resource missing machineryCode for workstationCode="
+                        + resource.getWorkstationCode());
+            }
+            MesDvMachineryDO machinery = machineryMapper.selectByCode(resource.getMachineryCode());
+            if (machinery == null || machinery.getId() == null) {
+                throw new IllegalArgumentException("Target machinery not found for machineryCode=" + resource.getMachineryCode());
+            }
+            return machineBindings.getOrDefault(workstationId, List.of()).stream()
+                    .filter(item -> ObjUtil.equal(item.getMachineryId(), machinery.getId()))
+                    .map(MesMdWorkstationMachineDO::getId)
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Target workstationMachine binding not found for workstationId="
+                            + workstationId + ", machineryCode=" + resource.getMachineryCode()));
+        }
+
+        private ResolvedWorker resolveWorker(MesProRouteResourceRespVO resource, Long workstationId) {
+            if (!Objects.equals("WORKER", resource.getResourceType())) {
+                return new ResolvedWorker(null, null);
+            }
+            List<MesMdWorkstationWorkerDO> bindings = workerBindings.getOrDefault(workstationId, List.of());
+            if (resource.getPostId() != null) {
+                return bindings.stream()
+                        .filter(item -> ObjUtil.equal(item.getPostId(), resource.getPostId()))
+                        .map(item -> new ResolvedWorker(item.getId(), item.getPostId()))
+                        .findFirst()
+                        .orElse(new ResolvedWorker(null, resource.getPostId()));
+            }
+            MesMdWorkstationWorkerDO worker = bindings.stream()
+                    .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
+                    .orElse(null);
+            if (worker == null) {
+                return new ResolvedWorker(null, null);
+            }
+            return new ResolvedWorker(worker.getId(), worker.getPostId());
+        }
     }
 
     public static class RouteConfigPackage {

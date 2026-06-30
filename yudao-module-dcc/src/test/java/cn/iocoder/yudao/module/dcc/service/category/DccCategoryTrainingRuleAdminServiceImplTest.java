@@ -74,6 +74,23 @@ class DccCategoryTrainingRuleAdminServiceImplTest extends BaseDbUnitTest {
                         .toList());
     }
 
+    @Test
+    void importTrainingRules_requiredCategoryWithoutActiveDept_allowsEmptyRulesForPackageOverride() {
+        DccFileCategoryDO category = createCategory("IMPORT-EMPTY", Boolean.FALSE, Boolean.TRUE);
+        trainingRuleMapper.insert(DccFileCategoryTrainingRuleDO.builder()
+                .categoryId(category.getId())
+                .departmentId(20L)
+                .active(Boolean.TRUE)
+                .build());
+
+        List<DccFileCategoryTrainingRuleDO> saved = trainingRuleAdminService.importTrainingRules(
+                category.getId(), List.of());
+
+        assertEquals(0, saved.size());
+        assertEquals(0,
+                trainingRuleMapper.selectList(DccFileCategoryTrainingRuleDO::getCategoryId, category.getId()).size());
+    }
+
     private DccFileCategoryDO createCategory(String code, Boolean distributionRequired, Boolean trainingRequired) {
         DccFileCategoryDO category = DccFileCategoryDO.builder()
                 .id(randomLongId())

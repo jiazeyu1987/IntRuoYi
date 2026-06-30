@@ -11,4 +11,7 @@ public interface DccCategoryTrainingRuleAdminService {
 
     List<DccFileCategoryTrainingRuleDO> replaceTrainingRules(Long categoryId,
                                                              List<DccCategoryTrainingRuleSaveReqVO> reqVOList);
+
+    List<DccFileCategoryTrainingRuleDO> importTrainingRules(Long categoryId,
+                                                            List<DccCategoryTrainingRuleSaveReqVO> reqVOList);
 }

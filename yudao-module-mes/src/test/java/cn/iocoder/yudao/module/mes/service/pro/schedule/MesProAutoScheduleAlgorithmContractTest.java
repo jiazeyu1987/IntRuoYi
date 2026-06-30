@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskSchedul
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
@@ -36,6 +37,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
@@ -55,7 +57,6 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,7 +96,7 @@ class MesProAutoScheduleAlgorithmContractTest {
 
     @Mock private MesProWorkOrderService workOrderService;
     @Mock private MesProWorkOrderMapper workOrderMapper;
-    @Mock private MesProWorkOrderBomService workOrderBomService;
+    @Mock private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Mock private MesProTaskMapper taskMapper;
     @Mock private MesMdWorkstationMapper workstationMapper;
     @Mock private MesWmMaterialStockMapper materialStockMapper;
@@ -159,11 +160,20 @@ class MesProAutoScheduleAlgorithmContractTest {
         lenient().when(itemService.getItemMap(any())).thenAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, MesMdItemDO> map = new LinkedHashMap<>();
-            if (ids.contains(100L)) {
+            for (Long id : ids) {
+                if (id == null) {
+                    continue;
+                }
                 MesMdItemDO item = new MesMdItemDO();
-                item.setId(100L);
-                item.setName("成品A");
-                map.put(100L, item);
+                item.setId(id);
+                if (Long.valueOf(100L).equals(id)) {
+                    item.setName("成品A");
+                    item.setCode("ITEM-100");
+                } else {
+                    item.setName("物料" + id);
+                    item.setCode("ITEM-" + id);
+                }
+                map.put(id, item);
             }
             return map;
         });
@@ -173,7 +183,22 @@ class MesProAutoScheduleAlgorithmContractTest {
         lenient().when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
         lenient().when(feedbackMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
         lenient().when(batchRecordExecutionMapper.selectListByTaskIds(any())).thenReturn(Collections.emptyList());
-        lenient().when(workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(any())).thenReturn(Map.of(1L, Map.of(), 2L, Map.of()));
+        lenient().when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder()
+                        .id(1L)
+                        .workOrderId(1L)
+                        .childMaterialId(901L)
+                        .childMaterialCode("MAT-901")
+                        .requiredQuantity(BigDecimal.ONE)
+                        .build(),
+                MesKingdeeProductionMaterialListDO.builder()
+                        .id(2L)
+                        .workOrderId(2L)
+                        .childMaterialId(902L)
+                        .childMaterialCode("MAT-902")
+                        .requiredQuantity(BigDecimal.ONE)
+                        .build()
+        ));
         lenient().when(materialStockMapper.selectListByItemIds(any())).thenReturn(Collections.emptyList());
         lenient().when(holidayService.getHolidayList(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(holidayService.getHolidayByDay(any())).thenReturn(null);

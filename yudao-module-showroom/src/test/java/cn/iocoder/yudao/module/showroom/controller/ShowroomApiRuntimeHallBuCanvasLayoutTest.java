@@ -29,7 +29,6 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -68,17 +67,22 @@ class ShowroomApiRuntimeHallBuCanvasLayoutTest {
     }
 
     @Test
-    void calculateHallBuCanvasLayoutShouldFailFastWhenNoProducts() {
+    void calculateHallBuCanvasLayoutShouldKeepAwardsWhenNoProducts() {
         ShowroomPersistentContentService contentService = mock(ShowroomPersistentContentService.class);
         ShowroomApiRuntime runtime = createRuntime(contentService);
 
-        NullPointerException error = assertThrows(NullPointerException.class, () -> runtime.calculateHallBuCanvasLayout(
+        ShowroomAdminController.HallItemMappingReqVO result = runtime.calculateHallBuCanvasLayout(
                 new ShowroomAdminController.HallItemMappingReqVO(9L, List.of(
                         item("AWARD", 301L, 1, "0.700000", "0.700000", "0.100000", "0.100000")
-                ))));
+                )));
 
-        assertEquals("SHOWROOM_REQUIRED_FIELD_MISSING: hall BU layout requires at least one product item",
-                error.getMessage());
+        assertEquals(9L, result.hallId());
+        assertEquals(1, result.items().size());
+        assertEquals("AWARD", result.items().get(0).itemType());
+        assertEquals(301L, result.items().get(0).itemId());
+        assertEquals(1, result.items().get(0).displayOrder());
+        assertRect(result.items().get(0), "0.700000", "0.700000", "0.100000", "0.100000");
+        verify(contentService, never()).getCurrentOrLatestProductRevision(any());
     }
 
     private static ShowroomAdminController.HallItemMappingItemReqVO item(

@@ -18,5 +18,8 @@ public interface DccCategoryViewMatrixAdminService {
     List<DccCategoryViewMatrixRowRespVO.Rule> saveViewMatrix(Long categoryId,
                                                              DccCategoryViewMatrixSaveReqVO reqVO);
 
+    List<DccCategoryViewMatrixRowRespVO.Rule> importViewMatrix(Long categoryId,
+                                                               DccCategoryViewMatrixSaveReqVO reqVO);
+
     List<DccCategoryViewMatrixUserLookupRespVO> getUserViewMatrixAccess(Long userId);
 }

@@ -105,6 +105,24 @@ class DccCategoryDistributionRuleAdminServiceImplTest extends BaseDbUnitTest {
                 distributionRuleMapper.selectList(DccFileCategoryDistributionRuleDO::getCategoryId, category.getId()).size());
     }
 
+    @Test
+    void importDistributionRules_requiredCategoryWithoutActiveDept_allowsEmptyRulesForPackageOverride() {
+        DccFileCategoryDO category = createCategory("IMPORT-EMPTY", Boolean.TRUE, Boolean.FALSE);
+        distributionRuleMapper.insert(DccFileCategoryDistributionRuleDO.builder()
+                .categoryId(category.getId())
+                .departmentId(10L)
+                .distributionMedium(DccDistributionMediumEnum.PUBLIC_FOLDER.getCode())
+                .active(Boolean.TRUE)
+                .build());
+
+        List<DccFileCategoryDistributionRuleDO> saved = distributionRuleAdminService.importDistributionRules(
+                category.getId(), List.of());
+
+        assertEquals(0, saved.size());
+        assertEquals(0,
+                distributionRuleMapper.selectList(DccFileCategoryDistributionRuleDO::getCategoryId, category.getId()).size());
+    }
+
     private DccFileCategoryDO createCategory(String code, Boolean distributionRequired, Boolean trainingRequired) {
         DccFileCategoryDO category = DccFileCategoryDO.builder()
                 .id(randomLongId())

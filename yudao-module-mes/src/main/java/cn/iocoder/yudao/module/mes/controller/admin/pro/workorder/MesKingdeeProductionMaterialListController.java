@@ -2,11 +2,20 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.workorder;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListGroupRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListSyncRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesKingdeeProductionMaterialListQueryService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -15,11 +24,14 @@ import jakarta.validation.constraints.NotBlank;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.time.LocalDateTime;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 
@@ -31,6 +43,10 @@ public class MesKingdeeProductionMaterialListController {
 
     @Resource
     private MesKingdeeProductionMaterialListQueryService productionMaterialListQueryService;
+    @Resource
+    private MesKingdeeProductionMaterialListSyncService productionMaterialListSyncService;
+    @Resource
+    private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
 
     @GetMapping("/page")
     @Operation(summary = "分页查询 ERP 生产用料清单")
@@ -54,6 +70,27 @@ public class MesKingdeeProductionMaterialListController {
     public CommonResult<List<MesKingdeeProductionMaterialListDetailRespVO>> getDetailList(
             @RequestParam("sourceBillNo") @NotBlank(message = "单据编号不能为空") String sourceBillNo) {
         return success(productionMaterialListQueryService.getDetailList(sourceBillNo));
+    }
+
+    @PostMapping("/sync-kingdee")
+    @Operation(summary = "手动同步 ERP 生产用料清单")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')")
+    public CommonResult<MesKingdeeProductionMaterialListSyncRespVO> syncKingdeeProductionMaterialList() {
+        LocalDateTime windowEnd = LocalDateTime.now();
+        AtomicReference<MesKingdeeProductionMaterialListSyncResult> resultReference = new AtomicReference<>();
+        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+                .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
+                .forceInitialWindowStart(true)
+                .initialWindowStart(windowEnd.toLocalDate().minusYears(1).atStartOfDay())
+                .windowEnd(windowEnd)
+                .build(), context -> {
+            MesKingdeeProductionMaterialListSyncResult result =
+                    productionMaterialListSyncService.syncModifiedBetween(context.getWindowStart(), context.getWindowEnd());
+            resultReference.set(result);
+            return ErpKingdeeSyncRunResult.success(windowEnd, result.getCreatedCount(), result.getUpdatedCount(), 0, 0);
+        });
+        return success(BeanUtils.toBean(resultReference.get(), MesKingdeeProductionMaterialListSyncRespVO.class));
     }
 
 }

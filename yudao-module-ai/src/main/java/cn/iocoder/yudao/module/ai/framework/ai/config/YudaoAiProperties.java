@@ -32,6 +32,8 @@ public class YudaoAiProperties {
         private Integer parallelism = 8;
         private String workingDirectory;
         private String model;
+        private String openAiApiKey;
+        private String openAiBaseUrl;
 
     }
 

@@ -6,10 +6,12 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskServi
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
+@ConditionalOnProperty(prefix = "yudao.local-job-control", name = "showroom-product-cover-batch-resume-enabled", havingValue = "true", matchIfMissing = true)
 @Slf4j
 public class ShowroomProductCoverBatchResumeScheduler {
 

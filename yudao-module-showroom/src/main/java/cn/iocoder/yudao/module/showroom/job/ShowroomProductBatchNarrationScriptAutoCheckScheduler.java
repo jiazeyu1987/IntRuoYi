@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
  * 展厅产品批量讲解任务调度器。
  */
 @Component
+@ConditionalOnProperty(prefix = "yudao.local-job-control", name = "showroom-product-batch-narration-script-auto-check-enabled", havingValue = "true", matchIfMissing = true)
 @Slf4j
 public class ShowroomProductBatchNarrationScriptAutoCheckScheduler {
 

@@ -6,12 +6,17 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.keyword.ShowroomKeywordDO;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
 @Mapper
 public interface ShowroomKeywordMapper extends BaseMapperX<ShowroomKeywordDO> {
+
+    @Delete("DELETE FROM showroom_keyword WHERE tenant_id = #{tenantId}")
+    int deleteByTenantId(@Param("tenantId") Long tenantId);
 
     default PageResult<ShowroomKeywordDO> selectPageByKeyword(PageParam pageParam, String keyword) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();

@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIss
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
@@ -38,6 +39,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtM
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.cal.MesCalHolidayTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
@@ -52,7 +54,6 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkshopService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import lombok.Builder;
@@ -72,6 +73,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 
 @Service
@@ -104,7 +106,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     @Resource
     private MesProWorkOrderService workOrderService;
     @Resource
-    private MesProWorkOrderBomService workOrderBomService;
+    private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Resource
     private MesMdWorkstationMapper workstationMapper;
     @Resource
@@ -615,6 +617,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, true);
         }
         List<MesProScheduleOrderDO> activeScheduleOrders = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(historicalWorkOrderIds);
+        activeScheduleOrders = activeScheduleOrders.stream()
+                .filter(item -> !ObjUtil.equal(item.getStatus(), cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum.FINISHED.getStatus()))
+                .filter(item -> !ObjUtil.equal(item.getStatus(), cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum.CANCELED.getStatus()))
+                .toList();
         Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId = activeScheduleOrders.stream()
                 .filter(item -> item.getWorkOrderId() != null)
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId, Function.identity(), (first, ignored) -> first, LinkedHashMap::new));
@@ -639,7 +645,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Map<Long, MesProWorkOrderDO> workOrderMap = workOrderService.getWorkOrderMap(activeWorkOrderIds);
         validateIdsFound(activeWorkOrderIds, workOrderMap, PRO_WORK_ORDER_NOT_EXISTS);
 
-        Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(workOrderMap.keySet());
+        Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = buildProductionMaterialDemandMap(workOrderMap);
         Set<Long> materialIds = materialDemandByWorkOrderId.values().stream()
                 .flatMap(materialDemand -> materialDemand.keySet().stream())
                 .filter(Objects::nonNull)
@@ -1057,6 +1063,73 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 && task.getEndTime() != null
                 && task.getStartTime().isBefore(rangeEnd)
                 && task.getEndTime().isAfter(rangeStart);
+    }
+
+    private Map<Long, Map<Long, BigDecimal>> buildProductionMaterialDemandMap(
+            Map<Long, MesProWorkOrderDO> workOrderMap) {
+        List<MesKingdeeProductionMaterialListDO> rows = ObjUtil.defaultIfNull(
+                productionMaterialListMapper.selectListByWorkOrderIds(workOrderMap.keySet()),
+                Collections.<MesKingdeeProductionMaterialListDO>emptyList());
+        Map<Long, List<MesKingdeeProductionMaterialListDO>> rowsByWorkOrderId = rows.stream()
+                .filter(row -> row.getWorkOrderId() != null)
+                .collect(Collectors.groupingBy(MesKingdeeProductionMaterialListDO::getWorkOrderId,
+                        LinkedHashMap::new,
+                        Collectors.toList()));
+        Map<Long, Map<Long, BigDecimal>> demandByWorkOrderId = new LinkedHashMap<>();
+        for (MesProWorkOrderDO workOrder : workOrderMap.values()) {
+            List<MesKingdeeProductionMaterialListDO> workOrderRows = rowsByWorkOrderId
+                    .getOrDefault(workOrder.getId(), Collections.emptyList());
+            if (CollUtil.isEmpty(workOrderRows)) {
+                throw exception0(PRO_SCHEDULE_CALENDAR_PRODUCTION_MATERIAL_REQUIRED.getCode(),
+                        "排程工单缺少生产用料清单: {}", buildWorkOrderLabel(workOrder));
+            }
+            Map<Long, BigDecimal> demandByItemId = new LinkedHashMap<>();
+            for (MesKingdeeProductionMaterialListDO row : workOrderRows) {
+                if (row.getChildMaterialId() == null) {
+                    throw exception0(PRO_SCHEDULE_CALENDAR_PRODUCTION_MATERIAL_REQUIRED.getCode(),
+                            "排程工单生产用料清单子项未映射本地物料: {}",
+                            buildProductionMaterialRowLabel(workOrder, row));
+                }
+                if (row.getRequiredQuantity() == null) {
+                    throw exception0(PRO_SCHEDULE_CALENDAR_PRODUCTION_MATERIAL_REQUIRED.getCode(),
+                            "排程工单生产用料清单缺少应发数量: {}",
+                            buildProductionMaterialRowLabel(workOrder, row));
+                }
+                demandByItemId.merge(row.getChildMaterialId(), row.getRequiredQuantity(), BigDecimal::add);
+            }
+            demandByWorkOrderId.put(workOrder.getId(), demandByItemId);
+        }
+        return demandByWorkOrderId;
+    }
+
+    private String buildWorkOrderLabel(MesProWorkOrderDO workOrder) {
+        if (workOrder == null) {
+            return "未知工单";
+        }
+        if (workOrder.getCode() != null && !workOrder.getCode().isBlank()) {
+            return workOrder.getCode();
+        }
+        if (workOrder.getId() != null) {
+            return "工单#" + workOrder.getId();
+        }
+        return "未知工单";
+    }
+
+    private String buildProductionMaterialRowLabel(MesProWorkOrderDO workOrder,
+                                                   MesKingdeeProductionMaterialListDO row) {
+        StringBuilder label = new StringBuilder(buildWorkOrderLabel(workOrder));
+        if (row == null) {
+            return label.toString();
+        }
+        String materialCode = row.getChildMaterialCode();
+        if (materialCode != null && !materialCode.isBlank()) {
+            label.append(" / ").append(materialCode);
+            return label.toString();
+        }
+        if (row.getChildMaterialId() != null) {
+            label.append(" / 物料#").append(row.getChildMaterialId());
+        }
+        return label.toString();
     }
 
     private Map<String, List<DailyMaterialSummaryRow>> buildMaterialRowsByDate(LocalDate rangeStart,

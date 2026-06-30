@@ -48,6 +48,19 @@ public class DccCategoryTrainingRuleAdminServiceImpl implements DccCategoryTrain
                                                                     List<DccCategoryTrainingRuleSaveReqVO> reqVOList) {
         DccFileCategoryDO category = validateCategoryExists(categoryId);
         validateRequiredDepartments(category.getTrainingRequired(), reqVOList);
+        return doReplaceTrainingRules(categoryId, reqVOList);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public List<DccFileCategoryTrainingRuleDO> importTrainingRules(Long categoryId,
+                                                                   List<DccCategoryTrainingRuleSaveReqVO> reqVOList) {
+        validateCategoryExists(categoryId);
+        return doReplaceTrainingRules(categoryId, reqVOList);
+    }
+
+    private List<DccFileCategoryTrainingRuleDO> doReplaceTrainingRules(
+            Long categoryId, List<DccCategoryTrainingRuleSaveReqVO> reqVOList) {
         validateDeptIds(reqVOList);
         trainingRuleMapper.delete(DccFileCategoryTrainingRuleDO::getCategoryId, categoryId);
         List<DccFileCategoryTrainingRuleDO> rules = CollectionUtils.convertList(reqVOList, reqVO -> {

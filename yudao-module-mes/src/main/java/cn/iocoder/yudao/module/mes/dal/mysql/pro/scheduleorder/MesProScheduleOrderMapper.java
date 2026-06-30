@@ -49,6 +49,7 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
     default MesProScheduleOrderDO selectEffectiveByWorkOrderId(Long workOrderId) {
         return selectOne(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
                 .eq(MesProScheduleOrderDO::getWorkOrderId, workOrderId)
+                .ne(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.FINISHED.getStatus())
                 .ne(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.CANCELED.getStatus()));
     }
 
@@ -75,6 +76,7 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
         }
         return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
                 .in(MesProScheduleOrderDO::getWorkOrderId, workOrderIds)
+                .ne(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.FINISHED.getStatus())
                 .ne(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.CANCELED.getStatus())
                 .orderByDesc(MesProScheduleOrderDO::getId));
     }

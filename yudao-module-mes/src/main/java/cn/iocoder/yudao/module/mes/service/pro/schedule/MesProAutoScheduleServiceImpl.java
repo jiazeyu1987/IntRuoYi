@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProSchedu
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
@@ -40,6 +41,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
@@ -65,7 +67,6 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
-import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderBomService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
@@ -128,7 +129,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
-    private MesProWorkOrderBomService workOrderBomService;
+    private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Resource
     private MesProTaskMapper taskMapper;
     @Resource
@@ -327,7 +328,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
         MesProAutoScheduleApplyRespVO respVO = new MesProAutoScheduleApplyRespVO();
         respVO.setApplied(Boolean.TRUE);
-        respVO.setSummary(buildSummary(computation));
+        respVO.setSummary(buildSummary(computation, computation.issues));
         respVO.setCreatedTaskIds(createdTaskIds);
         respVO.setDeletedTaskIds(deleteTaskIds);
         respVO.setPreservedTaskIds(computation.preservedTasks.stream().map(MesProTaskDO::getId).toList());
@@ -741,7 +742,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         Set<Long> itemIds = new LinkedHashSet<>();
-        computation.materialDemandByWorkOrderId = workOrderBomService.getWorkOrderMaterialDemandMapByWorkOrderIds(computation.workOrderMap.keySet());
+        computation.materialDemandByWorkOrderId = buildProductionMaterialDemandMap(computation);
         computation.materialDemandByWorkOrderId.values().forEach(demandByItemId -> itemIds.addAll(demandByItemId.keySet()));
         if (!itemIds.isEmpty()) {
             computation.itemMap.putAll(itemService.getItemMap(itemIds));
@@ -916,10 +917,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (!computation.routeProcessesByWorkOrderId.containsKey(workOrder.getId())) {
                 continue;
             }
+            if (!computation.workOrderIdsWithProductionMaterialList.contains(workOrder.getId())) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
+                        "工单缺少生产用料清单"));
+                continue;
+            }
             Map<Long, BigDecimal> materialDemandByItemId = computation.materialDemandByWorkOrderId.get(workOrder.getId());
             if (materialDemandByItemId == null || materialDemandByItemId.isEmpty()) {
-                computation.issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
-                        "工单缺少物料需求"));
+                continue;
             }
         }
 
@@ -1520,6 +1525,43 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
     }
 
+    private Map<Long, Map<Long, BigDecimal>> buildProductionMaterialDemandMap(ScheduleComputation computation) {
+        List<MesKingdeeProductionMaterialListDO> rows = productionMaterialListMapper.selectListByWorkOrderIds(computation.workOrderMap.keySet());
+        Map<Long, List<MesKingdeeProductionMaterialListDO>> rowsByWorkOrderId = rows.stream()
+                .filter(row -> row.getWorkOrderId() != null)
+                .collect(Collectors.groupingBy(MesKingdeeProductionMaterialListDO::getWorkOrderId,
+                        LinkedHashMap::new,
+                        Collectors.toList()));
+        Map<Long, Map<Long, BigDecimal>> demandByWorkOrderId = new LinkedHashMap<>();
+        for (MesProWorkOrderDO workOrder : computation.workOrders) {
+            if (!computation.routeProcessesByWorkOrderId.containsKey(workOrder.getId())) {
+                continue;
+            }
+            List<MesKingdeeProductionMaterialListDO> workOrderRows = rowsByWorkOrderId.getOrDefault(workOrder.getId(), Collections.emptyList());
+            if (CollUtil.isEmpty(workOrderRows)) {
+                demandByWorkOrderId.put(workOrder.getId(), Collections.emptyMap());
+                continue;
+            }
+            computation.workOrderIdsWithProductionMaterialList.add(workOrder.getId());
+            Map<Long, BigDecimal> demandByItemId = new LinkedHashMap<>();
+            for (MesKingdeeProductionMaterialListDO row : workOrderRows) {
+                if (row.getChildMaterialId() == null) {
+                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
+                            "生产用料清单子项未映射本地物料"));
+                    continue;
+                }
+                if (row.getRequiredQuantity() == null) {
+                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, row.getChildMaterialId(),
+                            "生产用料清单缺少应发数量"));
+                    continue;
+                }
+                demandByItemId.merge(row.getChildMaterialId(), row.getRequiredQuantity(), BigDecimal::add);
+            }
+            demandByWorkOrderId.put(workOrder.getId(), demandByItemId);
+        }
+        return demandByWorkOrderId;
+    }
+
     private MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem buildProcessAnalysis(MesProRouteProcessDO routeProcess,
                                                                                                     ProcessResourcePool pool,
                                                                                                     BigDecimal scheduledQuantity,
@@ -1621,30 +1663,40 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private MesProAutoSchedulePreviewRespVO buildPreviewResp(ScheduleComputation computation) {
+        List<ScheduleIssueDraft> previewIssues = buildPreviewIssues(computation.issues);
         MesProAutoSchedulePreviewRespVO respVO = new MesProAutoSchedulePreviewRespVO();
         respVO.setPreviewOnly(Boolean.TRUE);
         respVO.setCalendarContextToken(computation.calendarContext == null ? null : computation.calendarContext.token);
         respVO.setCalendarSummary(computation.calendarSummary);
-        respVO.setSummary(buildSummary(computation));
+        respVO.setSummary(buildSummary(computation, previewIssues));
         respVO.setTasks(computation.previewTasks);
         respVO.setLinks(computation.previewLinks);
-        respVO.setIssues(buildIssueRespList(computation.issues.stream().map(issue -> issue.toDO(issue.id)).toList()));
+        respVO.setIssues(buildIssueRespList(previewIssues.stream().map(issue -> issue.toDO(issue.id)).toList()));
         respVO.setWorkOrderAnalyses(computation.workOrderAnalyses);
         return respVO;
     }
 
     private MesProAutoScheduleReplanPreviewRespVO buildReplanPreviewResp(ScheduleComputation computation) {
+        List<ScheduleIssueDraft> previewIssues = buildPreviewIssues(computation.issues);
         MesProAutoScheduleReplanPreviewRespVO respVO = new MesProAutoScheduleReplanPreviewRespVO();
         respVO.setPreviewOnly(Boolean.TRUE);
         respVO.setCalendarContextToken(computation.calendarContext == null ? null : computation.calendarContext.token);
         respVO.setCalendarSummary(computation.calendarSummary);
-        respVO.setSummary(buildSummary(computation));
+        respVO.setSummary(buildSummary(computation, previewIssues));
         respVO.setTasks(computation.previewTasks);
         respVO.setLinks(computation.previewLinks);
-        respVO.setIssues(buildIssueRespList(computation.issues.stream().map(issue -> issue.toDO(issue.id)).toList()));
+        respVO.setIssues(buildIssueRespList(previewIssues.stream().map(issue -> issue.toDO(issue.id)).toList()));
         respVO.setWorkOrderAnalyses(computation.workOrderAnalyses);
         respVO.setProtectedTasks(buildProtectedTaskRespList(computation));
         return respVO;
+    }
+
+    private List<ScheduleIssueDraft> buildPreviewIssues(List<ScheduleIssueDraft> issues) {
+        return issues.stream()
+                .map(issue -> ISSUE_TYPE_MATERIAL_DEMAND.equals(issue.issueType)
+                        ? issue.copyWithSeverity(ISSUE_SEVERITY_WARNING)
+                        : issue)
+                .toList();
     }
 
     private List<MesProAutoScheduleProtectedTaskRespVO> buildProtectedTaskRespList(ScheduleComputation computation) {
@@ -1684,13 +1736,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .toList();
     }
 
-    private MesProAutoScheduleSummaryRespVO buildSummary(ScheduleComputation computation) {
+    private MesProAutoScheduleSummaryRespVO buildSummary(ScheduleComputation computation, List<ScheduleIssueDraft> issues) {
         MesProAutoScheduleSummaryRespVO summary = new MesProAutoScheduleSummaryRespVO();
         summary.setWorkOrderCount(computation.workOrders.size());
         summary.setGeneratedTaskCount(computation.generatedTasks.size());
         summary.setPreservedTaskCount(computation.preservedTasks.size());
-        summary.setBlockingIssueCount((int) computation.issues.stream().filter(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity)).count());
-        summary.setShortageCount((int) computation.issues.stream().filter(issue -> ISSUE_TYPE_MATERIAL.equals(issue.issueType)).count());
+        summary.setBlockingIssueCount((int) issues.stream().filter(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity)).count());
+        summary.setShortageCount((int) issues.stream().filter(issue -> ISSUE_TYPE_MATERIAL.equals(issue.issueType)).count());
 
         List<LocalDateTime> startTimes = computation.finalSteps.values().stream()
                 .flatMap(Collection::stream)
@@ -2516,6 +2568,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             case ISSUE_TYPE_WORKSTATION -> exception(PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED);
             case ISSUE_TYPE_LINE -> exception(PRO_AUTO_SCHEDULE_PRODUCTION_LINE_REQUIRED);
             case ISSUE_TYPE_CALENDAR -> exception(PRO_AUTO_SCHEDULE_CALENDAR_REQUIRED);
+            case ISSUE_TYPE_MATERIAL_DEMAND -> exception(PRO_AUTO_SCHEDULE_PRODUCTION_MATERIAL_REQUIRED);
             case ISSUE_TYPE_MATERIAL -> exception(PRO_AUTO_SCHEDULE_MATERIAL_SHORTAGE_BLOCKED);
             case ISSUE_TYPE_ACTIVE_TASK -> exception(PRO_AUTO_SCHEDULE_ACTIVE_TASK_REQUIRED);
             case ISSUE_TYPE_CAPACITY -> CAPACITY_MODE_ACTUAL.equals(normalizeCapacityMode(capacityMode))
@@ -2723,6 +2776,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private Map<Long, MesProRouteProductDO> routeProductByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = new LinkedHashMap<>();
+        private Set<Long> workOrderIdsWithProductionMaterialList = new LinkedHashSet<>();
         private Map<Long, MesMdItemDO> itemMap = new LinkedHashMap<>();
         private Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO> processMap = new LinkedHashMap<>();
         private Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = new LinkedHashMap<>();
@@ -2905,6 +2959,24 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             this.calendarDate = date == null ? null : date.atStartOfDay();
             this.shiftId = shiftId;
             return this;
+        }
+
+        private ScheduleIssueDraft copyWithSeverity(String severity) {
+            ScheduleIssueDraft draft = new ScheduleIssueDraft();
+            draft.id = this.id;
+            draft.issueType = this.issueType;
+            draft.severity = severity;
+            draft.workOrderId = this.workOrderId;
+            draft.processId = this.processId;
+            draft.workstationId = this.workstationId;
+            draft.materialId = this.materialId;
+            draft.calendarDate = this.calendarDate;
+            draft.shiftId = this.shiftId;
+            draft.requiredQty = this.requiredQty;
+            draft.availableQty = this.availableQty;
+            draft.shortageQty = this.shortageQty;
+            draft.message = this.message;
+            return draft;
         }
 
         private MesProScheduleIssueDO toDO(Long taskId) {
