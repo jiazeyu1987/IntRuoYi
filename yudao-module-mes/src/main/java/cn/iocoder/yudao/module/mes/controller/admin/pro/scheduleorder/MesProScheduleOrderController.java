@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderActionReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
@@ -124,6 +125,24 @@ public class MesProScheduleOrderController {
     public CommonResult<Boolean> unfreezeScheduleOrders(
             @Valid @RequestBody MesProScheduleOrderBatchReqVO reqVO) {
         scheduleOrderService.unfreezeScheduleOrders(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/manual-finish")
+    @Operation(summary = "人工完成排产工单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:manual-finish')")
+    public CommonResult<Boolean> manualFinish(
+            @Valid @RequestBody MesProScheduleOrderActionReqVO reqVO) {
+        scheduleOrderService.manualFinish(reqVO);
+        return success(true);
+    }
+
+    @PostMapping("/revoke-manual-finish")
+    @Operation(summary = "撤销人工完成排产工单")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:revoke-complete')")
+    public CommonResult<Boolean> revokeManualFinish(
+            @Valid @RequestBody MesProScheduleOrderActionReqVO reqVO) {
+        scheduleOrderService.revokeManualFinish(reqVO);
         return success(true);
     }
 
@@ -296,12 +315,14 @@ public class MesProScheduleOrderController {
         List<MesProScheduleOrderProcessDO> enrichedProcesses = processes.stream()
                 .map(process -> mergeProgressMetrics(process, progressMetricsMap.get(process.getId())))
                 .toList();
-        MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAverageProgressSummary(
-                vo.getQuantity(), enrichedProcesses);
-        vo.setTotalQuantity(summary.totalQuantity());
-        vo.setCompletedQuantity(summary.completedQuantity());
-        vo.setUncompletedQuantity(summary.uncompletedQuantity());
-        vo.setProgressPercent(summary.progressPercent());
+        if (!Boolean.TRUE.equals(vo.getManualFinished())) {
+            MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAverageProgressSummary(
+                    vo.getQuantity(), enrichedProcesses);
+            vo.setTotalQuantity(summary.totalQuantity());
+            vo.setCompletedQuantity(summary.completedQuantity());
+            vo.setUncompletedQuantity(summary.uncompletedQuantity());
+            vo.setProgressPercent(summary.progressPercent());
+        }
         populateProcessMetrics(vo, progressMetricsMap.values());
         enrichedProcesses.stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))

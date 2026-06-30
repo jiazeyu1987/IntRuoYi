@@ -204,7 +204,7 @@ class RuntimeOpsResponsibilityServiceImplTest extends BaseMockitoUnitTest {
         properties.getEnvironments().get("prod").setAccessEnabled(true);
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         createTestedReleasePackage("20260528_220000");
-        doReturn(new NasConnectionConfig("172.30.30.4", "IT共享", "nas-user", "nas-secret"))
+        doReturn(new NasConnectionConfig("172.30.30.4", 1445, "IT共享", "WORKGROUP", "nas-user", "nas-secret"))
                 .when(nasSettingsService).getRequiredNasConfig();
         RuntimeControlServiceImpl runtimeControlService = new RuntimeControlServiceImpl(properties, commandExecutor,
                 operationStore, responsibilityService,

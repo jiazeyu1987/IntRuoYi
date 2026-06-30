@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderActionReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
@@ -110,6 +111,9 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_BATCH_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_DELETE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_FROZEN;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_MANUAL_FINISH_ALREADY;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_MANUAL_FINISH_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
@@ -368,6 +372,74 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             after.setFreezeReason(null);
             insertOperationLog(scheduleOrder, after, "UNFREEZE", reqVO.getReason());
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void manualFinish(MesProScheduleOrderActionReqVO reqVO) {
+        validateOperationReason(reqVO.getReason());
+        MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(reqVO.getId());
+        if (Boolean.TRUE.equals(scheduleOrder.getManualFinished())) {
+            throw exception(PRO_SCHEDULE_ORDER_MANUAL_FINISH_ALREADY);
+        }
+        if (ObjUtil.equal(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.CANCELED.getStatus())
+                || ObjUtil.equal(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.FINISHED.getStatus())) {
+            throw exception(PRO_SCHEDULE_ORDER_MANUAL_FINISH_STATUS_INVALID);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Long operatorId = SecurityFrameworkUtils.getLoginUserId();
+        BigDecimal totalQuantity = resolveOrderTotalQuantity(scheduleOrder);
+        MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
+        updateObj.setId(scheduleOrder.getId());
+        updateObj.setManualFinished(Boolean.TRUE);
+        updateObj.setManualFinishedTime(now);
+        updateObj.setManualFinishedBy(operatorId);
+        updateObj.setManualFinishedReason(reqVO.getReason());
+        updateObj.setStatus(MesProScheduleOrderStatusEnum.FINISHED.getStatus());
+        updateObj.setTotalQuantity(totalQuantity);
+        updateObj.setCompletedQuantity(totalQuantity);
+        updateObj.setUncompletedQuantity(BigDecimal.ZERO.setScale(6));
+        updateObj.setProgressPercent(new BigDecimal("100.000000"));
+        scheduleOrderMapper.updateById(updateObj);
+
+        MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
+        after.setManualFinished(Boolean.TRUE);
+        after.setManualFinishedTime(now);
+        after.setManualFinishedBy(operatorId);
+        after.setManualFinishedReason(reqVO.getReason());
+        after.setStatus(MesProScheduleOrderStatusEnum.FINISHED.getStatus());
+        after.setTotalQuantity(totalQuantity);
+        after.setCompletedQuantity(totalQuantity);
+        after.setUncompletedQuantity(BigDecimal.ZERO.setScale(6));
+        after.setProgressPercent(new BigDecimal("100.000000"));
+        insertOperationLog(scheduleOrder, after, "MANUAL_FINISH", reqVO.getReason());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void revokeManualFinish(MesProScheduleOrderActionReqVO reqVO) {
+        validateOperationReason(reqVO.getReason());
+        MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(reqVO.getId());
+        if (!Boolean.TRUE.equals(scheduleOrder.getManualFinished())) {
+            throw exception(PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE);
+        }
+        RecalculatedProgressSnapshot recalculated = recalculateProgressSnapshot(scheduleOrder.getId(), scheduleOrder, true);
+        scheduleOrderMapper.clearManualFinishAndUpdateProgress(scheduleOrder.getId(), recalculated.status(),
+                recalculated.summary().totalQuantity(), recalculated.summary().completedQuantity(),
+                recalculated.summary().uncompletedQuantity(), recalculated.summary().progressPercent());
+
+        MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
+        after.setManualFinished(Boolean.FALSE);
+        after.setManualFinishedTime(null);
+        after.setManualFinishedBy(null);
+        after.setManualFinishedReason(null);
+        after.setStatus(recalculated.status());
+        after.setTotalQuantity(recalculated.summary().totalQuantity());
+        after.setCompletedQuantity(recalculated.summary().completedQuantity());
+        after.setUncompletedQuantity(recalculated.summary().uncompletedQuantity());
+        after.setProgressPercent(recalculated.summary().progressPercent());
+        insertOperationLog(scheduleOrder, after, "REVOKE_MANUAL_FINISH", reqVO.getReason());
+        insertOperationLog(scheduleOrder, recalculated.auditPayload(), "SYNC_PROGRESS", "同步报工进度");
     }
 
     @Override
@@ -1109,57 +1181,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Transactional(rollbackFor = Exception.class)
     public void syncFeedbackProgress(Long scheduleOrderId) {
         MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(scheduleOrderId);
-        List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
-        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
-        Map<Long, BigDecimal> completedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
-                Set.of(
-                        MesProFeedbackStatusEnum.FINISHED.getStatus(),
-                        MesProFeedbackStatusEnum.APPROVING.getStatus(),
-                        MesProFeedbackStatusEnum.UNCHECK.getStatus()
-                ));
-        Map<Long, BigDecimal> approvingByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
-                Set.of(MesProFeedbackStatusEnum.APPROVING.getStatus()));
-        Map<Long, BigDecimal> pendingInspectionByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
-                Set.of(MesProFeedbackStatusEnum.UNCHECK.getStatus()));
-        List<Map<String, Object>> processProgressMetrics = new ArrayList<>();
-
-        for (MesProScheduleOrderProcessDO process : processes) {
-            BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
-            BigDecimal reportedQuantity = completedByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
-            BigDecimal remainingQuantity = plannedQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6);
-            BigDecimal overReportedQuantity = reportedQuantity.subtract(plannedQuantity).max(BigDecimal.ZERO).setScale(6);
-            process.setReportedQuantity(reportedQuantity);
-            process.setRemainingQuantity(remainingQuantity);
-            process.setProgressPercent(calculateProgressPercent(reportedQuantity, plannedQuantity));
-            scheduleOrderProcessMapper.updateProgress(process.getId(), reportedQuantity, remainingQuantity,
-                    process.getProgressPercent());
-            Map<String, Object> metrics = new LinkedHashMap<>();
-            metrics.put("scheduleOrderProcessId", process.getId());
-            metrics.put("processId", process.getProcessId());
-            metrics.put("plannedQuantity", plannedQuantity);
-            metrics.put("effectiveCompletedQuantity", reportedQuantity.min(plannedQuantity).setScale(6));
-            metrics.put("reportedQuantity", reportedQuantity);
-            metrics.put("pendingApprovalQuantity", approvingByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6));
-            metrics.put("pendingInspectionQuantity", pendingInspectionByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6));
-            metrics.put("overReportedQuantity", overReportedQuantity);
-            metrics.put("remainingQuantity", remainingQuantity);
-            processProgressMetrics.add(metrics);
-        }
-
-        ProgressSummary summary = calculateProcessAverageProgressSummary(scheduleOrder.getQuantity(), processes);
-        Integer progressStatus = resolveProgressStatus(scheduleOrder, summary, feedbackList);
-        scheduleOrderMapper.updateProgressSummary(scheduleOrderId, summary.totalQuantity(), summary.completedQuantity(),
-                summary.uncompletedQuantity(), summary.progressPercent(), progressStatus);
-        Map<String, Object> auditPayload = new LinkedHashMap<>();
-        auditPayload.put("scheduleOrderId", scheduleOrderId);
-        auditPayload.put("operationType", "SYNC_PROGRESS");
-        auditPayload.put("totalQuantity", summary.totalQuantity());
-        auditPayload.put("completedQuantity", summary.completedQuantity());
-        auditPayload.put("uncompletedQuantity", summary.uncompletedQuantity());
-        auditPayload.put("progressPercent", summary.progressPercent());
-        auditPayload.put("status", progressStatus);
-        auditPayload.put("processes", processProgressMetrics);
-        insertOperationLog(scheduleOrder, auditPayload, "SYNC_PROGRESS", "同步报工进度");
+        RecalculatedProgressSnapshot recalculated = recalculateProgressSnapshot(scheduleOrderId, scheduleOrder, false);
+        scheduleOrderMapper.updateProgressSummary(scheduleOrderId, recalculated.summary().totalQuantity(),
+                recalculated.summary().completedQuantity(), recalculated.summary().uncompletedQuantity(),
+                recalculated.summary().progressPercent(), recalculated.status());
+        insertOperationLog(scheduleOrder, recalculated.auditPayload(), "SYNC_PROGRESS", "同步报工进度");
     }
 
     private Integer resolveProgressStatus(MesProScheduleOrderDO scheduleOrder,
@@ -1174,6 +1200,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         if (CollUtil.isNotEmpty(feedbackList) || summary.completedQuantity().compareTo(BigDecimal.ZERO) > 0) {
             return MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus();
+        }
+        if (ObjUtil.equal(scheduleOrder.getStatus(), MesProScheduleOrderStatusEnum.FINISHED.getStatus())) {
+            return scheduleOrder.getPlannedStartTime() != null || scheduleOrder.getPlannedEndTime() != null
+                    ? MesProScheduleOrderStatusEnum.SCHEDULED.getStatus()
+                    : MesProScheduleOrderStatusEnum.PREPARE.getStatus();
         }
         return scheduleOrder.getStatus();
     }
@@ -1335,6 +1366,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .frozenTime(source.getFrozenTime())
                 .frozenBy(source.getFrozenBy())
                 .freezeReason(source.getFreezeReason())
+                .manualFinished(source.getManualFinished())
+                .manualFinishedTime(source.getManualFinishedTime())
+                .manualFinishedBy(source.getManualFinishedBy())
+                .manualFinishedReason(source.getManualFinishedReason())
                 .sourceSnapshotJson(source.getSourceSnapshotJson())
                 .routeSnapshotJson(source.getRouteSnapshotJson())
                 .capacitySnapshotJson(source.getCapacitySnapshotJson())
@@ -1533,6 +1568,84 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         return completedQuantity.multiply(BigDecimal.valueOf(100))
                 .divide(totalQuantity, 6, RoundingMode.HALF_UP);
+    }
+
+    private RecalculatedProgressSnapshot recalculateProgressSnapshot(Long scheduleOrderId,
+                                                                     MesProScheduleOrderDO scheduleOrder,
+                                                                     boolean clearManualFlag) {
+        List<MesProScheduleOrderProcessDO> processes = scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId);
+        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
+        Map<Long, BigDecimal> completedByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(
+                        MesProFeedbackStatusEnum.FINISHED.getStatus(),
+                        MesProFeedbackStatusEnum.APPROVING.getStatus(),
+                        MesProFeedbackStatusEnum.UNCHECK.getStatus()
+                ));
+        Map<Long, BigDecimal> approvingByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(MesProFeedbackStatusEnum.APPROVING.getStatus()));
+        Map<Long, BigDecimal> pendingInspectionByProcessId = sumFeedbackByScheduleOrderProcessId(feedbackList,
+                Set.of(MesProFeedbackStatusEnum.UNCHECK.getStatus()));
+        List<Map<String, Object>> processProgressMetrics = new ArrayList<>();
+
+        for (MesProScheduleOrderProcessDO process : processes) {
+            BigDecimal plannedQuantity = normalizeQuantity(process.getPlannedQuantity());
+            BigDecimal reportedQuantity = completedByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6);
+            BigDecimal remainingQuantity = plannedQuantity.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6);
+            BigDecimal overReportedQuantity = reportedQuantity.subtract(plannedQuantity).max(BigDecimal.ZERO).setScale(6);
+            process.setReportedQuantity(reportedQuantity);
+            process.setRemainingQuantity(remainingQuantity);
+            process.setProgressPercent(calculateProgressPercent(reportedQuantity, plannedQuantity));
+            scheduleOrderProcessMapper.updateProgress(process.getId(), reportedQuantity, remainingQuantity,
+                    process.getProgressPercent());
+            Map<String, Object> metrics = new LinkedHashMap<>();
+            metrics.put("scheduleOrderProcessId", process.getId());
+            metrics.put("processId", process.getProcessId());
+            metrics.put("plannedQuantity", plannedQuantity);
+            metrics.put("effectiveCompletedQuantity", reportedQuantity.min(plannedQuantity).setScale(6));
+            metrics.put("reportedQuantity", reportedQuantity);
+            metrics.put("pendingApprovalQuantity", approvingByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6));
+            metrics.put("pendingInspectionQuantity", pendingInspectionByProcessId.getOrDefault(process.getId(), BigDecimal.ZERO).setScale(6));
+            metrics.put("overReportedQuantity", overReportedQuantity);
+            metrics.put("remainingQuantity", remainingQuantity);
+            processProgressMetrics.add(metrics);
+        }
+
+        boolean manualFinishedLocked = Boolean.TRUE.equals(scheduleOrder.getManualFinished()) && !clearManualFlag;
+        ProgressSummary summary;
+        Integer progressStatus;
+        if (manualFinishedLocked) {
+            BigDecimal totalQuantity = resolveOrderTotalQuantity(scheduleOrder);
+            summary = new ProgressSummary(totalQuantity, totalQuantity, BigDecimal.ZERO.setScale(6),
+                    new BigDecimal("100.000000"));
+            progressStatus = MesProScheduleOrderStatusEnum.FINISHED.getStatus();
+        } else {
+            summary = calculateProcessAverageProgressSummary(resolveOrderTotalQuantity(scheduleOrder), processes);
+            progressStatus = resolveProgressStatus(scheduleOrder, summary, feedbackList);
+        }
+        Map<String, Object> auditPayload = new LinkedHashMap<>();
+        auditPayload.put("scheduleOrderId", scheduleOrderId);
+        auditPayload.put("operationType", "SYNC_PROGRESS");
+        auditPayload.put("totalQuantity", summary.totalQuantity());
+        auditPayload.put("completedQuantity", summary.completedQuantity());
+        auditPayload.put("uncompletedQuantity", summary.uncompletedQuantity());
+        auditPayload.put("progressPercent", summary.progressPercent());
+        auditPayload.put("status", progressStatus);
+        auditPayload.put("manualFinishedLocked", manualFinishedLocked);
+        auditPayload.put("processes", processProgressMetrics);
+        return new RecalculatedProgressSnapshot(summary, progressStatus, auditPayload);
+    }
+
+    private BigDecimal resolveOrderTotalQuantity(MesProScheduleOrderDO scheduleOrder) {
+        BigDecimal totalQuantity = normalizeQuantity(scheduleOrder.getTotalQuantity());
+        if (totalQuantity.compareTo(BigDecimal.ZERO) > 0) {
+            return totalQuantity;
+        }
+        return normalizeQuantity(scheduleOrder.getQuantity());
+    }
+
+    private record RecalculatedProgressSnapshot(ProgressSummary summary,
+                                                Integer status,
+                                                Map<String, Object> auditPayload) {
     }
 
     private MesProScheduleOrderDO buildScheduleOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO,

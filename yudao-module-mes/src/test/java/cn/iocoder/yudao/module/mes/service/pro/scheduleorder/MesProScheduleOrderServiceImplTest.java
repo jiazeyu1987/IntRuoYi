@@ -4,8 +4,11 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderActionReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
@@ -20,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -44,6 +48,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
@@ -61,6 +66,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.MockedStatic;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -77,6 +83,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -97,6 +104,8 @@ class MesProScheduleOrderServiceImplTest {
     private MesProScheduleOrderOperationLogMapper scheduleOrderOperationLogMapper;
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
+    @Mock
+    private MesProFeedbackMapper feedbackMapper;
     @Mock
     private MesProWorkOrderMapper workOrderMapper;
     @Mock
@@ -402,6 +411,150 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void manualFinish_shouldForceFinishedSummaryAndWriteTraceLog() {
+        MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
+                .id(900L)
+                .code("SCH-900")
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .frozen(Boolean.FALSE)
+                .totalQuantity(new BigDecimal("120.000000"))
+                .quantity(new BigDecimal("120.000000"))
+                .completedQuantity(new BigDecimal("60.000000"))
+                .uncompletedQuantity(new BigDecimal("60.000000"))
+                .progressPercent(new BigDecimal("50.000000"))
+                .build();
+        MesProScheduleOrderActionReqVO reqVO = new MesProScheduleOrderActionReqVO();
+        reqVO.setId(900L);
+        reqVO.setReason("排产员确认完成");
+        when(scheduleOrderMapper.selectById(900L)).thenReturn(existing);
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = org.mockito.Mockito.mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(101L);
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("scheduler");
+
+            scheduleOrderService.manualFinish(reqVO);
+        }
+
+        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
+        verify(scheduleOrderMapper).updateById(orderCaptor.capture());
+        MesProScheduleOrderDO update = orderCaptor.getValue();
+        assertEquals(900L, update.getId());
+        assertEquals(Boolean.TRUE, update.getManualFinished());
+        assertEquals(101L, update.getManualFinishedBy());
+        assertEquals("排产员确认完成", update.getManualFinishedReason());
+        assertEquals(MesProScheduleOrderStatusEnum.FINISHED.getStatus(), update.getStatus());
+        assertEquals(new BigDecimal("120.000000"), update.getCompletedQuantity());
+        assertEquals(BigDecimal.ZERO.setScale(6), update.getUncompletedQuantity());
+        assertEquals(new BigDecimal("100.000000"), update.getProgressPercent());
+
+        ArgumentCaptor<MesProScheduleOrderOperationLogDO> logCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
+        verify(scheduleOrderOperationLogMapper).insert(logCaptor.capture());
+        assertEquals("MANUAL_FINISH", logCaptor.getValue().getOperationType());
+        assertEquals("排产员确认完成", logCaptor.getValue().getReason());
+        assertTrue(logCaptor.getValue().getAfterSnapshotJson().contains("\"manualFinished\":true"));
+    }
+
+    @Test
+    void revokeManualFinish_shouldRecalculateFromRealProgressAndWriteTraceLog() {
+        MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
+                .id(900L)
+                .code("SCH-900")
+                .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                .frozen(Boolean.FALSE)
+                .manualFinished(Boolean.TRUE)
+                .manualFinishedBy(101L)
+                .manualFinishedReason("排产员确认完成")
+                .quantity(new BigDecimal("100.000000"))
+                .plannedStartTime(LocalDateTime.of(2026, 6, 29, 8, 0))
+                .plannedEndTime(LocalDateTime.of(2026, 6, 29, 18, 0))
+                .build();
+        MesProScheduleOrderActionReqVO reqVO = new MesProScheduleOrderActionReqVO();
+        reqVO.setId(900L);
+        reqVO.setReason("管理员撤销误操作");
+        when(scheduleOrderMapper.selectById(900L)).thenReturn(existing);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(900L)).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .id(1001L)
+                        .scheduleOrderId(900L)
+                        .plannedQuantity(new BigDecimal("100.000000"))
+                        .reportedQuantity(new BigDecimal("40.000000"))
+                        .remainingQuantity(new BigDecimal("60.000000"))
+                        .progressPercent(new BigDecimal("40.000000"))
+                        .enabled(Boolean.TRUE)
+                        .build()
+        ));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(900L)).thenReturn(List.of(
+                feedback(9001L, 900L, 1001L, 11L, "40.000000", LocalDateTime.of(2026, 6, 29, 9, 0))
+        ));
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = org.mockito.Mockito.mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1L);
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("admin");
+
+            scheduleOrderService.revokeManualFinish(reqVO);
+        }
+
+        verify(scheduleOrderMapper).clearManualFinishAndUpdateProgress(900L,
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus(),
+                new BigDecimal("100.000000"),
+                new BigDecimal("40.000000"),
+                new BigDecimal("60.000000"),
+                new BigDecimal("40.000000"));
+
+        ArgumentCaptor<MesProScheduleOrderOperationLogDO> logCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
+        verify(scheduleOrderOperationLogMapper, times(2)).insert(logCaptor.capture());
+        assertEquals("REVOKE_MANUAL_FINISH", logCaptor.getAllValues().get(0).getOperationType());
+    }
+
+    @Test
+    void revokeManualFinish_shouldReturnToScheduledWhenNoRealProgressButAlreadyPlanned() {
+        MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
+                .id(901L)
+                .code("SCH-901")
+                .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                .frozen(Boolean.FALSE)
+                .manualFinished(Boolean.TRUE)
+                .quantity(new BigDecimal("100.000000"))
+                .plannedStartTime(LocalDateTime.of(2026, 6, 29, 8, 0))
+                .plannedEndTime(LocalDateTime.of(2026, 6, 29, 18, 0))
+                .build();
+        MesProScheduleOrderActionReqVO reqVO = new MesProScheduleOrderActionReqVO();
+        reqVO.setId(901L);
+        reqVO.setReason("管理员撤销误操作");
+        when(scheduleOrderMapper.selectById(901L)).thenReturn(existing);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(901L)).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .id(1002L)
+                        .scheduleOrderId(901L)
+                        .plannedQuantity(new BigDecimal("100.000000"))
+                        .reportedQuantity(BigDecimal.ZERO.setScale(6))
+                        .remainingQuantity(new BigDecimal("100.000000"))
+                        .progressPercent(BigDecimal.ZERO.setScale(6))
+                        .enabled(Boolean.TRUE)
+                        .plannedStartTime(LocalDateTime.of(2026, 6, 29, 8, 0))
+                        .plannedEndTime(LocalDateTime.of(2026, 6, 29, 18, 0))
+                        .build()
+        ));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(901L)).thenReturn(List.of());
+
+        try (MockedStatic<SecurityFrameworkUtils> mockedSecurity = org.mockito.Mockito.mockStatic(SecurityFrameworkUtils.class)) {
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(1L);
+            mockedSecurity.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("admin");
+
+            scheduleOrderService.revokeManualFinish(reqVO);
+        }
+
+        verify(scheduleOrderMapper).clearManualFinishAndUpdateProgress(901L,
+                MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(),
+                new BigDecimal("100.000000"),
+                BigDecimal.ZERO.setScale(6),
+                new BigDecimal("100.000000"),
+                BigDecimal.ZERO.setScale(6));
+    }
+
+    @Test
     void deleteScheduleOrders_shouldRejectRowsWithReportedProgress() {
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(900L)
@@ -610,6 +763,19 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(new BigDecimal("15.000000"), processSnapshots.get(1).getHourlyCapacityTotal());
         assertEquals(new BigDecimal("157.5000000"), processSnapshots.get(1).getShiftCapacityTotal());
         assertEquals(Boolean.FALSE, processSnapshots.get(1).getKeyProcessFlag());
+    }
+
+    private MesProFeedbackDO feedback(Long id, Long scheduleOrderId, Long scheduleOrderProcessId, Long processId,
+                                      String quantity, LocalDateTime feedbackTime) {
+        return MesProFeedbackDO.builder()
+                .id(id)
+                .scheduleOrderId(scheduleOrderId)
+                .scheduleOrderProcessId(scheduleOrderProcessId)
+                .processId(processId)
+                .feedbackQuantity(new BigDecimal(quantity))
+                .status(cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum.FINISHED.getStatus())
+                .feedbackTime(feedbackTime)
+                .build();
     }
 
     @Test

@@ -211,6 +211,9 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_270_013, "排产资源缺少班次小时配置，routeProcessId={}, workstationId={}");
     ErrorCode PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED = new ErrorCode(1_040_270_014, "排产工单缺少智能排产用途配置，processId={}");
     ErrorCode PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED = new ErrorCode(1_040_270_015, "排产工单工序已关闭智能排产用途，processId={}");
+    ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_STATUS_INVALID = new ErrorCode(1_040_270_016, "排产工单当前状态不允许人工完成");
+    ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_ALREADY = new ErrorCode(1_040_270_017, "排产工单已人工完成，不能重复操作");
+    ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE = new ErrorCode(1_040_270_018, "排产工单未处于人工完成状态，不能撤销");
 
     // ========== MES 第三方报工待归属（1-040-272-000） ==========
     ErrorCode PRO_FEEDBACK_IMPORT_RECORD_NOT_EXISTS = new ErrorCode(1_040_272_000, "待归属记录不存在");

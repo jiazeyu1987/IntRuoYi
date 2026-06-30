@@ -376,7 +376,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
                 .resolve(operationId + ".json");
         Map<String, String> payload = new LinkedHashMap<>();
         payload.put("server", config.server());
+        payload.put("port", String.valueOf(config.port()));
         payload.put("share", config.share());
+        payload.put("domain", config.domain());
         payload.put("username", config.username());
         payload.put("password", config.password());
         try {
@@ -1063,7 +1065,9 @@ public class RuntimeControlServiceImpl implements RuntimeControlService {
         NasConnectionConfig baseConfig = nasSettingsService.getRequiredNasConfig();
         return new NasConnectionConfig(
                 properties.getReleasePackage().getNasServer(),
+                baseConfig.port(),
                 properties.getReleasePackage().getNasShare(),
+                baseConfig.domain(),
                 baseConfig.username(),
                 baseConfig.password()
         );

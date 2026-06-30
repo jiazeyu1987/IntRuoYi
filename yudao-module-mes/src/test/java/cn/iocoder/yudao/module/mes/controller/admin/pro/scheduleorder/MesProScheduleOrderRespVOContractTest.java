@@ -35,4 +35,14 @@ class MesProScheduleOrderRespVOContractTest {
                 MesProScheduleOrderRespVO.class.getDeclaredField("currentRouteProcessId").getType());
     }
 
+    @Test
+    void scheduleOrderResponse_shouldExposeManualFinishFields() throws NoSuchFieldException {
+        assertEquals(Boolean.class, MesProScheduleOrderRespVO.class.getDeclaredField("manualFinished").getType());
+        assertEquals(LocalDateTime.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("manualFinishedTime").getType());
+        assertEquals(Long.class, MesProScheduleOrderRespVO.class.getDeclaredField("manualFinishedBy").getType());
+        assertEquals(String.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("manualFinishedReason").getType());
+    }
+
 }

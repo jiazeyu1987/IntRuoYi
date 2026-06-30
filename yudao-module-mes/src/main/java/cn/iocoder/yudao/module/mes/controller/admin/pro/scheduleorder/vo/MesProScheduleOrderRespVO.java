@@ -93,6 +93,18 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "冻结原因")
     private String freezeReason;
 
+    @Schema(description = "是否人工完成", example = "false")
+    private Boolean manualFinished;
+
+    @Schema(description = "人工完成时间")
+    private LocalDateTime manualFinishedTime;
+
+    @Schema(description = "人工完成人", example = "1")
+    private Long manualFinishedBy;
+
+    @Schema(description = "人工完成原因")
+    private String manualFinishedReason;
+
     @Schema(description = "最晚开工时间")
     private LocalDateTime latestStartTime;
 

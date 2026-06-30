@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo;
 
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import cn.iocoder.yudao.framework.common.validation.InEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderCompletionFilterEnum;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -31,6 +33,10 @@ public class MesProScheduleOrderPageReqVO extends PageParam {
 
     @Schema(description = "状态", example = "0")
     private Integer status;
+
+    @Schema(description = "完成筛选", example = "INCOMPLETE")
+    @InEnum(value = MesProScheduleOrderCompletionFilterEnum.class, message = "完成筛选必须是 {value}")
+    private String completionFilter;
 
     @Schema(description = "差异状态", example = "0")
     private Integer diffStatus;

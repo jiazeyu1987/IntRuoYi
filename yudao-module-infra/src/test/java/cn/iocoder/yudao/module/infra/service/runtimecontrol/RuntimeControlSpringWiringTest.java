@@ -58,7 +58,7 @@ class RuntimeControlSpringWiringTest {
 
             @Override
             public NasConnectionConfig getRequiredNasConfig() {
-                return new NasConnectionConfig("172.30.30.4", "IT共享", "nas-user", "nas-secret");
+                return new NasConnectionConfig("172.30.30.4", 1445, "IT共享", "WORKGROUP", "nas-user", "nas-secret");
             }
         };
     }

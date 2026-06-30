@@ -266,6 +266,29 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
+    void syncFeedbackProgress_shouldKeepManualFinishedSummaryLockedAtOneHundredPercent() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L)
+                .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                .manualFinished(Boolean.TRUE)
+                .quantity(new BigDecimal("100.000000"))
+                .build();
+        MesProScheduleOrderProcessDO first = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "100.000000",
+                LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(first));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "20.000000", LocalDateTime.of(2026, 6, 10, 9, 0))
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
+                new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"),
+                MesProScheduleOrderStatusEnum.FINISHED.getStatus());
+    }
+
+    @Test
     void getDailyCompare_shouldFailFastWhenScheduledTaskHasInvalidTimeInsteadOfUsingProcessPlanDate() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();

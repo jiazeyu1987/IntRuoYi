@@ -61,7 +61,9 @@ public class RuntimeReleasePackageNasRepository {
             public NasConnectionConfig getRequiredNasConfig() {
                 return new NasConnectionConfig(
                         properties.getReleasePackage().getNasServer(),
+                        445,
                         properties.getReleasePackage().getNasShare(),
+                        "",
                         "test-user",
                         "test-password"
                 );
@@ -127,7 +129,9 @@ public class RuntimeReleasePackageNasRepository {
         NasConnectionConfig baseConfig = nasSettingsService.getRequiredNasConfig();
         return new NasConnectionConfig(
                 properties.getReleasePackage().getNasServer(),
+                baseConfig.port(),
                 properties.getReleasePackage().getNasShare(),
+                baseConfig.domain(),
                 baseConfig.username(),
                 baseConfig.password()
         );

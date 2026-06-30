@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderActionReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderBatchReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
@@ -65,6 +66,16 @@ public interface MesProScheduleOrderService {
      * 批量解冻排产工单。
      */
     void unfreezeScheduleOrders(@Valid MesProScheduleOrderBatchReqVO reqVO);
+
+    /**
+     * 人工完成排产工单。
+     */
+    void manualFinish(@Valid MesProScheduleOrderActionReqVO reqVO);
+
+    /**
+     * 撤销人工完成。
+     */
+    void revokeManualFinish(@Valid MesProScheduleOrderActionReqVO reqVO);
 
     /**
      * 批量删除排产工单。

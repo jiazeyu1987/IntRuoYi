@@ -531,11 +531,11 @@ public class NasBrowserServiceImpl implements NasBrowserService {
         public NasSession create(NasConnectionConfig config) {
             try {
                 SMBClient client = new SMBClient();
-                Connection connection = client.connect(config.server());
+                Connection connection = client.connect(config.server(), config.port());
                 AuthenticationContext auth = new AuthenticationContext(
                         config.username(),
                         config.password().toCharArray(),
-                        ""
+                        StrUtil.blankToDefault(config.domain(), "")
                 );
                 Session session = connection.authenticate(auth);
                 Share share = session.connectShare(config.share());

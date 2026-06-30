@@ -137,6 +137,14 @@ public class MesProScheduleOrderDO extends BaseDO {
 
     private String freezeReason;
 
+    private Boolean manualFinished;
+
+    private LocalDateTime manualFinishedTime;
+
+    private Long manualFinishedBy;
+
+    private String manualFinishedReason;
+
     private String sourceSnapshotJson;
 
     private String routeSnapshotJson;

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderCompletionFilterEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
@@ -22,14 +23,24 @@ import java.util.List;
 public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrderDO> {
 
     default PageResult<MesProScheduleOrderDO> selectPage(MesProScheduleOrderPageReqVO reqVO) {
-        return selectPage(reqVO, new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+        LambdaQueryWrapperX<MesProScheduleOrderDO> queryWrapper = new LambdaQueryWrapperX<MesProScheduleOrderDO>()
                 .likeIfPresent(MesProScheduleOrderDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesProScheduleOrderDO::getErpWorkOrderCode, reqVO.getErpWorkOrderCode())
                 .eqIfPresent(MesProScheduleOrderDO::getWorkOrderId, reqVO.getWorkOrderId())
                 .eqIfPresent(MesProScheduleOrderDO::getProductId, reqVO.getProductId())
-                .eqIfPresent(MesProScheduleOrderDO::getStatus, reqVO.getStatus())
                 .eqIfPresent(MesProScheduleOrderDO::getDiffStatus, reqVO.getDiffStatus())
-                .betweenIfPresent(MesProScheduleOrderDO::getPromiseDate, reqVO.getPromiseDate())
+                .betweenIfPresent(MesProScheduleOrderDO::getPromiseDate, reqVO.getPromiseDate());
+        if (MesProScheduleOrderCompletionFilterEnum.INCOMPLETE.getValue().equals(reqVO.getCompletionFilter())) {
+            queryWrapper.in(MesProScheduleOrderDO::getStatus,
+                    MesProScheduleOrderStatusEnum.PREPARE.getStatus(),
+                    MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(),
+                    MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+        } else if (MesProScheduleOrderCompletionFilterEnum.COMPLETED.getValue().equals(reqVO.getCompletionFilter())) {
+            queryWrapper.eq(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.FINISHED.getStatus());
+        } else if (reqVO.getCompletionFilter() == null) {
+            queryWrapper.eqIfPresent(MesProScheduleOrderDO::getStatus, reqVO.getStatus());
+        }
+        return selectPage(reqVO, queryWrapper
                 .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
                 .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
                 .orderByAsc(MesProScheduleOrderDO::getId));
@@ -121,6 +132,21 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
         updateObj.setProgressPercent(progressPercent);
         updateObj.setStatus(status);
         return updateById(updateObj);
+    }
+
+    default int clearManualFinishAndUpdateProgress(Long id, Integer status, BigDecimal totalQuantity,
+            BigDecimal completedQuantity, BigDecimal uncompletedQuantity, BigDecimal progressPercent) {
+        return update(null, new LambdaUpdateWrapper<MesProScheduleOrderDO>()
+                .eq(MesProScheduleOrderDO::getId, id)
+                .set(MesProScheduleOrderDO::getManualFinished, Boolean.FALSE)
+                .set(MesProScheduleOrderDO::getManualFinishedTime, null)
+                .set(MesProScheduleOrderDO::getManualFinishedBy, null)
+                .set(MesProScheduleOrderDO::getManualFinishedReason, null)
+                .set(MesProScheduleOrderDO::getStatus, status)
+                .set(MesProScheduleOrderDO::getTotalQuantity, totalQuantity)
+                .set(MesProScheduleOrderDO::getCompletedQuantity, completedQuantity)
+                .set(MesProScheduleOrderDO::getUncompletedQuantity, uncompletedQuantity)
+                .set(MesProScheduleOrderDO::getProgressPercent, progressPercent));
     }
 
     default int clearFrozen(Long id) {

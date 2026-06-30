@@ -174,7 +174,7 @@ class NasBrowserServiceImplTest {
                 ))
         );
 
-        FileNasConfigTestRespVO result = service.testConnection(new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123"));
+        FileNasConfigTestRespVO result = service.testConnection(new NasConnectionConfig("172.30.30.4", 1445, "it共享", "WORKGROUP", "int", "Kdlyx123"));
 
         assertEquals("\\\\172.30.30.4\\it共享", result.getRootPath());
         assertEquals(1, result.getItemCount());
@@ -368,7 +368,7 @@ class NasBrowserServiceImplTest {
                 }
         );
 
-        String result = service.executeInSession(new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123"), scope -> {
+        String result = service.executeInSession(new NasConnectionConfig("172.30.30.4", 1445, "it共享", "WORKGROUP", "int", "Kdlyx123"), scope -> {
             scope.listFiles("A");
             scope.listFiles("B");
             return scope.readFile("C/file.txt").path();
@@ -514,12 +514,13 @@ class NasBrowserServiceImplTest {
 
             @Override
             public NasConnectionConfig toConnectionConfig(cn.iocoder.yudao.module.infra.controller.admin.file.vo.file.FileNasConfigSaveReqVO reqVO) {
-                return new NasConnectionConfig(reqVO.getServer(), reqVO.getShare(), reqVO.getUsername(), reqVO.getPassword());
+                return new NasConnectionConfig(reqVO.getServer(), reqVO.getPort(), reqVO.getShare(), reqVO.getDomain(),
+                        reqVO.getUsername(), reqVO.getPassword());
             }
 
             @Override
             public NasConnectionConfig getRequiredNasConfig() {
-                return new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123");
+                return new NasConnectionConfig("172.30.30.4", 1445, "it共享", "WORKGROUP", "int", "Kdlyx123");
             }
         };
     }

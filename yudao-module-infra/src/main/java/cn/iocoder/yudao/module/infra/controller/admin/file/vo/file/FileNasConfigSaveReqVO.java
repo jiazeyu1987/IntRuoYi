@@ -14,10 +14,19 @@ public class FileNasConfigSaveReqVO {
     @Size(max = 100, message = "NAS 服务器地址长度不能超过 100 个字符")
     private String server;
 
+    @Schema(description = "NAS 服务器端口", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "445")
+    @jakarta.validation.constraints.Min(value = 1, message = "NAS 服务器端口必须大于 0")
+    @jakarta.validation.constraints.Max(value = 65535, message = "NAS 服务器端口不能超过 65535")
+    private Integer port;
+
     @Schema(description = "NAS 共享名", requiredMode = Schema.RequiredMode.REQUIRED, example = "it共享")
     @NotBlank(message = "NAS 共享名不能为空")
     @Size(max = 100, message = "NAS 共享名长度不能超过 100 个字符")
     private String share;
+
+    @Schema(description = "NAS 域", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "WORKGROUP")
+    @Size(max = 100, message = "NAS 域长度不能超过 100 个字符")
+    private String domain;
 
     @Schema(description = "NAS 用户名", requiredMode = Schema.RequiredMode.REQUIRED, example = "int")
     @NotBlank(message = "NAS 用户名不能为空")

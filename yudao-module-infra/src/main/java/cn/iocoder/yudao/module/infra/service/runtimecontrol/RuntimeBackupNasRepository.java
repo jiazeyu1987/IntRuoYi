@@ -64,7 +64,9 @@ public class RuntimeBackupNasRepository {
             public NasConnectionConfig getRequiredNasConfig() {
                 return new NasConnectionConfig(
                         properties.getBackupOps().getNasServer(),
+                        445,
                         properties.getBackupOps().getNasShare(),
+                        "",
                         "test-user",
                         "test-password"
                 );
@@ -133,7 +135,9 @@ public class RuntimeBackupNasRepository {
         NasConnectionConfig baseConfig = nasSettingsService.getRequiredNasConfig();
         return new NasConnectionConfig(
                 properties.getBackupOps().getNasServer(),
+                baseConfig.port(),
                 properties.getBackupOps().getNasShare(),
+                baseConfig.domain(),
                 baseConfig.username(),
                 baseConfig.password()
         );

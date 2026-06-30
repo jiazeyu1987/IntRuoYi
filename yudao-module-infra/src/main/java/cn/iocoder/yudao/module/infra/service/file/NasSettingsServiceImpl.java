@@ -17,7 +17,9 @@ public class NasSettingsServiceImpl implements NasSettingsService {
 
     static final String CATEGORY = "infra.nas";
     static final String KEY_SERVER = "infra.nas.server";
+    static final String KEY_PORT = "infra.nas.port";
     static final String KEY_SHARE = "infra.nas.share";
+    static final String KEY_DOMAIN = "infra.nas.domain";
     static final String KEY_USERNAME = "infra.nas.username";
     static final String KEY_PASSWORD = "infra.nas.password";
 
@@ -28,7 +30,9 @@ public class NasSettingsServiceImpl implements NasSettingsService {
     public FileNasConfigRespVO getNasConfig() {
         return new FileNasConfigRespVO()
                 .setServer(getValue(KEY_SERVER))
+                .setPort(getOptionalIntValue(KEY_PORT))
                 .setShare(getValue(KEY_SHARE))
+                .setDomain(getValue(KEY_DOMAIN))
                 .setUsername(getValue(KEY_USERNAME))
                 .setPassword(getValue(KEY_PASSWORD));
     }
@@ -36,7 +40,9 @@ public class NasSettingsServiceImpl implements NasSettingsService {
     @Override
     public void saveNasConfig(FileNasConfigSaveReqVO reqVO) {
         upsert(KEY_SERVER, "NAS 服务器", reqVO.getServer(), true);
+        upsertOptional(KEY_PORT, "NAS 服务器端口", reqVO.getPort() == null ? null : String.valueOf(reqVO.getPort()), true);
         upsert(KEY_SHARE, "NAS 共享名", reqVO.getShare(), true);
+        upsertOptional(KEY_DOMAIN, "NAS 域", reqVO.getDomain(), true);
         upsert(KEY_USERNAME, "NAS 用户名", reqVO.getUsername(), true);
         upsert(KEY_PASSWORD, "NAS 密码", reqVO.getPassword(), false);
     }
@@ -45,7 +51,9 @@ public class NasSettingsServiceImpl implements NasSettingsService {
     public NasConnectionConfig toConnectionConfig(FileNasConfigSaveReqVO reqVO) {
         return new NasConnectionConfig(
                 reqVO.getServer(),
+                reqVO.getPort(),
                 reqVO.getShare(),
+                reqVO.getDomain(),
                 reqVO.getUsername(),
                 reqVO.getPassword()
         );
@@ -59,7 +67,9 @@ public class NasSettingsServiceImpl implements NasSettingsService {
         }
         return new NasConnectionConfig(
                 respVO.getServer(),
+                respVO.getPort(),
                 respVO.getShare(),
+                respVO.getDomain(),
                 respVO.getUsername(),
                 respVO.getPassword()
         );
@@ -82,8 +92,40 @@ public class NasSettingsServiceImpl implements NasSettingsService {
         configService.updateConfig(reqVO);
     }
 
+    private void upsertOptional(String key, String name, String value, boolean visible) {
+        ConfigDO existing = configService.getConfigByKey(key);
+        String trimmedValue = StrUtil.trim(value);
+        if (StrUtil.isBlank(trimmedValue)) {
+            if (existing != null) {
+                configService.deleteConfig(existing.getId());
+            }
+            return;
+        }
+        ConfigSaveReqVO reqVO = new ConfigSaveReqVO();
+        reqVO.setCategory(CATEGORY);
+        reqVO.setName(name);
+        reqVO.setKey(key);
+        reqVO.setValue(trimmedValue);
+        reqVO.setVisible(visible);
+        reqVO.setRemark("NAS 管理页参数");
+        if (existing == null) {
+            configService.createConfig(reqVO);
+            return;
+        }
+        reqVO.setId(existing.getId());
+        configService.updateConfig(reqVO);
+    }
+
     private String getValue(String key) {
         ConfigDO config = configService.getConfigByKey(key);
         return config == null ? "" : StrUtil.trimToEmpty(config.getValue());
+    }
+
+    private Integer getOptionalIntValue(String key) {
+        String value = getValue(key);
+        if (StrUtil.isBlank(value)) {
+            return null;
+        }
+        return Integer.parseInt(value);
     }
 }

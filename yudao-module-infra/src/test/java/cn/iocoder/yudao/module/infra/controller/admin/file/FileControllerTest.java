@@ -165,7 +165,7 @@ class FileControllerTest extends BaseMockitoUnitTest {
         reqVO.setShare("it共享");
         reqVO.setUsername("int");
         reqVO.setPassword("Kdlyx123");
-        NasConnectionConfig config = new NasConnectionConfig("172.30.30.4", "it共享", "int", "Kdlyx123");
+        NasConnectionConfig config = new NasConnectionConfig("172.30.30.4", null, "it共享", null, "int", "Kdlyx123");
         FileNasConfigTestRespVO respVO = new FileNasConfigTestRespVO()
                 .setRootPath("\\\\172.30.30.4\\it共享")
                 .setItemCount(3)
