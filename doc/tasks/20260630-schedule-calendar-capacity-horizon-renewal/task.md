@@ -3,7 +3,7 @@
 - Task ID: `20260630-schedule-calendar-capacity-horizon-renewal`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `ready_for_commit_and_release`
+- Current Status: `completed`
 - User Request: `我希望可以从根本解决这个问题,不是临时方案,比如换了产线,换了日期,换了产品就又报错了`
 
 ## Task Goal
@@ -60,6 +60,12 @@
 
 ## Current Blockers
 
-- 无代码验证阻断。当前待完成事项为：
-  - 按用户要求整理前后端提交边界。
-  - 在 `D:\ProjectPackage\Int\IntRuoyiMaintance` 完成构建发布验证。
+- 无。本任务代码修复、测试与提交已完成。
+
+## Final Verification Result
+
+- `mvn -pl yudao-module-mes -am "-Dtest=MesProScheduleCalendarServiceImplTest#getMonth_shouldRenewFutureCapacityCoverageBeforeFailFastValidation,MesProAutoScheduleServiceImplTest#preview_shouldEnsurePlannedCapacityCoverageBeforeLoadingCapacityPlans,MesProScheduleCalendarServiceImplTest#getMonth_shouldFailFastWhenCapacityMissing,MesProScheduleCalendarServiceImplTest#generateCapacityPlans_shouldCreateMissingWorkingDayCapacityRows,MesProAutoScheduleServiceImplTest#replanPreview_shouldExposeMissingShiftRowsWhenNightShiftCapacityMissing" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS
+- `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260630-schedule-calendar-capacity-horizon-renewal\backend-api-evidence.md` -> PASS
+- `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260630-schedule-calendar-capacity-horizon-renewal\bug-regression-evidence.md` -> PASS
+- Git 提交：`b0d401af1eba3a71befc3c8b5d07552a3425ed85` `任务: 修复排程日期产能覆盖自动续期`
+- 发布说明：`D:\ProjectPackage\Int\IntRuoyiMaintance\doc\tasks\20260701-schedule-calendar-capacity-horizon-release-test-server\` 首次 `publish-test` 失败已确认根因为独立 required SQL `20260630_mes_pro_work_order_erp_snapshot_fields.sql` 非幂等，与本任务代码逻辑无关。
