@@ -3,7 +3,7 @@
 - Task ID: `20260630-commit-committable-followup-backend`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `in_progress`
+- Current Status: `completed`
 
 ## Task Goal
 
@@ -44,8 +44,8 @@
 
 1. M1：建立本轮后端补充提交任务并锁定候选任务。`completed`
 2. M2：补跑候选任务定向验证。`completed`
-3. M3：按任务边界提交后端代码。`in_progress`
-4. M4：记录剩余未提交范围并完成收尾预览。`pending`
+3. M3：按任务边界提交后端代码。`completed`
+4. M4：记录剩余未提交范围并完成收尾预览。`completed`
 
 ## Expected Verification
 
@@ -54,6 +54,12 @@
 - `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only`
 - `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --check`
 
+## Final Verification Result
+
+- `cmd /c mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-srm -am -Dtest=SrmNasLocatorServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
+- `cmd /c mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes -Dmaven.compiler.testIncludes=**/MesProSchedulerWorkbenchFullConfigPackageServiceTest.java,**/MesProSchedulerWorkbenchControllerPermissionContractTest.java -Dtest=MesProSchedulerWorkbenchFullConfigPackageServiceTest,MesProSchedulerWorkbenchControllerPermissionContractTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro commit -m "任务: 提交全量数据包与NAS共享范围补充批次"` -> PASS，创建 commit `2b04736a28`
+
 ## Current Blockers
 
-- 无业务阻塞；仅需继续按任务边界完成 commit。
+- 无新的提交阻塞；剩余改动属于进行中/阻塞任务或边界不清文件，继续保留在工作区。

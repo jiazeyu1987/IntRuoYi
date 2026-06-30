@@ -3,7 +3,7 @@
 - Task ID: `20260630-commit-erp-mes-followup-backend`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `in_progress`
+- Current Status: `completed`
 
 ## Task Goal
 
@@ -43,9 +43,9 @@
 ## Milestones
 
 1. M1：建立本轮后端 ERP/MES 提交任务并锁定候选文件组。`completed`
-2. M2：补核候选任务 GREEN 证据与共享文件边界。`in_progress`
-3. M3：按任务边界提交后端代码。`pending`
-4. M4：记录剩余未提交范围并完成收尾预览。`pending`
+2. M2：补核候选任务 GREEN 证据与共享文件边界。`completed`
+3. M3：按任务边界提交后端代码。`completed`
+4. M4：记录剩余未提交范围并完成收尾预览。`completed`
 
 ## Expected Verification
 
@@ -53,6 +53,13 @@
 - `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --name-only`
 - `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro diff --cached --check`
 
+## Final Verification Result
+
+- `mvn --% -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes "-Dtest=MesKingdeeProductionMaterialListSchemaTest,MesKingdeeProductionMaterialListQueryServiceImplTest,MesKingdeeProductionMaterialListMapperXmlTest,MesProWorkOrderControllerTest" -Dsurefire.failIfNoSpecifiedTests=false -Dmaven.compiler.useIncrementalCompilation=false -Dmaven.compiler.includes=**/MesKingdeeProductionMaterialListController.java,**/MesProWorkOrderController.java,**/MesProWorkOrderRespVO.java,**/MesKingdeeProductionMaterialListMapper.java,**/MesKingdeeProductionMaterialListQueryService.java,**/MesKingdeeProductionMaterialListQueryServiceImpl.java -Dmaven.compiler.testIncludes=**/MesKingdeeProductionMaterialListSchemaTest.java,**/MesKingdeeProductionMaterialListMapperXmlTest.java,**/MesProWorkOrderControllerTest.java,**/MesKingdeeProductionMaterialListQueryServiceImplTest.java test` -> PASS
+- `python -X utf8 C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260630-erp-production-order-material-list-bidirectional-link\backend-api-evidence.md` -> PASS
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro commit -m "任务: 提交ERP生产用料清单与工单关联后端收口"` -> PASS，创建 commit `7545a43ea6`
+- `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260630-commit-erp-mes-followup-backend --mode preview` -> PASS
+
 ## Current Blockers
 
-- 无业务阻塞；当前仅需继续按文件边界完成 staging 与 commit。
+- 无新的提交阻塞；剩余改动属于进行中/阻塞任务或边界不清文件，继续保留在工作区。
