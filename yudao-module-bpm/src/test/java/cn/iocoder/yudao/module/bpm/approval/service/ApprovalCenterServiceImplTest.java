@@ -6,7 +6,12 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,12 +21,19 @@ import java.util.function.Predicate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
+@ExtendWith(MockitoExtension.class)
 class ApprovalCenterServiceImplTest {
+
+    @Mock
+    private PermissionApi permissionApi;
 
     @Test
     void getTaskPageFailsFastWhenRequestedModuleIsNotRegistered() {
-        ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of()));
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of()),
+                permissionApi);
         ApprovalTaskQuery query = new ApprovalTaskQuery()
                 .setViewType(ApprovalTaskViewType.TODO)
                 .setModuleCode(ApprovalModuleCode.DCC)
@@ -40,7 +52,8 @@ class ApprovalCenterServiceImplTest {
         ApprovalTaskProvider provider = provider(ApprovalModuleCode.SHOWROOM, Set.of(ApprovalTaskViewType.TODO),
                 List.of(summary("showroom-old", LocalDateTime.parse("2026-06-23T09:00:00"))),
                 loginUserId -> true);
-        ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of(provider)));
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi);
         ApprovalTaskQuery query = new ApprovalTaskQuery()
                 .setViewType(ApprovalTaskViewType.CC)
                 .setModuleCode(ApprovalModuleCode.SHOWROOM)
@@ -64,7 +77,7 @@ class ApprovalCenterServiceImplTest {
                 List.of(summary("edhr-old", LocalDateTime.parse("2026-06-23T10:00:00"))),
                 loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(showroom, edhr)));
+                new ApprovalTaskProviderRegistry(List.of(showroom, edhr)), permissionApi);
         ApprovalTaskQuery query = new ApprovalTaskQuery()
                 .setViewType(ApprovalTaskViewType.TODO)
                 .setPageNo(1)
@@ -86,7 +99,7 @@ class ApprovalCenterServiceImplTest {
                 List.of(summary("srm-new", LocalDateTime.parse("2026-06-23T12:00:00"))),
                 loginUserId -> false);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(showroom, srm)));
+                new ApprovalTaskProviderRegistry(List.of(showroom, srm)), permissionApi);
 
         List<ApprovalProviderDescriptor> descriptors = service.listProviders(100L);
 
@@ -103,12 +116,29 @@ class ApprovalCenterServiceImplTest {
                 List.of(summary("srm-new", LocalDateTime.parse("2026-06-23T12:00:00"))),
                 loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
-                new ApprovalTaskProviderRegistry(List.of(showroom, srm)));
+                new ApprovalTaskProviderRegistry(List.of(showroom, srm)), permissionApi);
 
         List<ApprovalProviderDescriptor> descriptors = service.listProviders(100L);
 
         assertEquals(2, descriptors.size());
         assertTrue(descriptors.stream().anyMatch(item -> item.getModuleCode() == ApprovalModuleCode.SRM));
+    }
+
+    @Test
+    void getTaskPageMarksGlobalViewWhenLoginUserHasApprovalAdminRole() {
+        when(permissionApi.hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
+        ApprovalTaskProvider provider = provider(ApprovalModuleCode.BPM, Set.of(ApprovalTaskViewType.TODO),
+                List.of(summary("global-row", LocalDateTime.parse("2026-06-23T11:00:00"))), loginUserId -> true);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi);
+
+        PageResult<ApprovalTaskSummary> page = service.getTaskPage(100L, new ApprovalTaskQuery()
+                .setModuleCode(ApprovalModuleCode.BPM)
+                .setViewType(ApprovalTaskViewType.TODO)
+                .setPageNo(1)
+                .setPageSize(10));
+
+        assertEquals(1L, page.getTotal());
     }
 
     private static ApprovalTaskProvider provider(ApprovalModuleCode moduleCode,

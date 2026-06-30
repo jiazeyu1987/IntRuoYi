@@ -211,4 +211,35 @@ class DccApprovalTaskAdapterTest {
         assertEquals(Boolean.TRUE, summary.getBusinessDeleted());
         assertEquals("/dcc/controlled-file/detail/6009", summary.getDetailRoute());
     }
+
+    @Test
+    void pageTodoUsesNullAssigneeFilterWhenGlobalViewEnabled() {
+        Task task = mock(Task.class);
+        when(task.getId()).thenReturn("task-global");
+        when(task.getName()).thenReturn("文控审核");
+        when(task.getTaskDefinitionKey()).thenReturn("DOC_CONTROL_REVIEW");
+        when(task.getProcessInstanceId()).thenReturn("pi-global");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(bpmTaskService.getTaskTodoPage(eq(null), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        ProcessInstance processInstance = mock(ProcessInstance.class);
+        when(processInstance.getBusinessKey()).thenReturn("6010");
+        when(processInstance.getStartUserId()).thenReturn("501");
+        when(processInstanceService.getProcessInstanceMap(Set.of("pi-global")))
+                .thenReturn(Map.of("pi-global", processInstance));
+
+        DccControlledFileRespVO file = new DccControlledFileRespVO();
+        file.setId(6010L);
+        file.setTitle("DCC-SOP-010");
+        file.setFileNumber("SOP-010");
+        file.setStatus("PENDING_DOC_CONTROL_REVIEW");
+        when(workflowService.getControlledFile(6010L)).thenReturn(file);
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.DCC, null, 1, 10, true));
+
+        assertEquals(1L, page.getTotal());
+        verify(bpmTaskService).getTaskTodoPage(eq(null), any(BpmTaskPageReqVO.class));
+    }
 }

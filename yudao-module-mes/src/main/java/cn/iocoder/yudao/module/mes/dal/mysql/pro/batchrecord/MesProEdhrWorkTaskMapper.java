@@ -30,6 +30,22 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .orderByDesc(MesProEdhrWorkTaskDO::getId));
     }
 
+    default PageResult<MesProEdhrWorkTaskDO> selectApprovalCenterTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                          Long assigneeUserId,
+                                                                          String status) {
+        return selectPage(reqVO, baseApprovalCenterWrapper(reqVO, assigneeUserId)
+                .eq(MesProEdhrWorkTaskDO::getStatus, status)
+                .orderByDesc(MesProEdhrWorkTaskDO::getId));
+    }
+
+    default PageResult<MesProEdhrWorkTaskDO> selectApprovalCenterDonePage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                          Long assigneeUserId) {
+        return selectPage(reqVO, baseApprovalCenterWrapper(reqVO, assigneeUserId)
+                .eq(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.DONE)
+                .orderByDesc(MesProEdhrWorkTaskDO::getCompletedAt)
+                .orderByDesc(MesProEdhrWorkTaskDO::getId));
+    }
+
     default Long countMy(Long assigneeUserId, String taskType, String status) {
         return selectCount(new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getAssigneeUserId, assigneeUserId)
@@ -40,7 +56,6 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
     default PageResult<MesProEdhrWorkTaskDO> selectCandidateTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
                                                                      Long candidateUserId,
                                                                      String status) {
-        String candidateToken = "," + candidateUserId + ",";
         LambdaQueryWrapperX<MesProEdhrWorkTaskDO> wrapper = new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getTaskType, "REVIEW")
                 .eq(MesProEdhrWorkTaskDO::getStatus, status)
@@ -48,8 +63,11 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                 .likeIfPresent(MesProEdhrWorkTaskDO::getWorkOrderCode, reqVO.getWorkOrderCode())
                 .likeIfPresent(MesProEdhrWorkTaskDO::getBatchCode, reqVO.getBatchCode())
                 .likeIfPresent(MesProEdhrWorkTaskDO::getProcessName, reqVO.getProcessName());
-        wrapper.apply("CONCAT(',', candidate_user_snapshot, ',') LIKE {0}", "%" + candidateToken + "%")
-                .orderByDesc(MesProEdhrWorkTaskDO::getId);
+        if (candidateUserId != null) {
+            String candidateToken = "," + candidateUserId + ",";
+            wrapper.apply("CONCAT(',', candidate_user_snapshot, ',') LIKE {0}", "%" + candidateToken + "%");
+        }
+        wrapper.orderByDesc(MesProEdhrWorkTaskDO::getId);
         return selectPage(reqVO, wrapper);
     }
 
@@ -180,6 +198,16 @@ public interface MesProEdhrWorkTaskMapper extends BaseMapperX<MesProEdhrWorkTask
                                                                     Long assigneeUserId) {
         return new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getAssigneeUserId, assigneeUserId)
+                .eqIfPresent(MesProEdhrWorkTaskDO::getTaskType, reqVO.getTaskType())
+                .likeIfPresent(MesProEdhrWorkTaskDO::getWorkOrderCode, reqVO.getWorkOrderCode())
+                .likeIfPresent(MesProEdhrWorkTaskDO::getBatchCode, reqVO.getBatchCode())
+                .likeIfPresent(MesProEdhrWorkTaskDO::getProcessName, reqVO.getProcessName());
+    }
+
+    private LambdaQueryWrapperX<MesProEdhrWorkTaskDO> baseApprovalCenterWrapper(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                                Long assigneeUserId) {
+        return new LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
+                .eqIfPresent(MesProEdhrWorkTaskDO::getAssigneeUserId, assigneeUserId)
                 .eqIfPresent(MesProEdhrWorkTaskDO::getTaskType, reqVO.getTaskType())
                 .likeIfPresent(MesProEdhrWorkTaskDO::getWorkOrderCode, reqVO.getWorkOrderCode())
                 .likeIfPresent(MesProEdhrWorkTaskDO::getBatchCode, reqVO.getBatchCode())

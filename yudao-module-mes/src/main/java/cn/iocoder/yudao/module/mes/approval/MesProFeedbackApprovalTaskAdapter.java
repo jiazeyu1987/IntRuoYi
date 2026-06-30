@@ -86,11 +86,11 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
         Objects.requireNonNull(context.getLoginUserId(), "APPROVAL_LOGIN_USER_REQUIRED");
         List<MesProFeedbackDO> rows = switch (context.getViewType()) {
-            case TODO -> feedbackMapper.selectUnifiedApprovalList(context.getLoginUserId(), null,
+            case TODO -> feedbackMapper.selectUnifiedApprovalList(resolveApproveUserId(context), null,
                     List.of(MesProFeedbackStatusEnum.APPROVING.getStatus()), context.getKeyword());
-            case DONE -> feedbackMapper.selectUnifiedApprovalList(context.getLoginUserId(), null,
+            case DONE -> feedbackMapper.selectUnifiedApprovalList(resolveApproveUserId(context), null,
                     DONE_STATUSES, context.getKeyword());
-            case MY_INITIATED -> feedbackMapper.selectUnifiedApprovalList(null, context.getLoginUserId(),
+            case MY_INITIATED -> feedbackMapper.selectUnifiedApprovalList(null, resolveFeedbackUserId(context),
                     ACTIVE_STATUSES, context.getKeyword());
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: MES_FEEDBACK does not support "
                     + context.getViewType());
@@ -103,7 +103,7 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
         requireSourceTaskType(context.getSourceTaskType());
         Long feedbackId = resolveFeedbackId(context);
         MesProFeedbackDO feedback = requireFeedback(feedbackId);
-        assertTimelineAccess(context.getLoginUserId(), feedback);
+        assertTimelineAccess(context, feedback);
         return buildTimeline(feedback);
     }
 
@@ -203,7 +203,11 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
         return feedback;
     }
 
-    private static void assertTimelineAccess(Long loginUserId, MesProFeedbackDO feedback) {
+    private static void assertTimelineAccess(ApprovalTaskTimelineQueryContext context, MesProFeedbackDO feedback) {
+        if (context.isGlobalView()) {
+            return;
+        }
+        Long loginUserId = context.getLoginUserId();
         if (Objects.equals(loginUserId, feedback.getFeedbackUserId())
                 || Objects.equals(loginUserId, feedback.getApproveUserId())) {
             return;
@@ -297,5 +301,13 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
         int fromIndex = Math.min((safePageNo - 1) * safePageSize, rows.size());
         int toIndex = Math.min(fromIndex + safePageSize, rows.size());
         return new PageResult<>(rows.subList(fromIndex, toIndex), (long) rows.size());
+    }
+
+    private static Long resolveApproveUserId(ApprovalTaskQueryContext context) {
+        return context.isGlobalView() ? null : context.getLoginUserId();
+    }
+
+    private static Long resolveFeedbackUserId(ApprovalTaskQueryContext context) {
+        return context.isGlobalView() ? null : context.getLoginUserId();
     }
 }

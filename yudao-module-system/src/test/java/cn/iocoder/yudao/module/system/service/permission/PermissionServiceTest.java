@@ -124,6 +124,23 @@ public class PermissionServiceTest extends BaseDbUnitTest {
         }
     }
 
+    @Test
+    public void testHasAnyRolesOrSuperAdmin() {
+        try (MockedStatic<SpringUtil> springUtilMockedStatic = mockStatic(SpringUtil.class)) {
+            springUtilMockedStatic.when(() -> SpringUtil.getBean(eq(PermissionServiceImpl.class)))
+                    .thenReturn(permissionService);
+
+            Long userId = 1L;
+            userRoleMapper.insert(randomPojo(UserRoleDO.class).setUserId(userId).setRoleId(100L));
+            RoleDO role = randomPojo(RoleDO.class, o -> o.setId(100L).setCode("super_admin")
+                    .setStatus(CommonStatusEnum.ENABLE.getStatus()));
+            when(roleService.getRoleListFromCache(eq(singleton(100L)))).thenReturn(toList(role));
+            when(roleService.hasAnySuperAdmin(eq(asSet(100L)))).thenReturn(true);
+
+            assertTrue(permissionService.hasAnyRolesOrSuperAdmin(userId, "approval_admin"));
+        }
+    }
+
     // ========== 角色-菜单的相关方法  ==========
 
     @Test

@@ -20,4 +20,13 @@ public interface PermissionApi extends PermissionCommonApi {
      */
     Set<Long> getUserRoleIdListByRoleIds(Collection<Long> roleIds);
 
+    /**
+     * 判断是否拥有指定角色，并且默认把超级管理员视为通过。
+     *
+     * @param userId 用户编号
+     * @param roles 角色数组
+     * @return 是否拥有角色或超级管理员角色
+     */
+    boolean hasAnyRolesOrSuperAdmin(Long userId, String... roles);
+
 }

@@ -263,6 +263,22 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getApprovalCenterTimelineTasks_skipsParticipantCheckWhenGlobalViewEnabled() {
+        MesProEdhrWorkTaskDO reviewTask = insertCandidateReviewTask(9002L, 9902L, "R1C2",
+                177L, "188,189", "approval-center-global")
+                .setSourceUserId(166L);
+        workTaskMapper.updateById(reviewTask);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(999L);
+            List<MesProEdhrWorkTaskDO> timeline = workTaskService.getApprovalCenterTimelineTasks(
+                    reviewTask.getId(), reviewTask.getExecutionId(), true);
+            assertEquals(1, timeline.size());
+            assertEquals(reviewTask.getId(), timeline.get(0).getId());
+        }
+    }
+
+    @Test
     void validateWritableFillTaskForExecution_allowsReworkTaskForRevisionDraft() {
         MesProEdhrWorkTaskDO reworkTask = insertFillTask(2002L, 9102L, "rework-revision")
                 .setTaskCode("EDHRT-REWORK-rework-revision")

@@ -79,9 +79,10 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
         MesProEdhrWorkTaskPageReqVO reqVO = toReqVO(context);
         PageResult<MesProEdhrWorkTaskRespVO> page = switch (context.getViewType()) {
-            case TODO -> workTaskService.getMyPage(reqVO);
-            case DONE -> workTaskService.getDonePage(reqVO);
-            case SIGNATURE_PENDING -> workTaskService.getCandidateSignatureTodoPage(reqVO);
+            case TODO -> workTaskService.getApprovalCenterTodoPage(reqVO, context.isGlobalView());
+            case DONE -> workTaskService.getApprovalCenterDonePage(reqVO, context.isGlobalView());
+            case SIGNATURE_PENDING -> workTaskService.getApprovalCenterCandidateSignatureTodoPage(reqVO,
+                    context.isGlobalView());
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: EDHR does not support "
                     + context.getViewType());
         };
@@ -100,7 +101,8 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider {
                 "APPROVAL_BUSINESS_KEY_REQUIRED: eDHR work task id is required");
         Long executionId = parseOptionalLong(context.getProcessInstanceId(),
                 "APPROVAL_PROCESS_INSTANCE_INVALID: eDHR execution id must be numeric ");
-        List<MesProEdhrWorkTaskDO> tasks = workTaskService.getApprovalTimelineTasks(workTaskId, executionId);
+        List<MesProEdhrWorkTaskDO> tasks = workTaskService.getApprovalCenterTimelineTasks(workTaskId, executionId,
+                context.isGlobalView());
         Objects.requireNonNull(tasks, "APPROVAL_TIMELINE_SOURCE_REQUIRED: EDHR work task timeline list is required");
         if (tasks.isEmpty()) {
             throw new IllegalStateException("APPROVAL_TIMELINE_SOURCE_REQUIRED: EDHR work task timeline is empty");

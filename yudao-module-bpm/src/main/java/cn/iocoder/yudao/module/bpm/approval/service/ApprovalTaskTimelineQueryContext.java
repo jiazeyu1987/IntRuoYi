@@ -24,10 +24,20 @@ public class ApprovalTaskTimelineQueryContext {
 
     private String processInstanceId;
 
+    private boolean globalView;
+
     public static ApprovalTaskTimelineQueryContext of(Long loginUserId, ApprovalModuleCode moduleCode,
                                                       String sourceTaskType, String sourceTaskId,
                                                       String businessKey, String processInstanceId) {
         return new ApprovalTaskTimelineQueryContext(loginUserId, moduleCode, sourceTaskType, sourceTaskId,
-                businessKey, processInstanceId);
+                businessKey, processInstanceId, false);
+    }
+
+    public static ApprovalTaskTimelineQueryContext of(Long loginUserId, ApprovalModuleCode moduleCode,
+                                                      String sourceTaskType, String sourceTaskId,
+                                                      String businessKey, String processInstanceId,
+                                                      boolean globalView) {
+        return new ApprovalTaskTimelineQueryContext(loginUserId, moduleCode, sourceTaskType, sourceTaskId,
+                businessKey, processInstanceId, globalView);
     }
 }

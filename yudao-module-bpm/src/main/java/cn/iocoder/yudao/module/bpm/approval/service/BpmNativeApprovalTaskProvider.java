@@ -105,7 +105,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
 
     private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
         BpmTaskPageReqVO reqVO = buildTaskPageReqVO(context);
-        PageResult<Task> page = taskService.getTaskTodoPage(context.getLoginUserId(), reqVO);
+        PageResult<Task> page = taskService.getTaskTodoPage(resolveQueryUserId(context), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: BPM todo");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: BPM todo");
         List<ApprovalTaskSummary> summaries = page.getList().stream()
@@ -116,7 +116,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
 
     private PageResult<ApprovalTaskSummary> pageDone(ApprovalTaskQueryContext context) {
         BpmTaskPageReqVO reqVO = buildTaskPageReqVO(context);
-        PageResult<HistoricTaskInstance> page = taskService.getTaskDonePage(context.getLoginUserId(), reqVO);
+        PageResult<HistoricTaskInstance> page = taskService.getTaskDonePage(resolveQueryUserId(context), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: BPM done");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: BPM done");
         List<ApprovalTaskSummary> summaries = page.getList().stream()
@@ -131,7 +131,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         reqVO.setPageSize(context.getPageSize() == null ? 10 : context.getPageSize());
         reqVO.setName(context.getKeyword());
         PageResult<HistoricProcessInstance> page =
-                processInstanceService.getProcessInstancePage(context.getLoginUserId(), reqVO);
+                processInstanceService.getProcessInstancePage(resolveQueryUserId(context), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: BPM");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: BPM");
         List<ApprovalTaskSummary> summaries = page.getList().stream()
@@ -146,7 +146,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         reqVO.setPageSize(context.getPageSize() == null ? 10 : context.getPageSize());
         reqVO.setProcessInstanceName(context.getKeyword());
         PageResult<BpmProcessInstanceCopyDO> page =
-                copyService.getProcessInstanceCopyPage(context.getLoginUserId(), reqVO);
+                copyService.getProcessInstanceCopyPage(resolveQueryUserId(context), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: BPM copy");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: BPM copy");
         List<ApprovalTaskSummary> summaries = page.getList().stream()
@@ -280,6 +280,10 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider {
         reqVO.setPageSize(context.getPageSize() == null ? 10 : context.getPageSize());
         reqVO.setName(context.getKeyword());
         return reqVO;
+    }
+
+    private static Long resolveQueryUserId(ApprovalTaskQueryContext context) {
+        return context.isGlobalView() ? null : context.getLoginUserId();
     }
 
     private static void requireTaskIdentity(String taskId, String processInstanceId, String source) {

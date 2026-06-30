@@ -114,14 +114,19 @@ public class AuthController {
 
         // 1.3 获得菜单列表
         Set<Long> menuIds = permissionService.getRoleMenuListByRoleId(convertSet(roles, RoleDO::getId));
-        List<MenuDO> menuList = menuService.getMenuList(menuIds);
-        menuList = menuService.filterDisableMenus(menuList);
+        List<MenuDO> permissionMenuList = menuService.getMenuList(menuIds).stream()
+                .filter(menu -> CommonStatusEnum.ENABLE.getStatus().equals(menu.getStatus()))
+                .collect(Collectors.toList());
+        List<MenuDO> menuList = menuService.filterDisableMenus(permissionMenuList);
         if (roles.stream().noneMatch(role -> RoleCodeEnum.SRM_ADMIN.getCode().equals(role.getCode()))) {
+            permissionMenuList = filterSrmMenus(permissionMenuList);
             menuList = filterSrmMenus(menuList);
         }
 
         // 2. 拼接结果返回
-        return success(AuthConvert.INSTANCE.convert(user, roles, menuList));
+        AuthPermissionInfoRespVO respVO = AuthConvert.INSTANCE.convert(user, roles, menuList);
+        respVO.setPermissions(convertSet(permissionMenuList, MenuDO::getPermission));
+        return success(respVO);
     }
 
     private static List<MenuDO> filterSrmMenus(List<MenuDO> menuList) {

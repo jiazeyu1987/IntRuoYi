@@ -127,6 +127,34 @@ class MesProFeedbackApprovalTaskAdapterTest {
         assertEquals("MES_FEEDBACK_TIMELINE_ACCESS_DENIED: 9001", ex.getMessage());
     }
 
+    @Test
+    void pageTodoUsesNullApproverFilterWhenGlobalViewEnabled() {
+        LocalDateTime createdAt = LocalDateTime.of(2026, 6, 24, 8, 30);
+        MesProFeedbackDO feedback = buildFeedback(9002L, "FB-9002",
+                MesProFeedbackStatusEnum.APPROVING.getStatus(), createdAt);
+        when(feedbackMapper.selectUnifiedApprovalList(null, null,
+                List.of(MesProFeedbackStatusEnum.APPROVING.getStatus()), null))
+                .thenReturn(List.of(feedback));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.MES_FEEDBACK, null, 1, 10, true));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals("MES_FEEDBACK:MES_PRO_FEEDBACK:9002", page.getList().get(0).getId());
+    }
+
+    @Test
+    void listTimelineAllowsGlobalViewForNonParticipant() {
+        MesProFeedbackDO feedback = buildFeedback(9003L, "FB-9003",
+                MesProFeedbackStatusEnum.FINISHED.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
+        when(feedbackMapper.selectById(9003L)).thenReturn(feedback);
+
+        List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
+                999L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "9003", "9003", null, true));
+
+        assertEquals(2, timeline.size());
+    }
+
     private static MesProFeedbackDO buildFeedback(Long id, String code, Integer status, LocalDateTime createdAt) {
         MesProFeedbackDO feedback = new MesProFeedbackDO();
         feedback.setId(id);

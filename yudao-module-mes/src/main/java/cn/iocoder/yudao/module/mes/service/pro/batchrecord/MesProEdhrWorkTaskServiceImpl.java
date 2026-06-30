@@ -109,6 +109,31 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                          boolean globalView) {
+        if (!globalView) {
+            return getMyPage(reqVO);
+        }
+        String status = StrUtil.blankToDefault(reqVO.getStatus(), MesProEdhrWorkTaskStatus.TODO);
+        if (!Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
+                && !Objects.equals(status, MesProEdhrWorkTaskStatus.OVERDUE)) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectApprovalCenterTodoPage(reqVO, null, status);
+        return buildWorkTaskRespPage(page, requireLoginUserId());
+    }
+
+    @Override
+    public PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterDonePage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                          boolean globalView) {
+        if (!globalView) {
+            return getDonePage(reqVO);
+        }
+        PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectApprovalCenterDonePage(reqVO, null);
+        return buildWorkTaskRespPage(page, requireLoginUserId());
+    }
+
+    @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getCandidateSignatureTodoPage(MesProEdhrWorkTaskPageReqVO reqVO) {
         String status = StrUtil.blankToDefault(reqVO.getStatus(), MesProEdhrWorkTaskStatus.TODO);
         if (!Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
@@ -121,9 +146,47 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterCandidateSignatureTodoPage(
+            MesProEdhrWorkTaskPageReqVO reqVO, boolean globalView) {
+        if (!globalView) {
+            return getCandidateSignatureTodoPage(reqVO);
+        }
+        String status = StrUtil.blankToDefault(reqVO.getStatus(), MesProEdhrWorkTaskStatus.TODO);
+        if (!Objects.equals(status, MesProEdhrWorkTaskStatus.TODO)
+                && !Objects.equals(status, MesProEdhrWorkTaskStatus.OVERDUE)) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        PageResult<MesProEdhrWorkTaskDO> page = workTaskMapper.selectCandidateTodoPage(reqVO, null, status);
+        return buildWorkTaskRespPage(page, requireLoginUserId());
+    }
+
+    @Override
     public List<MesProEdhrWorkTaskDO> getApprovalTimelineTasks(Long workTaskId, Long executionId) {
         MesProEdhrWorkTaskDO sourceTask = requireTimelineSourceTask(workTaskId);
         ensureTimelineAccess(sourceTask);
+        Long timelineExecutionId = executionId != null ? executionId : sourceTask.getExecutionId();
+        List<MesProEdhrWorkTaskDO> tasks;
+        if (timelineExecutionId != null) {
+            tasks = workTaskMapper.selectTimelineListByExecutionId(timelineExecutionId);
+        } else if (sourceTask.getBatchExecutionId() != null) {
+            tasks = workTaskMapper.selectTimelineListByBatchExecutionId(sourceTask.getBatchExecutionId());
+        } else {
+            tasks = List.of(sourceTask);
+        }
+        Objects.requireNonNull(tasks, "APPROVAL_TIMELINE_SOURCE_REQUIRED: EDHR work task timeline list is required");
+        if (tasks.isEmpty()) {
+            throw new IllegalStateException("APPROVAL_TIMELINE_SOURCE_REQUIRED: EDHR work task timeline is empty");
+        }
+        return tasks;
+    }
+
+    @Override
+    public List<MesProEdhrWorkTaskDO> getApprovalCenterTimelineTasks(Long workTaskId, Long executionId,
+                                                                     boolean globalView) {
+        MesProEdhrWorkTaskDO sourceTask = requireTimelineSourceTask(workTaskId);
+        if (!globalView) {
+            ensureTimelineAccess(sourceTask);
+        }
         Long timelineExecutionId = executionId != null ? executionId : sourceTask.getExecutionId();
         List<MesProEdhrWorkTaskDO> tasks;
         if (timelineExecutionId != null) {

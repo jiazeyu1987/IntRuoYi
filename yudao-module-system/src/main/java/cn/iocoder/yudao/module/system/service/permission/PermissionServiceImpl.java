@@ -128,6 +128,23 @@ public class PermissionServiceImpl implements PermissionService {
         return CollUtil.containsAny(userRoles, Sets.newHashSet(roles));
     }
 
+    @Override
+    public boolean hasAnyRolesOrSuperAdmin(Long userId, String... roles) {
+        List<RoleDO> roleList = getEnableUserRoleListByUserIdFromCache(userId);
+        if (CollUtil.isEmpty(roleList)) {
+            return false;
+        }
+        Set<Long> roleIds = convertSet(roleList, RoleDO::getId);
+        if (roleService.hasAnySuperAdmin(roleIds)) {
+            return true;
+        }
+        if (ArrayUtil.isEmpty(roles)) {
+            return true;
+        }
+        Set<String> userRoles = convertSet(roleList, RoleDO::getCode);
+        return CollUtil.containsAny(userRoles, Sets.newHashSet(roles));
+    }
+
     // ========== 角色-菜单的相关方法  ==========
 
     @Override

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -16,13 +17,15 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 class ApprovalCenterTimelineContractTest {
 
     @Test
     void listTaskTimelineReturnsTimelineFromProvider() {
         ApprovalTaskProvider provider = providerWithTimeline();
-        ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of(provider)));
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class));
         ApprovalTaskTimelineQuery query = new ApprovalTaskTimelineQuery()
                 .setModuleCode(ApprovalModuleCode.DCC)
                 .setSourceTaskType("DCC_CONTROLLED_FILE_TASK")
@@ -80,7 +83,8 @@ class ApprovalCenterTimelineContractTest {
                 throw new UnsupportedOperationException("should not be called");
             }
         };
-        ApprovalCenterService service = new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of(provider)));
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), mock(PermissionApi.class));
         ApprovalTaskTimelineQuery query = new ApprovalTaskTimelineQuery()
                 .setModuleCode(ApprovalModuleCode.SHOWROOM)
                 .setSourceTaskType("SHOWROOM_CHANGE_REQUEST")

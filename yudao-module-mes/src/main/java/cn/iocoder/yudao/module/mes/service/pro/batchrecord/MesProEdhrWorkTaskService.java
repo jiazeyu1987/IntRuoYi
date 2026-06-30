@@ -26,6 +26,15 @@ public interface MesProEdhrWorkTaskService {
 
     PageResult<MesProEdhrWorkTaskRespVO> getDonePage(MesProEdhrWorkTaskPageReqVO reqVO);
 
+    PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                   boolean globalView);
+
+    PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterDonePage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                   boolean globalView);
+
+    PageResult<MesProEdhrWorkTaskRespVO> getApprovalCenterCandidateSignatureTodoPage(MesProEdhrWorkTaskPageReqVO reqVO,
+                                                                                     boolean globalView);
+
     MesProEdhrWorkTaskStatsRespVO getStats();
 
     MesProEdhrWorkTaskAssignmentRuleRespVO getArchiveRuleByRoute(Long routeId);
@@ -65,6 +74,8 @@ public interface MesProEdhrWorkTaskService {
     PageResult<MesProEdhrWorkTaskRespVO> getCandidateSignatureTodoPage(MesProEdhrWorkTaskPageReqVO reqVO);
 
     List<MesProEdhrWorkTaskDO> getApprovalTimelineTasks(Long workTaskId, Long executionId);
+
+    List<MesProEdhrWorkTaskDO> getApprovalCenterTimelineTasks(Long workTaskId, Long executionId, boolean globalView);
 
     void cancelPendingReviewTasks(Long executionId, Long excludingWorkTaskId, String reason);
 

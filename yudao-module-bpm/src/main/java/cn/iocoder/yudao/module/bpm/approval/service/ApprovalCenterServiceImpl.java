@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -16,9 +18,11 @@ import java.util.Objects;
 public class ApprovalCenterServiceImpl implements ApprovalCenterService {
 
     private final ApprovalTaskProviderRegistry providerRegistry;
+    private final PermissionApi permissionApi;
 
-    public ApprovalCenterServiceImpl(ApprovalTaskProviderRegistry providerRegistry) {
+    public ApprovalCenterServiceImpl(ApprovalTaskProviderRegistry providerRegistry, PermissionApi permissionApi) {
         this.providerRegistry = providerRegistry;
+        this.permissionApi = permissionApi;
     }
 
     @Override
@@ -39,6 +43,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     @Override
     public PageResult<ApprovalTaskSummary> getTaskPage(Long loginUserId, ApprovalTaskQuery query) {
         Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
+        boolean globalView = hasApprovalAdminRole(loginUserId);
         ApprovalTaskQuery safeQuery = query == null ? new ApprovalTaskQuery() : query;
         ApprovalTaskViewType viewType = Objects.requireNonNull(safeQuery.getViewType(),
                 "APPROVAL_VIEW_TYPE_REQUIRED");
@@ -46,7 +51,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
             ApprovalTaskProvider provider = providerRegistry.requireProvider(safeQuery.getModuleCode());
             assertProviderVisible(provider, loginUserId);
             assertViewSupported(provider, viewType);
-            return requirePage(provider.page(toContext(loginUserId, provider, safeQuery)));
+            return requirePage(provider.page(toContext(loginUserId, provider, safeQuery, globalView)));
         }
 
         List<ApprovalTaskProvider> matchedProviders = providerRegistry.listProviders().stream()
@@ -57,7 +62,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
             throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: no provider supports " + viewType);
         }
         List<ApprovalTaskSummary> rows = matchedProviders.stream()
-                .flatMap(provider -> requirePage(provider.page(toContext(loginUserId, provider, safeQuery)))
+                .flatMap(provider -> requirePage(provider.page(toContext(loginUserId, provider, safeQuery, globalView)))
                         .getList().stream())
                 .sorted(Comparator.comparing(ApprovalCenterServiceImpl::sortTime,
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -68,6 +73,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     @Override
     public List<ApprovalTaskTimelineEntry> listTaskTimeline(Long loginUserId, ApprovalTaskTimelineQuery query) {
         Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
+        boolean globalView = hasApprovalAdminRole(loginUserId);
         Objects.requireNonNull(query, "APPROVAL_TIMELINE_QUERY_REQUIRED");
         Objects.requireNonNull(query.getModuleCode(), "APPROVAL_MODULE_REQUIRED");
         requireText(query.getSourceTaskType(), "APPROVAL_SOURCE_TASK_TYPE_REQUIRED");
@@ -80,7 +86,7 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         }
         List<ApprovalTaskTimelineEntry> entries = provider.listTimeline(ApprovalTaskTimelineQueryContext.of(
                 loginUserId, query.getModuleCode(), query.getSourceTaskType(), query.getSourceTaskId(),
-                query.getBusinessKey(), query.getProcessInstanceId()));
+                query.getBusinessKey(), query.getProcessInstanceId(), globalView));
         Objects.requireNonNull(entries, "APPROVAL_ADAPTER_TIMELINE_REQUIRED: " + query.getModuleCode());
         if (entries.isEmpty()) {
             throw new IllegalStateException("APPROVAL_ADAPTER_TIMELINE_EMPTY: " + query.getModuleCode());
@@ -89,9 +95,13 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
     }
 
     private static ApprovalTaskQueryContext toContext(Long loginUserId, ApprovalTaskProvider provider,
-                                                      ApprovalTaskQuery query) {
+                                                      ApprovalTaskQuery query, boolean globalView) {
         return ApprovalTaskQueryContext.of(loginUserId, query.getViewType(), provider.getModuleCode(),
-                query.getKeyword(), query.getPageNo(), query.getPageSize());
+                query.getKeyword(), query.getPageNo(), query.getPageSize(), globalView);
+    }
+
+    private boolean hasApprovalAdminRole(Long loginUserId) {
+        return permissionApi.hasAnyRolesOrSuperAdmin(loginUserId, RoleCodeEnum.APPROVAL_ADMIN.getCode());
     }
 
     private static void assertViewSupported(ApprovalTaskProvider provider, ApprovalTaskViewType viewType) {

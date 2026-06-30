@@ -103,6 +103,24 @@ class BpmNativeApprovalTaskProviderTest {
     }
 
     @Test
+    void pageTodoUsesNullUserFilterWhenGlobalViewEnabled() {
+        Task task = mock(Task.class);
+        when(task.getId()).thenReturn("task-global-100");
+        when(task.getName()).thenReturn("全量待办审批");
+        when(task.getTaskDefinitionKey()).thenReturn("userTask");
+        when(task.getProcessInstanceId()).thenReturn("pi-global-100");
+        when(task.getCreateTime()).thenReturn(new Date(1782180000000L));
+        when(taskService.getTaskTodoPage(eq(null), any(BpmTaskPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        PageResult<ApprovalTaskSummary> page = provider.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.BPM, "全量", 1, 10, true));
+
+        assertEquals(1L, page.getTotal());
+        verify(taskService).getTaskTodoPage(eq(null), any(BpmTaskPageReqVO.class));
+    }
+
+    @Test
     void pageMyInitiatedMapsProcessInstancesToUnifiedSummary() {
         HistoricProcessInstance instance = mock(HistoricProcessInstance.class);
         when(instance.getId()).thenReturn("pi-100");

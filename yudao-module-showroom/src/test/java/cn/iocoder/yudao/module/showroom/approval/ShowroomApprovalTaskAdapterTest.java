@@ -69,6 +69,20 @@ class ShowroomApprovalTaskAdapterTest {
     }
 
     @Test
+    void pageTodoUsesGlobalPendingApprovalsWhenGlobalViewEnabled() {
+        ShowroomChangeRequest request = new ShowroomChangeRequest(9002L, "PRODUCT", 7002L,
+                8002L, "showroom", "MANUAL", "PENDING_GAOXIN_APPROVAL",
+                501L, 60L, 100L, 200L, null, List.of());
+        when(workflowFacade.listApprovals()).thenReturn(List.of(request));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.SHOWROOM, null, 1, 10, true));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals("SHOWROOM:SHOWROOM_CHANGE_REQUEST:9002", page.getList().get(0).getId());
+    }
+
+    @Test
     void getCapabilitiesAdvertiseTimelineAfterShowroomUnifiedPlatformAdapterLands() {
         assertTrue(adapter.getCapabilities().contains(ApprovalTaskCapability.TIMELINE));
     }
@@ -121,5 +135,28 @@ class ShowroomApprovalTaskAdapterTest {
         assertEquals(200L, publicityPending.getActorUserId());
 
         verify(workflowFacade).getApproval(9001L);
+    }
+
+    @Test
+    void listTimelineAllowsGlobalViewForNonParticipant() {
+        Instant submittedAt = Instant.parse("2026-06-23T10:00:00Z");
+        ShowroomChangeRequest request = new ShowroomChangeRequest(9003L, "PRODUCT", 7003L,
+                8003L, "showroom", "CONTENT_UPDATE", "MANUAL", "PENDING_SUPERVISOR_REVIEW",
+                "pi-showroom-9003", 501L, 60L, submittedAt, 100L, 60L, null,
+                200L, null, null, null, List.of());
+        ShowroomApprovalDetail detail = new ShowroomApprovalDetail(request, request.items(),
+                new ShowroomApprovalTargetPreview("PRODUCT", 7003L, 7002L, 8003L, Map.of(), Map.of()),
+                List.of(), List.of());
+        when(workflowFacade.getApproval(9003L)).thenReturn(detail);
+
+        List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
+                999L, ApprovalModuleCode.SHOWROOM, "SHOWROOM_CHANGE_REQUEST", "9003", "9003",
+                "pi-showroom-9003", true));
+
+        assertEquals(3, timeline.size());
+        assertEquals("SUBMITTED", timeline.get(0).getNodeCode());
+        assertEquals("SUPERVISOR", timeline.get(1).getNodeCode());
+        assertEquals("PUBLICITY", timeline.get(2).getNodeCode());
+        assertEquals("APPROVED", timeline.get(2).getStatus());
     }
 }

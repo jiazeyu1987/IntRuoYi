@@ -25,9 +25,18 @@ public class ApprovalTaskQueryContext {
 
     private Integer pageSize;
 
+    private boolean globalView;
+
     public static ApprovalTaskQueryContext of(Long loginUserId, ApprovalTaskViewType viewType,
                                               ApprovalModuleCode moduleCode, String keyword,
                                               Integer pageNo, Integer pageSize) {
-        return new ApprovalTaskQueryContext(loginUserId, viewType, moduleCode, keyword, pageNo, pageSize);
+        return new ApprovalTaskQueryContext(loginUserId, viewType, moduleCode, keyword, pageNo, pageSize, false);
+    }
+
+    public static ApprovalTaskQueryContext of(Long loginUserId, ApprovalTaskViewType viewType,
+                                              ApprovalModuleCode moduleCode, String keyword,
+                                              Integer pageNo, Integer pageSize, boolean globalView) {
+        return new ApprovalTaskQueryContext(loginUserId, viewType, moduleCode, keyword, pageNo, pageSize,
+                globalView);
     }
 }

@@ -82,13 +82,19 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
     @Override
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
         List<ShowroomChangeRequest> rows = switch (context.getViewType()) {
-            case TODO, SIGNATURE_PENDING -> workflowFacade.listPendingApprovalsForReviewer(context.getLoginUserId());
-            case MY_INITIATED -> workflowFacade.listApprovals().stream()
-                    .filter(request -> Objects.equals(request.submittedBy(), context.getLoginUserId()))
-                    .toList();
-            case DONE -> workflowFacade.listApprovals().stream()
-                    .filter(request -> isHandledBy(request, context.getLoginUserId()))
-                    .toList();
+            case TODO, SIGNATURE_PENDING -> context.isGlobalView()
+                    ? listGlobalPendingApprovals()
+                    : workflowFacade.listPendingApprovalsForReviewer(context.getLoginUserId());
+            case MY_INITIATED -> context.isGlobalView()
+                    ? workflowFacade.listApprovals()
+                    : workflowFacade.listApprovals().stream()
+                            .filter(request -> Objects.equals(request.submittedBy(), context.getLoginUserId()))
+                            .toList();
+            case DONE -> context.isGlobalView()
+                    ? workflowFacade.listApprovals().stream().filter(ShowroomApprovalTaskAdapter::isHandled).toList()
+                    : workflowFacade.listApprovals().stream()
+                            .filter(request -> isHandledBy(request, context.getLoginUserId()))
+                            .toList();
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: SHOWROOM does not support "
                     + context.getViewType());
         };
@@ -104,7 +110,7 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
         Long changeRequestId = resolveChangeRequestId(context);
         ShowroomApprovalDetail detail = workflowFacade.getApproval(changeRequestId);
         ShowroomChangeRequest request = detail.changeRequest();
-        if (!isAccessible(request, context.getLoginUserId())) {
+        if (!context.isGlobalView() && !isAccessible(request, context.getLoginUserId())) {
             throw new IllegalStateException("SHOWROOM_APPROVAL_ACCESS_DENIED: 当前用户无权查看该审批轨迹");
         }
         List<ApprovalTaskTimelineEntry> entries = new ArrayList<>();
@@ -147,6 +153,17 @@ public class ShowroomApprovalTaskAdapter implements ApprovalTaskProvider {
     private static boolean isHandledBy(ShowroomChangeRequest request, Long loginUserId) {
         return Objects.equals(request.supervisorUserId(), loginUserId) && request.supervisorActionAt() != null
                 || Objects.equals(request.gaoxinUserId(), loginUserId) && request.gaoxinActionAt() != null;
+    }
+
+    private static boolean isHandled(ShowroomChangeRequest request) {
+        return request.supervisorActionAt() != null || request.gaoxinActionAt() != null;
+    }
+
+    private List<ShowroomChangeRequest> listGlobalPendingApprovals() {
+        return workflowFacade.listApprovals().stream()
+                .filter(request -> "PENDING_SUPERVISOR_REVIEW".equals(request.status())
+                        || "PENDING_GAOXIN_APPROVAL".equals(request.status()))
+                .toList();
     }
 
     private static boolean matchesKeyword(ShowroomChangeRequest request, String keyword) {

@@ -33,6 +33,15 @@ public interface PermissionService {
      */
     boolean hasAnyRoles(Long userId, String... roles);
 
+    /**
+     * 判断是否拥有指定角色，并且默认把超级管理员作为拥有该角色的放宽入口。
+     *
+     * @param userId 用户编号
+     * @param roles 角色数组
+     * @return 是否拥有角色或超级管理员角色
+     */
+    boolean hasAnyRolesOrSuperAdmin(Long userId, String... roles);
+
     // ========== 角色-菜单的相关方法  ==========
 
     /**

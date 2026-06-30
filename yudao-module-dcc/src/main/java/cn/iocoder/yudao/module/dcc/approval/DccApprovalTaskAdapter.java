@@ -124,7 +124,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private PageResult<ApprovalTaskSummary> pageTodo(ApprovalTaskQueryContext context) {
         BpmTaskPageReqVO reqVO = toBpmTaskPageReqVO(context);
-        PageResult<Task> page = bpmTaskService.getTaskTodoPage(context.getLoginUserId(), reqVO);
+        PageResult<Task> page = bpmTaskService.getTaskTodoPage(resolveQueryUserId(context), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: DCC");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: DCC");
         if (page.getList().isEmpty()) {
@@ -140,7 +140,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private PageResult<ApprovalTaskSummary> pageDone(ApprovalTaskQueryContext context) {
         BpmTaskPageReqVO reqVO = toBpmTaskPageReqVO(context);
-        PageResult<HistoricTaskInstance> page = bpmTaskService.getTaskDonePage(context.getLoginUserId(), reqVO);
+        PageResult<HistoricTaskInstance> page = bpmTaskService.getTaskDonePage(resolveQueryUserId(context), reqVO);
         Objects.requireNonNull(page, "APPROVAL_ADAPTER_PAGE_REQUIRED: DCC");
         Objects.requireNonNull(page.getList(), "APPROVAL_ADAPTER_PAGE_LIST_REQUIRED: DCC");
         if (page.getList().isEmpty()) {
@@ -296,6 +296,9 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
     private void assertTimelineAccess(ApprovalTaskTimelineQueryContext context,
                                       HistoricProcessInstance processInstance,
                                       List<HistoricTaskInstance> tasks) {
+        if (context.isGlobalView()) {
+            return;
+        }
         boolean handledByLoginUser = tasks.stream()
                 .anyMatch(task -> Objects.equals(context.getLoginUserId(), parseLong(task.getAssignee())));
         boolean initiatedByLoginUser = Objects.equals(context.getLoginUserId(),
@@ -375,6 +378,10 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static LocalDateTime toLocalDateTime(Date date) {
         return date == null ? null : LocalDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault());
+    }
+
+    private static Long resolveQueryUserId(ApprovalTaskQueryContext context) {
+        return context.isGlobalView() ? null : context.getLoginUserId();
     }
 
     private static <T> Set<String> toProcessInstanceIds(Collection<T> rows,

@@ -47,7 +47,9 @@ class MesProEdhrApprovalTaskAdapterTest {
                 .setStatus("TODO")
                 .setSignatureCellKey("QA_APPROVE")
                 .setCreateTime(LocalDateTime.parse("2026-06-23T10:20:00"));
-        when(workTaskService.getCandidateSignatureTodoPage(org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class)))
+        when(workTaskService.getApprovalCenterCandidateSignatureTodoPage(
+                org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
                 .thenReturn(new PageResult<>(List.of(task), 1L));
 
         PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
@@ -68,7 +70,8 @@ class MesProEdhrApprovalTaskAdapterTest {
 
         ArgumentCaptor<MesProEdhrWorkTaskPageReqVO> captor =
                 ArgumentCaptor.forClass(MesProEdhrWorkTaskPageReqVO.class);
-        verify(workTaskService).getCandidateSignatureTodoPage(captor.capture());
+        verify(workTaskService).getApprovalCenterCandidateSignatureTodoPage(captor.capture(),
+                org.mockito.ArgumentMatchers.eq(false));
         assertEquals("BATCH-001", captor.getValue().getBatchCode());
     }
 
@@ -84,7 +87,8 @@ class MesProEdhrApprovalTaskAdapterTest {
                 .setStatus("TODO")
                 .setSignatureCellKey("QA_REVIEW")
                 .setCreateTime(LocalDateTime.parse("2026-06-23T11:20:00"));
-        when(workTaskService.getMyPage(org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class)))
+        when(workTaskService.getApprovalCenterTodoPage(org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(false)))
                 .thenReturn(new PageResult<>(List.of(task), 1L));
         MesProEdhrWorkTaskDO timelineTask = new MesProEdhrWorkTaskDO()
                 .setId(77L)
@@ -94,7 +98,7 @@ class MesProEdhrApprovalTaskAdapterTest {
                 .setProcessName("复核")
                 .setSignatureCellKey("QA_REVIEW");
         timelineTask.setCreateTime(LocalDateTime.parse("2026-06-23T11:20:00"));
-        when(workTaskService.getApprovalTimelineTasks(77L, 990L))
+        when(workTaskService.getApprovalCenterTimelineTasks(77L, 990L, false))
                 .thenReturn(List.of(timelineTask));
 
         ApprovalTaskSummary summary = adapter.page(ApprovalTaskQueryContext.of(100L,
@@ -105,6 +109,27 @@ class MesProEdhrApprovalTaskAdapterTest {
 
         assertEquals(1, timeline.size());
         assertEquals("EDHR:EDHR_WORK_TASK:77", timeline.get(0).getId());
-        verify(workTaskService).getApprovalTimelineTasks(77L, 990L);
+        verify(workTaskService).getApprovalCenterTimelineTasks(77L, 990L, false);
+    }
+
+    @Test
+    void pageTodoUsesApprovalCenterGlobalQueryWhenGlobalViewEnabled() {
+        MesProEdhrWorkTaskRespVO task = new MesProEdhrWorkTaskRespVO()
+                .setId(88L)
+                .setTaskCode("EDHR-WT-88")
+                .setBatchCode("BATCH-003")
+                .setProcessName("审批")
+                .setExecutionId(991L)
+                .setStatus("TODO")
+                .setCreateTime(LocalDateTime.parse("2026-06-23T12:20:00"));
+        when(workTaskService.getApprovalCenterTodoPage(org.mockito.ArgumentMatchers.any(MesProEdhrWorkTaskPageReqVO.class),
+                org.mockito.ArgumentMatchers.eq(true)))
+                .thenReturn(new PageResult<>(List.of(task), 1L));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.EDHR, "BATCH-003", 1, 10, true));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals("EDHR:EDHR_WORK_TASK:88", page.getList().get(0).getId());
     }
 }

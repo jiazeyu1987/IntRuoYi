@@ -35,6 +35,11 @@ public class PermissionApiImpl implements PermissionApi {
     }
 
     @Override
+    public boolean hasAnyRolesOrSuperAdmin(Long userId, String... roles) {
+        return permissionService.hasAnyRolesOrSuperAdmin(userId, roles);
+    }
+
+    @Override
     public DeptDataPermissionRespDTO getDeptDataPermission(Long userId) {
         return permissionService.getDeptDataPermission(userId);
     }

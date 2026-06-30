@@ -14,7 +14,6 @@ import cn.iocoder.yudao.module.srm.dal.dataobject.supplier.SrmSupplierPortalAppl
 import cn.iocoder.yudao.module.srm.dal.mysql.supplier.SrmSupplierPortalApplicationMapper;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierPortalApplicationStatusEnum;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
-import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -92,24 +91,21 @@ public class SrmSupplierPortalApprovalTaskAdapter implements ApprovalTaskProvide
 
     @Override
     public boolean isVisibleTo(Long loginUserId) {
-        Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
-        return permissionApi.hasAnyRoles(loginUserId, RoleCodeEnum.SRM_ADMIN.getCode());
+        return true;
     }
 
     @Override
     public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         List<SrmSupplierPortalApplicationDO> rows = switch (context.getViewType()) {
-            case TODO -> {
-                requireReviewPermission(context.getLoginUserId());
-                yield supplierPortalApplicationMapper.selectUnifiedApprovalList(tenantId,
-                        SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), null, null,
-                        context.getKeyword());
-            }
+            case TODO -> supplierPortalApplicationMapper.selectUnifiedApprovalList(tenantId,
+                    SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(),
+                    context.isGlobalView() ? null : context.getLoginUserId(), null, context.getKeyword());
             case DONE -> supplierPortalApplicationMapper.selectUnifiedApprovalList(tenantId, DONE_STATUSES,
-                    null, context.getLoginUserId(), context.getKeyword());
+                    null,
+                    context.isGlobalView() ? null : context.getLoginUserId(), context.getKeyword());
             case MY_INITIATED -> supplierPortalApplicationMapper.selectUnifiedApprovalList(tenantId, ACTIVE_STATUSES,
-                    context.getLoginUserId(), null, context.getKeyword());
+                    context.isGlobalView() ? null : context.getLoginUserId(), null, context.getKeyword());
             default -> throw new IllegalArgumentException("APPROVAL_VIEW_TYPE_UNSUPPORTED: SRM does not support "
                     + context.getViewType());
         };
@@ -122,7 +118,7 @@ public class SrmSupplierPortalApprovalTaskAdapter implements ApprovalTaskProvide
         requireSourceTaskType(context.getSourceTaskType());
         Long applicationId = resolveApplicationId(context);
         SrmSupplierPortalApplicationDO application = requireApplication(applicationId);
-        assertTimelineAccess(context.getLoginUserId(), application);
+        assertTimelineAccess(context, application);
         return buildTimeline(application);
     }
 
@@ -226,7 +222,12 @@ public class SrmSupplierPortalApprovalTaskAdapter implements ApprovalTaskProvide
         return application;
     }
 
-    private void assertTimelineAccess(Long loginUserId, SrmSupplierPortalApplicationDO application) {
+    private void assertTimelineAccess(ApprovalTaskTimelineQueryContext context,
+                                      SrmSupplierPortalApplicationDO application) {
+        if (context.isGlobalView()) {
+            return;
+        }
+        Long loginUserId = context.getLoginUserId();
         if (Objects.equals(loginUserId, application.getUserId())
                 || Objects.equals(loginUserId, application.getAuditBy())
                 || hasReviewPermission(loginUserId)) {

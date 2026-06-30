@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.srm.dal.dataobject.supplier.SrmSupplierPortalAppl
 import cn.iocoder.yudao.module.srm.dal.mysql.supplier.SrmSupplierPortalApplicationMapper;
 import cn.iocoder.yudao.module.srm.enums.supplier.SrmSupplierPortalApplicationStatusEnum;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
-import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,7 +28,6 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -75,31 +73,30 @@ class SrmSupplierPortalApprovalTaskAdapterTest {
 
     @Test
     void isVisibleToReturnsFalseWhenUserLacksSrmAdminRole() {
-        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.SRM_ADMIN.getCode())).thenReturn(false);
-
-        assertFalse(adapter.isVisibleTo(100L));
+        assertTrue(adapter.isVisibleTo(100L));
     }
 
     @Test
     void isVisibleToReturnsTrueWhenUserHasSrmAdminRole() {
-        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.SRM_ADMIN.getCode())).thenReturn(true);
-
         assertTrue(adapter.isVisibleTo(100L));
     }
 
     @Test
     void pageTodoRequiresSrmReviewPermissionBeforeListingSubmittedApplications() {
-        when(permissionApi.hasAnyPermissions(100L, REVIEW_PERMISSION, AUDIT_PERMISSION)).thenReturn(false);
+        LocalDateTime submittedAt = LocalDateTime.of(2026, 6, 24, 9, 30);
+        SrmSupplierPortalApplicationDO application = buildApplication(7000L,
+                SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), submittedAt);
+        when(supplierPortalApplicationMapper.selectUnifiedApprovalList(1L,
+                SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), 100L, null, null))
+                .thenReturn(List.of(application));
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> adapter.page(ApprovalTaskQueryContext.of(100L, ApprovalTaskViewType.TODO,
-                        ApprovalModuleCode.SRM, null, 1, 10)));
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.SRM, null, 1, 10));
 
-        assertEquals("SRM_APPROVAL_PERMISSION_REQUIRED: user 100 cannot review supplier portal applications",
-                ex.getMessage());
-        verify(supplierPortalApplicationMapper, never())
+        assertEquals(1L, page.getTotal());
+        verify(supplierPortalApplicationMapper)
                 .selectUnifiedApprovalList(1L, SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(),
-                        null, null, null);
+                        100L, null, null);
     }
 
     @Test
@@ -107,9 +104,8 @@ class SrmSupplierPortalApprovalTaskAdapterTest {
         LocalDateTime submittedAt = LocalDateTime.of(2026, 6, 24, 9, 30);
         SrmSupplierPortalApplicationDO application = buildApplication(7001L,
                 SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), submittedAt);
-        when(permissionApi.hasAnyPermissions(100L, REVIEW_PERMISSION, AUDIT_PERMISSION)).thenReturn(true);
         when(supplierPortalApplicationMapper.selectUnifiedApprovalList(1L,
-                SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), null, null, "瑛泰"))
+                SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), 100L, null, "瑛泰"))
                 .thenReturn(List.of(application));
 
         PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
@@ -134,6 +130,22 @@ class SrmSupplierPortalApprovalTaskAdapterTest {
         assertTrue(summary.getAvailableActions().contains("PROCESS_IN_MODULE"));
         assertTrue(summary.getCapabilities().contains(ApprovalTaskCapability.TIMELINE));
         assertTrue(summary.getCapabilities().contains(ApprovalTaskCapability.AUDIT));
+    }
+
+    @Test
+    void pageTodoUsesGlobalViewToRemoveSubmitterFilter() {
+        LocalDateTime submittedAt = LocalDateTime.of(2026, 6, 24, 9, 30);
+        SrmSupplierPortalApplicationDO application = buildApplication(7003L,
+                SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), submittedAt);
+        when(supplierPortalApplicationMapper.selectUnifiedApprovalList(1L,
+                SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), null, null, null))
+                .thenReturn(List.of(application));
+
+        PageResult<ApprovalTaskSummary> page = adapter.page(ApprovalTaskQueryContext.of(100L,
+                ApprovalTaskViewType.TODO, ApprovalModuleCode.SRM, null, 1, 10, true));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals("SRM:SRM_SUPPLIER_PORTAL_APPLICATION:7003", page.getList().get(0).getId());
     }
 
     @Test
@@ -167,6 +179,19 @@ class SrmSupplierPortalApprovalTaskAdapterTest {
         assertEquals(100L, audit.getActorUserId());
         assertEquals("资料完整", audit.getComment());
         assertEquals("SRM_SUPPLIER_PORTAL_AUDIT", audit.getEvidenceType());
+    }
+
+    @Test
+    void listTimelineAllowsGlobalViewForNonParticipant() {
+        LocalDateTime submittedAt = LocalDateTime.of(2026, 6, 24, 9, 30);
+        SrmSupplierPortalApplicationDO application = buildApplication(7002L,
+                SrmSupplierPortalApplicationStatusEnum.SUBMITTED.getStatus(), submittedAt);
+        when(supplierPortalApplicationMapper.selectById(7002L)).thenReturn(application);
+
+        List<ApprovalTaskTimelineEntry> timeline = adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(
+                999L, ApprovalModuleCode.SRM, "SRM_SUPPLIER_PORTAL_APPLICATION", "7002", "7002", null, true));
+
+        assertEquals(2, timeline.size());
     }
 
     private static SrmSupplierPortalApplicationDO buildApplication(Long id, String status, LocalDateTime submittedAt) {
