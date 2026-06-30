@@ -1485,15 +1485,45 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
-    void getMonth_shouldFailFastWhenCurrentScheduleMissing() {
+    void getMonth_shouldReturnEmptyCalendarWhenCurrentScheduleMissing() {
         stubRuleAndSimulation();
         when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(Collections.emptyList());
         when(taskMapper.selectCurrentScheduleCount()).thenReturn(0L);
         when(taskMapper.selectLatestUpdatedTask()).thenReturn(null);
 
-        ServiceException ex = assertThrows(ServiceException.class, () -> service.getMonth("2026-05"));
+        var response = service.getMonth("2026-05");
 
-        assertEquals(PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED.getCode(), ex.getCode());
+        assertEquals("2026-05", response.getMonth());
+        assertNotNull(response.getCurrentScheduleStatus());
+        assertFalse(response.getCurrentScheduleStatus().getHasCurrentSchedule());
+        assertEquals(0, response.getCurrentScheduleStatus().getTotalTaskCount());
+        assertEquals(31, response.getDays().size());
+        assertTrue(response.getDays().stream().allMatch(day -> day.getTotalTaskCount() == 0));
+        assertTrue(response.getDays().stream().allMatch(day -> day.getTotalOrderCount() == 0));
+        assertTrue(response.getDays().stream().allMatch(day -> day.getShortageCount() == 0));
+    }
+
+    @Test
+    void getDayDetail_shouldReturnEmptyDetailWhenCurrentScheduleMissing() {
+        stubRuleAndSimulation();
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(Collections.emptyList());
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(0L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(null);
+
+        var response = service.getDayDetail("2026-05-13");
+
+        assertEquals("2026-05-13", response.getDate());
+        assertEquals(0, response.getDayShiftTaskCount());
+        assertEquals(0, response.getNightShiftTaskCount());
+        assertNotNull(response.getWorkshops());
+        assertTrue(response.getWorkshops().isEmpty());
+        assertNotNull(response.getMaterialShortageSummary());
+        assertEquals(0, response.getMaterialShortageSummary().getShortageCount());
+        assertEquals(0, response.getMaterialShortageSummary().getItems().size());
+        assertNotNull(response.getScheduleIssueSummary());
+        assertEquals(0, response.getScheduleIssueSummary().getOpenIssueCount());
+        assertEquals(0, response.getScheduleIssueSummary().getBlockingIssueCount());
+        assertEquals(0, response.getScheduleIssueSummary().getItems().size());
     }
 
     @Test

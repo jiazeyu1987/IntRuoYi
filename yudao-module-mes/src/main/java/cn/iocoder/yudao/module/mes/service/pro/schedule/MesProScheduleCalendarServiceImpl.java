@@ -608,7 +608,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Long currentTaskCount = ObjUtil.defaultIfNull(taskMapper.selectCurrentScheduleCount(), 0L);
         MesProTaskDO latestUpdatedTask = taskMapper.selectLatestUpdatedTask();
         if (tasksBeforeEnd.isEmpty() && currentTaskCount <= 0) {
-            throw exception(PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED);
+            return buildEmptyCalendarContext(rule, simulation, ruleMap, holidayDateSet);
         }
         if (tasksBeforeEnd.isEmpty()) {
             return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
@@ -632,7 +632,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .filter(task -> task.getWorkOrderId() != null && activeWorkOrderIds.contains(task.getWorkOrderId()))
                 .toList();
         if (activeTasksBeforeEnd.isEmpty()) {
-            throw exception(PRO_SCHEDULE_CALENDAR_CURRENT_SCHEDULE_REQUIRED);
+            return buildEmptyCalendarContext(rule, simulation, ruleMap, holidayDateSet);
         }
         currentTaskCount = (long) activeTasksBeforeEnd.size();
         latestUpdatedTask = activeTasksBeforeEnd.stream()
@@ -753,6 +753,16 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, taskRows, tasksByDate, issuesByDate,
                 workOrderMap, lineMap, workshopMap, itemMap, materialRowsByDate, scheduleOrderMapByWorkOrderId, currentTaskCount.intValue(),
                 latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, currentTaskCount > 0);
+    }
+
+    private CalendarContext buildEmptyCalendarContext(MesProScheduleCalendarRuleDO rule,
+                                                      MesProScheduleCalendarSimulationDO simulation,
+                                                      Map<String, String> ruleMap,
+                                                      Set<String> holidayDateSet) {
+        return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
+                Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
+                0, null, false);
     }
 
     private TaskCalendarRow toTaskRow(MesProTaskDO task,
