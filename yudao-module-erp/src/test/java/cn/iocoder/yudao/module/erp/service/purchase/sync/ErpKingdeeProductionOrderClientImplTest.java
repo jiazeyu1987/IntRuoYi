@@ -185,6 +185,31 @@ class ErpKingdeeProductionOrderClientImplTest {
     }
 
     @Test
+    void getProductionOrderByBillNo_acceptsMinimalDuplicateCheckRow() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        expectLogin(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
+                .andExpect(content().string(containsString("FBillNo+%3D+%27WO-MIN%27")))
+                .andRespond(withSuccess("""
+                        [[310123,"WO-MIN","A","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"","","","1"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        ErpKingdeeProductionOrder order = client.getProductionOrderByBillNo(properties, "WO-MIN");
+
+        assertEquals("310123", order.getFid());
+        assertEquals("WO-MIN", order.getBillNo());
+        assertEquals("MAT-001", order.getMaterialNumber());
+        assertEquals("1", order.getStatus());
+        server.verify();
+    }
+
+    @Test
     void createAndSubmitProductionOrder_viewsTemplateSavesAndSubmitsPrdMo() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
@@ -241,6 +266,44 @@ class ErpKingdeeProductionOrderClientImplTest {
         assertEquals("WO-001", result.getErpBillNo());
         assertEquals(Boolean.TRUE, result.getSaved());
         assertEquals(Boolean.TRUE, result.getSubmitted());
+        server.verify();
+    }
+
+    @Test
+    void createAndSubmitProductionOrder_allowsDuplicateCheckRowsWithMinimalFields() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+        properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
+
+        expectLogin(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("FBillNo+%3D+%27WO-001%27")))
+                .andRespond(withSuccess("""
+                        []
+                        """, MediaType.APPLICATION_JSON));
+        expectTemplate(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Save.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andExpect(content().string(containsString("WO-001")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":true,"SuccessEntitys":[{"Id":310119,"Number":"WO-001"}]}}}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.Submit.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("PRD_MO")))
+                .andRespond(withSuccess("""
+                        {"Result":{"ResponseStatus":{"IsSuccess":true,"SuccessEntitys":[{"Id":310119,"Number":"WO-001"}]}}}
+                        """, MediaType.APPLICATION_JSON));
+
+        ErpKingdeeProductionOrderCreateResult result =
+                client.createAndSubmitProductionOrder(properties, buildCreateRequest());
+
+        assertEquals("310119", result.getErpFid());
+        assertEquals("WO-001", result.getErpBillNo());
         server.verify();
     }
 

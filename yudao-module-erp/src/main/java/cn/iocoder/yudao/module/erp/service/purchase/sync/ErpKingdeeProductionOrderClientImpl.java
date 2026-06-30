@@ -95,7 +95,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     private static final int INDEX_DRAWING_NUMBER = 20;
     private static final int INDEX_SCHEDULE_STATUS = 21;
     private static final int INDEX_SOURCE_MODIFY_TIME = 22;
-    private static final int FIELD_COUNT = 22;
+    private static final int MIN_REQUIRED_FIELD_COUNT = 12;
     private static final int PAGE_LIMIT = 1000;
     private static final int BILL_NO_QUERY_BATCH_SIZE = 50;
     private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
@@ -498,7 +498,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     }
 
     private ErpKingdeeProductionOrder buildOrder(JsonNode row) {
-        if (!row.isArray() || row.size() < FIELD_COUNT) {
+        if (!row.isArray() || row.size() < MIN_REQUIRED_FIELD_COUNT) {
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
         }
         ErpKingdeeProductionOrder order = new ErpKingdeeProductionOrder();
