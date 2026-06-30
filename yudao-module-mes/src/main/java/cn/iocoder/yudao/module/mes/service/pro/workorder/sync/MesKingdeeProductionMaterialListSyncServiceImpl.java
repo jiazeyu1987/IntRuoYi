@@ -13,12 +13,14 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionM
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 
 @Service
@@ -42,23 +44,35 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
                 client.fetchProductionMaterialListsModifiedBetween(properties, windowStart, windowEnd);
         MesKingdeeProductionMaterialListSyncResult result = new MesKingdeeProductionMaterialListSyncResult();
         for (ErpKingdeeProductionMaterialList row : rows) {
-            MesKingdeeProductionMaterialListDO existing = materialListMapper.selectBySourceLine(row.getBillNo(),
-                    row.getProductionOrderNo(), row.getProductionOrderLineNo(), row.getChildMaterialCode());
-            MesKingdeeProductionMaterialListDO mapped = buildRow(row);
-            if (existing == null) {
-                materialListMapper.insert(mapped);
-                result.addCreated(mapped.getId());
-            } else {
-                mapped.setId(existing.getId());
-                materialListMapper.updateById(mapped);
-                result.addUpdated(existing.getId());
+            List<MesProWorkOrderDO> workOrders = TenantUtils.executeIgnore(() ->
+                    workOrderMapper.selectListByCodes(Collections.singleton(row.getProductionOrderNo())));
+            if (workOrders.isEmpty()) {
+                upsertRow(row, null, result);
+                continue;
+            }
+            for (MesProWorkOrderDO workOrder : workOrders) {
+                TenantUtils.execute(workOrder.getTenantId(), () -> upsertRow(row, workOrder, result));
             }
         }
         return result;
     }
 
-    private MesKingdeeProductionMaterialListDO buildRow(ErpKingdeeProductionMaterialList row) {
-        MesProWorkOrderDO workOrder = workOrderMapper.selectByCode(row.getProductionOrderNo());
+    private void upsertRow(ErpKingdeeProductionMaterialList row, MesProWorkOrderDO workOrder,
+                           MesKingdeeProductionMaterialListSyncResult result) {
+        MesKingdeeProductionMaterialListDO existing = materialListMapper.selectBySourceLine(row.getBillNo(),
+                row.getProductionOrderNo(), row.getProductionOrderLineNo(), row.getChildMaterialCode());
+        MesKingdeeProductionMaterialListDO mapped = buildRow(row, workOrder);
+        if (existing == null) {
+            materialListMapper.insert(mapped);
+            result.addCreated(mapped.getId());
+            return;
+        }
+        mapped.setId(existing.getId());
+        materialListMapper.updateById(mapped);
+        result.addUpdated(existing.getId());
+    }
+
+    private MesKingdeeProductionMaterialListDO buildRow(ErpKingdeeProductionMaterialList row, MesProWorkOrderDO workOrder) {
         MesMdItemDO productItem = resolveProductItem(row, workOrder);
         MesMdItemDO childItem = itemMapper.selectByCode(row.getChildMaterialCode());
         String productCode = requireProductCode(row, productItem);

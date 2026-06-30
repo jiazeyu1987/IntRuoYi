@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema.sql,20260515_dcc_governance_split_menu.sql,20260529_dcc_audit_menu_permission.sql; type=menu; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260513_dcc_base_schema,20260515_dcc_governance_split_menu,20260529_dcc_audit_menu_permission; type=menu; riskLevel=low
 -- Add the DCC admin full-config package page under 文控中心 and mirror existing
 -- 文控权限 role coverage so governance operators can import/export the package.
 

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=low
 -- 生产工单补齐 ERP 截图字段；仅新增 ERP 快照字段，不删除本地扩展字段。
 
 ALTER TABLE `mes_pro_work_order`

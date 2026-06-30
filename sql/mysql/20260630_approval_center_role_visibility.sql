@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=data; riskLevel=medium
 SET NAMES utf8mb4;
 
 DROP PROCEDURE IF EXISTS `ensure_approval_center_role_visibility`;

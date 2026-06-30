@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=low
 CREATE TABLE IF NOT EXISTS `dcc_admin_full_config_managed_scope` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `category_codes_json` longtext NOT NULL COMMENT 'managed category code list JSON',

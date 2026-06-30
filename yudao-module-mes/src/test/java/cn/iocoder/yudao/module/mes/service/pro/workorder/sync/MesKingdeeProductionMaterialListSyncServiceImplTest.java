@@ -21,10 +21,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -69,8 +72,10 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
         when(client.fetchProductionMaterialListsModifiedBetween(properties, start, end)).thenReturn(List.of(row));
         when(materialListMapper.selectBySourceLine("PPBOM0030888", "CODXMO20260", 1, "A001.02.014.300"))
                 .thenReturn(null);
-        when(workOrderMapper.selectByCode("CODXMO20260")).thenReturn(new MesProWorkOrderDO()
-                .setId(501L).setCode("CODXMO20260").setProductId(20L));
+        when(workOrderMapper.selectListByCodes(argThat((Collection<String> codes) ->
+                codes != null && codes.contains("CODXMO20260")))).thenReturn(List.of(
+                        new MesProWorkOrderDO().setId(501L).setCode("CODXMO20260").setProductId(20L)
+                ));
         when(itemMapper.selectByCode("AW.106.03.08.10")).thenReturn(new MesMdItemDO().setId(20L).setCode("AW.106.03.08.10"));
         when(itemMapper.selectByCode("A001.02.014.300")).thenReturn(new MesMdItemDO().setId(30L));
         when(workOrderBomMapper.selectListByWorkOrderId(501L)).thenReturn(List.of(
@@ -101,8 +106,10 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
         when(client.fetchProductionMaterialListsModifiedBetween(properties, start, end)).thenReturn(List.of(row));
         when(materialListMapper.selectBySourceLine("PPBOM0030888", "CODXMO20260", 1, "A001.02.014.300"))
                 .thenReturn(new MesKingdeeProductionMaterialListDO().setId(77L));
-        when(workOrderMapper.selectByCode("CODXMO20260")).thenReturn(new MesProWorkOrderDO()
-                .setId(501L).setCode("CODXMO20260").setProductId(20L));
+        when(workOrderMapper.selectListByCodes(argThat((Collection<String> codes) ->
+                codes != null && codes.contains("CODXMO20260")))).thenReturn(List.of(
+                        new MesProWorkOrderDO().setId(501L).setCode("CODXMO20260").setProductId(20L)
+                ));
         when(itemMapper.selectByCode("AW.106.03.08.10")).thenReturn(new MesMdItemDO().setId(20L).setCode("AW.106.03.08.10"));
         when(itemMapper.selectByCode("A001.02.014.300")).thenReturn(new MesMdItemDO().setId(30L));
         when(workOrderBomMapper.selectListByWorkOrderId(501L)).thenReturn(List.of(
@@ -115,6 +122,54 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
                 ArgumentCaptor.forClass(MesKingdeeProductionMaterialListDO.class);
         verify(materialListMapper).updateById(captor.capture());
         assertEquals(77L, captor.getValue().getId());
+    }
+
+    @Test
+    void syncModifiedBetween_shouldInsertRowsForEachMatchedTenantWorkOrder() {
+        LocalDateTime start = LocalDateTime.of(2026, 6, 12, 8, 0);
+        LocalDateTime end = LocalDateTime.of(2026, 6, 12, 9, 0);
+        ErpKingdeeProductionMaterialList row = buildRow();
+        MesProWorkOrderDO tenant1WorkOrder = new MesProWorkOrderDO();
+        tenant1WorkOrder.setId(501L);
+        tenant1WorkOrder.setTenantId(1L);
+        tenant1WorkOrder.setCode("CODXMO20260");
+        tenant1WorkOrder.setProductId(20L);
+        MesProWorkOrderDO tenant122WorkOrder = new MesProWorkOrderDO();
+        tenant122WorkOrder.setId(502L);
+        tenant122WorkOrder.setTenantId(122L);
+        tenant122WorkOrder.setCode("CODXMO20260");
+        tenant122WorkOrder.setProductId(120L);
+        when(client.fetchProductionMaterialListsModifiedBetween(properties, start, end)).thenReturn(List.of(row));
+        when(workOrderMapper.selectListByCodes(argThat((Collection<String> codes) ->
+                codes != null && codes.contains("CODXMO20260")))).thenReturn(List.of(
+                        tenant1WorkOrder,
+                        tenant122WorkOrder
+                ));
+        when(materialListMapper.selectBySourceLine("PPBOM0030888", "CODXMO20260", 1, "A001.02.014.300"))
+                .thenReturn(null);
+        when(itemMapper.selectByCode("AW.106.03.08.10"))
+                .thenReturn(new MesMdItemDO().setId(20L).setCode("AW.106.03.08.10"));
+        when(itemMapper.selectByCode("A001.02.014.300"))
+                .thenReturn(new MesMdItemDO().setId(30L));
+        when(workOrderBomMapper.selectListByWorkOrderId(501L))
+                .thenReturn(List.of(new MesProWorkOrderBomDO().setId(601L).setItemId(30L)));
+        when(workOrderBomMapper.selectListByWorkOrderId(502L))
+                .thenReturn(List.of(new MesProWorkOrderBomDO().setId(602L).setItemId(30L)));
+
+        List<MesKingdeeProductionMaterialListDO> insertedRows = new ArrayList<>();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            MesKingdeeProductionMaterialListDO target = invocation.getArgument(0);
+            target.setId(1000L + insertedRows.size());
+            insertedRows.add(target);
+            return null;
+        }).when(materialListMapper).insert(any(MesKingdeeProductionMaterialListDO.class));
+
+        MesKingdeeProductionMaterialListSyncResult result = syncService.syncModifiedBetween(start, end);
+
+        assertEquals(2, result.getCreatedCount());
+        assertEquals(2, insertedRows.size());
+        assertEquals(List.of(501L, 502L), insertedRows.stream().map(MesKingdeeProductionMaterialListDO::getWorkOrderId).toList());
+        assertEquals(List.of(601L, 602L), insertedRows.stream().map(MesKingdeeProductionMaterialListDO::getWorkOrderBomId).toList());
     }
 
     private static ErpKingdeeProductionMaterialList buildRow() {
