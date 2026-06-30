@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -34,6 +35,7 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODU
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID;
 
 @Component
+@Slf4j
 @RequiredArgsConstructor
 public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProductionOrderClient {
 
@@ -64,12 +66,20 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FUnitId.FName",
             "FLot.FNumber",
             "FWorkShopID.FName",
-            "FBomId.FNumber",
-            "FIssueType",
-            "F_PAEZ_Remark1",
-            "FBizStatus",
-            "F_PAEZ_TuHao",
-            "F_PAEZ_PaiChanStatus");
+            "FBomId.FNumber");
+    private static final String BILL_LOOKUP_FIELD_KEYS = String.join(",",
+            "FID",
+            "FBillNo",
+            "FDocumentStatus",
+            "FDate",
+            "FMaterialId.FNumber",
+            "FMaterialId.FName",
+            "FMaterialId.FSpecification",
+            "FQty",
+            "FPlanStartDate",
+            "FPlanFinishDate",
+            "FSrcBillNo",
+            "FStatus");
     private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final String KINGDEE_FINISHED_STATUS = "5";
     private static final int INDEX_FID = 0;
@@ -185,7 +195,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         properties.validateProductionOrderSyncConfig();
         requireNoSingleQuote(requireNotBlank(billNo, "billNo"), "billNo");
         String cookieHeader = login(properties);
-        JsonNode rows = executeBillQuery(properties, cookieHeader, buildBillNoFilterString(billNo), 0, 2);
+        JsonNode rows = executeBillQuery(properties, cookieHeader,
+                buildBillNoFilterString(billNo), 0, 2, BILL_LOOKUP_FIELD_KEYS);
         if (!rows.isArray()) {
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
         }
@@ -203,7 +214,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
 
         String cookieHeader = login(properties);
         JsonNode duplicateRows = executeBillQuery(properties, cookieHeader,
-                buildBillNoFilterString(request.getBillNo()), 0, 1);
+                buildBillNoFilterString(request.getBillNo()), 0, 1, "FBillNo");
         if (!duplicateRows.isArray()) {
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO duplicate response is not an array");
         }
@@ -286,9 +297,18 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
                                       String filterString,
                                       int startRow,
                                       int limit) {
+        return executeBillQuery(properties, cookieHeader, filterString, startRow, limit, FIELD_KEYS);
+    }
+
+    private JsonNode executeBillQuery(ErpKingdeeProperties properties,
+                                      String cookieHeader,
+                                      String filterString,
+                                      int startRow,
+                                      int limit,
+                                      String fieldKeys) {
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", ErpKingdeeProductionOrder.FORM_ID);
-        query.put("FieldKeys", FIELD_KEYS);
+        query.put("FieldKeys", fieldKeys);
         query.put("FilterString", filterString);
         query.put("OrderString", "FID DESC");
         query.put("StartRow", startRow);
@@ -299,6 +319,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         if (responseJson.isObject()) {
             throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, responseJson.toString());
         }
+        throwIfQueryReturnedEmbeddedError(responseJson);
         return responseJson;
     }
 
@@ -310,6 +331,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         if (responseJson.isObject()) {
             throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, responseJson.toString());
         }
+        throwIfQueryReturnedEmbeddedError(responseJson);
         return responseJson;
     }
 
@@ -499,6 +521,10 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
 
     private ErpKingdeeProductionOrder buildOrder(JsonNode row) {
         if (!row.isArray() || row.size() < MIN_REQUIRED_FIELD_COUNT) {
+            log.warn("PRD_MO row field count mismatch, rowType={}, rowSize={}, row={}",
+                    row == null ? "null" : row.getNodeType(),
+                    row == null ? -1 : row.size(),
+                    row);
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
         }
         ErpKingdeeProductionOrder order = new ErpKingdeeProductionOrder();
@@ -528,6 +554,32 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             order.setSourceModifyTime(parseDateTime(optionalText(row, INDEX_SOURCE_MODIFY_TIME), "FModifyDate"));
         }
         return order;
+    }
+
+    private void throwIfQueryReturnedEmbeddedError(JsonNode responseJson) {
+        JsonNode errorCarrier = findEmbeddedErrorCarrier(responseJson);
+        if (errorCarrier == null) {
+            return;
+        }
+        JsonNode status = errorCarrier.path("Result").path("ResponseStatus");
+        if (!status.isObject() || status.path("IsSuccess").asBoolean(true)) {
+            return;
+        }
+        throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL,
+                "PRD_MO ExecuteBillQuery failed: " + responseErrors(status));
+    }
+
+    private JsonNode findEmbeddedErrorCarrier(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        if (node.isObject()) {
+            return node;
+        }
+        if (!node.isArray() || node.isEmpty()) {
+            return null;
+        }
+        return findEmbeddedErrorCarrier(node.get(0));
     }
 
     private void validateCreateRequest(ErpKingdeeProductionOrderCreateRequest request) {

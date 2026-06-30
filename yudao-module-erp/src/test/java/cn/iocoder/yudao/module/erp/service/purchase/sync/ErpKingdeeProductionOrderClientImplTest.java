@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -42,6 +43,10 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("%22Limit%22%3A500")))
                 .andExpect(content().string(containsString("FWorkShopID.FName")))
                 .andExpect(content().string(containsString("FBomId.FNumber")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("F_PAEZ_Remark1"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FBizStatus"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("F_PAEZ_TuHao"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("F_PAEZ_PaiChanStatus"))))
                 .andExpect(content().string(containsString("FBillNo+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FMaterialId.FNumber+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FDocumentStatus+%3C%3E+%27Z%27")))
@@ -49,7 +54,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FDate+%3C%3D+%272026-06-10%27")))
                 .andExpect(content().string(containsString("FStatus+%3C%3E+%275%27")))
                 .andRespond(withSuccess("""
-                        [[310119,"881MO091049","A","2026-03-25T00:00:00","A001.01.053.001","ABS","TR558A",1.0,"2026-03-25T00:00:00","2026-03-25T00:00:00"," ","1","kg","千克","BATCH-001","组装车间","BOM-2026-01","直接领料","K20260113","424","255ACSXXXX","未排产"]]
+                        [[310119,"881MO091049","A","2026-03-25T00:00:00","A001.01.053.001","ABS","TR558A",1.0,"2026-03-25T00:00:00","2026-03-25T00:00:00"," ","1","kg","千克","BATCH-001","组装车间","BOM-2026-01"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionOrder> orders = client.fetchUnfinishedProductionOrders(
@@ -64,11 +69,11 @@ class ErpKingdeeProductionOrderClientImplTest {
         assertEquals("BATCH-001", orders.get(0).getBatchNumber());
         assertEquals("组装车间", orders.get(0).getWorkshopName());
         assertEquals("BOM-2026-01", orders.get(0).getBomVersion());
-        assertEquals("直接领料", orders.get(0).getPickMode());
-        assertEquals("K20260113", orders.get(0).getAuxiliaryCode());
-        assertEquals("424", orders.get(0).getBusinessStatus());
-        assertEquals("255ACSXXXX", orders.get(0).getDrawingNumber());
-        assertEquals("未排产", orders.get(0).getScheduleStatus());
+        assertEquals("", orders.get(0).getPickMode());
+        assertEquals("", orders.get(0).getAuxiliaryCode());
+        assertEquals("", orders.get(0).getBusinessStatus());
+        assertEquals("", orders.get(0).getDrawingNumber());
+        assertEquals("", orders.get(0).getScheduleStatus());
         server.verify();
     }
 
@@ -142,6 +147,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
                 .andExpect(content().string(containsString("PRD_MO")))
                 .andExpect(content().string(containsString("FBillNo+%3D+%27WO-001%27")))
+                .andExpect(content().string(containsString("FieldKeys%22%3A%22FID%2CFBillNo%2CFDocumentStatus%2CFDate%2CFMaterialId.FNumber%2CFMaterialId.FName%2CFMaterialId.FSpecification%2CFQty%2CFPlanStartDate%2CFPlanFinishDate%2CFSrcBillNo%2CFStatus%22")))
                 .andExpect(content().string(containsString("FDocumentStatus+%3C%3E+%27Z%27")))
                 .andRespond(withSuccess("""
                         [[310119,"WO-001","A","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"2026-06-12T08:00:00","2026-06-12T08:00:00","SO-001","1","kg","千克","BATCH-WO-001","","","","","","",""]]
@@ -206,6 +212,30 @@ class ErpKingdeeProductionOrderClientImplTest {
         assertEquals("WO-MIN", order.getBillNo());
         assertEquals("MAT-001", order.getMaterialNumber());
         assertEquals("1", order.getStatus());
+        server.verify();
+    }
+
+    @Test
+    void getProductionOrderByBillNo_throwsRealKingdeeQueryErrorWhenFieldMetadataIsInvalid() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        expectLogin(server);
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FIssueType"))))
+                .andRespond(withSuccess("""
+                        [[{"Result":{"ResponseStatus":{"ErrorCode":500,"IsSuccess":false,"Errors":[{"FieldName":null,"Message":"元数据中标识为FIssueType的字段不存在","DIndex":0}],"SuccessEntitys":[],"SuccessMessages":[],"MsgCode":9}}}]]
+                        """, MediaType.APPLICATION_JSON));
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> client.getProductionOrderByBillNo(properties, "WO-ERR"));
+
+        assertThat(exception.getMessage())
+                .contains("PRD_MO ExecuteBillQuery failed")
+                .contains("元数据中标识为FIssueType的字段不存在");
         server.verify();
     }
 
@@ -281,6 +311,7 @@ class ErpKingdeeProductionOrderClientImplTest {
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andExpect(content().string(containsString("FBillNo+%3D+%27WO-001%27")))
+                .andExpect(content().string(containsString("FieldKeys%22%3A%22FBillNo%22")))
                 .andRespond(withSuccess("""
                         []
                         """, MediaType.APPLICATION_JSON));
