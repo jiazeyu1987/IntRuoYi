@@ -104,6 +104,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                     syncRecordMapper.selectBySourceKey(productionOrder.getFid(), productionOrder.getMaterialNumber());
             if (existingWorkOrder == null) {
                 Long workOrderId = workOrderService.createWorkOrder(buildCreateReqVO(productionOrder, productId));
+                workOrderMapper.updateById(buildErpSnapshotUpdate(workOrderId, productionOrder));
                 updateWorkOrderStatus(workOrderId);
                 saveOrUpdateSyncRecord(syncRecord, productionOrder, workOrderId);
                 result.addCreated(workOrderId);
@@ -281,8 +282,32 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 .setProductId(productId)
                 .setQuantity(productionOrder.getQuantity())
                 .setBatchCode(StrUtil.trimToNull(productionOrder.getBatchNumber()))
+                .setWorkshopName(StrUtil.trimToNull(productionOrder.getWorkshopName()))
+                .setBomVersion(StrUtil.trimToNull(productionOrder.getBomVersion()))
+                .setPickMode(StrUtil.trimToNull(productionOrder.getPickMode()))
+                .setAuxiliaryCode(StrUtil.trimToNull(productionOrder.getAuxiliaryCode()))
+                .setBusinessStatus(StrUtil.trimToNull(productionOrder.getBusinessStatus()))
+                .setDrawingNumber(StrUtil.trimToNull(productionOrder.getDrawingNumber()))
+                .setScheduleStatus(StrUtil.trimToNull(productionOrder.getScheduleStatus()))
+                .setPlannedStartTime(productionOrder.getPlannedStartDate())
+                .setPlannedEndTime(productionOrder.getPlannedEndDate())
                 .setRequestDate(resolveRequestDate(productionOrder))
                 .setRemark("Kingdee K3Cloud production order: " + productionOrder.getBillNo());
+    }
+
+    private MesProWorkOrderDO buildErpSnapshotUpdate(Long workOrderId,
+                                                     ErpKingdeeProductionOrder productionOrder) {
+        return new MesProWorkOrderDO()
+                .setId(workOrderId)
+                .setWorkshopName(StrUtil.trimToNull(productionOrder.getWorkshopName()))
+                .setBomVersion(StrUtil.trimToNull(productionOrder.getBomVersion()))
+                .setPickMode(StrUtil.trimToNull(productionOrder.getPickMode()))
+                .setAuxiliaryCode(StrUtil.trimToNull(productionOrder.getAuxiliaryCode()))
+                .setBusinessStatus(StrUtil.trimToNull(productionOrder.getBusinessStatus()))
+                .setDrawingNumber(StrUtil.trimToNull(productionOrder.getDrawingNumber()))
+                .setScheduleStatus(StrUtil.trimToNull(productionOrder.getScheduleStatus()))
+                .setPlannedStartTime(productionOrder.getPlannedStartDate())
+                .setPlannedEndTime(productionOrder.getPlannedEndDate());
     }
 
     private boolean hasWorkOrderChanged(MesProWorkOrderDO existingWorkOrder, MesProWorkOrderDO updatedWorkOrder) {
@@ -292,6 +317,15 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 || !Objects.equals(existingWorkOrder.getProductId(), updatedWorkOrder.getProductId())
                 || compareDecimal(existingWorkOrder.getQuantity(), updatedWorkOrder.getQuantity()) != 0
                 || !Objects.equals(existingWorkOrder.getBatchCode(), updatedWorkOrder.getBatchCode())
+                || !Objects.equals(existingWorkOrder.getWorkshopName(), updatedWorkOrder.getWorkshopName())
+                || !Objects.equals(existingWorkOrder.getBomVersion(), updatedWorkOrder.getBomVersion())
+                || !Objects.equals(existingWorkOrder.getPickMode(), updatedWorkOrder.getPickMode())
+                || !Objects.equals(existingWorkOrder.getAuxiliaryCode(), updatedWorkOrder.getAuxiliaryCode())
+                || !Objects.equals(existingWorkOrder.getBusinessStatus(), updatedWorkOrder.getBusinessStatus())
+                || !Objects.equals(existingWorkOrder.getDrawingNumber(), updatedWorkOrder.getDrawingNumber())
+                || !Objects.equals(existingWorkOrder.getScheduleStatus(), updatedWorkOrder.getScheduleStatus())
+                || !Objects.equals(existingWorkOrder.getPlannedStartTime(), updatedWorkOrder.getPlannedStartTime())
+                || !Objects.equals(existingWorkOrder.getPlannedEndTime(), updatedWorkOrder.getPlannedEndTime())
                 || !Objects.equals(existingWorkOrder.getRequestDate(), updatedWorkOrder.getRequestDate())
                 || !Objects.equals(existingWorkOrder.getRemark(), updatedWorkOrder.getRemark());
     }
@@ -328,6 +362,15 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         payload.put("productId", workOrder.getProductId());
         payload.put("quantity", workOrder.getQuantity());
         payload.put("batchCode", workOrder.getBatchCode());
+        payload.put("workshopName", workOrder.getWorkshopName());
+        payload.put("bomVersion", workOrder.getBomVersion());
+        payload.put("pickMode", workOrder.getPickMode());
+        payload.put("auxiliaryCode", workOrder.getAuxiliaryCode());
+        payload.put("businessStatus", workOrder.getBusinessStatus());
+        payload.put("drawingNumber", workOrder.getDrawingNumber());
+        payload.put("scheduleStatus", workOrder.getScheduleStatus());
+        payload.put("plannedStartTime", workOrder.getPlannedStartTime());
+        payload.put("plannedEndTime", workOrder.getPlannedEndTime());
         payload.put("requestDate", workOrder.getRequestDate());
         payload.put("remark", workOrder.getRemark());
         return payload;

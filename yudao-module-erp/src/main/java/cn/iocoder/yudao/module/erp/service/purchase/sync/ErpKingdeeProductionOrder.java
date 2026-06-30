@@ -25,6 +25,13 @@ public class ErpKingdeeProductionOrder {
     private String batchNumber;
     private String documentStatus;
     private String status;
+    private String workshopName;
+    private String bomVersion;
+    private String pickMode;
+    private String auxiliaryCode;
+    private String businessStatus;
+    private String drawingNumber;
+    private String scheduleStatus;
     private LocalDateTime sourceModifyTime;
 
 }

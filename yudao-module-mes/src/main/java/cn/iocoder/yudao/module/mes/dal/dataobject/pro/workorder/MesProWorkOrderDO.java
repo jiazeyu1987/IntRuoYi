@@ -106,6 +106,42 @@ public class MesProWorkOrderDO extends BaseDO {
      */
     private String batchCode;
     /**
+     * 生产车间
+     */
+    private String workshopName;
+    /**
+     * BOM 版本
+     */
+    private String bomVersion;
+    /**
+     * 冲领料
+     */
+    private String pickMode;
+    /**
+     * 备注1助记码
+     */
+    private String auxiliaryCode;
+    /**
+     * 业务状态
+     */
+    private String businessStatus;
+    /**
+     * 图号
+     */
+    private String drawingNumber;
+    /**
+     * 排产状态
+     */
+    private String scheduleStatus;
+    /**
+     * ERP计划开工时间
+     */
+    private LocalDateTime plannedStartTime;
+    /**
+     * ERP计划完工时间
+     */
+    private LocalDateTime plannedEndTime;
+    /**
      * 需求日期
      */
     private LocalDateTime requestDate;

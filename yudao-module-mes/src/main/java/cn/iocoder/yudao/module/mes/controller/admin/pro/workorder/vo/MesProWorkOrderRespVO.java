@@ -102,6 +102,42 @@ public class MesProWorkOrderRespVO {
     @ExcelProperty("批次号")
     private String batchCode;
 
+    @Schema(description = "生产车间", example = "组装车间")
+    @ExcelProperty("生产车间")
+    private String workshopName;
+
+    @Schema(description = "BOM版本", example = "BOM-2026-01")
+    @ExcelProperty("BOM版本")
+    private String bomVersion;
+
+    @Schema(description = "冲领料", example = "直接领料")
+    @ExcelProperty("冲领料")
+    private String pickMode;
+
+    @Schema(description = "备注1助记码", example = "K20260113")
+    @ExcelProperty("备注1助记码")
+    private String auxiliaryCode;
+
+    @Schema(description = "业务状态", example = "424")
+    @ExcelProperty("业务状态")
+    private String businessStatus;
+
+    @Schema(description = "图号", example = "255ACSXXXX")
+    @ExcelProperty("图号")
+    private String drawingNumber;
+
+    @Schema(description = "排产状态", example = "未排产")
+    @ExcelProperty("排产状态")
+    private String scheduleStatus;
+
+    @Schema(description = "计划开工时间")
+    @ExcelProperty("计划开工时间")
+    private LocalDateTime plannedStartTime;
+
+    @Schema(description = "计划完工时间")
+    @ExcelProperty("计划完工时间")
+    private LocalDateTime plannedEndTime;
+
     @Schema(description = "需求日期")
     @ExcelProperty("需求日期")
     private LocalDateTime requestDate;

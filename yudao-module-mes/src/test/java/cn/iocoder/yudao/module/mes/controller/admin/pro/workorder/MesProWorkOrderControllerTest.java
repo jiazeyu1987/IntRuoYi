@@ -123,6 +123,15 @@ class MesProWorkOrderControllerTest {
                 .quantityProduced(BigDecimal.ZERO)
                 .quantityChanged(BigDecimal.ZERO)
                 .quantityScheduled(BigDecimal.ZERO)
+                .workshopName("组装车间")
+                .bomVersion("BOM-2026-01")
+                .pickMode("直接领料")
+                .auxiliaryCode("K20260113")
+                .businessStatus("424")
+                .drawingNumber("255ACSXXXX")
+                .scheduleStatus("未排产")
+                .plannedStartTime(LocalDateTime.of(2026, 3, 25, 0, 0))
+                .plannedEndTime(LocalDateTime.of(2026, 3, 26, 0, 0))
                 .temporaryFrozen(Boolean.FALSE)
                 .build();
         when(workOrderService.getWorkOrderPage(any(MesProWorkOrderPageReqVO.class)))
@@ -147,6 +156,15 @@ class MesProWorkOrderControllerTest {
         MesProWorkOrderRespVO row = response.getData().getList().get(0);
         assertEquals(2L, row.getProductionMaterialListCount());
         assertEquals("PPBOM-001、PPBOM-002", row.getProductionMaterialListSummary());
+        assertEquals("组装车间", row.getWorkshopName());
+        assertEquals("BOM-2026-01", row.getBomVersion());
+        assertEquals("直接领料", row.getPickMode());
+        assertEquals("K20260113", row.getAuxiliaryCode());
+        assertEquals("424", row.getBusinessStatus());
+        assertEquals("255ACSXXXX", row.getDrawingNumber());
+        assertEquals("未排产", row.getScheduleStatus());
+        assertEquals(LocalDateTime.of(2026, 3, 25, 0, 0), row.getPlannedStartTime());
+        assertEquals(LocalDateTime.of(2026, 3, 26, 0, 0), row.getPlannedEndTime());
     }
 
     private void assertManualWriteForbidden(Runnable runnable) {

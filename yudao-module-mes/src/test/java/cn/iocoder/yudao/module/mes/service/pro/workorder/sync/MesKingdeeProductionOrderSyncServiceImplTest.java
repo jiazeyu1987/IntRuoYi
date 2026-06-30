@@ -130,11 +130,97 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         assertNull(reqVO.getOrderSourceCode());
         assertEquals("BATCH-881MO091049", reqVO.getBatchCode());
         ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
+        verify(workOrderMapper, org.mockito.Mockito.times(2)).updateById(updateCaptor.capture());
+        List<MesProWorkOrderDO> updates = updateCaptor.getAllValues();
+        assertEquals(501L, updates.get(0).getId());
+        assertEquals(LocalDateTime.of(2026, 3, 25, 0, 0), updates.get(0).getPlannedStartTime());
+        assertEquals(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), updates.get(1).getStatus());
+        assertEquals(501L, updates.get(1).getId());
+        verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+    }
+
+    @Test
+    void syncWorkOrders_updatesErpSnapshotFieldsAndKeepsLocalExtensions() {
+        ErpKingdeeProductionOrder order = buildOrder();
+        order.setWorkshopName("组装车间");
+        order.setBomVersion("BOM-2026-01");
+        order.setPickMode("直接领料");
+        order.setAuxiliaryCode("K20260113");
+        order.setBusinessStatus("424");
+        order.setDrawingNumber("255ACSXXXX");
+        order.setScheduleStatus("未排产");
+        MesProWorkOrderDO existing = MesProWorkOrderDO.builder()
+                .id(501L)
+                .code("881MO091049")
+                .name("Old material")
+                .productId(20L)
+                .quantity(new BigDecimal("10"))
+                .quantityScheduled(new BigDecimal("7"))
+                .temporaryFrozen(Boolean.TRUE)
+                .requestDate(LocalDateTime.of(2026, 3, 24, 0, 0))
+                .remark("old")
+                .build();
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
+        when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
+        when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
+
+        syncService.syncWorkOrders();
+
+        ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
         verify(workOrderMapper).updateById(updateCaptor.capture());
         MesProWorkOrderDO update = updateCaptor.getValue();
-        assertEquals(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), update.getStatus());
-        assertEquals(501L, update.getId());
-        verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+        assertEquals("组装车间", update.getWorkshopName());
+        assertEquals("BOM-2026-01", update.getBomVersion());
+        assertEquals("直接领料", update.getPickMode());
+        assertEquals("K20260113", update.getAuxiliaryCode());
+        assertEquals("424", update.getBusinessStatus());
+        assertEquals("255ACSXXXX", update.getDrawingNumber());
+        assertEquals("未排产", update.getScheduleStatus());
+        assertEquals(LocalDateTime.of(2026, 3, 25, 0, 0), update.getPlannedStartTime());
+        assertEquals(LocalDateTime.of(2026, 3, 25, 0, 0), update.getPlannedEndTime());
+        assertNull(update.getQuantityScheduled());
+        assertNull(update.getTemporaryFrozen());
+    }
+
+    @Test
+    void syncWorkOrders_keepsErpSnapshotFieldsNullWhenErpReturnsBlank() {
+        ErpKingdeeProductionOrder order = buildOrder();
+        order.setWorkshopName(null);
+        order.setBomVersion(null);
+        order.setPickMode(null);
+        order.setAuxiliaryCode(null);
+        order.setBusinessStatus(null);
+        order.setDrawingNumber(null);
+        order.setScheduleStatus(null);
+        MesProWorkOrderDO existing = MesProWorkOrderDO.builder()
+                .id(501L)
+                .code("881MO091049")
+                .name("Old material")
+                .productId(20L)
+                .quantity(new BigDecimal("10"))
+                .requestDate(LocalDateTime.of(2026, 3, 24, 0, 0))
+                .remark("old")
+                .build();
+        when(productionOrderClient.fetchUnfinishedProductionOrders(any(), any(), any())).thenReturn(List.of(order));
+        when(syncRecordMapper.selectBySourceKey("310119", "MAT-001")).thenReturn(null);
+        when(workOrderService.getWorkOrder("881MO091049")).thenReturn(existing);
+        when(itemMapper.selectByCode("MAT-001")).thenReturn(new MesMdItemDO().setId(20L));
+
+        syncService.syncWorkOrders();
+
+        ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
+        verify(workOrderMapper).updateById(updateCaptor.capture());
+        MesProWorkOrderDO update = updateCaptor.getValue();
+        assertNull(update.getWorkshopName());
+        assertNull(update.getBomVersion());
+        assertNull(update.getPickMode());
+        assertNull(update.getAuxiliaryCode());
+        assertNull(update.getBusinessStatus());
+        assertNull(update.getDrawingNumber());
+        assertNull(update.getScheduleStatus());
+        assertEquals(LocalDateTime.of(2026, 3, 25, 0, 0), update.getPlannedStartTime());
+        assertEquals(LocalDateTime.of(2026, 3, 25, 0, 0), update.getPlannedEndTime());
     }
 
     @Test
@@ -277,7 +363,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         verify(workOrderService).createWorkOrder(any(MesProWorkOrderSaveReqVO.class));
         verify(itemMapper).selectByCode("MAT-001");
         verify(itemMapper).selectByCode("MAT-002");
-        verify(workOrderMapper, org.mockito.Mockito.times(2)).updateById(any(MesProWorkOrderDO.class));
+        verify(workOrderMapper, org.mockito.Mockito.times(3)).updateById(any(MesProWorkOrderDO.class));
         verify(syncRecordMapper, org.mockito.Mockito.times(2))
                 .insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
     }
@@ -294,12 +380,13 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         syncService.syncWorkOrders();
 
         ArgumentCaptor<MesProWorkOrderDO> updateCaptor = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
-        verify(workOrderMapper).updateById(updateCaptor.capture());
-        MesProWorkOrderDO update = updateCaptor.getValue();
-        assertEquals(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), update.getStatus());
-        assertEquals(501L, update.getId());
-        assertEquals(null, update.getFinishDate());
-        assertEquals(null, update.getCancelDate());
+        verify(workOrderMapper, org.mockito.Mockito.times(2)).updateById(updateCaptor.capture());
+        List<MesProWorkOrderDO> updates = updateCaptor.getAllValues();
+        MesProWorkOrderDO statusUpdate = updates.get(1);
+        assertEquals(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), statusUpdate.getStatus());
+        assertEquals(501L, statusUpdate.getId());
+        assertEquals(null, statusUpdate.getFinishDate());
+        assertEquals(null, statusUpdate.getCancelDate());
     }
 
     @Test
@@ -414,6 +501,8 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 .quantityScheduled(new BigDecimal("7"))
                 .temporaryFrozen(Boolean.TRUE)
                 .batchCode("BATCH-881MO091049")
+                .plannedStartTime(LocalDateTime.of(2026, 3, 25, 0, 0))
+                .plannedEndTime(LocalDateTime.of(2026, 3, 25, 0, 0))
                 .requestDate(LocalDateTime.of(2026, 3, 25, 0, 0))
                 .remark("Kingdee K3Cloud production order: 881MO091049")
                 .build();
