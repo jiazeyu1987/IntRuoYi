@@ -182,6 +182,52 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     public MesProScheduleCalendarCapacityGenerateRespVO generateCapacityPlans(MesProScheduleCalendarCapacityGenerateReqVO reqVO) {
         LocalDate startDate = parseDate(reqVO.getStartDate());
         LocalDate endDate = startDate.plusDays(reqVO.getDays() - 1L);
+        CapacityPlanGenerationResult result = generateCapacityPlans(loadCapacityGenerationLines(reqVO), startDate, endDate);
+        return MesProScheduleCalendarCapacityGenerateRespVO.builder()
+                .startDate(startDate.toString())
+                .endDate(endDate.toString())
+                .lineCount(result.lines().size())
+                .generatedCount(result.generatedCount())
+                .skippedExistingCount(result.skippedExistingCount())
+                .skippedRestCount(result.skippedRestCount())
+                .skippedNoShiftCount(result.skippedNoShiftCount())
+                .skippedDetails(result.skippedDetails())
+                .build();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void ensureCapacityPlanCoverage(Collection<Long> lineIds, LocalDate startDate, LocalDate endDate) {
+        if (CollUtil.isEmpty(lineIds) || startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            return;
+        }
+        MesProScheduleCalendarCapacityGenerateReqVO reqVO = new MesProScheduleCalendarCapacityGenerateReqVO();
+        reqVO.setLineIds(new ArrayList<>(new LinkedHashSet<>(lineIds)));
+        List<MesMdProductionLineDO> lines = loadCapacityGenerationLines(reqVO);
+        if (CollUtil.isEmpty(lines)) {
+            return;
+        }
+        generateCapacityPlans(lines, startDate, endDate);
+    }
+
+    private MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail buildCapacitySkippedDetail(
+            LocalDate date, MesMdProductionLineDO line, MesCalPlanShiftDO shift, String reasonCode, String reasonText) {
+        return MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail.builder()
+                .date(date == null ? null : date.toString())
+                .lineCode(line == null ? null : line.getCode())
+                .lineName(line == null ? null : line.getName())
+                .shiftName(shift == null ? null : shift.getName())
+                .reasonCode(reasonCode)
+                .reasonText(reasonText)
+                .build();
+    }
+
+    private CapacityPlanGenerationResult generateCapacityPlans(List<MesMdProductionLineDO> lines,
+                                                               LocalDate startDate,
+                                                               LocalDate endDate) {
+        if (CollUtil.isEmpty(lines) || startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            return new CapacityPlanGenerationResult(Collections.emptyList(), 0, 0, 0, 0, Collections.emptyList());
+        }
         LocalDateTime startDateTime = startDate.atStartOfDay();
         LocalDateTime endExclusive = endDate.plusDays(1).atStartOfDay();
 
@@ -191,8 +237,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .filter(holiday -> ObjUtil.equal(holiday.getType(), MesCalHolidayTypeEnum.HOLIDAY.getType()))
                 .map(holiday -> holiday.getDay().toLocalDate().toString())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-
-        List<MesMdProductionLineDO> lines = loadCapacityGenerationLines(reqVO);
         Set<Long> lineIds = lines.stream()
                 .map(MesMdProductionLineDO::getId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -258,32 +302,12 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 }
             }
         }
-
-        return MesProScheduleCalendarCapacityGenerateRespVO.builder()
-                .startDate(startDate.toString())
-                .endDate(endDate.toString())
-                .lineCount(lines.size())
-                .generatedCount(generatedCount)
-                .skippedExistingCount(skippedExistingCount)
-                .skippedRestCount(skippedRestCount)
-                .skippedNoShiftCount(skippedNoShiftCount)
-                .skippedDetails(skippedDetails)
-                .build();
-    }
-
-    private MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail buildCapacitySkippedDetail(
-            LocalDate date, MesMdProductionLineDO line, MesCalPlanShiftDO shift, String reasonCode, String reasonText) {
-        return MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail.builder()
-                .date(date == null ? null : date.toString())
-                .lineCode(line == null ? null : line.getCode())
-                .lineName(line == null ? null : line.getName())
-                .shiftName(shift == null ? null : shift.getName())
-                .reasonCode(reasonCode)
-                .reasonText(reasonText)
-                .build();
+        return new CapacityPlanGenerationResult(lines, generatedCount, skippedExistingCount,
+                skippedRestCount, skippedNoShiftCount, skippedDetails);
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public MesProScheduleCalendarMonthRespVO getMonth(String monthText) {
         YearMonth month = parseMonth(monthText);
         CalendarContext context = buildContext(month.atDay(1), month.atEndOfMonth());
@@ -319,6 +343,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public MesProScheduleCalendarDayDetailRespVO getDayDetail(String dateText) {
         LocalDate selectedDate = parseDate(dateText);
         CalendarContext context = buildContext(selectedDate, selectedDate);
@@ -1267,9 +1292,20 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return;
         }
         Set<Long> lineIds = rowsWithLine.stream().map(TaskCalendarRow::getLineId).collect(Collectors.toCollection(LinkedHashSet::new));
-        List<MesProCapacityPlanDO> capacities = capacityPlanMapper.selectListByLineIdsAndDate(lineIds, startDateTime);
+        LocalDate requiredStartDate = rowsWithLine.stream()
+                .map(row -> row.startTime.toLocalDate())
+                .min(LocalDate::compareTo)
+                .orElse(startDateTime.toLocalDate());
+        LocalDate requiredEndDate = rowsWithLine.stream()
+                .map(this::resolveTaskEndDate)
+                .max(LocalDate::compareTo)
+                .orElse(startDateTime.toLocalDate());
+        LocalDateTime requiredStartDateTime = requiredStartDate.atStartOfDay();
+        LocalDateTime requiredEndExclusive = requiredEndDate.plusDays(1).atStartOfDay();
+        ensureCapacityPlanCoverage(lineIds, requiredStartDate, requiredEndDate);
+        List<MesProCapacityPlanDO> capacities = capacityPlanMapper.selectListByLineIdsAndDate(lineIds, requiredStartDateTime);
         Set<String> availableKeys = capacities.stream()
-                .filter(capacity -> capacity.getCalendarDate() != null && capacity.getCalendarDate().isBefore(endDateTime))
+                .filter(capacity -> capacity.getCalendarDate() != null && capacity.getCalendarDate().isBefore(requiredEndExclusive))
                 .map(capacity -> buildLineDateKey(capacity.getLineId(), capacity.getCalendarDate().toLocalDate()))
                 .collect(Collectors.toSet());
         for (TaskCalendarRow row : rowsWithLine) {
@@ -1308,6 +1344,15 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return row.startTime.toLocalDate();
         }
         return row.endTime.minusNanos(1).toLocalDate();
+    }
+
+    private record CapacityPlanGenerationResult(
+            List<MesMdProductionLineDO> lines,
+            int generatedCount,
+            int skippedExistingCount,
+            int skippedRestCount,
+            int skippedNoShiftCount,
+            List<MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail> skippedDetails) {
     }
 
     private Map<String, CalendarProcessResourcePool> buildCalendarProcessResourcePools(List<MesMdWorkstationDO> workstations,

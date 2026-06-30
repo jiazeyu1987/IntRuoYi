@@ -64,6 +64,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -1301,6 +1302,46 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(LocalDateTime.of(2026, 5, 14, 0, 0), preview.getIssues().get(0).getCalendarDate());
         assertEquals(12L, preview.getIssues().get(0).getShiftId());
         assertEquals("NIGHT", preview.getIssues().get(0).getShiftName());
+    }
+
+    @Test
+    void preview_shouldEnsurePlannedCapacityCoverageBeforeLoadingCapacityPlans() {
+        workOrder.setQuantity(new BigDecimal("60"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(
+                capacityPlan,
+                MesProCapacityPlanDO.builder()
+                        .id(71L)
+                        .lineId(40L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                        .shiftId(11L)
+                        .capacityMinutes(480)
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("30"))));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(2, preview.getTasks().size());
+        assertEquals(1L, preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, readRequiredField(task, "type", Integer.class)))
+                .count());
+        InOrder inOrder = inOrder(scheduleCalendarService, capacityPlanMapper);
+        inOrder.verify(scheduleCalendarService).ensureCapacityPlanCoverage(Set.of(40L),
+                LocalDateTime.of(2026, 5, 14, 0, 0).toLocalDate(),
+                LocalDateTime.of(2026, 5, 20, 0, 0).toLocalDate());
+        inOrder.verify(capacityPlanMapper).selectListByLineIdsAndDate(any(), any());
+        verify(scheduleCalendarService).ensureCapacityPlanCoverage(Set.of(40L),
+                LocalDateTime.of(2026, 5, 14, 0, 0).toLocalDate(),
+                LocalDateTime.of(2026, 5, 20, 0, 0).toLocalDate());
     }
 
     @Test

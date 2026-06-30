@@ -764,6 +764,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.processCalendarSummariesByRuleId = loadProcessCalendarSummaries(computation);
         computation.requestStartTime = resolveEffectiveRequestStartTime(computation.requestStartTime, computation.calendarSummary);
         LocalDateTime capacityStart = reqDateStart(computation.requestStartTime);
+        if (CAPACITY_MODE_PLANNED.equals(computation.capacityMode)) {
+            ensurePlannedCapacityCoverage(computation, lineIds, capacityStart.toLocalDate());
+        }
         List<MesProCapacityPlanDO> capacityPlanList = capacityPlanMapper.selectListByLineIdsAndDate(lineIds, capacityStart);
         List<MesProCapacityActualDO> capacityActualList = capacityActualMapper.selectListByLineIdsAndDate(lineIds, capacityStart);
         computation.shiftMap = new HashMap<>();
@@ -778,6 +781,33 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.processCalendarContextByRuleId = buildProcessCalendarContexts(computation, capacityPlanList,
                 capacityActualList);
         computation.shiftWindowsByLineId = buildShiftWindows(computation, capacityPlanList, capacityActualList);
+    }
+
+    private void ensurePlannedCapacityCoverage(ScheduleComputation computation,
+                                               Set<Long> lineIds,
+                                               LocalDate capacityStartDate) {
+        if (CollUtil.isEmpty(lineIds) || capacityStartDate == null) {
+            return;
+        }
+        LocalDate requiredEndDate = resolvePlannedCapacityCoverageEndDate(computation, capacityStartDate);
+        scheduleCalendarService.ensureCapacityPlanCoverage(lineIds, capacityStartDate, requiredEndDate);
+    }
+
+    private LocalDate resolvePlannedCapacityCoverageEndDate(ScheduleComputation computation, LocalDate defaultDate) {
+        if (CollUtil.isEmpty(computation.lineMap)) {
+            return defaultDate;
+        }
+        LocalDate requiredEndDate = computation.lineMap.values().stream()
+                .map(MesMdProductionLineDO::getCalendarPlanId)
+                .filter(Objects::nonNull)
+                .map(computation.planMap::get)
+                .filter(Objects::nonNull)
+                .map(MesCalPlanDO::getEndDate)
+                .filter(Objects::nonNull)
+                .map(LocalDateTime::toLocalDate)
+                .max(LocalDate::compareTo)
+                .orElse(defaultDate);
+        return requiredEndDate.isBefore(defaultDate) ? defaultDate : requiredEndDate;
     }
 
     private Map<Long, MesProScheduleCalendarRulesRespVO> loadProcessCalendarSummaries(ScheduleComputation computation) {
