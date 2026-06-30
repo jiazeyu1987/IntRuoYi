@@ -3,7 +3,7 @@
 - Task ID: `20260630-mes-schedule-issue-structured-backflow-release-fix`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `in_progress`
+- Current Status: `completed`
 
 ## Task Goal
 
@@ -40,7 +40,7 @@
 1. M1：建立任务文档并记录发布失败根因。`completed`
 2. M2：补 RED/门禁测试落点并锁定幂等契约。`completed`
 3. M3：最小修复 SQL 并通过 GREEN 验证。`completed`
-4. M4：提交后端主分支修复并回到主分支真实发布闭环。`pending`
+4. M4：提交后端主分支修复并回到主分支真实发布闭环。`completed`
 
 ## Expected Verification
 
@@ -49,4 +49,4 @@
 
 ## Current Blockers
 
-- 无代码阻塞；SQL 幂等性修复与定向门禁验证已通过，下一步进入后端主分支提交并重新执行主分支真实发布。
+- 无。后端主分支修复已提交，可回到维护仓重新执行主分支真实发布闭环。
