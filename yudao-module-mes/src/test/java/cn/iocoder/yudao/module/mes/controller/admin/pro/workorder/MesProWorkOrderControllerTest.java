@@ -15,9 +15,18 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeSer
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask;
 import cn.iocoder.yudao.module.infra.dal.dataobject.job.JobDO;
 import cn.iocoder.yudao.module.infra.service.job.JobService;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderUpdateTemporaryFrozenReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
+import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
+import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
+import cn.iocoder.yudao.module.mes.service.md.vendor.MesMdVendorService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncService;
@@ -34,6 +43,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.math.BigDecimal;
+import java.util.Collections;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_MANUAL_OPERATION_FORBIDDEN;
 import static org.junit.jupiter.api.Assertions.*;
@@ -47,6 +58,11 @@ class MesProWorkOrderControllerTest {
     @Mock private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
     @Mock private ErpKingdeeSyncAdminService kingdeeSyncAdminService;
     @Mock private JobService jobService;
+    @Mock private MesMdItemService itemService;
+    @Mock private MesMdClientService clientService;
+    @Mock private MesMdVendorService vendorService;
+    @Mock private MesMdUnitMeasureService unitMeasureService;
+    @Mock private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @InjectMocks private MesProWorkOrderController controller;
 
     @Test void manualWriteEndpoints_rejectAndDoNotCallService() {
@@ -96,6 +112,41 @@ class MesProWorkOrderControllerTest {
         assertEquals(ErpKingdeeSyncTriggerTypeEnum.MANUAL, commandCaptor.getValue().getTriggerType());
         assertNotNull(commandCaptor.getValue().getInitialWindowStart());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
+    }
+
+    @Test void getWorkOrderPage_shouldExposeProductionMaterialListSummary() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(1001L)
+                .code("WO-1001")
+                .name("导管工单")
+                .quantity(new BigDecimal("10"))
+                .quantityProduced(BigDecimal.ZERO)
+                .quantityChanged(BigDecimal.ZERO)
+                .quantityScheduled(BigDecimal.ZERO)
+                .temporaryFrozen(Boolean.FALSE)
+                .build();
+        when(workOrderService.getWorkOrderPage(any(MesProWorkOrderPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        when(itemService.getItemMap(any())).thenReturn(Collections.emptyMap());
+        when(clientService.getClientMap(any())).thenReturn(Collections.emptyMap());
+        when(vendorService.getVendorMap(any())).thenReturn(Collections.emptyMap());
+        when(unitMeasureService.getUnitMeasureMap(any())).thenReturn(Collections.emptyMap());
+        when(workOrderService.getWorkOrderMap(any())).thenReturn(Collections.emptyMap());
+        when(productionMaterialListMapper.selectListByWorkOrderIds(List.of(1001L))).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(1001L).sourceBillNo("PPBOM-001").build(),
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(1001L).sourceBillNo("PPBOM-002").build()
+        ));
+
+        CommonResult<PageResult<MesProWorkOrderRespVO>> response =
+                controller.getWorkOrderPage(new MesProWorkOrderPageReqVO());
+
+        assertEquals(0, response.getCode());
+        assertNotNull(response.getData());
+        assertEquals(1L, response.getData().getTotal());
+        assertEquals(1, response.getData().getList().size());
+        MesProWorkOrderRespVO row = response.getData().getList().get(0);
+        assertEquals(2L, row.getProductionMaterialListCount());
+        assertEquals("PPBOM-001、PPBOM-002", row.getProductionMaterialListSummary());
     }
 
     private void assertManualWriteForbidden(Runnable runnable) {

@@ -3,10 +3,14 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListGroupRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -16,6 +20,13 @@ import java.util.List;
  */
 @Mapper
 public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesKingdeeProductionMaterialListDO> {
+
+    IPage<MesKingdeeProductionMaterialListGroupRespVO> selectGroupPage(
+            IPage<MesKingdeeProductionMaterialListGroupRespVO> page,
+            @Param("reqVO") MesKingdeeProductionMaterialListPageReqVO reqVO);
+
+    List<MesKingdeeProductionMaterialListGroupRespVO> selectGroupList(
+            @Param("reqVO") MesKingdeeProductionMaterialListPageReqVO reqVO);
 
     default PageResult<MesKingdeeProductionMaterialListDO> selectPage(
             MesKingdeeProductionMaterialListPageReqVO reqVO) {
@@ -51,6 +62,20 @@ public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesK
     default List<MesKingdeeProductionMaterialListDO> selectListByWorkOrderId(Long workOrderId) {
         return selectList(new LambdaQueryWrapperX<MesKingdeeProductionMaterialListDO>()
                 .eq(MesKingdeeProductionMaterialListDO::getWorkOrderId, workOrderId)
+                .orderByAsc(MesKingdeeProductionMaterialListDO::getId));
+    }
+
+    default List<MesKingdeeProductionMaterialListDO> selectListByWorkOrderIds(Collection<Long> workOrderIds) {
+        return selectList(new LambdaQueryWrapperX<MesKingdeeProductionMaterialListDO>()
+                .inIfPresent(MesKingdeeProductionMaterialListDO::getWorkOrderId, workOrderIds)
+                .orderByAsc(MesKingdeeProductionMaterialListDO::getWorkOrderId)
+                .orderByAsc(MesKingdeeProductionMaterialListDO::getId));
+    }
+
+    default List<MesKingdeeProductionMaterialListDO> selectListBySourceBillNo(String sourceBillNo) {
+        return selectList(new LambdaQueryWrapperX<MesKingdeeProductionMaterialListDO>()
+                .eq(MesKingdeeProductionMaterialListDO::getSourceBillNo, sourceBillNo)
+                .orderByAsc(MesKingdeeProductionMaterialListDO::getProductionOrderLineNo)
                 .orderByAsc(MesKingdeeProductionMaterialListDO::getId));
     }
 

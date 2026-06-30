@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListDetailRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListGroupRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -10,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -52,6 +55,10 @@ class MesKingdeeProductionMaterialListSchemaTest {
     void shouldExposePageQueryForProductionMaterialList() throws Exception {
         assertNotNull(MesKingdeeProductionMaterialListMapper.class.getMethod("selectPage",
                 MesKingdeeProductionMaterialListPageReqVO.class));
+        assertNotNull(MesKingdeeProductionMaterialListMapper.class.getMethod("selectGroupList",
+                MesKingdeeProductionMaterialListPageReqVO.class));
+        assertNotNull(MesKingdeeProductionMaterialListMapper.class.getMethod("selectListBySourceBillNo",
+                String.class));
         assertEquals(String.class,
                 MesKingdeeProductionMaterialListPageReqVO.class.getDeclaredField("sourceBillNo").getType());
         assertEquals(String.class,
@@ -60,6 +67,33 @@ class MesKingdeeProductionMaterialListSchemaTest {
                 MesKingdeeProductionMaterialListPageReqVO.class.getDeclaredField("productCode").getType());
         assertEquals(String.class,
                 MesKingdeeProductionMaterialListPageReqVO.class.getDeclaredField("childMaterialCode").getType());
+    }
+
+    @Test
+    void shouldExposeGroupedAndDetailRespFields() throws Exception {
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListGroupRespVO.class.getDeclaredField("sourceBillNo").getType());
+        assertEquals(Long.class,
+                MesKingdeeProductionMaterialListGroupRespVO.class.getDeclaredField("lineCount").getType());
+        assertEquals(LocalDateTime.class,
+                MesKingdeeProductionMaterialListGroupRespVO.class.getDeclaredField("sourceModifyTime").getType());
+        assertEquals(LocalDateTime.class,
+                MesKingdeeProductionMaterialListGroupRespVO.class.getDeclaredField("lastSyncTime").getType());
+
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListDetailRespVO.class.getDeclaredField("childMaterialCode").getType());
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListDetailRespVO.class.getDeclaredField("childMaterialName").getType());
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListDetailRespVO.class.getDeclaredField("childMaterialSpecification").getType());
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListDetailRespVO.class.getDeclaredField("childMaterialType").getType());
+        assertEquals(BigDecimal.class,
+                MesKingdeeProductionMaterialListDetailRespVO.class.getDeclaredField("numerator").getType());
+        assertEquals(BigDecimal.class,
+                MesKingdeeProductionMaterialListDetailRespVO.class.getDeclaredField("denominator").getType());
+        assertEquals(String.class,
+                MesKingdeeProductionMaterialListDetailRespVO.class.getDeclaredField("childUnitName").getType());
     }
 
     @Test

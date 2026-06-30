@@ -132,6 +132,12 @@ public class MesProWorkOrderRespVO {
     @ExcelProperty("备注")
     private String remark;
 
+    @Schema(description = "关联生产用料清单数量", example = "2")
+    private Long productionMaterialListCount;
+
+    @Schema(description = "关联生产用料清单摘要", example = "PPBOM-001、PPBOM-002")
+    private String productionMaterialListSummary;
+
     @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
     @ExcelProperty("创建时间")
     private LocalDateTime createTime;
