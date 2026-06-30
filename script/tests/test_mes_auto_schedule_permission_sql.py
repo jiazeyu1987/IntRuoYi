@@ -29,3 +29,16 @@ def test_auto_schedule_permission_split_sql_is_idempotent_and_scoped():
     assert "DELETE FROM" not in sql.upper()
     assert "TRUNCATE" not in sql.upper()
     assert "DROP TABLE" not in sql.upper()
+
+
+def test_auto_schedule_permission_split_sql_syncs_tenant_package_menu_ids():
+    sql = SQL_PATH.read_text(encoding="utf-8")
+
+    assert "system_tenant_package" in sql
+    assert "JSON_VALID(`package`.`menu_ids`)" in sql
+    assert "JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900120' AS JSON), '$')" in sql
+    assert "900180" in sql
+    assert "900181" in sql
+    assert "900182" in sql
+    assert "JSON_ARRAYAGG(`menu_id`) OVER" in sql
+    assert "tmp_mes_auto_schedule_package_menu_ids" in sql
