@@ -61,7 +61,6 @@ def test_post_release_role_gate_prepares_required_users_and_roles():
         "'zhaojie'",
         "'wangsiyu'",
         "'showroom_publicity'",
-        "'wenkong'",
         "'排产员'",
         "system_user_role",
         "SELECT gaomin_user_id, showroom_role_id",
@@ -69,6 +68,15 @@ def test_post_release_role_gate_prepares_required_users_and_roles():
         assert token in sql
 
     assert "$2a$10$0acJOIk2D25/oC87nyclE..0lzeu9DtQ/n3geP4fkun/zIVRhHJIO" in sql
+
+
+def test_post_release_role_gate_accepts_current_doc_control_role_baseline_for_dcc_account():
+    sql = read_sql()
+
+    assert "'doc_control'" in sql
+    assert "'wenkong_download'" in sql
+    assert "Missing enabled wenkong role; cannot prepare wangsiyu DCC E2E account" not in sql
+    assert "Missing enabled DCC role; cannot prepare wangsiyu DCC E2E account" in sql
 
 
 def test_post_release_role_gate_bootstraps_missing_scheduler_role_for_admin_tenant():

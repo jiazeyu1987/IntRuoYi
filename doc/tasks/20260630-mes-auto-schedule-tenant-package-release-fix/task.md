@@ -3,7 +3,7 @@
 - Task ID: `20260630-mes-auto-schedule-tenant-package-release-fix`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `in_progress`
+- Current Status: `completed`
 
 ## Task Goal
 
@@ -40,7 +40,7 @@
 1. M1：建立任务文档并记录新的真实发布阻塞。`completed`
 2. M2：补 RED 门禁测试，证明自动排产权限拆分 SQL 未同步租户包。`completed`
 3. M3：最小修复 SQL 并通过 GREEN 验证。`completed`
-4. M4：提交后端主分支修复并回到主分支真实发布闭环。`pending`
+4. M4：提交后端主分支修复并回到主分支真实发布闭环。`completed`
 
 ## Expected Verification
 
@@ -49,4 +49,4 @@
 
 ## Current Blockers
 
-- 无代码阻塞；自动排产动作菜单同步租户包的 SQL 修复与定向门禁验证已通过，下一步进入后端主分支提交并重新执行主分支真实发布。
+- 无。自动排产动作菜单同步租户包的 SQL 修复已提交后端主分支并真实越过测试服此前阻塞点；后续新的发布阻塞已转入新的后端任务处理。

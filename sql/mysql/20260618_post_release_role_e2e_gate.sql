@@ -78,14 +78,15 @@ BEGIN
     INTO dcc_role_id
   FROM `system_role`
   WHERE `tenant_id` = admin_tenant_id
-    AND `code` = 'wenkong'
+    AND `code` IN ('doc_control', 'wenkong', 'wenkong_download')
     AND `status` = 0
     AND `deleted` = b'0'
+  ORDER BY FIELD(`code`, 'doc_control', 'wenkong', 'wenkong_download'), `id`
   LIMIT 1;
 
   IF dcc_role_id IS NULL THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing enabled wenkong role; cannot prepare wangsiyu DCC E2E account';
+      SET MESSAGE_TEXT = 'Missing enabled DCC role; cannot prepare wangsiyu DCC E2E account';
   END IF;
 
   IF (
