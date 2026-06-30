@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -170,6 +171,33 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
         assertEquals(2, insertedRows.size());
         assertEquals(List.of(501L, 502L), insertedRows.stream().map(MesKingdeeProductionMaterialListDO::getWorkOrderId).toList());
         assertEquals(List.of(601L, 602L), insertedRows.stream().map(MesKingdeeProductionMaterialListDO::getWorkOrderBomId).toList());
+    }
+
+    @Test
+    void syncByProductionOrderNos_shouldFetchTargetOrderAndInsertMappedRow() {
+        ErpKingdeeProductionMaterialList row = buildRow();
+        when(client.fetchProductionMaterialListsByProductionOrderNos(properties, Set.of("CODXMO20260")))
+                .thenReturn(List.of(row));
+        when(materialListMapper.selectBySourceLine("PPBOM0030888", "CODXMO20260", 1, "A001.02.014.300"))
+                .thenReturn(null);
+        MesProWorkOrderDO targetWorkOrder = new MesProWorkOrderDO();
+        targetWorkOrder.setId(501L);
+        targetWorkOrder.setTenantId(1L);
+        targetWorkOrder.setCode("CODXMO20260");
+        targetWorkOrder.setProductId(20L);
+        when(workOrderMapper.selectListByCodes(argThat((Collection<String> codes) ->
+                codes != null && codes.contains("CODXMO20260")))).thenReturn(List.of(
+                        targetWorkOrder
+                ));
+        when(itemMapper.selectByCode("AW.106.03.08.10")).thenReturn(new MesMdItemDO().setId(20L).setCode("AW.106.03.08.10"));
+        when(itemMapper.selectByCode("A001.02.014.300")).thenReturn(new MesMdItemDO().setId(30L));
+        when(workOrderBomMapper.selectListByWorkOrderId(501L)).thenReturn(List.of(
+                new MesProWorkOrderBomDO().setId(601L).setItemId(30L)));
+
+        MesKingdeeProductionMaterialListSyncResult result = syncService.syncByProductionOrderNos(Set.of("CODXMO20260"));
+
+        assertEquals(1, result.getCreatedCount());
+        verify(materialListMapper).insert(any(MesKingdeeProductionMaterialListDO.class));
     }
 
     private static ErpKingdeeProductionMaterialList buildRow() {

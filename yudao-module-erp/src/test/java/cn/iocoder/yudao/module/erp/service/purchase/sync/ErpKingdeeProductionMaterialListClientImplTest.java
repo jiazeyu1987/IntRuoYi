@@ -9,6 +9,7 @@ import org.springframework.web.client.RestTemplate;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,6 +68,42 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         assertEquals(new BigDecimal("1"), row.getRequiredQuantity());
         assertEquals(null, row.getDemandTime());
         assertEquals(LocalDateTime.of(2026, 6, 12, 8, 30), row.getSourceModifyTime());
+        server.verify();
+    }
+
+    @Test
+    void fetchProductionMaterialListsByProductionOrderNos_queriesByOrderNoWithPaging() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeProductionMaterialListClientImpl client =
+                new ErpKingdeeProductionMaterialListClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties();
+        properties.getProductionOrder().setQueryLimit(1);
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("FMoBillNo+in+%28%27881MO090863%27%29")))
+                .andExpect(content().string(containsString("%22StartRow%22%3A0")))
+                .andExpect(content().string(containsString("%22Limit%22%3A1")))
+                .andRespond(withSuccess("""
+                        [[1001,"PPBOM0030818","YXN.037.011.1002","881MO090863",1,"C","A001.02.014.300","造影导管软端","4F","标准件",3,1000,"支",1,"直接领料","2024-02-12 08:30:00"]]
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("%22StartRow%22%3A1")))
+                .andExpect(content().string(containsString("%22Limit%22%3A1")))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeProductionMaterialList> rows = client.fetchProductionMaterialListsByProductionOrderNos(
+                properties, Set.of("881MO090863"));
+
+        assertEquals(1, rows.size());
+        assertEquals("881MO090863", rows.get(0).getProductionOrderNo());
+        assertEquals("PPBOM0030818", rows.get(0).getBillNo());
         server.verify();
     }
 

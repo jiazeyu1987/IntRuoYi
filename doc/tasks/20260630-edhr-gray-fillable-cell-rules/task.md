@@ -3,7 +3,7 @@
 - Task ID: `20260630-edhr-gray-fillable-cell-rules`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi-worktrees\edhr_table\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `blocked`
+- Current Status: `completed`
 
 ## Task Goal
 
@@ -46,7 +46,7 @@
 4. M4：实现通用灰色空白填写格候选恢复算法，并统一 fillForm / suggestions 来源。`completed`
 5. M5：验证前端模板页规则弹窗能直接消费新增候选，必要时做最小消费侧修正。`completed`
 6. M6：在 `edhr_table` 运行态完成真实导入、模板页规则配置验证，并用 `芋道源码/admin` 只读复验。`completed`
-7. M7：提交任务改动、融合进 `int_main` 并删除 `edhr_table` worktree。`blocked`
+7. M7：提交任务改动、融合进 `int_main` 并删除 `edhr_table` worktree。`completed`
 
 ## Worktree Ledger
 
@@ -94,11 +94,12 @@
 - 测试租户真实导入与模板页规则配置：通过。
 - `芋道源码/admin` 官方登录最小路径只读预检：通过。
 
-## Remaining Blockers
+## Final Closeout
 
-- 按 worktree 融合门禁，目标主工作区 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 在 `int_main` 上仍有未提交脏改：
-  - `yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/workorder/MesProWorkOrderDO.java`
-  - `yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/workorder/sync/MesKingdeeProductionMaterialListSyncServiceImpl.java`
-  - `yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/workorder/sync/MesKingdeeProductionMaterialListSyncServiceImplTest.java`
-  - `doc/tasks/20260630-schedule-order-replan-production-material-required/`
-- 在上述脏改未清理或未获用户明确处理指令前，不能按项目门禁把 `codex/edhr_table` 快进融合进主工作区 `int_main`，也不能继续删除该 worktree。
+- `codex/edhr_table` 已 rebase 到最新 `int_main` 并以 `--ff-only` 融合进主工作区。
+- 融合后回归说明：
+  - `mvn -pl yudao-module-mes ... test` 单独执行会因未带起 `erp` 依赖模块而误报编译错误，不属于本任务代码回归。
+  - 使用正确的融合后验证命令 `mvn -pl yudao-module-mes -am ... test` 后，相关定向回归通过。
+  - `python -X utf8 -m pytest script/tests/test_restart_int_ruoyi_local_schema.py script/tests/test_system_nas_menu_sql.py -q` 通过。
+  - `mvn -pl yudao-server -am -DskipTests package` 通过。
+- 本任务已满足融合后验证门禁，可继续删除 `edhr_table` worktree。

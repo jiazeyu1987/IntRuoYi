@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -42,6 +43,20 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
         properties.validateProductionOrderSyncConfig();
         List<ErpKingdeeProductionMaterialList> rows =
                 client.fetchProductionMaterialListsModifiedBetween(properties, windowStart, windowEnd);
+        return syncRows(rows);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesKingdeeProductionMaterialListSyncResult syncByProductionOrderNos(Collection<String> productionOrderNos) {
+        ErpKingdeeProperties properties = configService.getEffectiveProperties();
+        properties.validateProductionOrderSyncConfig();
+        List<ErpKingdeeProductionMaterialList> rows =
+                client.fetchProductionMaterialListsByProductionOrderNos(properties, productionOrderNos);
+        return syncRows(rows);
+    }
+
+    private MesKingdeeProductionMaterialListSyncResult syncRows(List<ErpKingdeeProductionMaterialList> rows) {
         MesKingdeeProductionMaterialListSyncResult result = new MesKingdeeProductionMaterialListSyncResult();
         for (ErpKingdeeProductionMaterialList row : rows) {
             List<MesProWorkOrderDO> workOrders = TenantUtils.executeIgnore(() ->

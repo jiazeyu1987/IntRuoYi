@@ -21,12 +21,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_CONFIG_INVALID;
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL;
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID;
 
@@ -72,6 +77,8 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     private static final int INDEX_ISSUE_METHOD = 14;
     private static final int INDEX_SOURCE_MODIFY_TIME = 15;
     private static final int FIELD_COUNT = 16;
+    private static final int PAGE_LIMIT = 1000;
+    private static final int ORDER_NO_QUERY_BATCH_SIZE = 50;
     private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -103,6 +110,42 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
         List<ErpKingdeeProductionMaterialList> result = new ArrayList<>(rows.size());
         for (JsonNode row : rows) {
             result.add(buildRow(row));
+        }
+        return result;
+    }
+
+    @Override
+    public List<ErpKingdeeProductionMaterialList> fetchProductionMaterialListsByProductionOrderNos(
+            ErpKingdeeProperties properties, Collection<String> productionOrderNos) {
+        properties.validateProductionOrderSyncConfig();
+        List<String> normalizedOrderNos = normalizeProductionOrderNos(productionOrderNos);
+        if (normalizedOrderNos.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String cookieHeader = login(properties);
+        List<ErpKingdeeProductionMaterialList> result = new ArrayList<>();
+        for (int index = 0; index < normalizedOrderNos.size(); index += ORDER_NO_QUERY_BATCH_SIZE) {
+            List<String> batch = normalizedOrderNos.subList(index,
+                    Math.min(index + ORDER_NO_QUERY_BATCH_SIZE, normalizedOrderNos.size()));
+            int startRow = 0;
+            while (true) {
+                int limit = Math.min(PAGE_LIMIT, properties.getProductionOrder().getQueryLimit());
+                JsonNode rows = executeBillQuery(properties, cookieHeader,
+                        buildProductionOrderNoFilterString(batch), startRow, limit);
+                if (!rows.isArray()) {
+                    throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_PPBOM response is not an array");
+                }
+                if (rows.isEmpty()) {
+                    break;
+                }
+                for (JsonNode row : rows) {
+                    result.add(buildRow(row));
+                }
+                if (rows.size() < limit) {
+                    break;
+                }
+                startRow += rows.size();
+            }
         }
         return result;
     }
@@ -166,11 +209,34 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
         return parseJson(response.getBody(), label);
     }
 
+    private JsonNode executeBillQuery(ErpKingdeeProperties properties, String cookieHeader, String filterString,
+                                      int startRow, int limit) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        query.put("FormId", ErpKingdeeProductionMaterialList.FORM_ID);
+        query.put("FieldKeys", FIELD_KEYS);
+        query.put("FilterString", filterString);
+        query.put("OrderString", "FMoBillNo ASC,FMoEntrySeq ASC,FMOEntryID ASC");
+        query.put("StartRow", startRow);
+        query.put("Limit", limit);
+        JsonNode responseJson = postJsonData(properties, cookieHeader, QUERY_SERVICE,
+                query, "PRD_PPBOM ExecuteBillQuery response");
+        if (responseJson.isObject()) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, responseJson.toString());
+        }
+        return responseJson;
+    }
+
     private String buildFilterString(LocalDateTime windowStart, LocalDateTime windowEnd) {
         return "(FBillNo <> '') and (FMoBillNo <> '') and (FMaterialID.FNumber <> '')"
                 + " and (FMaterialID2.FNumber <> '')"
                 + " and (FModifyDate >= '" + formatDateTime(windowStart) + "')"
                 + " and (FModifyDate < '" + formatDateTime(windowEnd) + "')";
+    }
+
+    private String buildProductionOrderNoFilterString(Collection<String> productionOrderNos) {
+        return "(FBillNo <> '') and (FMoBillNo in (" + productionOrderNos.stream()
+                .map(orderNo -> "'" + orderNo + "'")
+                .collect(Collectors.joining(",")) + "))";
     }
 
     private String formatDateTime(LocalDateTime dateTime) {
@@ -269,6 +335,24 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
         } catch (RuntimeException ex) {
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, fieldName + " is not a datetime");
         }
+    }
+
+    private List<String> normalizeProductionOrderNos(Collection<String> productionOrderNos) {
+        if (productionOrderNos == null || productionOrderNos.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<String> normalized = new LinkedHashSet<>();
+        for (String productionOrderNo : productionOrderNos) {
+            String trimmed = StrUtil.trimToEmpty(productionOrderNo);
+            if (StrUtil.isBlank(trimmed)) {
+                continue;
+            }
+            if (trimmed.contains("'")) {
+                throw exception(KINGDEE_PRODUCTION_ORDER_CONFIG_INVALID, "productionOrderNos contains single quote");
+            }
+            normalized.add(trimmed);
+        }
+        return new ArrayList<>(normalized);
     }
 
 }

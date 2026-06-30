@@ -67,6 +67,7 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
@@ -186,6 +187,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProFeedbackMapper feedbackMapper;
     @Resource
     private MesProEdhrBatchExecutionService edhrBatchExecutionService;
+    @Resource
+    private MesKingdeeProductionMaterialListSyncService productionMaterialListSyncService;
 
     @Override
     public MesProAutoSchedulePreviewRespVO preview(MesProAutoSchedulePreviewReqVO reqVO) {
@@ -913,6 +916,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private void validateMaterialAvailability(ScheduleComputation computation) {
+        hydrateMissingProductionMaterialLists(computation);
         for (MesProWorkOrderDO workOrder : computation.workOrders) {
             if (!computation.routeProcessesByWorkOrderId.containsKey(workOrder.getId())) {
                 continue;
@@ -1523,6 +1527,22 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 computation.linkPlans.add(new LinkPlan(entry.getKey(), previous.processId, current.processId));
             }
         }
+    }
+
+    private void hydrateMissingProductionMaterialLists(ScheduleComputation computation) {
+        List<String> missingOrderNos = computation.workOrders.stream()
+                .filter(workOrder -> computation.routeProcessesByWorkOrderId.containsKey(workOrder.getId()))
+                .filter(workOrder -> !computation.workOrderIdsWithProductionMaterialList.contains(workOrder.getId()))
+                .map(MesProWorkOrderDO::getCode)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+        if (CollUtil.isEmpty(missingOrderNos)) {
+            return;
+        }
+        productionMaterialListSyncService.syncByProductionOrderNos(missingOrderNos);
+        computation.workOrderIdsWithProductionMaterialList.clear();
+        computation.materialDemandByWorkOrderId = buildProductionMaterialDemandMap(computation);
     }
 
     private Map<Long, Map<Long, BigDecimal>> buildProductionMaterialDemandMap(ScheduleComputation computation) {

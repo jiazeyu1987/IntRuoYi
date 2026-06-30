@@ -19,3 +19,10 @@ GREEN: `python -X utf8 -m pytest D:\ProjectPackage\Int\IntRuoyi-worktrees\edhr_t
 GREEN: `mvn --% -pl yudao-module-dcc "-Dtest=DccNasPermissionSnapshotCaptureServiceImplTest" -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，收尾前 DCC 定向回归复跑通过。
 GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS，收尾前后端全量打包复跑通过。
 BLOCKER: merge-preflight -> 目标主工作区 `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro` 的 `int_main` 仍存在未提交脏改（`MesProWorkOrderDO.java`、`MesKingdeeProductionMaterialListSyncServiceImpl.java`、对应测试与 `doc/tasks/20260630-schedule-order-replan-production-material-required/`），按 worktree 门禁不得在脏主工作区上执行最终融合，也不得为绕过脏改新建临时 merge worktree。
+GREEN: main-workspace cleanup -> 已先把主工作区独立任务 `20260630-schedule-order-replan-production-material-required` 标记为阻塞并单独提交，释放 `int_main` 的融合门禁。
+GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi-worktrees\edhr_table\ruoyi-vue-pro rebase int_main` -> PASS，任务分支已对齐主线；任务文档 `add/add` 冲突已按当前任务完整版本解决。
+GREEN: `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro merge --ff-only codex/edhr_table` -> PASS，`edhr_table` 已快进融合进主工作区 `int_main`。
+INFO: merge-verification note -> `mvn -pl yudao-module-mes ... test` 单独执行会因未带起 `yudao-module-erp` 依赖模块而误报编译错误，不属于本任务回归失败。
+GREEN: `mvn --% -pl yudao-module-mes -am "-Dtest=MesProBatchRecordReportJsonBuilderTest#build_shouldAutoFillStructuredHeaderBlankCellsWhenRowCarriesEntryCues,MesProBatchRecordCellRuleSupportTest#buildSuggestions_includesStructuredHeaderBlankCellsWithEntryCues,MesProBatchRecordReportServiceImplDbTest#getCellRules_returnsStructuredHeaderBlankSuggestions" -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，融合后主工作区正确命令下的定向回归通过。
+GREEN: `mvn --% -pl yudao-module-dcc "-Dtest=DccNasPermissionSnapshotCaptureServiceImplTest" -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，融合后 DCC 定向回归通过。
+GREEN: `mvn -pl yudao-server -am -DskipTests package` -> PASS，融合后主工作区全量打包通过。

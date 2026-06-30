@@ -56,6 +56,8 @@ import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -149,6 +151,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProFeedbackMapper feedbackMapper;
     @Mock
     private MesProEdhrBatchExecutionService edhrBatchExecutionService;
+    @Mock
+    private MesKingdeeProductionMaterialListSyncService productionMaterialListSyncService;
 
     private MesProWorkOrderDO workOrder;
     private MesProRouteProductDO routeProduct;
@@ -1072,6 +1076,35 @@ class MesProAutoScheduleServiceImplTest {
         assertTrue(storedTasks.isEmpty());
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
         verify(scheduleIssueMapper, never()).insertBatch(any());
+    }
+
+    @Test
+    void apply_shouldSyncByWorkOrderCodeBeforeBlockingMissingProductionMaterialList() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any()))
+                .thenReturn(Collections.emptyList())
+                .thenReturn(buildProductionMaterialListRows(BigDecimal.ONE));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(productionMaterialListSyncService.syncByProductionOrderNos(argThat(orderNos ->
+                orderNos != null && orderNos.size() == 1 && orderNos.contains("WO-001"))))
+                .thenReturn(new MesKingdeeProductionMaterialListSyncResult());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        var response = autoScheduleService.apply(applyReq);
+
+        assertTrue(response.getApplied());
+        verify(productionMaterialListSyncService, atLeastOnce()).syncByProductionOrderNos(argThat(orderNos ->
+                orderNos != null && orderNos.size() == 1 && orderNos.contains("WO-001")));
+        verify(taskMapper).insert(any(MesProTaskDO.class));
     }
 
     @Test
