@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.showroom.controller.admin;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
+import cn.idev.excel.FastExcelFactory;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -80,6 +81,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @RequestMapping("/showroom")
 @Validated
 public class ShowroomAdminController {
+
+    private static final String PRODUCT_IMPORT_SHEET_NAME = "产品列表";
 
     public static final String SHOWROOM_PUBLICITY_ROLE_CODE = "showroom_publicity";
     private static final String SHOWROOM_PRODUCT_ACCESS_DENIED =
@@ -424,7 +427,11 @@ public class ShowroomAdminController {
         ShowroomProductImportSameAction resolvedSameProductAction =
                 ShowroomProductImportSameAction.fromRequest(sameProductAction);
         byte[] content = file.getBytes();
-        List<ShowroomProductExcelVO> rows = ExcelUtils.read(new ByteArrayInputStream(content), ShowroomProductExcelVO.class);
+        List<ShowroomProductExcelVO> rows = FastExcelFactory.read(new ByteArrayInputStream(content),
+                        ShowroomProductExcelVO.class, null)
+                .autoCloseStream(false)
+                .sheet(PRODUCT_IMPORT_SHEET_NAME)
+                .doReadSync();
         Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
         List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content, importMode);
         return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, operatorUserId,

@@ -1574,6 +1574,106 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldCreateInDevelopmentProductWithoutOwnerCompany() throws Exception {
+        seedOwnerCompany();
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-RD-NO-OWNER", "研发中缺少持证公司产品",
+                        "R&D Product Without Owner", "创新展柜",
+                        "", "研发中", "", "", "", "",
+                        "", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount());
+        assertEquals(0, response.skippedCount());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-RD-NO-OWNER"), response.successProductCodes());
+
+        var created = contentService.listProducts().stream()
+                .filter(item -> "IMPORT-RD-NO-OWNER".equals(item.productCode()))
+                .findFirst()
+                .orElseThrow();
+        var createdCurrent = contentService.requireCurrentProductRevision(created.productId());
+        assertEquals(1, createdCurrent.revisionNo());
+        assertEquals("PUBLISHED", createdCurrent.status());
+        assertEquals("研发中缺少持证公司产品", createdCurrent.nameCn());
+        assertEquals("R&D Product Without Owner", createdCurrent.nameEn());
+        assertEquals("", responseOrEmpty(createdCurrent.fields().get("owner_company_id")));
+        assertEquals("", responseOrEmpty(createdCurrent.fields().get("product_owner_type")));
+        assertEquals("R_AND_D", createdCurrent.fields().get("lifecycle_stage"));
+        assertTrue(contentService.getProduct(created.productId()).incomplete());
+
+        var importHall = contentService.listHalls().stream()
+                .filter(item -> "创新展柜".equals(item.name()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(created.productId()),
+                contentService.getHall(importHall.hallId()).productMappings().stream()
+                        .map(ShowroomHallProductMapping::productId)
+                        .toList());
+    }
+
+    @Test
+    void importProductExcelShouldReviveSoftDeletedProductWithSameCode() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var deletedProduct = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-DELETED-001", "已删除产品", "Deleted Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/product/deleted-cover.png")))
+                .revisionId(), 904L);
+        Long deletedProductId = deletedProduct.productId();
+        contentService.deleteProduct(deletedProductId);
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-DELETED-001", "复活后的产品", "Revived Product", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "新适应症", "新型号",
+                        "新注册证", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-DELETED-001"), response.successProductCodes());
+
+        var revived = contentService.listProducts().stream()
+                .filter(item -> "IMPORT-DELETED-001".equals(item.productCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(deletedProductId, revived.productId());
+        var current = contentService.requireCurrentProductRevision(revived.productId());
+        assertEquals("复活后的产品", current.nameCn());
+        assertEquals("Revived Product", current.nameEn());
+        assertEquals(2, current.revisionNo());
+        assertEquals("REGISTERED", current.fields().get("lifecycle_stage"));
+    }
+
+    @Test
+    void importProductExcelShouldOnlyReadProductListSheet() throws Exception {
+        seedOwnerCompany();
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-SHEET-ONLY", "只读产品列表", "Only Product Sheet", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症", "型号",
+                        "注册证", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(1, response.awardTotalRows());
+        assertEquals(1, response.awardSuccessCount());
+        assertEquals(0, response.awardFailureCount());
+    }
+
+    @Test
     void importProductExcelShouldPublishChangedRowsSkipUnchangedRowsAndPreserveMediaFields() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var changed = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
@@ -1611,12 +1711,11 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
 
         assertEquals(3, response.totalRows());
-        assertEquals(1, response.successCount());
+        assertEquals(2, response.successCount());
         assertEquals(1, response.skippedCount());
-        assertEquals(1, response.failureCount());
-        assertEquals(List.of("IMPORT-001"), response.successProductCodes());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("IMPORT-001", "IMPORT-404"), response.successProductCodes());
         assertEquals(List.of("IMPORT-002"), response.skippedProductCodes());
-        assertEquals("IMPORT-404", response.failures().get(0).productCode());
 
         var changedCurrent = contentService.requireCurrentProductRevision(changed.productId());
         assertEquals(2, changedCurrent.revisionNo());
@@ -1632,6 +1731,28 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         var unchangedCurrent = contentService.requireCurrentProductRevision(unchanged.productId());
         assertEquals(1, unchangedCurrent.revisionNo());
         assertEquals("导入前产品二", unchangedCurrent.nameCn());
+
+        var created = contentService.listProducts().stream()
+                .filter(item -> "IMPORT-404".equals(item.productCode()))
+                .findFirst()
+                .orElseThrow();
+        var createdCurrent = contentService.requireCurrentProductRevision(created.productId());
+        assertEquals(1, createdCurrent.revisionNo());
+        assertEquals("PUBLISHED", createdCurrent.status());
+        assertEquals("不存在产品", createdCurrent.nameCn());
+        assertEquals("Missing Product", createdCurrent.nameEn());
+        assertEquals(String.valueOf(ownerCompany.companyId()), createdCurrent.fields().get("owner_company_id"));
+        assertEquals("YINGTAI", createdCurrent.fields().get("product_owner_type"));
+        assertEquals("REGISTERED", createdCurrent.fields().get("lifecycle_stage"));
+        assertEquals("无", createdCurrent.fields().get("pipeline_layout"));
+        var importHall = contentService.listHalls().stream()
+                .filter(item -> "创新展柜".equals(item.name()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of(changed.productId(), unchanged.productId(), created.productId()),
+                contentService.getHall(importHall.hallId()).productMappings().stream()
+                        .map(ShowroomHallProductMapping::productId)
+                        .toList());
 
         verify(productNarrationCodexService, never()).generateSalesCountries(any(), any());
         verify(productNarrationCodexService, never()).translateZhToEn(anyString());

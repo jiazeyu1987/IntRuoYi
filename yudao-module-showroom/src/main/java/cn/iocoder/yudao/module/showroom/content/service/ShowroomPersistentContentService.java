@@ -297,7 +297,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         boolean incomplete = isProductIncomplete(
                 nameCn, nameEn, ownerCompanyId, productOwnerType, lifecycleStage);
         ShowroomProductRevisionDO latestRevision = productRevisionMapper.selectLatestByProductId(product.getId());
-        int nextRevisionNo = latestRevision == null ? 1 : latestRevision.getRevisionNo() + 1;
+        int baselineRevisionNo = product.getCurrentRevisionNo() == null ? 0 : product.getCurrentRevisionNo();
+        int nextRevisionNo = latestRevision == null
+                ? baselineRevisionNo + 1
+                : Math.max(latestRevision.getRevisionNo(), baselineRevisionNo) + 1;
         ShowroomProductRevisionDO revision = ShowroomProductRevisionDO.builder()
                 .productId(product.getId())
                 .revisionNo(nextRevisionNo)
@@ -1012,6 +1015,10 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     }
 
     private ShowroomProductDO createProduct(Long productMasterId, String productCode) {
+        ShowroomProductDO deletedProduct = productMapper.selectAnyByTenantIdAndProductCode(currentTenantId(), productCode);
+        if (deletedProduct != null) {
+            return reviveDeletedProduct(deletedProduct, productMasterId, productCode);
+        }
         ShowroomProductDO product = ShowroomProductDO.builder()
                 .productMasterId(productMasterId)
                 .productCode(productCode)
@@ -1022,6 +1029,23 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 .build();
         productMapper.insert(assignTenant(product));
         return product;
+    }
+
+    private ShowroomProductDO reviveDeletedProduct(ShowroomProductDO deletedProduct, Long productMasterId, String productCode) {
+        if (!Boolean.TRUE.equals(deletedProduct.getDeleted())) {
+            return deletedProduct;
+        }
+        deletedProduct.setDeleted(Boolean.FALSE);
+        deletedProduct.setProductMasterId(productMasterId);
+        deletedProduct.setProductCode(productCode);
+        deletedProduct.setCurrentRevisionId(null);
+        deletedProduct.setCurrentRevisionNo(deletedProduct.getCurrentRevisionNo() == null
+                ? 0
+                : deletedProduct.getCurrentRevisionNo());
+        deletedProduct.setIncompleteFlag(Boolean.TRUE);
+        deletedProduct.setStatus(MASTER_STATUS_DRAFT_ONLY);
+        productMapper.reviveById(assignTenant(deletedProduct));
+        return deletedProduct;
     }
 
     private ResolvedProductMaster resolveProductMaster(Long productMasterId) {
