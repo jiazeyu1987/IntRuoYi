@@ -400,8 +400,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             String reportCode = buildReportCode(source, sha256, normalizedRouteKey, parsedTable.getSourceTableIndex());
             String reportName = buildReportName(source, normalizedRouteKey, sourceFileName, parsedTable,
                     batchRecordName);
+            logT06SourceSnapshot(reportCode, parsedTable);
             MesProBatchRecordReportDO existing = findExistingGeneratedReport(matchByBatchRecordName, sampleKey,
-                    normalizedRouteKey, batchRecordName, parsedTable.getSourceTableIndex());
+                    normalizedRouteKey, batchRecordName, parsedTable.getSourceTableIndex(), sha256, reportCode);
             MesProBatchRecordGeneratedReport generatedReport = jimuReportGateway.saveOrUpdateReport(
                     MesProBatchRecordJimuReportSaveReq.builder()
                             .existingReportId(existing == null ? null : existing.getReportId())
@@ -466,7 +467,13 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     private MesProBatchRecordReportDO findExistingGeneratedReport(boolean matchByBatchRecordName, String sampleKey,
                                                                   String routeKey, String batchRecordName,
-                                                                  Integer sourceTableIndex) {
+                                                                  Integer sourceTableIndex, String sourceFileSha256,
+                                                                  String reportCode) {
+        MesProBatchRecordReportDO existing = findExistingGeneratedReportByStableIdentity(
+                sourceFileSha256, routeKey, sourceTableIndex, reportCode);
+        if (existing != null) {
+            return existing;
+        }
         if (!matchByBatchRecordName) {
             return reportMapper.selectBySampleKeyAndRouteKeyAndSourceTableIndex(sampleKey, routeKey, sourceTableIndex);
         }
@@ -477,6 +484,34 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                     batchRecordName, routeKey, sourceTableIndex);
         }
         return candidates.isEmpty() ? null : candidates.get(0);
+    }
+
+    private MesProBatchRecordReportDO findExistingGeneratedReportByStableIdentity(String sourceFileSha256,
+                                                                                  String routeKey,
+                                                                                  Integer sourceTableIndex,
+                                                                                  String reportCode) {
+        MesProBatchRecordReportDO existing = reportMapper
+                .selectBySourceFileSha256AndRouteKeyAndSourceTableIndex(sourceFileSha256, routeKey, sourceTableIndex);
+        if (existing != null) {
+            return existing;
+        }
+        existing = reportMapper.selectByReportCode(reportCode);
+        if (existing != null) {
+            return existing;
+        }
+        MesProBatchRecordReportInfo linkedReport = jimuReportGateway.getReportInfoByCode(reportCode);
+        if (linkedReport == null) {
+            return null;
+        }
+        MesProBatchRecordReportDO linkedMetadata = reportMapper.selectByReportId(linkedReport.reportId());
+        if (linkedMetadata != null) {
+            return linkedMetadata;
+        }
+        MesProBatchRecordReportDO recreated = new MesProBatchRecordReportDO();
+        recreated.setReportId(linkedReport.reportId());
+        recreated.setReportCode(linkedReport.reportCode());
+        recreated.setReportName(linkedReport.reportName());
+        return recreated;
     }
 
     private MesProBatchRecordReportView toVisibleReportView(MesProBatchRecordReportDO metadata) {
@@ -711,6 +746,46 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_NAME_TOO_LONG);
         }
         return normalized;
+    }
+
+    private void logT06SourceSnapshot(String reportCode, MesProBatchRecordParsedTable parsedTable) {
+        if (!StrUtil.contains(reportCode, "_T06") || parsedTable == null || parsedTable.getRows() == null) {
+            return;
+        }
+        System.out.println("[EDHR-T06-SOURCE] reportCode=" + reportCode
+                + " title=" + parsedTable.getTableTitle()
+                + " rows=" + summarizeRows(parsedTable, 5, 18));
+    }
+
+    private String summarizeRows(MesProBatchRecordParsedTable parsedTable, int startRowIndex, int endRowIndex) {
+        StringBuilder summary = new StringBuilder();
+        int lastRowIndex = Math.min(endRowIndex, parsedTable.getRows().size() - 1);
+        for (int rowIndex = Math.max(0, startRowIndex); rowIndex <= lastRowIndex; rowIndex++) {
+            if (summary.length() > 0) {
+                summary.append(" || ");
+            }
+            summary.append("row").append(rowIndex).append('=');
+            List<MesProBatchRecordParsedCell> row = parsedTable.getRows().get(rowIndex);
+            for (int cellIndex = 0; cellIndex < row.size(); cellIndex++) {
+                if (cellIndex > 0) {
+                    summary.append(" | ");
+                }
+                MesProBatchRecordParsedCell cell = row.get(cellIndex);
+                summary.append('[')
+                        .append(Math.max(1, cell.getRowSpan()))
+                        .append('x')
+                        .append(Math.max(1, cell.getColSpan()))
+                        .append(' ')
+                        .append(textOf(cell))
+                        .append(']');
+            }
+        }
+        return summary.toString();
+    }
+
+    private String textOf(MesProBatchRecordParsedCell cell) {
+        String text = cell == null ? "" : cell.getText();
+        return text == null ? "" : text.replace("\r", "").replace("\n", "/").replaceAll("\\s+", "");
     }
 
     private JSONObject parseReportJson(String reportId) {

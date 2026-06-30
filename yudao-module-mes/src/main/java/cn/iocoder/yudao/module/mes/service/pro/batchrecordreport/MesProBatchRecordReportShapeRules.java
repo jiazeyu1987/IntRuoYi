@@ -14,6 +14,7 @@ final class MesProBatchRecordReportShapeRules {
     static final int DEFAULT_ROW_HEIGHT = 28;
     static final int MIN_ROW_HEIGHT_PX = 18;
     static final int MAX_ROW_HEIGHT_PX = 44;
+    static final int MAX_PRESERVED_ROW_HEIGHT_PX = 96;
     static final int TITLE_ROW_HEIGHT_FLOOR_PX = 22;
     static final int HEADER_ROW_HEIGHT_FLOOR_PX = 20;
     static final int SUMMARY_ROW_HEIGHT_FLOOR_PX = 22;
@@ -36,8 +37,8 @@ final class MesProBatchRecordReportShapeRules {
             Math.round(SHARED_PAGE_WIDTH_DENSE_BUDGET_PX * 297f / 210f);
     static final int DENSE_TAIL_MIN_COLUMN_COUNT = 10;
     static final int DENSE_SEMANTIC_TAIL_MIN_COLUMN_COUNT = 9;
-    static final int DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX = 40;
-    static final int DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX = 44;
+    static final int DENSE_TAIL_COLUMN_WIDTH_FLOOR_PX = 68;
+    static final int DENSE_TAIL_UNIT_COLUMN_WIDTH_FLOOR_PX = 68;
     static final int DENSE_TAIL_COMPACT_LABEL_WIDTH_FLOOR_PX = 38;
     static final int CHECKLIST_CHOICE_COLUMN_WIDTH_FLOOR_PX = 36;
     static final int DEFAULT_ROWS_LEN = 100;
@@ -229,7 +230,19 @@ final class MesProBatchRecordReportShapeRules {
         return Math.max(MIN_ROW_HEIGHT_PX, Math.min(MAX_ROW_HEIGHT_PX, height));
     }
 
+    static int clampPreservedRowHeight(int height) {
+        return Math.max(MIN_ROW_HEIGHT_PX, Math.min(MAX_PRESERVED_ROW_HEIGHT_PX, height));
+    }
+
     static int estimateRowHeight(String text, int effectiveWidth, int fontSize) {
+        return estimateRowHeight(text, effectiveWidth, fontSize, false);
+    }
+
+    static int estimatePreservedRowHeight(String text, int effectiveWidth, int fontSize) {
+        return estimateRowHeight(text, effectiveWidth, fontSize, true);
+    }
+
+    private static int estimateRowHeight(String text, int effectiveWidth, int fontSize, boolean preserveHeight) {
         if (text == null || text.isBlank()) {
             return DEFAULT_ROW_HEIGHT;
         }
@@ -253,7 +266,7 @@ final class MesProBatchRecordReportShapeRules {
         if (narrative) {
             estimatedHeight = Math.max(estimatedHeight, resolveNarrativeRowHeightFloor(visualLines));
         }
-        return clampRowHeight(estimatedHeight);
+        return preserveHeight ? clampPreservedRowHeight(estimatedHeight) : clampRowHeight(estimatedHeight);
     }
 
     static int resolveNarrativeRowHeightFloor(int visualLines) {

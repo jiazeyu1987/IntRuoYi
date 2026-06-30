@@ -152,6 +152,236 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldRenderMetadataLabelValuePairsAsGroupedMergesAfterCalibration() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(5)
+                .columnCount(21)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("组装Ⅰ工序生产记录")
+                                .rowSpan(1)
+                                .colSpan(21)
+                                .bold(true)
+                                .fontSize(10)
+                                .horizontalAlign("center")
+                                .verticalAlign("middle")
+                                .widthPx(1260)
+                                .heightPx(26)
+                                .build()),
+                        List.of(
+                                sourceBackedCell("生产批号", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("", 1, 1, 60, 24, true, false, false),
+                                sourceBackedCell("产品规格", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("", 1, 1, 60, 24, true, false, false),
+                                sourceBackedCell("生产依据", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("PP-ID-1-08（  /  ）", 1, 16, 960, 24, false, false, false)
+                        ),
+                        List.of(
+                                sourceBackedCell("生产前检查记录", 1, 7, 420, 24, false, false, true),
+                                sourceBackedCell("检查要求", 1, 11, 660, 24, false, false, true),
+                                sourceBackedCell("结果", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("操作人/日期", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("复核人/日期", 1, 1, 60, 24, false, false, true)
+                        ),
+                        List.of(
+                                sourceBackedCell("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；", 1, 18, 1080, 36, false, false, false),
+                                sourceBackedCell("□符合要求\n□不符合要求", 1, 1, 60, 36, false, false, false),
+                                sourceBackedCell("", 1, 1, 60, 36, true, false, false),
+                                sourceBackedCell("", 1, 1, 60, 36, true, false, false)
+                        ),
+                        List.of(sourceBackedCell("备注：检查结果符合要求后进行以下生产操作。", 1, 21, 1260, 24, false, false, false))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(source);
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+        int metadataRowIndex = findRenderedRowIndexByText(root, "生产批号");
+        JSONObject metadataCells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(metadataRowIndex))
+                .getJSONObject("cells");
+
+        assertEquals(List.of(0, 2), metadataCells.getJSONObject("0").getJSONArray("merge").toJavaList(Integer.class));
+        assertEquals(List.of(0, 3), metadataCells.getJSONObject("3").getJSONArray("merge").toJavaList(Integer.class));
+        assertEquals(List.of(0, 2), metadataCells.getJSONObject("7").getJSONArray("merge").toJavaList(Integer.class));
+        assertEquals(List.of(0, 3), metadataCells.getJSONObject("10").getJSONArray("merge").toJavaList(Integer.class));
+        assertEquals(List.of(0, 2), metadataCells.getJSONObject("14").getJSONArray("merge").toJavaList(Integer.class));
+        assertEquals(List.of(0, 3), metadataCells.getJSONObject("17").getJSONArray("merge").toJavaList(Integer.class));
+        assertEquals("PP-ID-1-08（  /  ）", metadataCells.getJSONObject("17").getString("text"));
+    }
+
+    @Test
+    void build_shouldPreserveChecklistNarrativeBandHeightFromCalibratedSource() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(5)
+                .columnCount(21)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("组装Ⅰ工序生产记录")
+                                .rowSpan(1)
+                                .colSpan(21)
+                                .bold(true)
+                                .fontSize(10)
+                                .horizontalAlign("center")
+                                .verticalAlign("middle")
+                                .widthPx(1260)
+                                .heightPx(26)
+                                .build()),
+                        List.of(
+                                sourceBackedCell("生产批号", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("", 1, 1, 60, 24, true, false, false),
+                                sourceBackedCell("产品规格", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("", 1, 1, 60, 24, true, false, false),
+                                sourceBackedCell("生产依据", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("PP-ID-1-08（  /  ）", 1, 16, 960, 24, false, false, false)
+                        ),
+                        List.of(
+                                sourceBackedCell("生产前检查记录", 1, 7, 420, 24, false, false, true),
+                                sourceBackedCell("检查要求", 1, 11, 660, 24, false, false, true),
+                                sourceBackedCell("结果", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("操作人/日期", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("复核人/日期", 1, 1, 60, 24, false, false, true)
+                        ),
+                        List.of(
+                                sourceBackedCell("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；\n"
+                                                + "2、墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4工作环境控制程序》。\n"
+                                                + "具体清场标准及内容依据《INT/GL/7.5.8-03清场管理制度》执行。", 1, 18, 1080, 52, false, false, false),
+                                sourceBackedCell("□符合要求\n□不符合要求", 1, 1, 60, 52, false, false, false),
+                                sourceBackedCell("", 1, 1, 60, 52, true, false, false),
+                                sourceBackedCell("", 1, 1, 60, 52, true, false, false)
+                        ),
+                        List.of(sourceBackedCell("备注：检查结果符合要求后进行以下生产操作。", 1, 21, 1260, 28, false, false, false))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(source);
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+        int headerRowIndex = findRenderedRowIndexByText(root, "检查要求");
+        int bodyRowIndex = findRenderedRowIndexByText(root, "□符合要求\n□不符合要求");
+        int remarkRowIndex = findRenderedRowIndexByText(root, "备注：检查结果符合要求后进行以下生产操作。");
+
+        assertTrue(root.getJSONObject("rows").getJSONObject(String.valueOf(headerRowIndex)).getIntValue("height") >= 28);
+        assertTrue(root.getJSONObject("rows").getJSONObject(String.valueOf(bodyRowIndex)).getIntValue("height") >= 52);
+        assertTrue(root.getJSONObject("rows").getJSONObject(String.valueOf(remarkRowIndex)).getIntValue("height") >= 28);
+    }
+
+    @Test
+    void build_shouldPreserveNonUniformChecklistColumnWidthsForAssemblyChecklist() {
+        MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(5)
+                .columnCount(21)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("组装Ⅰ工序生产记录")
+                                .rowSpan(1)
+                                .colSpan(21)
+                                .bold(true)
+                                .fontSize(10)
+                                .horizontalAlign("center")
+                                .verticalAlign("middle")
+                                .widthPx(1260)
+                                .heightPx(26)
+                                .build()),
+                        List.of(
+                                sourceBackedCell("生产批号", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("", 1, 1, 60, 24, true, false, false),
+                                sourceBackedCell("产品规格", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("", 1, 1, 60, 24, true, false, false),
+                                sourceBackedCell("生产依据", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("PP-ID-1-08（  /  ）", 1, 16, 960, 24, false, false, false)
+                        ),
+                        List.of(
+                                sourceBackedCell("生产前检查记录", 1, 7, 420, 24, false, false, true),
+                                sourceBackedCell("检查要求", 1, 11, 660, 24, false, false, true),
+                                sourceBackedCell("结果", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("操作人/日期", 1, 1, 60, 24, false, false, true),
+                                sourceBackedCell("复核人/日期", 1, 1, 60, 24, false, false, true)
+                        ),
+                        List.of(
+                                sourceBackedCell("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；\n"
+                                                + "2、墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4工作环境控制程序》。", 1, 18, 1080, 52, false, false, false),
+                                sourceBackedCell("□符合要求\n□不符合要求", 1, 1, 60, 52, false, false, false),
+                                sourceBackedCell("", 1, 1, 60, 52, true, false, false),
+                                sourceBackedCell("", 1, 1, 60, 52, true, false, false)
+                        ),
+                        List.of(sourceBackedCell("备注：检查结果符合要求后进行以下生产操作。", 1, 21, 1260, 28, false, false, false))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(source);
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        JSONObject cols = root.getJSONObject("cols");
+
+        int sideWidth = cols.getJSONObject("0").getIntValue("width");
+        int narrativeWidth = cols.getJSONObject("1").getIntValue("width")
+                + cols.getJSONObject("2").getIntValue("width")
+                + cols.getJSONObject("3").getIntValue("width")
+                + cols.getJSONObject("4").getIntValue("width")
+                + cols.getJSONObject("5").getIntValue("width")
+                + cols.getJSONObject("6").getIntValue("width")
+                + cols.getJSONObject("7").getIntValue("width")
+                + cols.getJSONObject("8").getIntValue("width")
+                + cols.getJSONObject("9").getIntValue("width")
+                + cols.getJSONObject("10").getIntValue("width")
+                + cols.getJSONObject("11").getIntValue("width");
+        int resultWidth = cols.getJSONObject("12").getIntValue("width")
+                + cols.getJSONObject("13").getIntValue("width")
+                + cols.getJSONObject("14").getIntValue("width");
+        int operatorWidth = cols.getJSONObject("15").getIntValue("width")
+                + cols.getJSONObject("16").getIntValue("width")
+                + cols.getJSONObject("17").getIntValue("width");
+        int reviewerWidth = cols.getJSONObject("18").getIntValue("width")
+                + cols.getJSONObject("19").getIntValue("width")
+                + cols.getJSONObject("20").getIntValue("width");
+
+        assertTrue(sideWidth < resultWidth, "side strip should stay narrower than a tail block");
+        assertTrue(narrativeWidth > resultWidth, "narrative band should stay wider than tail blocks");
+        assertTrue(Math.abs(resultWidth - operatorWidth) <= 1,
+                "tail blocks should stay balanced: result=" + resultWidth + ", operator=" + operatorWidth
+                        + ", reviewer=" + reviewerWidth);
+        assertTrue(Math.abs(resultWidth - reviewerWidth) <= 1,
+                "tail blocks should stay balanced: result=" + resultWidth + ", operator=" + operatorWidth
+                        + ", reviewer=" + reviewerWidth);
+    }
+
+    @Test
+    void build_shouldKeepVerticalMergesForAssemblyOperationBandFromRealRouteBSample() throws Exception {
+        Path source = Path.of("C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc");
+        Assumptions.assumeTrue(Files.exists(source), "real Route B sample is required for this regression");
+
+        byte[] bytes = Files.readAllBytes(source);
+        MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
+        MesProBatchRecordParsedTable sourceTable = recognizer.recognize(source, bytes, source.getFileName().toString()).stream()
+                .filter(table -> "组装Ⅰ工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(sourceTable);
+        JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+        int operationRowIndex = findRenderedRowIndexByText(root, "操作日期");
+        JSONObject operationCells = root.getJSONObject("rows")
+                .getJSONObject(String.valueOf(operationRowIndex))
+                .getJSONObject("cells");
+        JSONObject selfInspectionCell = findCellByText(operationCells, "生产自检");
+        JSONObject narrativeCell = findCellByText(operationCells, "合格标准：");
+
+        assertEquals(List.of(5, 2),
+                selfInspectionCell.getJSONArray("merge").toJavaList(Integer.class),
+                "生产自检 must stay vertically merged across the following detail rows");
+        assertEquals(List.of(5, 11),
+                narrativeCell.getJSONArray("merge").toJavaList(Integer.class),
+                "合格标准 must stay vertically merged across the following detail rows");
+    }
+
+    @Test
     void build_shouldUseLandscapeA4ForWideCalibratedTables() {
         List<Integer> columnWidths = List.of(34, 62, 72, 45, 65, 40, 40, 45, 45, 42,
                 42, 42, 42, 45, 45, 65, 65, 65, 65, 65);
@@ -2182,6 +2412,23 @@ class MesProBatchRecordReportJsonBuilderTest {
             }
         }
         throw new IllegalStateException("rendered row not found: " + text);
+    }
+
+    private static JSONObject findCellByText(JSONObject cells, String textFragment) {
+        for (String cellKey : cells.keySet()) {
+            if ("len".equals(cellKey)) {
+                continue;
+            }
+            JSONObject cell = cells.getJSONObject(cellKey);
+            if (cell == null) {
+                continue;
+            }
+            String text = cell.getString("text");
+            if (text != null && text.contains(textFragment)) {
+                return cell;
+            }
+        }
+        throw new IllegalStateException("rendered cell not found: " + textFragment);
     }
 
     private static int findPagingRowIndex(JSONObject root) {

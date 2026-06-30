@@ -8,6 +8,8 @@ public interface MesProBatchRecordJimuReportGateway {
 
     MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq);
 
+    MesProBatchRecordReportInfo getReportInfoByCode(String reportCode);
+
     MesProBatchRecordReportInfo getReportInfo(String reportId);
 
     String getReportJson(String reportId);

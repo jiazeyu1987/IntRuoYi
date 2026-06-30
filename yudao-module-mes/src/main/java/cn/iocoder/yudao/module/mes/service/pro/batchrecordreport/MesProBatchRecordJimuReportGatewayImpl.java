@@ -101,6 +101,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     public MesProBatchRecordGeneratedReport saveOrUpdateReport(MesProBatchRecordJimuReportSaveReq saveReq) {
         MesProBatchRecordParsedTable calibratedTable = reportLayoutCalibrator.calibrate(saveReq.parsedTable());
         String jsonStr = reportStyleEnhancer.enhance(reportJsonBuilder.build(calibratedTable, saveReq.reportCode()), calibratedTable);
+        logChecklistSnapshot(saveReq.reportCode(), calibratedTable, jsonStr);
         Date now = new Date();
         if (StrUtil.isBlank(saveReq.existingReportId())) {
             JimuReport report = new JimuReport();
@@ -163,9 +164,69 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         return new MesProBatchRecordGeneratedReport(report.getId(), report.getCode(), report.getName());
     }
 
+    private void logChecklistSnapshot(String reportCode,
+                                      MesProBatchRecordParsedTable calibratedTable,
+                                      String jsonStr) {
+        if (!StrUtil.contains(reportCode, "_T06")) {
+            return;
+        }
+        StringBuilder rowSummary = new StringBuilder();
+        int lastRowIndex = Math.min(calibratedTable.getRows().size() - 1, 18);
+        for (int rowIndex = 5; rowIndex <= lastRowIndex; rowIndex++) {
+            if (rowSummary.length() > 0) {
+                rowSummary.append(" || ");
+            }
+            rowSummary.append("row").append(rowIndex).append('=');
+            List<MesProBatchRecordParsedCell> row = calibratedTable.getRows().get(rowIndex);
+            for (int cellIndex = 0; cellIndex < row.size(); cellIndex++) {
+                if (cellIndex > 0) {
+                    rowSummary.append(" | ");
+                }
+                MesProBatchRecordParsedCell cell = row.get(cellIndex);
+                rowSummary.append('[')
+                        .append(Math.max(1, cell.getRowSpan()))
+                        .append('x')
+                        .append(Math.max(1, cell.getColSpan()))
+                        .append(' ')
+                        .append(compactText(cell.getText()))
+                        .append(']');
+            }
+        }
+        System.out.println("[EDHR-T06-CALIBRATED] reportCode=" + reportCode + " rows=" + rowSummary);
+        int anchor = jsonStr.indexOf("检查要求");
+        if (anchor >= 0) {
+            int start = Math.max(0, anchor - 220);
+            int end = Math.min(jsonStr.length(), anchor + 2400);
+            System.out.println("[EDHR-T06-JSON] reportCode=" + reportCode + " snippet="
+                    + jsonStr.substring(start, end));
+        }
+    }
+
+    private String compactText(String text) {
+        return text == null ? "" : text.replace("\r", "").replace("\n", "/").replaceAll("\\s+", "");
+    }
+
+    @Override
+    public MesProBatchRecordReportInfo getReportInfoByCode(String reportCode) {
+        if (StrUtil.isBlank(reportCode)) {
+            return null;
+        }
+        JimuReport query = new JimuReport();
+        query.setCode(reportCode);
+        query.setTenantId(resolveTenantId());
+        MiniDaoPage<JimuReport> page = jimuReportDao.getAll(query, 1, 1);
+        if (page == null || page.getResults() == null || page.getResults().isEmpty()) {
+            return null;
+        }
+        return toReportInfo(page.getResults().get(0));
+    }
+
     @Override
     public MesProBatchRecordReportInfo getReportInfo(String reportId) {
-        JimuReport report = jimuReportDao.get(reportId);
+        return toReportInfo(jimuReportDao.get(reportId));
+    }
+
+    private MesProBatchRecordReportInfo toReportInfo(JimuReport report) {
         if (report == null) {
             return null;
         }

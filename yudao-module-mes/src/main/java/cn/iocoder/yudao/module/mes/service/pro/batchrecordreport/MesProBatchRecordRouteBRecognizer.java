@@ -77,11 +77,62 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                     row_index = int(cell.RowIndex)
                     rows_by_index.setdefault(row_index, []).append({
                         "text": normalize_text(cell.Range.Text),
+                        "columnIndex": int(cell.ColumnIndex),
                         "rowSpan": 1,
-                        "colSpan": 1,
                         "widthPx": to_pixels(cell.Width, 60),
                         "heightPx": to_pixels(cell.Height, 24),
                     })
+
+                logical_column_count = 1
+                for row in rows_by_index.values():
+                    if len(row) <= 1:
+                        continue
+                    positive_widths = [
+                        float(cell.get("widthPx", 0))
+                        for cell in row
+                        if float(cell.get("widthPx", 0)) > 0
+                    ]
+                    baseline = min(positive_widths) if positive_widths else 0.0
+                    if baseline <= 0:
+                        logical_column_count = max(logical_column_count, len(row))
+                        continue
+                    row_column_count = 0
+                    for cell in row:
+                        basis = float(cell.get("widthPx", 0))
+                        span = int(round(basis / baseline)) if basis > 0 else 1
+                        row_column_count += max(1, span)
+                    logical_column_count = max(logical_column_count, row_column_count)
+
+                for row in rows_by_index.values():
+                    if not row:
+                        continue
+                    if len(row) == 1:
+                        row[0]["colSpan"] = logical_column_count
+                        continue
+                    positive_widths = [
+                        float(cell.get("widthPx", 0))
+                        for cell in row
+                        if float(cell.get("widthPx", 0)) > 0
+                    ]
+                    baseline = min(positive_widths) if positive_widths else 0.0
+                    if baseline <= 0:
+                        for cell in row:
+                            cell["colSpan"] = 1
+                        continue
+                    estimated_spans = []
+                    for cell in row:
+                        basis = float(cell.get("widthPx", 0))
+                        span = int(round(basis / baseline)) if basis > 0 else 1
+                        estimated_spans.append(max(1, span))
+                    span_total = sum(estimated_spans)
+                    if span_total <= 0:
+                        estimated_spans = [1] * len(row)
+                        span_total = len(row)
+                    if span_total != logical_column_count:
+                        estimated_spans[-1] = max(1, estimated_spans[-1] + (logical_column_count - span_total))
+                    for index, cell in enumerate(row):
+                        cell["colSpan"] = estimated_spans[index]
+
                 ordered_rows = [rows_by_index[index] for index in sorted(rows_by_index.keys())]
                 title = ""
                 for row in ordered_rows:
@@ -277,6 +328,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             rows.add(row);
             maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
         }
+        restoreSharedVerticalSideHeaders(rows, Math.max(1, maxColumnCount));
         String tableTitle = resolveRepresentativeTitle(
                 extractTemplateTitle(StrUtil.blankToDefault(rawTable.getTitle(), "")), rows);
         if (tableTitle.isBlank()) {
@@ -288,6 +340,118 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                 .columnCount(Math.max(1, maxColumnCount))
                 .rows(rows)
                 .build();
+    }
+
+    private void restoreSharedVerticalSideHeaders(List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        if (rows == null || rows.size() < 3 || columnCount < 6) {
+            return;
+        }
+        for (int rowIndex = 0; rowIndex < rows.size() - 1; rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            if (!looksLikeSharedVerticalBandAnchor(row, columnCount)) {
+                continue;
+            }
+            MesProBatchRecordParsedCell sideHeader = row.get(0);
+            int continuationCount = countSharedVerticalBandContinuations(rows, rowIndex + 1, columnCount);
+            if (continuationCount < 2) {
+                continue;
+            }
+            sideHeader.setRowSpan(Math.max(Math.max(1, sideHeader.getRowSpan()), 1 + continuationCount));
+        }
+    }
+
+    private boolean looksLikeSharedVerticalBandAnchor(List<MesProBatchRecordParsedCell> row, int columnCount) {
+        if (row == null || row.size() < 2) {
+            return false;
+        }
+        MesProBatchRecordParsedCell sideHeader = row.get(0);
+        String sideHeaderText = compactCellText(sideHeader);
+        if (sideHeaderText.isBlank() || Math.max(1, sideHeader.getColSpan()) != 1) {
+            return false;
+        }
+        int totalSpan = row.stream().mapToInt(cell -> Math.max(1, cell.getColSpan())).sum();
+        if (totalSpan < columnCount - 1) {
+            return false;
+        }
+        int sideWidth = Math.max(1, sideHeader.getWidthPx());
+        int rowWidth = row.stream().mapToInt(cell -> Math.max(1, cell.getWidthPx())).sum();
+        if (sideWidth > 180 || sideWidth * 4 > Math.max(rowWidth, sideWidth)) {
+            return false;
+        }
+        if (row.size() == 2) {
+            String bodyText = compactCellText(row.get(1));
+            return bodyText.contains("\n") || bodyText.length() >= 16;
+        }
+        int repeatedShortLabelCount = 0;
+        List<String> tokens = new ArrayList<>();
+        for (int index = 1; index < row.size(); index++) {
+            String token = compactCellText(row.get(index));
+            if (token.isBlank() || token.length() > 10) {
+                continue;
+            }
+            if (tokens.contains(token)) {
+                repeatedShortLabelCount++;
+            } else {
+                tokens.add(token);
+            }
+        }
+        return repeatedShortLabelCount >= 1;
+    }
+
+    private int countSharedVerticalBandContinuations(List<List<MesProBatchRecordParsedCell>> rows,
+                                                     int startRowIndex,
+                                                     int columnCount) {
+        int continuationCount = 0;
+        for (int rowIndex = startRowIndex; rowIndex < rows.size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            if (!looksLikeSharedVerticalBandContinuation(row, columnCount)) {
+                break;
+            }
+            continuationCount++;
+        }
+        return continuationCount;
+    }
+
+    private boolean looksLikeSharedVerticalBandContinuation(List<MesProBatchRecordParsedCell> row, int columnCount) {
+        if (row == null || row.isEmpty()) {
+            return false;
+        }
+        MesProBatchRecordParsedCell firstCell = row.get(0);
+        String firstText = compactCellText(firstCell);
+        if (looksLikeSharedVerticalBandAnchor(row, columnCount)) {
+            return false;
+        }
+        if (looksLikeIndependentSideHeader(firstCell, firstText)) {
+            return false;
+        }
+        int totalSpan = row.stream().mapToInt(cell -> Math.max(1, cell.getColSpan())).sum();
+        if (totalSpan < Math.max(3, columnCount - 3)) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean looksLikeIndependentSideHeader(MesProBatchRecordParsedCell firstCell, String firstText) {
+        if (firstCell == null || firstText.isBlank()) {
+            return false;
+        }
+        if (Math.max(1, firstCell.getColSpan()) != 1) {
+            return false;
+        }
+        if (firstCell.getWidthPx() > 180) {
+            return false;
+        }
+        return firstText.endsWith("记录")
+                || firstText.endsWith("信息")
+                || firstText.endsWith("汇总")
+                || firstText.contains("工序");
+    }
+
+    private String compactCellText(MesProBatchRecordParsedCell cell) {
+        if (cell == null || cell.getText() == null) {
+            return "";
+        }
+        return cell.getText().replace('\r', '\n').trim();
     }
 
     private List<MesProBatchRecordParsedTable> splitTemplates(MesProBatchRecordParsedTable parsedTable) {

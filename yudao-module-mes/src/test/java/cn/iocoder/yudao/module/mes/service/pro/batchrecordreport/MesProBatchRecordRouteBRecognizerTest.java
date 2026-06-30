@@ -12,7 +12,9 @@ import java.util.List;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordRouteBRecognizerTest {
@@ -146,6 +148,107 @@ class MesProBatchRecordRouteBRecognizerTest {
     }
 
     @Test
+    void recognizePilotSample_keepsMaterialMatrixHeaderAsHorizontalColumns() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                PILOT_SAMPLE,
+                bytes,
+                PILOT_SAMPLE.getFileName().toString());
+
+        MesProBatchRecordParsedTable materialMatrixTable = tables.stream()
+                .filter(table -> containsText(table, "物料编码") && containsText(table, "齿条"))
+                .findFirst()
+                .orElse(null);
+        assertNotNull(materialMatrixTable, "必须能定位到物料编码/齿条所在的并列表格");
+
+        List<MesProBatchRecordParsedCell> headerRow = materialMatrixTable.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "物料编码".equals(cell.getText())))
+                .findFirst()
+                .orElse(List.of());
+
+        assertTrue(headerRow.size() >= 6,
+                "物料表表头必须保持至少 6 个横向单元格，而不是折叠成单列纵向文本");
+        assertEquals("物料编码", headerRow.get(0).getText());
+        assertEquals(1, headerRow.get(0).getColSpan());
+        assertEquals("物料名称", headerRow.get(1).getText());
+        assertEquals(1, headerRow.get(1).getColSpan());
+        assertTrue(headerRow.get(2).getText().contains("批号"));
+        assertEquals(1, headerRow.get(2).getColSpan());
+        assertEquals("物料编码", headerRow.get(3).getText());
+        assertEquals(1, headerRow.get(3).getColSpan());
+        assertEquals("物料名称", headerRow.get(4).getText());
+        assertEquals(1, headerRow.get(4).getColSpan());
+        assertTrue(headerRow.get(5).getText().contains("批号"));
+        assertEquals(1, headerRow.get(5).getColSpan());
+    }
+
+    @Test
+    void recognizePilotSample_assemblyOneColumnCountShouldStayBounded() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                PILOT_SAMPLE,
+                bytes,
+                PILOT_SAMPLE.getFileName().toString());
+
+        MesProBatchRecordParsedTable assemblyOne = tables.stream()
+                .filter(table -> "组装Ⅰ工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(assemblyOne.getColumnCount() <= 20,
+                "组装Ⅰ工序生产记录列数异常膨胀: " + assemblyOne.getColumnCount());
+
+        List<MesProBatchRecordParsedCell> packedRow = assemblyOne.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "组装Ⅰ生产操作及自检记录".equals(cell.getText())))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(2, packedRow.size());
+        assertEquals(1, packedRow.get(0).getColSpan());
+        assertTrue(packedRow.get(1).getColSpan() <= 10,
+                "右侧物料矩阵不应被估算成超大列跨度: " + packedRow.get(1).getColSpan());
+    }
+
+    @Test
+    void recognizePilotSample_assemblyOneChecklistWidthHintsShouldPreserveDocLikeProportions() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+
+        MesProBatchRecordParsedTable assemblyOne = recognizer.recognize(
+                        PILOT_SAMPLE,
+                        bytes,
+                        PILOT_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "组装Ⅰ工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        List<MesProBatchRecordParsedCell> checklistHeaderRow = assemblyOne.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "检查要求".equals(cell.getText())))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(5, checklistHeaderRow.size());
+        int sideWidth = checklistHeaderRow.get(0).getWidthPx();
+        int narrativeWidth = checklistHeaderRow.get(1).getWidthPx();
+        int resultWidth = checklistHeaderRow.get(2).getWidthPx();
+        int operatorWidth = checklistHeaderRow.get(3).getWidthPx();
+        int reviewerWidth = checklistHeaderRow.get(4).getWidthPx();
+
+        assertTrue(sideWidth < resultWidth,
+                "Route B 识别阶段应保留窄侧栏而不是把侧栏识别得比结果区更宽: side=" + sideWidth + ", result=" + resultWidth);
+        assertTrue(narrativeWidth > resultWidth,
+                "Route B 识别阶段应保留宽正文而不是把检查要求压窄: narrative=" + narrativeWidth + ", result=" + resultWidth);
+        assertTrue(Math.abs(resultWidth - operatorWidth) <= 24,
+                "尾部三列宽度线索应接近: result=" + resultWidth + ", operator=" + operatorWidth + ", reviewer=" + reviewerWidth);
+        assertTrue(Math.abs(resultWidth - reviewerWidth) <= 24,
+                "尾部三列宽度线索应接近: result=" + resultWidth + ", operator=" + operatorWidth + ", reviewer=" + reviewerWidth);
+    }
+
+    @Test
     void recognize_whenPythonCommandMissing_failFast() {
         MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer(
                 "__missing_route_b_python__",
@@ -157,6 +260,31 @@ class MesProBatchRecordRouteBRecognizerTest {
 
         assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("route_b_python_process_start_failed"));
+    }
+
+    @Test
+    void recognizePilotSample_assemblyOneOperationBandShouldKeepSharedVerticalSideHeader() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+
+        MesProBatchRecordParsedTable assemblyOne = recognizer.recognize(
+                        PILOT_SAMPLE,
+                        bytes,
+                        PILOT_SAMPLE.getFileName().toString())
+                .stream()
+                .filter(table -> "组装Ⅰ工序生产记录".equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        List<MesProBatchRecordParsedCell> operationHeaderRow = assemblyOne.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "组装Ⅰ生产操作及自检记录".equals(cell.getText())))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals("组装Ⅰ生产操作及自检记录", operationHeaderRow.get(0).getText());
+        assertTrue(Math.max(1, operationHeaderRow.get(0).getRowSpan()) >= 4,
+                "Route B 识别阶段应保留跨物料区与自检区的纵向主带，而不是只剩单行标题: rowSpan="
+                        + operationHeaderRow.get(0).getRowSpan());
     }
 
     @Test
@@ -203,11 +331,14 @@ class MesProBatchRecordRouteBRecognizerTest {
     }
 
     private static void assertContainsText(MesProBatchRecordParsedTable table, String expectedText) {
-        boolean found = table.getRows().stream()
+        assertTrue(containsText(table, expectedText), "missing text: " + expectedText);
+    }
+
+    private static boolean containsText(MesProBatchRecordParsedTable table, String expectedText) {
+        return table.getRows().stream()
                 .flatMap(List::stream)
                 .map(MesProBatchRecordParsedCell::getText)
                 .filter(text -> text != null)
                 .anyMatch(text -> text.contains(expectedText));
-        assertTrue(found, "missing text: " + expectedText);
     }
 }

@@ -42,6 +42,21 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
         return selectOne(MesProBatchRecordReportDO::getReportId, reportId);
     }
 
+    default MesProBatchRecordReportDO selectByReportCode(String reportCode) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
+                .eq(MesProBatchRecordReportDO::getReportCode, reportCode)
+                .orderByDesc(MesProBatchRecordReportDO::getId));
+    }
+
+    default MesProBatchRecordReportDO selectBySourceFileSha256AndRouteKeyAndSourceTableIndex(
+            String sourceFileSha256, String routeKey, Integer sourceTableIndex) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
+                .eq(MesProBatchRecordReportDO::getSourceFileSha256, sourceFileSha256)
+                .eq(MesProBatchRecordReportDO::getRouteKey, routeKey)
+                .eq(MesProBatchRecordReportDO::getSourceTableIndex, sourceTableIndex)
+                .orderByDesc(MesProBatchRecordReportDO::getId));
+    }
+
     default List<MesProBatchRecordReportDO> selectListBySampleKeyAndRouteKey(String sampleKey, String routeKey) {
         return selectList(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
                 .eq(MesProBatchRecordReportDO::getSampleKey, sampleKey)

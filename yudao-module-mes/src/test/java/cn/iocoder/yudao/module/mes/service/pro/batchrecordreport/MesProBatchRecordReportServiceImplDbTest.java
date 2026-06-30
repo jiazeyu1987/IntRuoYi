@@ -467,6 +467,47 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_whenSameFileReimportedUnderNewBatchName_reusesExistingReportCode() {
+        byte[] uploadedBytes = "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8);
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "Upgrade Table 1"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+
+        MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
+                1L, "BATCH_OLD", 1, "existing-report-1", "EBR_TN1_B_DOC_efb714c4_T01", "既有表1", "old.doc");
+        existing.setRouteKey(MesProBatchRecordRecognitionRouteKeys.B);
+        existing.setBatchRecordName("旧批记录");
+        existing.setSourceFileSha256(
+                "efb714c4386382c720216e9a61b47c91724ee474733b0a037d2e143d90e3aa51");
+        reportMapper.insert(existing);
+
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    saveReq.existingReportId(), saveReq.reportCode(), saveReq.reportName());
+        });
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "user-selected.doc", "application/msword", uploadedBytes);
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "新批记录", false);
+
+        assertEquals(0, result.createdCount());
+        assertEquals(1, result.updatedCount());
+        assertEquals(1L, reportMapper.selectCount());
+        MesProBatchRecordReportDO saved = reportMapper.selectByReportId("existing-report-1");
+        assertEquals("新批记录", saved.getBatchRecordName());
+        assertEquals("user-selected.doc", saved.getSourceFileName());
+        ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
+        verify(jimuReportGateway).saveOrUpdateReport(saveCaptor.capture());
+        assertEquals("existing-report-1", saveCaptor.getValue().existingReportId());
+        assertEquals("EBR_TN1_B_DOC_efb714c4_T01", saveCaptor.getValue().reportCode());
+    }
+
+    @Test
     void recognizeUploadedRoute_rejectsBlankOrTooLongBatchRecordNameWithoutWritingMetadata() {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "user-selected.doc", "application/msword",

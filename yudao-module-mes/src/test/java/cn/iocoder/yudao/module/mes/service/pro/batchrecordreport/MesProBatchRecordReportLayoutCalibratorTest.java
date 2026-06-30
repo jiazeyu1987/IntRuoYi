@@ -12,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordReportLayoutCalibratorTest {
@@ -219,6 +220,206 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
+    void calibrate_shouldExpandPackedMaterialMatrixForRouteDAssemblyOneRowWithoutSourceRowSpan() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(3)
+                .columnCount(7)
+                .rows(List.of(
+                        structuredRow(structuredCell("组装Ⅰ工序生产记录", 1, 7)),
+                        structuredRow(structuredCell("□关键/特殊工序   ☑非关键/特殊工序", 1, 7)),
+                        structuredRow(
+                                structuredCell("组装Ⅰ生产操作及自检记录", 1, 1),
+                                structuredCell("物料编码\n物料名称\n批号\n物料编码\n物料名称\n批号\n/\n齿条\n/\n芯杆\n/\n手柄\n/\n弹簧\n/\n螺盖\n/\nKC-6稀释剂/二甲硅油",
+                                        1, 6)
+                        )
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<MesProBatchRecordParsedCell> expandedHeaderRow = calibrated.getRows().stream()
+                .filter(this::isExpandedMaterialMatrixHeaderRow)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(List.of("物料编码", "物料名称", "批号", "物料编码", "物料名称", "批号"),
+                expandedHeaderRow.stream()
+                        .skip(1)
+                        .limit(6)
+                        .map(this::textOf)
+                        .toList());
+
+        List<MesProBatchRecordParsedCell> firstDetailRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "齿条".equals(textOf(cell))))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("/", textOf(firstDetailRow.get(0)));
+        assertEquals("齿条", textOf(firstDetailRow.get(1)));
+        assertEquals("/", textOf(firstDetailRow.get(3)));
+        assertEquals("芯杆", textOf(firstDetailRow.get(4)));
+
+        MesProBatchRecordParsedCell sideHeader = calibrated.getRows().stream()
+                .flatMap(List::stream)
+                .filter(cell -> "组装Ⅰ生产操作及自检记录".equals(textOf(cell)))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(sideHeader.getRowSpan() >= 4);
+    }
+
+    @Test
+    void calibrate_shouldAlignChecklistHeaderAndOutcomeColumns() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(4)
+                .columnCount(20)
+                .rows(List.of(
+                        structuredRow(structuredCell("组装Ⅰ工序生产记录", 1, 20)),
+                        structuredRow(
+                                structuredCell("生产前检查记录", 3, 5),
+                                structuredCell("检查要求", 1, 18),
+                                structuredCell("结果", 1, 5),
+                                structuredCell("操作人/日期", 1, 4),
+                                structuredCell("复核人/日期", 1, 4)
+                        ),
+                        structuredRow(
+                                structuredCell("工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；", 1, 5),
+                                structuredCell("墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4工作环境控制程序》。", 1, 18),
+                                structuredCell("□符合要求\n□不符合要求", 1, 5),
+                                structuredCell("", 1, 4),
+                                structuredCell("", 1, 4)
+                        ),
+                        structuredRow(structuredCell("备注：检查结果符合要求后进行以下生产操作。", 1, 20))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<MesProBatchRecordParsedCell> headerRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "检查要求".equals(textOf(cell))))
+                .findFirst()
+                .orElseThrow();
+        List<MesProBatchRecordParsedCell> bodyRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> textOf(cell).contains("□符合要求")))
+                .findFirst()
+                .orElseThrow();
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        int headerRowIndex = rows.indexOf(headerRow);
+        int bodyRowIndex = rows.indexOf(bodyRow);
+        int sideHeaderSpan = headerRow.get(0).getColSpan();
+        int resultColumnIndex = calibrated.getColumnCount() - 3;
+        int operatorColumnIndex = calibrated.getColumnCount() - 2;
+        int reviewerColumnIndex = calibrated.getColumnCount() - 1;
+
+        assertEquals("生产前检查记录", textOf(cellOccupying(rows, bodyRowIndex, 0)).replace("\n", ""));
+        assertEquals("检查要求", textOf(cellOccupying(rows, headerRowIndex, sideHeaderSpan)));
+        assertEquals("结果", textOf(cellOccupying(rows, headerRowIndex, resultColumnIndex)));
+        assertEquals("操作人/日期", textOf(cellOccupying(rows, headerRowIndex, operatorColumnIndex)));
+        assertEquals("复核人/日期", textOf(cellOccupying(rows, headerRowIndex, reviewerColumnIndex)));
+        assertTrue(textOf(cellOccupying(rows, bodyRowIndex, resultColumnIndex)).contains("□符合要求"));
+        assertTrue(textOf(cellOccupying(rows, bodyRowIndex, operatorColumnIndex)).isBlank());
+        assertTrue(textOf(cellOccupying(rows, bodyRowIndex, reviewerColumnIndex)).isBlank());
+    }
+
+    @Test
+    void calibrate_shouldRestoreChecklistSideHeaderRowSpanAndShiftBodyBehindIt() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(5)
+                .columnCount(21)
+                .rows(List.of(
+                        structuredRow(structuredCell("组装Ⅰ工序生产记录", 1, 21)),
+                        structuredRow(
+                                structuredCell("生产前检查记录", 1, 7),
+                                structuredCell("检查要求", 1, 11),
+                                structuredCell("结果", 1, 2),
+                                structuredCell("操作人/日期", 1, 2),
+                                structuredCell("复核人/日期", 1, 6)
+                        ),
+                        structuredRow(
+                                structuredCell("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；\n"
+                                                + "2、墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4工作环境控制程序》。", 1, 18),
+                                structuredCell("□符合要求\n□不符合要求", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1)
+                        ),
+                        structuredRow(structuredCell("备注：检查结果符合要求后进行以下生产操作。", 1, 21))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        int headerRowIndex = findRowsContaining(rows, "检查要求").stream().findFirst().orElseThrow();
+        int bodyRowIndex = findRowsContaining(rows, "□符合要求").stream().findFirst().orElseThrow();
+
+        MesProBatchRecordParsedCell sideHeader = cellOccupying(rows, bodyRowIndex, 0);
+        assertEquals("生产前检查记录", textOf(sideHeader).replace("\n", ""));
+        assertTrue(sideHeader.getRowSpan() >= 2);
+
+        MesProBatchRecordParsedCell bodyNarrative = rows.get(bodyRowIndex).get(0);
+        assertTrue(textOf(bodyNarrative).startsWith("1、工作场所无上批遗留"));
+        assertEquals(11, bodyNarrative.getColSpan());
+
+        MesProBatchRecordParsedCell headerNarrative = cellOccupying(rows, headerRowIndex, 7);
+        assertEquals("检查要求", textOf(headerNarrative));
+        assertTrue(textOf(cellOccupying(rows, bodyRowIndex, 18)).contains("□符合要求"));
+        assertTrue(textOf(cellOccupying(rows, bodyRowIndex, 19)).isBlank());
+        assertTrue(textOf(cellOccupying(rows, bodyRowIndex, 20)).isBlank());
+    }
+
+    @Test
+    void calibrate_shouldNarrowChecklistSideHeaderAndReserveBalancedTailColumnsForAssemblyChecklist() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(5)
+                .columnCount(21)
+                .rows(List.of(
+                        structuredRow(structuredCell("组装Ⅰ工序生产记录", 1, 21)),
+                        structuredRow(
+                                structuredCell("生产前检查记录", 1, 7),
+                                structuredCell("检查要求", 1, 11),
+                                structuredCell("结果", 1, 1),
+                                structuredCell("操作人/日期", 1, 1),
+                                structuredCell("复核人/日期", 1, 1)
+                        ),
+                        structuredRow(
+                                structuredCell("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；\n"
+                                                + "2、墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4工作环境控制程序》。", 1, 18),
+                                structuredCell("□符合要求\n□不符合要求", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1)
+                        ),
+                        structuredRow(structuredCell("备注：检查结果符合要求后进行以下生产操作。", 1, 21))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+        int headerRowIndex = findRowsContaining(rows, "检查要求").stream().findFirst().orElseThrow();
+        int bodyRowIndex = findRowsContaining(rows, "□符合要求").stream().findFirst().orElseThrow();
+        List<MesProBatchRecordParsedCell> bodyRow = rows.get(bodyRowIndex);
+
+        MesProBatchRecordParsedCell sideHeader = cellOccupying(rows, bodyRowIndex, 0);
+        MesProBatchRecordParsedCell headerNarrative = cellOccupying(rows, headerRowIndex, sideHeader.getColSpan());
+        MesProBatchRecordParsedCell bodyNarrative = bodyRow.get(0);
+        MesProBatchRecordParsedCell resultCell = bodyRow.get(1);
+        MesProBatchRecordParsedCell operatorCell = bodyRow.get(2);
+        MesProBatchRecordParsedCell reviewerCell = bodyRow.get(3);
+
+        assertEquals(1, sideHeader.getColSpan(), "header should stay as a narrow side strip");
+        assertEquals("检查要求", textOf(headerNarrative));
+        assertEquals(11, bodyNarrative.getColSpan(), "body narrative should keep the dominant middle band");
+        assertEquals(3, resultCell.getColSpan(), "result tail should keep a dedicated balanced width");
+        assertEquals(3, operatorCell.getColSpan(), "operator tail should keep a dedicated balanced width");
+        assertEquals(3, reviewerCell.getColSpan(), "reviewer tail should keep a dedicated balanced width");
+    }
+
+    @Test
     void calibrate_shouldPreserveRepeatedSubtableHeaderShapesAcrossSegments() {
         MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(2)
@@ -259,6 +460,37 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertRowShapeEquals(rows.get(sectionHeaderRows.get(0)), rows.get(sectionHeaderRows.get(1)));
         assertRowShapeEquals(rows.get(detailHeaderRows.get(0)), rows.get(detailHeaderRows.get(1)));
         assertRowShapeEquals(rows.get(valueHeaderRows.get(0)), rows.get(valueHeaderRows.get(1)));
+    }
+
+    @Test
+    void calibrate_shouldRestoreMetadataLabelValuePairsIntoGroupedColumnBudget() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(2)
+                .columnCount(21)
+                .rows(List.of(
+                        structuredRow(structuredCell("组装Ⅰ工序生产记录", 1, 21)),
+                        structuredRow(
+                                structuredCell("生产批号", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("产品规格", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("生产依据", 1, 1),
+                                structuredCell("PP-ID-1-08（  /  ）", 1, 16)
+                        )
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> metadataRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> "生产批号".equals(textOf(cell))))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(List.of(3, 4, 3, 4, 3, 4),
+                metadataRow.stream().map(MesProBatchRecordParsedCell::getColSpan).toList());
+        assertEquals("PP-ID-1-08（  /  ）", textOf(metadataRow.get(5)));
     }
 
     @Test
@@ -479,6 +711,279 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertTrue(narrativeCell.getColSpan() <= Math.max(6, (int) Math.ceil(totalColSpan * 0.5d)),
                 "materialRow=" + shape);
         assertTrue(resultCell.getColSpan() >= 4, "materialRow=" + shape);
+    }
+
+    @Test
+    void calibrate_shouldPreserveChecklistNarrativeBodyHeightForAssemblyChecklist() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(5)
+                .columnCount(21)
+                .rows(List.of(
+                        structuredRow(structuredCell("组装Ⅰ工序生产记录", 1, 21)),
+                        structuredRow(
+                                structuredCell("生产批号", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("产品规格", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("生产依据", 1, 1),
+                                structuredCell("PP-ID-1-08（  /  ）", 1, 16)
+                        ),
+                        structuredRow(
+                                structuredCell("生产前检查记录", 1, 7),
+                                structuredCell("检查要求", 1, 11),
+                                structuredCell("结果", 1, 1),
+                                structuredCell("操作人/日期", 1, 1),
+                                structuredCell("复核人/日期", 1, 1)
+                        ),
+                        structuredRow(
+                                structuredCell("1、工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具；\n"
+                                                + "2、墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4工作环境控制程序》。\n"
+                                                + "具体清场标准及内容依据《INT/GL/7.5.8-03清场管理制度》执行。", 1, 18, 52),
+                                structuredCell("□符合要求\n□不符合要求", 1, 1, 52),
+                                structuredCell("", 1, 1, 52),
+                                structuredCell("", 1, 1, 52)
+                        ),
+                        structuredRow(structuredCell("备注：检查结果符合要求后进行以下生产操作。", 1, 21))
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<MesProBatchRecordParsedCell> bodyRow = calibrated.getRows().stream()
+                .filter(row -> row.stream().anyMatch(cell -> textOf(cell).contains("□符合要求")))
+                .findFirst()
+                .orElseThrow();
+
+        int actualHeight = bodyRow.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0);
+        assertTrue(actualHeight >= 52, "bodyRowHeight=" + actualHeight + ", shape=" + shapeOf(bodyRow));
+    }
+
+    @Test
+    void calibrate_shouldPreserveAssemblyOperationBandWidthAndHeightProportions() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(8)
+                .columnCount(21)
+                .rows(List.of(
+                        structuredRow(structuredCell("组装Ⅰ工序生产记录", 1, 21)),
+                        structuredRow(
+                                structuredCell("组装Ⅰ生产操作及自检记录", 1, 1, 84),
+                                structuredCell("物料编码", 1, 5),
+                                structuredCell("物料名称", 1, 5),
+                                structuredCell("批号", 1, 1),
+                                structuredCell("物料编码", 1, 4),
+                                structuredCell("物料名称", 1, 4),
+                                structuredCell("批号", 1, 1)
+                        ),
+                        structuredRow(
+                                structuredCell("设备编码", 1, 4),
+                                structuredCell("撤压机：C01017", 1, 6),
+                                structuredCell("是否在计量效期内", 1, 4),
+                                structuredCell("□是  □否", 1, 3)
+                        ),
+                        structuredRow(
+                                structuredCell("操作日期", 1, 1, 92),
+                                structuredCell("生产自检", 1, 2, 92),
+                                structuredCell("合格标准：\n"
+                                                + "1、撤压检测：产品加压至规定压力，将产品放至撤压机（气压：2ATM，缸径20MM）上应能顺利撤压；\n"
+                                                + "2、耐压检测：产品加压至规定压力，无跳压情况。\n"
+                                                + "检验方法：1、将待检推杆与专用套筒（吸入10m检测用纯化水）组装，将压力打至20-25ATM，用撤压机撤压；\n"
+                                                + "2、将撤压合格推杆继续打压至30ATM。", 1, 13, 92),
+                                structuredCell("生产数量/pcs", 1, 1, 92),
+                                structuredCell("自检合格数量/pcs", 1, 1, 92),
+                                structuredCell("不合格数量/pcs", 1, 1, 92),
+                                structuredCell("操作人", 1, 1, 92),
+                                structuredCell("复核人", 1, 1, 92)
+                        ),
+                        structuredRow(
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 2, 28),
+                                structuredCell("", 1, 13, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28)
+                        ),
+                        structuredRow(
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 2, 28),
+                                structuredCell("", 1, 13, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28)
+                        ),
+                        structuredRow(
+                                structuredCell("生产批量汇总", 1, 15),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1)
+                        )
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+
+        int equipmentRowIndex = findRows(rows, "设备编码").get(0);
+        int selfInspectionRowIndex = findRows(rows, "操作日期").get(0);
+        List<MesProBatchRecordParsedCell> equipmentRow = rows.get(equipmentRowIndex);
+        List<MesProBatchRecordParsedCell> selfInspectionRow = rows.get(selfInspectionRowIndex);
+
+        MesProBatchRecordParsedCell sideHeader = cellOccupying(rows, equipmentRowIndex, 0);
+        MesProBatchRecordParsedCell equipmentLabel = cellByText(equipmentRow, "设备编码");
+        MesProBatchRecordParsedCell equipmentValue = cellContainingText(equipmentRow, "撤压机：C01017");
+        MesProBatchRecordParsedCell effectiveLabel = cellByText(equipmentRow, "是否在计量效期内");
+        MesProBatchRecordParsedCell selfInspectionLabel = cellByText(selfInspectionRow, "生产自检");
+        MesProBatchRecordParsedCell narrativeCell = cellContainingText(selfInspectionRow, "合格标准：");
+        MesProBatchRecordParsedCell quantityCell = cellByText(selfInspectionRow, "生产数量/pcs");
+        MesProBatchRecordParsedCell operatorCell = cellByText(selfInspectionRow, "操作人");
+        MesProBatchRecordParsedCell reviewerCell = cellByText(selfInspectionRow, "复核人");
+
+        assertEquals(21, calibrated.getColumnCount(),
+                "shared side header should not inflate declared column count");
+        assertNoMergedCellExceedsColumnCount(calibrated);
+        assertEquals("组装Ⅰ生产操作及自检记录", textOf(sideHeader).replace("\n", ""),
+                "operation band should preserve the shared vertical side header");
+        assertTrue(Math.max(1, sideHeader.getRowSpan()) >= 4,
+                "sideHeader=" + shapeOf(equipmentRow) + " / " + shapeOf(selfInspectionRow));
+        assertTrue(sideHeader.getWidthPx() >= 120,
+                "sideHeader=" + shapeOf(equipmentRow) + " / " + shapeOf(selfInspectionRow));
+        assertTrue(equipmentValue.getWidthPx() > equipmentLabel.getWidthPx());
+        assertTrue(effectiveLabel.getWidthPx() >= equipmentLabel.getWidthPx());
+        assertTrue(selfInspectionLabel.getWidthPx() >= 120,
+                "selfInspectionRow=" + shapeOf(selfInspectionRow));
+        assertTrue(narrativeCell.getWidthPx() >= 520,
+                "selfInspectionRow=" + shapeOf(selfInspectionRow));
+        assertTrue(quantityCell.getWidthPx() >= 68,
+                "selfInspectionRow=" + shapeOf(selfInspectionRow));
+        assertTrue(operatorCell.getWidthPx() >= 68,
+                "selfInspectionRow=" + shapeOf(selfInspectionRow));
+        assertTrue(reviewerCell.getWidthPx() >= 68,
+                "selfInspectionRow=" + shapeOf(selfInspectionRow));
+        assertTrue(equipmentRow.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0) >= 52,
+                "equipmentRow=" + shapeOf(equipmentRow));
+        assertTrue(selfInspectionRow.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0) >= 84,
+                "selfInspectionRow=" + shapeOf(selfInspectionRow));
+        int summaryRowIndex = findRows(rows, "生产批量汇总").get(0);
+        List<MesProBatchRecordParsedCell> summaryRow = rows.get(summaryRowIndex);
+        assertTrue(summaryRow.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0) >= 22,
+                "summaryRow=" + shapeOf(summaryRow));
+    }
+
+    @Test
+    void calibrate_shouldRestoreOperationInstructionDetailRowsUsingChecklistColumnSkeleton() {
+        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(6)
+                .tableTitle("组装Ⅰ工序生产记录")
+                .rowCount(8)
+                .columnCount(21)
+                .rows(List.of(
+                        structuredRow(
+                                structuredCell("组装Ⅰ工序生产记录", 1, 21)
+                        ),
+                        structuredRow(
+                                structuredCell("组装Ⅰ生产操作及自检记录", 1, 1, 84),
+                                structuredCell("物料编码", 1, 5),
+                                structuredCell("物料名称", 1, 5),
+                                structuredCell("批号", 1, 1),
+                                structuredCell("物料编码", 1, 4),
+                                structuredCell("物料名称", 1, 4),
+                                structuredCell("批号", 1, 1)
+                        ),
+                        structuredRow(
+                                structuredCell("设备编码", 1, 4),
+                                structuredCell("撤压机：C01017", 1, 6),
+                                structuredCell("是否在计量效期内", 1, 4),
+                                structuredCell("□是  □否", 1, 3)
+                        ),
+                        structuredRow(
+                                structuredCell("操作日期", 1, 1, 92),
+                                structuredCell("生产自检", 1, 2, 92),
+                                structuredCell("合格标准：\n"
+                                                + "1、撤压检测：产品加压至规定压力，将产品放至撤压机（气压：2ATM，缸径20MM）上应能顺利撤压；\n"
+                                                + "2、耐压检测：产品加压至规定压力，无跳压情况。", 1, 13, 92),
+                                structuredCell("生产数量/pcs", 1, 1, 92),
+                                structuredCell("自检合格数量/pcs", 1, 1, 92),
+                                structuredCell("不合格数量/pcs", 1, 1, 92),
+                                structuredCell("操作人", 1, 1, 92),
+                                structuredCell("复核人", 1, 1, 92)
+                        ),
+                        structuredRow(
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 2, 28),
+                                structuredCell("", 1, 13, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28)
+                        ),
+                        structuredRow(
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 2, 28),
+                                structuredCell("", 1, 13, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28),
+                                structuredCell("", 1, 1, 28)
+                        ),
+                        structuredRow(
+                                structuredCell("生产批量汇总", 1, 15),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1),
+                                structuredCell("", 1, 1)
+                        )
+                ))
+                .build();
+
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
+
+        int selfInspectionRowIndex = findRows(rows, "操作日期").get(0);
+        List<MesProBatchRecordParsedCell> selfInspectionRow = rows.get(selfInspectionRowIndex);
+        List<Integer> blankDetailRowIndexes = findBlankOperationBandDetailRows(rows, selfInspectionRowIndex + 1);
+
+        assertEquals(2, blankDetailRowIndexes.size(), "应恢复出连续两行空白填写区");
+        assertEquals("操作日期", textOf(selfInspectionRow.get(0)));
+        assertEquals("生产自检", textOf(selfInspectionRow.get(1)));
+        assertTrue(textOf(selfInspectionRow.get(2)).contains("合格标准"),
+                "自检头行正文区应恢复为合格标准主块");
+        assertEquals("生产数量/pcs", textOf(selfInspectionRow.get(3)));
+        assertEquals("自检合格数量/pcs", textOf(selfInspectionRow.get(4)));
+        assertEquals("不合格数量/pcs", textOf(selfInspectionRow.get(5)));
+        assertEquals("操作人", textOf(selfInspectionRow.get(6)));
+        assertEquals("复核人", textOf(selfInspectionRow.get(7)));
+        for (Integer blankDetailRowIndex : blankDetailRowIndexes) {
+            List<MesProBatchRecordParsedCell> blankDetailRow = rows.get(blankDetailRowIndex);
+            assertEquals(List.of(1, 1, 1, 1, 1, 1),
+                    blankDetailRow.stream().map(MesProBatchRecordParsedCell::getColSpan).toList(),
+                    "空白填写行应只保留未被纵向主块覆盖的独立填写格，而不是退化成横向大块: "
+                            + shapeOf(blankDetailRow));
+            assertSame(cellByText(selfInspectionRow, "生产自检"), cellOccupying(rows, blankDetailRowIndex, 2),
+                    "空白续行第 3-5 列应继续被生产自检纵向主块占用");
+            assertSame(cellContainingText(selfInspectionRow, "合格标准"), cellOccupying(rows, blankDetailRowIndex, 5),
+                    "空白续行正文列应继续被合格标准纵向主块占用");
+            assertEquals("组装Ⅰ生产操作及自检记录", textOf(cellOccupying(rows, blankDetailRowIndex, 0)),
+                    "空白续行第 1 列应继续被共享左侧主带占用");
+            assertEquals(blankDetailRow.get(0), cellOccupying(rows, blankDetailRowIndex, 1),
+                    "空白续行第 2 列应保留独立操作日期填写列");
+            assertEquals(blankDetailRow.get(1), cellOccupying(rows, blankDetailRowIndex, 17),
+                    "空白续行结果列起点应与头行尾部骨架对齐");
+            assertEquals(blankDetailRow.get(5), cellOccupying(rows, blankDetailRowIndex, 20),
+                    "空白续行操作人列起点应与头行尾部骨架对齐");
+        }
     }
 
     @Test
@@ -1026,6 +1531,23 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         return indexes;
     }
 
+    private List<Integer> findBlankOperationBandDetailRows(List<List<MesProBatchRecordParsedCell>> rows, int startIndex) {
+        List<Integer> indexes = new ArrayList<>();
+        for (int index = startIndex; index < rows.size(); index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            if (row.isEmpty()) {
+                continue;
+            }
+            if (row.stream().anyMatch(cell -> "生产批量汇总".equals(textOf(cell)))) {
+                break;
+            }
+            if (row.stream().allMatch(this::isBlankCell)) {
+                indexes.add(index);
+            }
+        }
+        return indexes;
+    }
+
     private MesProBatchRecordParsedCell cellOccupying(List<List<MesProBatchRecordParsedCell>> rows,
                                                       int targetRowIndex,
                                                       int targetColumnIndex) {
@@ -1109,12 +1631,16 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     private MesProBatchRecordParsedCell structuredCell(String text, int rowSpan, int colSpan) {
+        return structuredCell(text, rowSpan, colSpan, 24);
+    }
+
+    private MesProBatchRecordParsedCell structuredCell(String text, int rowSpan, int colSpan, int heightPx) {
         return MesProBatchRecordParsedCell.builder()
                 .text(text)
                 .rowSpan(rowSpan)
                 .colSpan(colSpan)
                 .widthPx(Math.max(48, colSpan * 48))
-                .heightPx(24)
+                .heightPx(heightPx)
                 .fontSize(9)
                 .horizontalAlign("center")
                 .verticalAlign("middle")
@@ -1137,6 +1663,21 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
     private String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private String shapeOf(List<MesProBatchRecordParsedCell> row) {
+        StringBuilder builder = new StringBuilder();
+        for (MesProBatchRecordParsedCell cell : row) {
+            builder.append("[")
+                    .append(cell.getRowSpan())
+                    .append("x")
+                    .append(cell.getColSpan())
+                    .append("@h")
+                    .append(cell.getHeightPx())
+                    .append("]")
+                    .append(textOf(cell));
+        }
+        return builder.toString();
     }
 
     private boolean isPackedMaterialMatrixCell(MesProBatchRecordParsedCell cell) {
