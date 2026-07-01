@@ -60,6 +60,7 @@ class DccControlledFileBatchRecognitionControllerTest extends BaseMockitoUnitTes
         reqVO.setIncludeDescendantDirectories(true);
         reqVO.setOverwriteExisting(false);
         reqVO.setSyncFileNameTitle(true);
+        reqVO.setWorkerCount(5);
         when(batchRecognitionService.createTask(99L, reqVO)).thenReturn(taskRespVO);
         when(batchRecognitionService.getTask(99L, 100L)).thenReturn(taskRespVO);
 
@@ -75,6 +76,12 @@ class DccControlledFileBatchRecognitionControllerTest extends BaseMockitoUnitTes
         assertEquals(taskRespVO, getResult.getData());
         verify(batchRecognitionService).createTask(99L, reqVO);
         verify(batchRecognitionService).getTask(99L, 100L);
+    }
+
+    @Test
+    void createRequestSupportsWorkerCount() throws Exception {
+        assertNotNull(DccControlledFileBatchRecognitionCreateReqVO.class.getDeclaredField("workerCount"));
+        assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("workerCount"));
     }
 
     private void assertDocControl(Method method) {

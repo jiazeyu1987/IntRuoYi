@@ -15,17 +15,18 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
     @Insert("""
             INSERT INTO dcc_controlled_file_recognition_record (
                 tenant_id, controlled_file_id, recognition_scope, recognition_method, recognition_version,
-                status, matched_project_code_id, recognized_product_code, recognized_product_name,
+                status, batch_task_id, matched_project_code_id, recognized_product_code, recognized_product_name,
                 match_type, match_text, failure_message, recognized_by, recognized_time, source_file_id,
                 creator, updater, deleted
             ) VALUES (
                 #{tenantId}, #{controlledFileId}, #{recognitionScope}, #{recognitionMethod}, #{recognitionVersion},
-                #{status}, #{matchedProjectCodeId}, #{recognizedProductCode}, #{recognizedProductName},
+                #{status}, #{batchTaskId}, #{matchedProjectCodeId}, #{recognizedProductCode}, #{recognizedProductName},
                 #{matchType}, #{matchText}, #{failureMessage}, #{recognizedBy}, #{recognizedTime}, #{sourceFileId},
                 '', '', 0
             )
             ON DUPLICATE KEY UPDATE
                 status = VALUES(status),
+                batch_task_id = VALUES(batch_task_id),
                 matched_project_code_id = VALUES(matched_project_code_id),
                 recognized_product_code = VALUES(recognized_product_code),
                 recognized_product_name = VALUES(recognized_product_name),
@@ -57,6 +58,21 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
                                                               @Param("recognitionVersion") String recognitionVersion);
 
     @Select("""
+            SELECT *
+            FROM dcc_controlled_file_recognition_record
+            WHERE controlled_file_id = #{controlledFileId}
+              AND recognition_scope = #{recognitionScope}
+              AND recognition_version = #{recognitionVersion}
+              AND deleted = 0
+            ORDER BY recognized_time DESC, id DESC
+            LIMIT 1
+            """)
+    DccControlledFileRecognitionRecordDO selectLatestByFileAndVersion(
+            @Param("controlledFileId") Long controlledFileId,
+            @Param("recognitionScope") String recognitionScope,
+            @Param("recognitionVersion") String recognitionVersion);
+
+    @Select("""
             <script>
             SELECT *
             FROM dcc_controlled_file_recognition_record
@@ -78,4 +94,27 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
             @Param("recognitionScope") String recognitionScope,
             @Param("recognitionVersion") String recognitionVersion,
             @Param("recognitionMethods") List<String> recognitionMethods);
+
+    @Select("""
+            <script>
+            SELECT *
+            FROM dcc_controlled_file_recognition_record
+            WHERE deleted = 0
+              AND controlled_file_id IN
+              <foreach collection="controlledFileIds" item="controlledFileId" open="(" separator="," close=")">
+                #{controlledFileId}
+              </foreach>
+              <if test="recognitionStatus != null and recognitionStatus != ''">
+              AND status = #{recognitionStatus}
+              </if>
+              <if test="batchTaskId != null">
+              AND batch_task_id = #{batchTaskId}
+              </if>
+            ORDER BY controlled_file_id ASC, recognized_time DESC, id DESC
+            </script>
+            """)
+    List<DccControlledFileRecognitionRecordDO> selectListByFileIds(
+            @Param("controlledFileIds") List<Long> controlledFileIds,
+            @Param("recognitionStatus") String recognitionStatus,
+            @Param("batchTaskId") Long batchTaskId);
 }

@@ -4,16 +4,21 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import org.apache.poi.ss.usermodel.DataFormatter;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.mock.web.MockMultipartFile;
 
-import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayInputStream;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -32,6 +37,10 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
     private DccControlledFileQueryService controlledFileQueryService;
     @Mock
     private DccControlledFileMapper controlledFileMapper;
+    @Mock
+    private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
+    @Mock
+    private DccFileDirectoryMapper directoryMapper;
     @Mock
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Mock
@@ -57,6 +66,55 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
         assertEquals(900L, exports.get(0).getControlledFileId());
         assertEquals("SOP-A", exports.get(0).getFileName());
         assertEquals("DOC-001", exports.get(0).getFileNumber());
+    }
+
+    @Test
+    void recognitionRecordExport_containsSharedLedgerRows() throws Exception {
+        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+                .thenReturn(true);
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setDirectoryId(31L);
+        reqVO.setIncludeDescendantDirectories(true);
+        when(controlledFileQueryService.listControlledFileBrowserCandidates(99L, reqVO)).thenReturn(List.of(
+                controlledFile(900L, "SOP-A", "DOC-001"),
+                controlledFile(901L, "SOP-B", "DOC-002")));
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(30L).name("父目录").build(),
+                DccFileDirectoryDO.builder().id(31L).parentId(30L).name("子目录").build()));
+        when(recognitionRecordMapper.selectListByFileIds(List.of(900L, 901L), null, null)).thenReturn(List.of(
+                DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(900L)
+                        .status("SUCCESS")
+                        .recognizedProductName("离心泵")
+                        .recognizedProductCode("PRD20260604001")
+                        .recognitionVersion("project-code-v1")
+                        .batchTaskId(300L)
+                        .recognizedBy(99L)
+                        .build(),
+                DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(901L)
+                        .status("FAILED")
+                        .failureMessage("no match")
+                        .recognitionVersion("project-code-v1")
+                        .batchTaskId(300L)
+                        .recognizedBy(99L)
+                        .build()));
+
+        byte[] bytes = metadataImportExportService.buildRecognitionRecordExportExcel(99L, reqVO);
+
+        try (org.apache.poi.ss.usermodel.Workbook workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+            DataFormatter formatter = new DataFormatter();
+            assertEquals("目录路径", formatter.formatCellValue(sheet.getRow(0).getCell(0)));
+            assertEquals("识别状态", formatter.formatCellValue(sheet.getRow(0).getCell(3)));
+            assertEquals("批量任务ID", formatter.formatCellValue(sheet.getRow(0).getCell(10)));
+            assertEquals("父目录/子目录", formatter.formatCellValue(sheet.getRow(1).getCell(0)));
+            assertEquals("SUCCESS", formatter.formatCellValue(sheet.getRow(1).getCell(3)));
+            assertEquals("离心泵", formatter.formatCellValue(sheet.getRow(1).getCell(4)));
+            assertEquals("300", formatter.formatCellValue(sheet.getRow(1).getCell(10)));
+            assertEquals("FAILED", formatter.formatCellValue(sheet.getRow(2).getCell(3)));
+            assertEquals("no match", formatter.formatCellValue(sheet.getRow(2).getCell(8)));
+        }
     }
 
     @Test

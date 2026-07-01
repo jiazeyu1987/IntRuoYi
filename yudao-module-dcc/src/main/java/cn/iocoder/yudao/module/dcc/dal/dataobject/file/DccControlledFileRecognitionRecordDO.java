@@ -36,6 +36,8 @@ public class DccControlledFileRecognitionRecordDO extends BaseDO {
 
     private String status;
 
+    private Long batchTaskId;
+
     private Long matchedProjectCodeId;
 
     private String recognizedProductCode;

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
 @Schema(description = "管理后台 - DCC 受控浏览批量识别创建 Request VO")
@@ -32,4 +33,8 @@ public class DccControlledFileBatchRecognitionCreateReqVO {
 
     @Schema(description = "识别成功后是否同步文件名称和标题")
     private Boolean syncFileNameTitle;
+
+    @Schema(description = "本任务 Codex 并发数")
+    @Positive
+    private Integer workerCount;
 }

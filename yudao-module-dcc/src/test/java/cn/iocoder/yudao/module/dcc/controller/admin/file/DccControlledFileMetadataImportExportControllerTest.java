@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
 class DccControlledFileMetadataImportExportControllerTest extends BaseMockitoUnitTest {
 
     private static final String EXPORT_PATH = "/dcc/controlled-files/metadata/export-excel";
+    private static final String RECOGNITION_RECORD_EXPORT_PATH = "/dcc/controlled-files/recognition-records/export-excel";
     private static final String TEMPLATE_PATH = "/dcc/controlled-files/metadata/import-template";
     private static final String PREVIEW_PATH = "/dcc/controlled-files/metadata/import-preview";
     private static final String CONFIRM_PATH = "/dcc/controlled-files/metadata/import-confirm";
@@ -47,6 +48,7 @@ class DccControlledFileMetadataImportExportControllerTest extends BaseMockitoUni
     @Test
     void metadataImportExportEndpoints_mapToDocControlRole() throws Exception {
         Method exportMethod = findMappedMethod(GetMapping.class, EXPORT_PATH);
+        Method recognitionRecordExportMethod = findMappedMethod(GetMapping.class, RECOGNITION_RECORD_EXPORT_PATH);
         Method templateMethod = findMappedMethod(GetMapping.class, TEMPLATE_PATH);
         Method previewMethod = findMappedMethod(PostMapping.class, PREVIEW_PATH);
         Method confirmMethod = findMappedMethod(PostMapping.class, CONFIRM_PATH);
@@ -54,6 +56,7 @@ class DccControlledFileMetadataImportExportControllerTest extends BaseMockitoUni
         assertCommonResultType(previewMethod, DccControlledFileMetadataImportPreviewRespVO.class);
         assertCommonResultType(confirmMethod, DccControlledFileMetadataImportPreviewRespVO.class);
         assertPreAuthorizeDocControlOnly(exportMethod);
+        assertPreAuthorizeDocControlOnly(recognitionRecordExportMethod);
         assertPreAuthorizeDocControlOnly(templateMethod);
         assertPreAuthorizeDocControlOnly(previewMethod);
         assertPreAuthorizeDocControlOnly(confirmMethod);
@@ -97,6 +100,13 @@ class DccControlledFileMetadataImportExportControllerTest extends BaseMockitoUni
     @Test
     void exportEndpointAcceptsBrowserFilters() throws Exception {
         Method exportMethod = findMappedMethod(GetMapping.class, EXPORT_PATH);
+        assertEquals(1, exportMethod.getParameterCount());
+        assertEquals(DccControlledFilePageReqVO.class, exportMethod.getParameterTypes()[0]);
+    }
+
+    @Test
+    void recognitionRecordExportEndpointAcceptsBrowserFilters() throws Exception {
+        Method exportMethod = findMappedMethod(GetMapping.class, RECOGNITION_RECORD_EXPORT_PATH);
         assertEquals(1, exportMethod.getParameterCount());
         assertEquals(DccControlledFilePageReqVO.class, exportMethod.getParameterTypes()[0]);
     }

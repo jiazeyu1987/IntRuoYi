@@ -1102,6 +1102,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `category_id` bigint DEFAULT NULL,
   `overwrite_existing` bit(1) NOT NULL DEFAULT 0,
   `sync_file_name_title` bit(1) NOT NULL DEFAULT 1,
+  `worker_count` int NOT NULL DEFAULT 1,
   `candidate_ids_json` longtext NOT NULL,
   `status` varchar(16) NOT NULL,
   `total_count` bigint NOT NULL DEFAULT 0,
@@ -1137,6 +1138,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `match_type` varchar(32) DEFAULT NULL,
   `match_text` varchar(255) DEFAULT NULL,
   `failure_message` varchar(512) DEFAULT NULL,
+  `batch_task_id` bigint DEFAULT NULL,
   `recognized_by` bigint DEFAULT NULL,
   `recognized_time` datetime DEFAULT NULL,
   `source_file_id` bigint DEFAULT NULL,
@@ -1148,7 +1150,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `tenant_id` bigint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_dcc_file_recognition_record_biz`
-    (`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`)
+    (`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`),
+  KEY `idx_dcc_file_recognition_record_batch` (`tenant_id`, `batch_task_id`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_claim` (

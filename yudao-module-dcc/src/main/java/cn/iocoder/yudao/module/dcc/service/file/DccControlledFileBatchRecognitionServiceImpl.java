@@ -35,6 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
 
 @Service
@@ -86,7 +87,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         List<Long> candidateIds = candidates.stream()
                 .map(DccControlledFileDO::getId)
                 .filter(Objects::nonNull)
-                .toList();
+                .collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), ArrayList::new));
+        int workerCountSnapshot = resolveWorkerCountSnapshot(reqVO.getWorkerCount());
         Long taskId = tx().execute(status -> {
             DccControlledFileBatchRecognitionTaskDO task = DccControlledFileBatchRecognitionTaskDO.builder()
                     .operatorUserId(userId)
@@ -99,6 +101,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                     .categoryId(reqVO.getCategoryId())
                     .overwriteExisting(Boolean.TRUE.equals(reqVO.getOverwriteExisting()))
                     .syncFileNameTitle(!Boolean.FALSE.equals(reqVO.getSyncFileNameTitle()))
+                    .workerCount(workerCountSnapshot)
                     .candidateIdsJson(JsonUtils.toJsonString(candidateIds))
                     .status(candidateIds.isEmpty() ? TASK_STATUS_COMPLETED : TASK_STATUS_WAITING)
                     .totalCount((long) candidateIds.size())
@@ -186,7 +189,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     private void processCandidates(DccControlledFileBatchRecognitionTaskDO task, List<Long> candidateIds,
                                    TaskProgress progress) {
-        int workerCount = resolveWorkerCount(candidateIds.size());
+        int workerCount = resolveWorkerCount(task.getWorkerCount(), candidateIds.size());
         if (workerCount == 1) {
             for (Long fileId : candidateIds) {
                 processOneCandidate(task, fileId, progress);
@@ -258,18 +261,12 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         String recognitionVersion = StrUtil.blankToDefault(
                 StrUtil.trimToNull(task.getRecognitionVersionSnapshot()),
                 requireRecognitionVersion());
-        DccControlledFileRecognitionRecordDO successRecord =
-                recognitionRecordMapper.selectLatestSuccessfulByFileAndVersion(
+        DccControlledFileRecognitionRecordDO record =
+                recognitionRecordMapper.selectLatestByFileAndVersion(
                         file.getId(),
                         DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
-                        recognitionVersion,
-                        List.of(
-                                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_METHOD_FILE_NAME_SHORTCUT,
-                                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_METHOD_CODEX_CLI_CONTENT));
-        return successRecord != null
-                && file.getDccProjectCodeId() != null
-                && StrUtil.isNotBlank(file.getProductCode())
-                && StrUtil.isNotBlank(file.getProductName());
+                        recognitionVersion);
+        return record != null;
     }
 
     private void acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {
@@ -413,6 +410,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setCategoryId(task.getCategoryId());
         respVO.setOverwriteExisting(task.getOverwriteExisting());
         respVO.setSyncFileNameTitle(task.getSyncFileNameTitle());
+        respVO.setWorkerCount(task.getWorkerCount());
         respVO.setTotalCount(defaultLong(task.getTotalCount()));
         respVO.setProcessedCount(defaultLong(task.getProcessedCount()));
         respVO.setSuccessCount(defaultLong(task.getSuccessCount()));
@@ -448,11 +446,18 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         return normalized.substring(0, MAX_LAST_FAILURE_MESSAGE_LENGTH);
     }
 
-    private int resolveWorkerCount(int candidateCount) {
+    private int resolveWorkerCountSnapshot(Integer requestedWorkerCount) {
+        Integer configured = requestedWorkerCount == null ? recognitionProperties.getWorkerCount() : requestedWorkerCount;
+        if (configured == null || configured <= 0) {
+            throw new IllegalStateException("dcc batch recognition worker count must be positive");
+        }
+        return configured;
+    }
+
+    private int resolveWorkerCount(Integer configured, int candidateCount) {
         if (candidateCount <= 1) {
             return 1;
         }
-        Integer configured = recognitionProperties.getWorkerCount();
         if (configured == null || configured <= 1) {
             return 1;
         }

@@ -534,13 +534,16 @@ class DccBaseSchemaTest {
         assertSchemaHasColumns(migrationSchema, "dcc_controlled_file_batch_recognition_task",
                 List.of("operator_user_id", "scope_type", "candidate_ids_json", "status",
                         "total_count", "processed_count", "success_count", "failed_count",
-                        "skipped_existing_count", "remaining_count"));
+                        "skipped_existing_count", "remaining_count", "worker_count"));
 
         String testSchema = Files.readString(testSchemaFile);
         assertSchemaHasColumns(testSchema, "dcc_controlled_file_batch_recognition_task",
                 List.of("operator_user_id", "scope_type", "candidate_ids_json", "status",
                         "total_count", "processed_count", "success_count", "failed_count",
-                        "skipped_existing_count", "remaining_count"));
+                        "skipped_existing_count", "remaining_count", "worker_count"));
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
+                List.of("controlled_file_id", "recognition_scope", "recognition_version",
+                        "status", "batch_task_id"));
     }
 
     @Test

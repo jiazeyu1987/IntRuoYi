@@ -383,6 +383,21 @@ public class DccControlledFileController {
                 .body(metadataImportExportService.buildExportExcel(getLoginUserId(), reqVO));
     }
 
+    @GetMapping("/recognition-records/export-excel")
+    @Operation(summary = "Export controlled file product recognition records")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public ResponseEntity<byte[]> exportRecognitionRecordsExcel(@Valid DccControlledFilePageReqVO reqVO) {
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename("受控文件识别记录.xlsx", StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(metadataImportExportService.buildRecognitionRecordExportExcel(getLoginUserId(), reqVO));
+    }
+
     @GetMapping("/metadata/import-template")
     @Operation(summary = "Download controlled file metadata import template")
     @PreAuthorize("@ss.hasRole('doc_control')")

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `category_id` bigint DEFAULT NULL,
   `overwrite_existing` bit(1) NOT NULL DEFAULT b'0',
   `sync_file_name_title` bit(1) NOT NULL DEFAULT b'1',
+  `worker_count` int NOT NULL DEFAULT 1,
   `candidate_ids_json` longtext NOT NULL,
   `status` varchar(16) NOT NULL,
   `total_count` bigint NOT NULL DEFAULT 0,

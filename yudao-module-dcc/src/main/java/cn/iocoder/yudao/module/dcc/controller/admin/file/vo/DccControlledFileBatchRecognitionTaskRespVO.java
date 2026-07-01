@@ -20,6 +20,7 @@ public class DccControlledFileBatchRecognitionTaskRespVO {
     private Long categoryId;
     private Boolean overwriteExisting;
     private Boolean syncFileNameTitle;
+    private Integer workerCount;
     private Long totalCount;
     private Long processedCount;
     private Long successCount;

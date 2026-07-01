@@ -17,4 +17,6 @@ public class DccControlledFilePageReqVO extends PageParam {
     private String keyword;
     private Boolean latestVersionOnly;
     private Long dccProjectCodeId;
+    private String recognitionStatus;
+    private Long batchRecognitionTaskId;
 }

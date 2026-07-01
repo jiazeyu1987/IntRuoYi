@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `recognition_method` varchar(32) NOT NULL,
   `recognition_version` varchar(64) NOT NULL,
   `status` varchar(16) NOT NULL,
+  `batch_task_id` bigint DEFAULT NULL,
   `matched_project_code_id` bigint DEFAULT NULL,
   `recognized_product_code` varchar(255) DEFAULT NULL,
   `recognized_product_name` varchar(255) DEFAULT NULL,
@@ -27,5 +28,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   UNIQUE KEY `uk_dcc_file_recognition_record_biz`
     (`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`),
   KEY `idx_dcc_file_recognition_record_status`
-    (`tenant_id`, `status`, `recognition_scope`, `recognition_version`)
+    (`tenant_id`, `status`, `recognition_scope`, `recognition_version`),
+  KEY `idx_dcc_file_recognition_record_batch`
+    (`tenant_id`, `batch_task_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

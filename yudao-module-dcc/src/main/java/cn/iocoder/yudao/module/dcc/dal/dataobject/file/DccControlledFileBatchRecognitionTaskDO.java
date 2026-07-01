@@ -46,6 +46,8 @@ public class DccControlledFileBatchRecognitionTaskDO extends BaseDO {
 
     private Boolean syncFileNameTitle;
 
+    private Integer workerCount;
+
     private String candidateIdsJson;
 
     private String status;

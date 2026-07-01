@@ -6,8 +6,12 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMet
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportRowRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionRecordExportExcelVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
@@ -23,7 +27,10 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -33,6 +40,9 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 public class DccControlledFileMetadataImportExportServiceImpl implements DccControlledFileMetadataImportExportService {
 
     private static final List<String> EXPECTED_HEADERS = List.of("受控文件ID", "文件名称", "文件编号");
+    private static final List<String> RECOGNITION_RECORD_EXPORT_HEADERS = List.of(
+            "目录路径", "文件名称", "受控文件ID", "识别状态", "产品名称", "产品编码", "匹配方式",
+            "匹配文本", "失败原因", "识别版本", "批量任务ID", "识别人", "识别时间");
     private static final String ACTION_UPDATE = "UPDATE";
     private static final String ACTION_UNCHANGED = "UNCHANGED";
     private static final String ACTION_INVALID = "INVALID";
@@ -41,6 +51,10 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
     private DccControlledFileQueryService controlledFileQueryService;
     @Resource
     private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
+    @Resource
+    private DccFileDirectoryMapper directoryMapper;
     @Resource
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Resource
@@ -67,6 +81,40 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
     @Override
     public byte[] buildExportExcel(Long userId, DccControlledFilePageReqVO reqVO) {
         return writeWorkbook(getExportList(userId, reqVO));
+    }
+
+    @Override
+    public byte[] buildRecognitionRecordExportExcel(Long userId, DccControlledFilePageReqVO reqVO) {
+        validateDocControlRole(userId);
+        List<DccControlledFileDO> files = controlledFileQueryService.listControlledFileBrowserCandidates(userId, reqVO);
+        List<Long> fileIds = files.stream()
+                .map(DccControlledFileDO::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (fileIds.isEmpty()) {
+            return writeRecognitionRecordWorkbook(List.of());
+        }
+        Map<Long, DccControlledFileDO> fileById = new LinkedHashMap<>();
+        files.forEach(file -> {
+            if (file.getId() != null) {
+                fileById.putIfAbsent(file.getId(), file);
+            }
+        });
+        Map<Long, String> directoryPathById = buildDirectoryPathById();
+        List<DccControlledFileRecognitionRecordExportExcelVO> rows = recognitionRecordMapper.selectListByFileIds(
+                        fileIds,
+                        StrUtil.trimToNull(reqVO.getRecognitionStatus()),
+                        reqVO.getBatchRecognitionTaskId())
+                .stream()
+                .filter(record -> fileById.containsKey(record.getControlledFileId()))
+                .map(record -> {
+                    DccControlledFileDO file = fileById.get(record.getControlledFileId());
+                    return DccControlledFileRecognitionRecordExportExcelVO.from(
+                            file, directoryPathById.get(file.getDirectoryId()), record);
+                })
+                .toList();
+        return writeRecognitionRecordWorkbook(rows);
     }
 
     @Override
@@ -286,6 +334,70 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         } catch (Exception ex) {
             throw new IllegalStateException("受控文件基础信息 Excel 生成失败", ex);
         }
+    }
+
+    private byte[] writeRecognitionRecordWorkbook(List<DccControlledFileRecognitionRecordExportExcelVO> rows) {
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("识别记录");
+            Row header = sheet.createRow(0);
+            for (int columnIndex = 0; columnIndex < RECOGNITION_RECORD_EXPORT_HEADERS.size(); columnIndex++) {
+                header.createCell(columnIndex).setCellValue(RECOGNITION_RECORD_EXPORT_HEADERS.get(columnIndex));
+            }
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                DccControlledFileRecognitionRecordExportExcelVO item = rows.get(rowIndex);
+                Row row = sheet.createRow(rowIndex + 1);
+                row.createCell(0).setCellValue(StrUtil.nullToEmpty(item.getDirectoryPath()));
+                row.createCell(1).setCellValue(StrUtil.nullToEmpty(item.getFileName()));
+                row.createCell(2).setCellValue(item.getControlledFileId() == null ? "" : String.valueOf(item.getControlledFileId()));
+                row.createCell(3).setCellValue(StrUtil.nullToEmpty(item.getStatus()));
+                row.createCell(4).setCellValue(StrUtil.nullToEmpty(item.getProductName()));
+                row.createCell(5).setCellValue(StrUtil.nullToEmpty(item.getProductCode()));
+                row.createCell(6).setCellValue(StrUtil.nullToEmpty(item.getMatchType()));
+                row.createCell(7).setCellValue(StrUtil.nullToEmpty(item.getMatchText()));
+                row.createCell(8).setCellValue(StrUtil.nullToEmpty(item.getFailureMessage()));
+                row.createCell(9).setCellValue(StrUtil.nullToEmpty(item.getRecognitionVersion()));
+                row.createCell(10).setCellValue(item.getBatchTaskId() == null ? "" : String.valueOf(item.getBatchTaskId()));
+                row.createCell(11).setCellValue(item.getRecognizedBy() == null ? "" : String.valueOf(item.getRecognizedBy()));
+                row.createCell(12).setCellValue(item.getRecognizedTime() == null ? "" : String.valueOf(item.getRecognizedTime()));
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        } catch (Exception ex) {
+            throw new IllegalStateException("受控文件识别记录 Excel 生成失败", ex);
+        }
+    }
+
+    private Map<Long, String> buildDirectoryPathById() {
+        List<DccFileDirectoryDO> directories = directoryMapper.selectList();
+        Map<Long, DccFileDirectoryDO> directoryById = new HashMap<>();
+        for (DccFileDirectoryDO directory : directories) {
+            if (directory.getId() != null) {
+                directoryById.put(directory.getId(), directory);
+            }
+        }
+        Map<Long, String> pathById = new HashMap<>();
+        for (Long directoryId : directoryById.keySet()) {
+            pathById.put(directoryId, buildDirectoryPath(directoryId, directoryById));
+        }
+        return pathById;
+    }
+
+    private String buildDirectoryPath(Long directoryId, Map<Long, DccFileDirectoryDO> directoryById) {
+        List<String> segments = new ArrayList<>();
+        Long currentId = directoryId;
+        while (currentId != null) {
+            DccFileDirectoryDO directory = directoryById.get(currentId);
+            if (directory == null) {
+                break;
+            }
+            String name = StrUtil.trimToNull(directory.getName());
+            if (name != null) {
+                segments.add(0, name);
+            }
+            currentId = directory.getParentId();
+        }
+        return String.join("/", segments);
     }
 
     private record ImportRowDraft(int rowNo, Long controlledFileId, String fileName, String fileNumber) {

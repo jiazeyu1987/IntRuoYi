@@ -15,6 +15,8 @@ public interface DccControlledFileMetadataImportExportService {
 
     byte[] buildExportExcel(Long userId, DccControlledFilePageReqVO reqVO);
 
+    byte[] buildRecognitionRecordExportExcel(Long userId, DccControlledFilePageReqVO reqVO);
+
     DccControlledFileMetadataImportPreviewRespVO previewImport(Long userId, MultipartFile file);
 
     DccControlledFileMetadataImportPreviewRespVO confirmImport(Long userId, MultipartFile file);
