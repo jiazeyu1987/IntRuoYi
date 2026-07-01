@@ -32,6 +32,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordEx
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelRow;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductResourcePackage;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
@@ -1998,10 +1999,28 @@ public class ShowroomApiRuntime {
     }
 
     private Long resolveImportedNarrationAudioFileId(ShowroomNarrationExcelImportRow importedRow) {
+        if (importedRow.audioContent() != null) {
+            if (importedRow.audioContent().length == 0) {
+                throw new IllegalStateException("SHOWROOM_PRODUCT_RESOURCE_PACKAGE_ASSET_EMPTY: 第 "
+                        + importedRow.rowNo() + " 行音频内容为空");
+            }
+            String audioUrl = normalizeExcelCell(importedRow.audioUrl());
+            String fileName = ShowroomProductResourcePackage.isPackageUrl(audioUrl)
+                    ? fileNameOf(ShowroomProductResourcePackage.packageAssetPath(audioUrl))
+                    : fileNameOf(audioUrl);
+            String mimeType = resolveNarrationMimeType(fileName);
+            return fileService.createFileAndReturnId(importedRow.audioContent(), fileName,
+                    "showroom/narration/imported", mimeType);
+        }
         if (importedRow.audioFileId() != null) {
             return importedRow.audioFileId();
         }
-        ParsedAdminFileUrl parsed = parseAdminFileUrl(importedRow.audioUrl(), importedRow.rowNo(), "音频地址");
+        String audioUrl = normalizeExcelCell(importedRow.audioUrl());
+        if (ShowroomProductResourcePackage.isPackageUrl(audioUrl)) {
+            String assetPath = ShowroomProductResourcePackage.packageAssetPath(audioUrl);
+            throw new IllegalStateException("SHOWROOM_PRODUCT_RESOURCE_PACKAGE_ASSET_MISSING: " + assetPath);
+        }
+        ParsedAdminFileUrl parsed = parseAdminFileUrl(audioUrl, importedRow.rowNo(), "音频地址");
         byte[] content;
         try {
             content = fileService.getFileContent(parsed.configId(), parsed.path());

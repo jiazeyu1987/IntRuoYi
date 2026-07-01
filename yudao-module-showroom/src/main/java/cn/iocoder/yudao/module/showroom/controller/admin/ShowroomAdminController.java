@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarration
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelExporter;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductResourcePackage;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
@@ -359,9 +360,12 @@ public class ShowroomAdminController {
         List<ShowroomAwardExcelExportRow> awardRows = runtime.listAwardExcelRows();
         List<ShowroomNarrationExcelRow> narrationRows = runtime.listNarrationExcelRows(reqVO);
         List<ShowroomKeywordExcelRow> keywordRows = runtime.listKeywordExcelRows();
-        ShowroomProductExcelExporter.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", rows, awardRows,
-                narrationRows, keywordRows,
-                fileService);
+        byte[] content = ShowroomProductResourcePackage.build("产品列表", rows, awardRows, narrationRows,
+                keywordRows, fileService);
+        response.addHeader("Content-Disposition",
+                "attachment;filename=" + HttpUtils.encodeUtf8("showroom-product-resource-package.zip"));
+        response.setContentType("application/zip");
+        response.getOutputStream().write(content);
     }
 
     @GetMapping("/product/get-import-template")
@@ -451,6 +455,11 @@ public class ShowroomAdminController {
         ShowroomProductImportSameAction resolvedSameProductAction =
                 ShowroomProductImportSameAction.fromRequest(sameProductAction);
         byte[] content = file.getBytes();
+        ShowroomProductResourcePackage.ParsedPackage parsedPackage = null;
+        if (ShowroomProductImportMode.STANDARD.equals(importMode) && isZipFile(file, content)) {
+            parsedPackage = ShowroomProductResourcePackage.parse(content);
+            content = parsedPackage.workbookBytes();
+        }
         List<ShowroomProductExcelVO> rows = FastExcelFactory.read(new ByteArrayInputStream(content),
                         ShowroomProductExcelVO.class, null)
                 .autoCloseStream(false)
@@ -460,10 +469,20 @@ public class ShowroomAdminController {
         List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content, importMode);
         List<ShowroomNarrationExcelImportRow> narrationRows = ShowroomNarrationExcelImportExtras.read(content,
                 importMode);
+        if (parsedPackage != null) {
+            narrationRows = ShowroomProductResourcePackage.applyPackageAudioAssets(narrationRows, parsedPackage);
+        }
         List<ShowroomKeywordExcelImportRow> keywordRows = ShowroomKeywordExcelImportExtras.read(content,
                 importMode);
         return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, narrationRows, keywordRows,
                 operatorUserId, resolvedSameProductAction, importMode));
+    }
+
+    private static boolean isZipFile(MultipartFile file, byte[] content) {
+        String filename = file == null ? "" : String.valueOf(file.getOriginalFilename()).toLowerCase();
+        String contentType = file == null ? "" : String.valueOf(file.getContentType()).toLowerCase();
+        return filename.endsWith(".zip") || "application/zip".equals(contentType)
+                || "application/x-zip-compressed".equals(contentType);
     }
 
     @GetMapping("/product/mdm-mapping-preview")

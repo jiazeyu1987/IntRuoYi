@@ -29,6 +29,7 @@ import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomProductImportMode;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomAwardExcelImportExtras;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductResourcePackage;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
@@ -72,11 +73,14 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Base64;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -102,6 +106,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private static final byte[] ONE_PIXEL_PNG_BYTES = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WnXl1QAAAAASUVORK5CYII=");
+    private static final byte[] TEST_WAV_BYTES = new byte[]{
+            'R', 'I', 'F', 'F', 12, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '
+    };
     private static final List<String> REFERENCE_PRODUCT_HEADERS = List.of(
             "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
             "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单");
@@ -293,9 +300,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             return null;
         });
 
-        List<ShowroomProductExcelVO> rows = readProductRows(response.getContentAsByteArray());
-        List<String> header = readHeader(response.getContentAsByteArray());
-        Map<String, String> firstDataRow = readFirstDataRowByHeader(response.getContentAsByteArray());
+        byte[] workbookBytes = productWorkbookBytes(response);
+        List<ShowroomProductExcelVO> rows = readProductRows(workbookBytes);
+        List<String> header = readHeader(workbookBytes);
+        Map<String, String> firstDataRow = readFirstDataRowByHeader(workbookBytes);
 
         assertEquals(2, rows.size());
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-001".equals(row.getProductCode())));
@@ -307,18 +315,18 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("中国", firstDataRow.get("在售国家"));
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
         assertEquals("", firstDataRow.get("产品图"));
-        assertEquals(2, countEmbeddedPictures(response.getContentAsByteArray()));
+        assertEquals(2, countEmbeddedPictures(workbookBytes));
         assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"),
-                readSheetNames(response.getContentAsByteArray()));
+                readSheetNames(workbookBytes));
         List<ShowroomAwardExcelImportRow> awardRows =
-                ShowroomAwardExcelImportExtras.read(response.getContentAsByteArray());
+                ShowroomAwardExcelImportExtras.read(workbookBytes);
         assertEquals(1, awardRows.size());
         assertEquals("AWARD-001", awardRows.get(0).awardCode());
         assertEquals("创新奖", awardRows.get(0).nameCn());
         assertEquals("2026", awardRows.get(0).awardDateText());
         assertEquals("颁发单位", awardRows.get(0).issuer());
         assertEquals(ONE_PIXEL_PNG_BYTES.length, awardRows.get(0).coverImage().content().length);
-        assertTrue(isCellWrapped(response.getContentAsByteArray(), "卖点文案", 1));
+        assertTrue(isCellWrapped(workbookBytes, "卖点文案", 1));
         assertFalse(header.contains("产品"));
         assertFalse(header.contains("产品编码"));
         assertFalse(header.contains("中文名称"));
@@ -361,11 +369,12 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             return null;
         });
 
+        byte[] workbookBytes = productWorkbookBytes(response);
         List<ShowroomProductExcelVO> rows = ExcelUtils.read(
-                new ByteArrayInputStream(response.getContentAsByteArray()),
+                new ByteArrayInputStream(workbookBytes),
                 ShowroomProductExcelVO.class
         );
-        Map<String, String> firstDataRow = readFirstDataRowByHeader(response.getContentAsByteArray());
+        Map<String, String> firstDataRow = readFirstDataRowByHeader(workbookBytes);
 
         assertEquals(1, rows.size());
         assertEquals("EXCEL-STALE-OWNER", rows.get(0).getProductCode());
@@ -472,7 +481,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 return null;
             });
 
-            assertEquals(2, countEmbeddedPictures(response.getContentAsByteArray()));
+            assertEquals(2, countEmbeddedPictures(productWorkbookBytes(response)));
             verify(fileService, times(1)).getFileContent(eq(28L), eq("showroom/award/award-1.png"));
         } finally {
             server.stop(0);
@@ -576,9 +585,16 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             return null;
         });
 
-        List<String> sheetNames = readSheetNames(response.getContentAsByteArray());
-        List<Map<String, String>> keywordRows = readSheetRowsByHeader(response.getContentAsByteArray(), "关键词中英对照");
-        List<Map<String, String>> narrationRows = readSheetRowsByHeader(response.getContentAsByteArray(), "讲解音频");
+        byte[] packageBytes = response.getContentAsByteArray();
+        Map<String, byte[]> entries = unzipPackage(packageBytes);
+        byte[] workbookBytes = entries.get(ShowroomProductResourcePackage.WORKBOOK_PATH);
+        assertNotNull(workbookBytes);
+        assertTrue(entries.containsKey(ShowroomProductResourcePackage.MANIFEST_PATH));
+        assertTrue(entries.keySet().stream().anyMatch(path -> path.startsWith("assets/narration/product/excel-audio-001/")));
+        assertTrue(entries.keySet().stream().anyMatch(path -> path.startsWith("assets/narration/award/award-001/")));
+        List<String> sheetNames = readSheetNames(workbookBytes);
+        List<Map<String, String>> keywordRows = readSheetRowsByHeader(workbookBytes, "关键词中英对照");
+        List<Map<String, String>> narrationRows = readSheetRowsByHeader(workbookBytes, "讲解音频");
 
         assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"), sheetNames);
         assertEquals(2, keywordRows.size());
@@ -591,20 +607,18 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         && "EXCEL-AUDIO-001".equals(row.get("目标编码"))
                         && "ZH".equals(row.get("语言"))
                         && "产品中文讲解".equals(row.get("讲解稿"))
-                        && row.get("音频文件ID") != null
-                        && !row.get("音频文件ID").isBlank()
+                        && row.get("音频文件ID").isBlank()
                         && row.get("音频地址") != null
-                        && row.get("音频地址").startsWith("/admin-api/infra/file/28/get/showroom/narration/test-")
+                        && row.get("音频地址").startsWith("package://assets/narration/product/excel-audio-001/")
                         && "30".equals(row.get("音频时长(秒)"))));
         assertTrue(narrationRows.stream().anyMatch(row ->
                 "PRODUCT".equals(row.get("目标类型"))
                         && "EXCEL-AUDIO-001".equals(row.get("目标编码"))
                         && "EN".equals(row.get("语言"))
                         && "English product narration".equals(row.get("讲解稿"))
-                        && row.get("音频文件ID") != null
-                        && !row.get("音频文件ID").isBlank()
+                        && row.get("音频文件ID").isBlank()
                         && row.get("音频地址") != null
-                        && row.get("音频地址").startsWith("/admin-api/infra/file/28/get/showroom/narration/test-")
+                        && row.get("音频地址").startsWith("package://assets/narration/product/excel-audio-001/")
                         && "30".equals(row.get("音频时长(秒)"))));
         assertTrue(narrationRows.stream().anyMatch(row ->
                 "AWARD".equals(row.get("目标类型"))
@@ -649,7 +663,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                     "EXCEL-AWARD-ROUNDTRIP", 1, 10, null, null, null, null, null, null), response);
             return null;
         });
-        var importResult = importExcel(response.getContentAsByteArray(), "OVERWRITE");
+        var importResult = importPackage(response.getContentAsByteArray(), "OVERWRITE");
         var currentAward = contentService.requireCurrentAwardRevision(awardDraft.awardId());
 
         assertEquals(1, importResult.awardSuccessCount());
@@ -2064,6 +2078,11 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             file.setConfigId(28L);
             file.setPath("showroom/narration/test-" + version.audioFileId() + ".wav");
             when(fileMapper.selectById(version.audioFileId())).thenReturn(file);
+            try {
+                when(fileService.getFileContent(file.getConfigId(), file.getPath())).thenReturn(TEST_WAV_BYTES);
+            } catch (Exception exception) {
+                throw new IllegalStateException(exception);
+            }
         }
         return version;
     }
@@ -2079,6 +2098,17 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 "showroom-product-import.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 excelBytes
+        );
+        return withLoginUser(300L, () -> adminController.importProductExcel(file, sameProductAction).getCheckedData());
+    }
+
+    private ShowroomAdminController.ShowroomProductImportRespVO importPackage(byte[] packageBytes,
+                                                                              String sameProductAction) throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "showroom-product-resource-package.zip",
+                "application/zip",
+                packageBytes
         );
         return withLoginUser(300L, () -> adminController.importProductExcel(file, sameProductAction).getCheckedData());
     }
@@ -2525,6 +2555,31 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             }
             return 0;
         }
+    }
+
+    private static byte[] productWorkbookBytes(MockHttpServletResponse response) throws IOException {
+        byte[] content = response.getContentAsByteArray();
+        if (!"application/zip".equals(response.getContentType())) {
+            return content;
+        }
+        byte[] workbookBytes = unzipPackage(content).get(ShowroomProductResourcePackage.WORKBOOK_PATH);
+        if (workbookBytes == null) {
+            throw new IllegalStateException("product-data.xlsx is missing from resource package");
+        }
+        return workbookBytes;
+    }
+
+    private static Map<String, byte[]> unzipPackage(byte[] zipBytes) throws IOException {
+        Map<String, byte[]> result = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(zipBytes), StandardCharsets.UTF_8)) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (!entry.isDirectory()) {
+                    result.put(entry.getName(), zip.readAllBytes());
+                }
+            }
+        }
+        return result;
     }
 
     private static List<ShowroomProductExcelVO> readProductRows(byte[] bytes) {

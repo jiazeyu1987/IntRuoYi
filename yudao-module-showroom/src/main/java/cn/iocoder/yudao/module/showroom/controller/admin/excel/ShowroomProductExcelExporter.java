@@ -90,11 +90,11 @@ public final class ShowroomProductExcelExporter {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8");
     }
 
-    private static byte[] buildWorkbook(String sheetName, List<ShowroomProductExcelVO> rows,
-                                        List<ShowroomAwardExcelExportRow> awardRows,
-                                        List<ShowroomNarrationExcelRow> narrationRows,
-                                        List<ShowroomKeywordExcelRow> keywordRows,
-                                        FileService fileService) throws IOException {
+    public static byte[] buildWorkbook(String sheetName, List<ShowroomProductExcelVO> rows,
+                                       List<ShowroomAwardExcelExportRow> awardRows,
+                                       List<ShowroomNarrationExcelRow> narrationRows,
+                                       List<ShowroomKeywordExcelRow> keywordRows,
+                                       FileService fileService) throws IOException {
         try (ByteArrayOutputStream baseOutput = new ByteArrayOutputStream()) {
             FastExcelFactory.write(baseOutput, ShowroomProductExcelVO.class)
                     .autoCloseStream(false)
