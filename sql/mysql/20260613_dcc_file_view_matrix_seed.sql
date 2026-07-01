@@ -190,7 +190,7 @@ BEGIN
       INTO @dcc_fvm_missing_dept
     FROM tmp_dcc_file_view_matrix_missing_dept;
     SET @dcc_fvm_missing_dept = CONCAT('DCC_FILE_VIEW_MATRIX_SUBJECT_PRECHECK_FAILED: dept=', @dcc_fvm_missing_dept);
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @dcc_fvm_missing_dept;
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = LEFT(@dcc_fvm_missing_dept, 128);
   END IF;
 
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_resolved_role;
@@ -221,7 +221,7 @@ BEGIN
       INTO @dcc_fvm_missing_role
     FROM tmp_dcc_file_view_matrix_missing_role;
     SET @dcc_fvm_missing_role = CONCAT('DCC_FILE_VIEW_MATRIX_SUBJECT_PRECHECK_FAILED: role=', @dcc_fvm_missing_role);
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @dcc_fvm_missing_role;
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = LEFT(@dcc_fvm_missing_role, 128);
   END IF;
 
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_category_ambiguous;
@@ -240,7 +240,7 @@ BEGIN
       INTO @dcc_fvm_ambiguous_category
     FROM tmp_dcc_file_view_matrix_category_ambiguous;
     SET @dcc_fvm_ambiguous_category = CONCAT('DCC_FILE_VIEW_MATRIX_CATEGORY_PRECHECK_FAILED: ', @dcc_fvm_ambiguous_category);
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @dcc_fvm_ambiguous_category;
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = LEFT(@dcc_fvm_ambiguous_category, 128);
   END IF;
 
   INSERT INTO `dcc_file_category`
@@ -299,7 +299,7 @@ BEGIN
       INTO @dcc_fvm_missing_category
     FROM tmp_dcc_file_view_matrix_category_missing;
     SET @dcc_fvm_missing_category = CONCAT('DCC_FILE_VIEW_MATRIX_CATEGORY_PRECHECK_FAILED: ', @dcc_fvm_missing_category);
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @dcc_fvm_missing_category;
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = LEFT(@dcc_fvm_missing_category, 128);
   END IF;
 
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_resolved_subject;
