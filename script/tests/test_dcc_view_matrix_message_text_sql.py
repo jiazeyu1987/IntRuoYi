@@ -37,3 +37,21 @@ def test_dynamic_signal_message_text_no_long_variables_unbounded():
     ]
     for snippet in forbidden:
         assert snippet not in sql
+
+
+def test_category_resolution_prefers_code_match_when_legacy_name_also_exists():
+    sql = read_sql()
+
+    assert "tmp_dcc_file_view_matrix_category_code_match" in sql
+    assert "tmp_dcc_file_view_matrix_category_name_match" in sql
+    assert "code_match.code_count > 1" in sql
+    assert "COALESCE(code_match.code_count, 0) = 0 AND name_match.name_count > 1" in sql
+    assert "LEFT JOIN dcc_file_category code_category" in sql
+    assert "code_category.code = matrix_category.category_code" in sql
+    assert "COALESCE(code_match.code_count, 0) = 0 AND category.name = matrix_category.file_name" in sql
+
+
+def test_category_insert_reuses_unique_legacy_name_when_code_is_absent():
+    sql = read_sql()
+
+    assert "existing.code = matrix_category.category_code OR existing.name = matrix_category.file_name" in sql

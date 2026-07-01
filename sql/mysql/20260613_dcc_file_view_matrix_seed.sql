@@ -226,16 +226,41 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @dcc_fvm_missing_role_signal_message;
   END IF;
 
+  DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_category_code_match;
+  CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_category_code_match AS
+  SELECT matrix_category.category_code, COUNT(code_category.id) AS code_count
+  FROM tmp_dcc_file_view_matrix_category matrix_category
+  LEFT JOIN dcc_file_category code_category
+    ON code_category.tenant_id = @dcc_fvm_tenant_id
+   AND code_category.deleted = 0
+   AND code_category.code = matrix_category.category_code
+  GROUP BY matrix_category.category_code;
+
+  DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_category_name_match;
+  CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_category_name_match AS
+  SELECT matrix_category.category_code, COUNT(name_category.id) AS name_count
+  FROM tmp_dcc_file_view_matrix_category matrix_category
+  LEFT JOIN dcc_file_category name_category
+    ON name_category.tenant_id = @dcc_fvm_tenant_id
+   AND name_category.deleted = 0
+   AND name_category.name = matrix_category.file_name
+  GROUP BY matrix_category.category_code;
+
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_category_ambiguous;
   CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_category_ambiguous AS
-  SELECT matrix_category.category_code, matrix_category.file_name, COUNT(category.id) AS resolved_count
+  SELECT matrix_category.category_code,
+         matrix_category.file_name,
+         CASE
+           WHEN code_match.code_count > 1 THEN code_match.code_count
+           ELSE name_match.name_count
+         END AS resolved_count
   FROM tmp_dcc_file_view_matrix_category matrix_category
-  LEFT JOIN dcc_file_category category
-    ON category.tenant_id = @dcc_fvm_tenant_id
-   AND category.deleted = 0
-   AND (category.code = matrix_category.category_code OR category.name = matrix_category.file_name)
-  GROUP BY matrix_category.category_code, matrix_category.file_name
-  HAVING COUNT(category.id) > 1;
+  JOIN tmp_dcc_file_view_matrix_category_code_match code_match
+    ON code_match.category_code = matrix_category.category_code
+  JOIN tmp_dcc_file_view_matrix_category_name_match name_match
+    ON name_match.category_code = matrix_category.category_code
+  WHERE code_match.code_count > 1
+     OR (COALESCE(code_match.code_count, 0) = 0 AND name_match.name_count > 1);
 
   IF (SELECT COUNT(*) FROM tmp_dcc_file_view_matrix_category_ambiguous) > 0 THEN
     SELECT GROUP_CONCAT(CONCAT(category_code, '=>', file_name, '#', resolved_count) SEPARATOR '; ')
@@ -281,10 +306,15 @@ BEGIN
          matrix_category.file_name,
          category.id AS category_id
   FROM tmp_dcc_file_view_matrix_category matrix_category
+  JOIN tmp_dcc_file_view_matrix_category_code_match code_match
+    ON code_match.category_code = matrix_category.category_code
   JOIN dcc_file_category category
     ON category.tenant_id = @dcc_fvm_tenant_id
    AND category.deleted = 0
-   AND (category.code = matrix_category.category_code OR category.name = matrix_category.file_name);
+   AND (
+     category.code = matrix_category.category_code
+     OR (COALESCE(code_match.code_count, 0) = 0 AND category.name = matrix_category.file_name)
+   );
 
   DROP TEMPORARY TABLE IF EXISTS tmp_dcc_file_view_matrix_category_missing;
   CREATE TEMPORARY TABLE tmp_dcc_file_view_matrix_category_missing AS
