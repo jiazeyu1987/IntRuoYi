@@ -6,6 +6,7 @@ DROP PROCEDURE IF EXISTS ensure_mes_smart_scheduling_role_scope;
 DELIMITER //
 CREATE PROCEDURE ensure_mes_smart_scheduling_role_scope()
 BEGIN
+  DECLARE v_scheduler_role_id BIGINT DEFAULT NULL;
   DECLARE v_workshop_director_role_id BIGINT DEFAULT NULL;
   DECLARE v_team_leader_role_id BIGINT DEFAULT NULL;
 
@@ -20,17 +21,50 @@ BEGIN
       SET MESSAGE_TEXT = 'Missing MES smart scheduling role-scope menu baseline';
   END IF;
 
-  IF NOT EXISTS (
+  UPDATE `system_role`
+  SET `name` = '排产员',
+      `code` = 'mes_scheduler',
+      `sort` = 237,
+      `data_scope` = 2,
+      `data_scope_dept_ids` = '',
+      `status` = 0,
+      `type` = 2,
+      `remark` = 'MES 智能排产排产员',
+      `deleted` = b'0',
+      `updater` = 'codex',
+      `update_time` = NOW()
+  WHERE `tenant_id` = 1
+    AND (`name` = '排产员' OR `code` = 'mes_scheduler');
+
+  INSERT INTO `system_role` (
+    `id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`,
+    `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`
+  )
+  SELECT
+    (
+      SELECT COALESCE(MAX(`existing_role`.`id`), 910236) + 1
+      FROM `system_role` AS `existing_role`
+    ),
+    '排产员', 'mes_scheduler', 237, 2, '', 0, 2, 'MES 智能排产排产员',
+    'codex', NOW(), 'codex', NOW(), b'0', 1
+  FROM DUAL
+  WHERE NOT EXISTS (
     SELECT 1
     FROM `system_role`
     WHERE `deleted` = b'0'
       AND `tenant_id` = 1
-      AND `status` = 0
       AND (`name` = '排产员' OR `code` = 'mes_scheduler')
-  ) THEN
-    SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing enabled MES scheduler role in tenant 1';
-  END IF;
+  );
+
+  SELECT `id`
+  INTO v_scheduler_role_id
+  FROM `system_role`
+  WHERE `deleted` = b'0'
+    AND `tenant_id` = 1
+    AND `status` = 0
+    AND (`name` = '排产员' OR `code` = 'mes_scheduler')
+  ORDER BY CASE WHEN `code` = 'mes_scheduler' THEN 0 ELSE 1 END, `id`
+  LIMIT 1;
 
   UPDATE `system_role`
   SET `name` = '车间主任',
@@ -155,11 +189,16 @@ BEGIN
   );
 
   INSERT INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
+  SELECT 'scheduler', v_scheduler_role_id, 1
+  WHERE v_scheduler_role_id IS NOT NULL;
+
+  INSERT IGNORE INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
   SELECT 'scheduler', `role`.`id`, `role`.`tenant_id`
   FROM `system_role` AS `role`
   JOIN `tmp_mes_role_scope_target_tenants` AS `target_tenant`
     ON `target_tenant`.`tenant_id` = `role`.`tenant_id`
   WHERE `role`.`deleted` = b'0'
+    AND `role`.`tenant_id` <> 1
     AND `role`.`status` = 0
     AND (`role`.`name` = '排产员' OR `role`.`code` = 'mes_scheduler');
 

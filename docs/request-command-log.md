@@ -1,5 +1,23 @@
 # Request Command Log
 
+## 2026-07-01 任务：20260701-fix-mes-scheduler-role-scope-prod-missing
+
+### 用户需求
+
+- `/goal 成功构建并发布到测试服务器,正式服务器,备份服务器`
+
+### 已执行命令
+
+- `ssh root@172.30.30.57 ... mysql ...` -> PASS，只读确认正式库租户 1 缺少 `排产员/mes_scheduler`，并确认 `20260629_mes_smart_scheduling_role_scope` 在 prod 失败。
+- `rg -n "Missing enabled MES scheduler role|mes_scheduler|排产员" ...` -> PASS，定位 SQL 当前对排产员角色只 fail fast，不创建基线。
+- `apply_patch` -> 新建任务文档、数据库证据文档，并补充 RED 合同测试。
+- `python -X utf8 -m pytest script/tests/test_mes_smart_scheduling_role_scope_sql.py -q` -> FAIL，确认 RED。
+- `apply_patch` -> 更新 `20260629_mes_smart_scheduling_role_scope.sql`，恢复/创建租户 1 排产员角色并解析目标 ID。
+- `python -X utf8 -m pytest script/tests/test_mes_smart_scheduling_role_scope_sql.py script/tests/test_mes_smart_scheduling_role_assignment_sql.py -q` -> PASS，26 passed。
+- `python -X utf8 script/release/run-release-migration-policy-gate.py --sql-root sql/mysql` -> PASS，migrationCount=236。
+- `python -X utf8 tool/verify_tdd_compliance.py --repo . --task-dir doc/tasks/20260701-fix-mes-scheduler-role-scope-prod-missing` -> PASS。
+- `apply_patch` -> 标记后端任务完成，记录后续必须使用新提交、新 releaseTag 重新发布。
+
 ## 2026-07-01 任务：20260701-edhr-phase6-module-dedup
 
 ### 用户需求

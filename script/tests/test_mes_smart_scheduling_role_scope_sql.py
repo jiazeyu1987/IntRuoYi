@@ -236,6 +236,20 @@ def test_role_scope_sql_creates_workshop_director_role_when_missing() -> None:
     assert "Missing enabled MES workshop director role in tenant 1" not in text
 
 
+def test_role_scope_sql_creates_scheduler_role_when_missing_in_admin_tenant() -> None:
+    text = _read_sql()
+
+    assert "DECLARE v_scheduler_role_id BIGINT DEFAULT NULL;" in text
+    assert "SET `name` = '排产员'," in text
+    assert "`code` = 'mes_scheduler'" in text
+    assert "'排产员', 'mes_scheduler'" in text
+    assert "'MES 智能排产排产员'" in text
+    assert "SELECT COALESCE(MAX(`existing_role`.`id`), 910236) + 1" in text
+    assert "SELECT `id`\n  INTO v_scheduler_role_id" in text
+    assert "SELECT 'scheduler', v_scheduler_role_id, 1" in text
+    assert "Missing enabled MES scheduler role in tenant 1" not in text
+
+
 def test_role_scope_sql_recovers_disabled_or_deleted_director_and_team_leader_roles() -> None:
     text = _read_sql()
 
