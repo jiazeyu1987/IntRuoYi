@@ -58,3 +58,7 @@
 
 - `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" test` -> `PASS`
 - `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260701-showroom-product-excel-audio-keyword-roundtrip\backend-api-evidence.md` -> `PASS`
+- `RED: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIncludeKeywordSheetAndBilingualNarrationAudioSheet" test` -> `FAIL`，复现导出取 `latest` 草稿导致音频字段为空。
+- `GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIncludeKeywordSheetAndBilingualNarrationAudioSheet" test` -> `PASS`，导出改为读取同源 `latestPublished` 讲解音频。
+- `GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" test` -> `PASS`，42 个产品 Excel 导入导出回归用例通过。
+- `GREEN: E2E export inspect` -> `PASS`，`D:\ProjectPackage\Int\IntRuoyi\output\playwright\showroom-product-export-e2e\fixed-audio-export-1782911491344.xlsx` 的 `讲解音频` Sheet 共 92 行，92 行均包含音频文件ID、音频地址和音频时长。

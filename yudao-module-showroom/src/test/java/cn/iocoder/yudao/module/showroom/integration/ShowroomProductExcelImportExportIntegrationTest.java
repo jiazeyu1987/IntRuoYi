@@ -565,6 +565,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         contentService.replaceHallProductMappings(contentService.listHalls().get(0).hallId(),
                 List.of(new ShowroomHallProductMapping(product.productId(), 1)));
         mockProductPublishNarrations(product.productId(), product.revisionId());
+        mockProductLatestDraftWithoutAudio(product.productId(), product.revisionId());
 
         MockHttpServletResponse response = new MockHttpServletResponse();
         withLoginUser(300L, () -> {
@@ -590,12 +591,20 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         && "EXCEL-AUDIO-001".equals(row.get("目标编码"))
                         && "ZH".equals(row.get("语言"))
                         && "产品中文讲解".equals(row.get("讲解稿"))
+                        && row.get("音频文件ID") != null
+                        && !row.get("音频文件ID").isBlank()
+                        && row.get("音频地址") != null
+                        && row.get("音频地址").startsWith("/admin-api/infra/file/28/get/showroom/narration/test-")
                         && "30".equals(row.get("音频时长(秒)"))));
         assertTrue(narrationRows.stream().anyMatch(row ->
                 "PRODUCT".equals(row.get("目标类型"))
                         && "EXCEL-AUDIO-001".equals(row.get("目标编码"))
                         && "EN".equals(row.get("语言"))
                         && "English product narration".equals(row.get("讲解稿"))
+                        && row.get("音频文件ID") != null
+                        && !row.get("音频文件ID").isBlank()
+                        && row.get("音频地址") != null
+                        && row.get("音频地址").startsWith("/admin-api/infra/file/28/get/showroom/narration/test-")
                         && "30".equals(row.get("音频时长(秒)"))));
         assertTrue(narrationRows.stream().anyMatch(row ->
                 "AWARD".equals(row.get("目标类型"))
@@ -1976,6 +1985,20 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         when(narrationService.latestPublished(enKey, sourceRevisionId)).thenReturn(Optional.of(en));
     }
 
+    private void mockProductLatestDraftWithoutAudio(Long productId, Long sourceRevisionId) {
+        ShowroomNarrationKey zhKey = new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationKey enKey = new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.PRODUCT, productId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN);
+        ShowroomNarrationVersion zh = draftNarration(zhKey, sourceRevisionId, "产品中文讲解-未生成音频草稿");
+        ShowroomNarrationVersion en = draftNarration(enKey, sourceRevisionId,
+                "English product narration draft without audio");
+        when(narrationService.latest(zhKey, sourceRevisionId)).thenReturn(Optional.of(zh));
+        when(narrationService.latest(enKey, sourceRevisionId)).thenReturn(Optional.of(en));
+    }
+
     private void mockAwardPublishNarrations(Long awardId, Long sourceRevisionId) {
         ShowroomNarrationKey zhKey = new ShowroomNarrationKey(
                 ShowroomNarrationTargetType.AWARD, awardId,
@@ -2010,6 +2033,26 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 Instant.now(),
                 Instant.now(),
                 true
+        );
+    }
+
+    private ShowroomNarrationVersion draftNarration(ShowroomNarrationKey key, Long sourceRevisionId,
+                                                    String scriptText) {
+        return new ShowroomNarrationVersion(
+                narrationIds.incrementAndGet(),
+                key,
+                sourceRevisionId,
+                2,
+                scriptText,
+                null,
+                null,
+                null,
+                ShowroomNarrationGenerationStatus.SCRIPT_GENERATED,
+                ShowroomNarrationStatus.DRAFT,
+                false,
+                Instant.now(),
+                null,
+                false
         );
     }
 

@@ -1427,7 +1427,7 @@ public class ShowroomApiRuntime {
         for (ShowroomNarrationLanguage language : List.of(ShowroomNarrationLanguage.ZH, ShowroomNarrationLanguage.EN)) {
             ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.valueOf(targetType),
                     targetId, ShowroomNarrationAudienceType.PUBLIC, language);
-            ShowroomNarrationVersion version = narrationService.latest(key, sourceRevisionId).orElse(null);
+            ShowroomNarrationVersion version = narrationService.latestPublished(key, sourceRevisionId).orElse(null);
             if (version == null || !hasText(version.scriptText())) {
                 continue;
             }
