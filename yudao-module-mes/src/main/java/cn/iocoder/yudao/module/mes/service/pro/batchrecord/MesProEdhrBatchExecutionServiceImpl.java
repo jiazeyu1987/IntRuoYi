@@ -44,6 +44,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
@@ -66,9 +67,11 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProEdhrDossierConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
@@ -114,6 +117,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STERILIZATION_BATCH_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_NOT_EXISTS;
@@ -216,6 +220,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
+    private MesProTaskMapper taskMapper;
+    @Resource
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
@@ -297,10 +303,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Boolean.TRUE.equals(workOrder.getTemporaryFrozen())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
         }
-        Long routeId = reqVO.getRouteId();
-        if (routeId == null) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
-        }
+        Long routeId = resolveRouteId(reqVO.getRouteId(), workOrder.getId());
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
@@ -378,6 +381,25 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchCode(command.getBatchCode())
                 .setRouteId(command.getRouteId())
                 .setRemark(StrUtil.blankToDefault(command.getRemark(), "排产完成自动创建")));
+    }
+
+    private Long resolveRouteId(Long explicitRouteId, Long workOrderId) {
+        if (explicitRouteId != null) {
+            return explicitRouteId;
+        }
+        List<Long> routeIds = taskMapper.selectListByWorkOrderId(workOrderId).stream()
+                .filter(task -> task.getRouteId() != null)
+                .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
+                .map(MesProTaskDO::getRouteId)
+                .distinct()
+                .toList();
+        if (routeIds.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        if (routeIds.size() > 1) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        }
+        return routeIds.get(0);
     }
 
     private List<String> collectScheduleCompletionMissingItems(EdhrScheduleCompletionCreateCommand command,

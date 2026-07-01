@@ -92,10 +92,12 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_CLOSE_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_OWNER_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID;
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1765,6 +1767,48 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setBatchCode("BATCH-FROZEN")
                 .setRouteId(fixture.routeId())),
                 PRO_EDHR_BATCH_EXECUTION_WORK_ORDER_INVALID);
+    }
+
+    @Test
+    void openOrCreate_resolvesRouteIdFromWorkOrderTaskWhenRouteIdMissing() {
+        Fixture fixture = insertRouteFixture(true, true);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), randomLongId(), randomLongId());
+
+        EdhrBatchExecutionRespVO result = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-AUTO-ROUTE"));
+
+        assertNotNull(result.getId());
+        assertEquals(fixture.routeId(), result.getRouteId());
+        assertFalse(routeTasks(result).isEmpty());
+    }
+
+    @Test
+    void openOrCreate_failsWhenMissingRouteIdAndWorkOrderHasNoTaskRoute() {
+        Fixture fixture = insertRouteFixture(true, true);
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-NO-AUTO-ROUTE")),
+                PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+    }
+
+    @Test
+    void openOrCreate_failsWhenMissingRouteIdAndWorkOrderHasMultipleTaskRoutes() {
+        Fixture fixture = insertRouteFixture(true, true);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), randomLongId(), randomLongId());
+        MesProRouteDO anotherRoute = MesProRouteDO.builder()
+                .code("ROUTE-" + randomLongId())
+                .name("另一条路线")
+                .status(0)
+                .build();
+        routeMapper.insert(anotherRoute);
+        insertProductionTask(fixture.workOrderId(), anotherRoute.getId(), randomLongId(), randomLongId());
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-MULTI-AUTO-ROUTE")),
+                PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
     }
 
     private List<EdhrBatchExecutionTaskRespVO> routeTasks(EdhrBatchExecutionRespVO batch) {

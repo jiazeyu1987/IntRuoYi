@@ -481,13 +481,12 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS);
         }
         MesProFeedbackSurplusPoolDO pool = buildBaseSurplusPool(importRecord, payload)
-                .sourceType(MesProFeedbackSurplusPoolDO.SOURCE_TYPE_EXTERNAL_OTHER_ORDER)
-                .processId(process.getId())
-                .totalQuantity(residualQuantity)
-                .allocatedQuantity(BigDecimal.ZERO)
-                .availableQuantity(residualQuantity)
-                .status(MesProFeedbackSurplusPoolDO.STATUS_AVAILABLE)
-                .build();
+                .setSourceType(MesProFeedbackSurplusPoolDO.SOURCE_TYPE_EXTERNAL_OTHER_ORDER)
+                .setProcessId(process.getId())
+                .setTotalQuantity(residualQuantity)
+                .setAllocatedQuantity(BigDecimal.ZERO)
+                .setAvailableQuantity(residualQuantity)
+                .setStatus(MesProFeedbackSurplusPoolDO.STATUS_AVAILABLE);
         surplusPoolMapper.insert(pool);
     }
 
@@ -639,22 +638,21 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             return;
         }
         MesProFeedbackSurplusPoolDO pool = buildBaseSurplusPool(importRecord, payload)
-                .sourceType(MesProFeedbackSurplusPoolDO.SOURCE_TYPE_CURRENT_ORDER_OVERPRODUCE)
-                .sourceFeedbackId(feedbackId)
-                .sourceScheduleOrderId(scheduleOrder.getId())
-                .sourceScheduleOrderProcessId(scheduleOrderProcess.getId())
-                .processId(scheduleOrderProcess.getProcessId())
-                .processCode(StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), payload.getProcessCode()))
-                .processName(StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(), payload.getProcessName()))
-                .productId(scheduleOrder.getProductId())
-                .itemCode(selectedItem == null ? payload.getItemCode() : selectedItem.getCode())
-                .itemName(selectedItem == null ? payload.getItemName() : selectedItem.getName())
-                .specification(selectedItem == null ? payload.getSpecification() : selectedItem.getSpecification())
-                .totalQuantity(overproduceQuantity)
-                .allocatedQuantity(BigDecimal.ZERO)
-                .availableQuantity(overproduceQuantity)
-                .status(MesProFeedbackSurplusPoolDO.STATUS_AVAILABLE)
-                .build();
+                .setSourceType(MesProFeedbackSurplusPoolDO.SOURCE_TYPE_CURRENT_ORDER_OVERPRODUCE)
+                .setSourceFeedbackId(feedbackId)
+                .setSourceScheduleOrderId(scheduleOrder.getId())
+                .setSourceScheduleOrderProcessId(scheduleOrderProcess.getId())
+                .setProcessId(scheduleOrderProcess.getProcessId())
+                .setProcessCode(StrUtil.blankToDefault(scheduleOrderProcess.getProcessCode(), payload.getProcessCode()))
+                .setProcessName(StrUtil.blankToDefault(scheduleOrderProcess.getProcessName(), payload.getProcessName()))
+                .setProductId(scheduleOrder.getProductId())
+                .setItemCode(selectedItem == null ? payload.getItemCode() : selectedItem.getCode())
+                .setItemName(selectedItem == null ? payload.getItemName() : selectedItem.getName())
+                .setSpecification(selectedItem == null ? payload.getSpecification() : selectedItem.getSpecification())
+                .setTotalQuantity(overproduceQuantity)
+                .setAllocatedQuantity(BigDecimal.ZERO)
+                .setAvailableQuantity(overproduceQuantity)
+                .setStatus(MesProFeedbackSurplusPoolDO.STATUS_AVAILABLE);
         surplusPoolMapper.insert(pool);
     }
 
@@ -666,13 +664,12 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
             throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS);
         }
         MesProFeedbackSurplusPoolDO pool = buildBaseSurplusPool(importRecord, payload)
-                .sourceType(MesProFeedbackSurplusPoolDO.SOURCE_TYPE_EXTERNAL_OTHER_ORDER)
-                .processId(process.getId())
-                .totalQuantity(feedbackQuantity)
-                .allocatedQuantity(feedbackQuantity)
-                .availableQuantity(BigDecimal.ZERO)
-                .status(MesProFeedbackSurplusPoolDO.STATUS_ALLOCATED)
-                .build();
+                .setSourceType(MesProFeedbackSurplusPoolDO.SOURCE_TYPE_EXTERNAL_OTHER_ORDER)
+                .setProcessId(process.getId())
+                .setTotalQuantity(feedbackQuantity)
+                .setAllocatedQuantity(feedbackQuantity)
+                .setAvailableQuantity(BigDecimal.ZERO)
+                .setStatus(MesProFeedbackSurplusPoolDO.STATUS_ALLOCATED);
         surplusPoolMapper.insert(pool);
         surplusAllocationMapper.insert(MesProFeedbackSurplusAllocationDO.builder()
                 .poolId(pool.getId())
@@ -686,7 +683,7 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
         return new AttributionResult(0L, null, null, TARGET_TYPE_EXTERNAL_OTHER_ORDER);
     }
 
-    private MesProFeedbackSurplusPoolDO.MesProFeedbackSurplusPoolDOBuilder buildBaseSurplusPool(
+    private MesProFeedbackSurplusPoolDO buildBaseSurplusPool(
             MesProFeedbackImportRecordDO importRecord,
             ThirdPartyFeedbackImportPayload payload) {
         return MesProFeedbackSurplusPoolDO.builder()
@@ -698,7 +695,8 @@ public class MesProFeedbackImportRecordServiceImpl implements MesProFeedbackImpo
                 .itemCode(StrUtil.blankToDefault(payload.getItemCode(), importRecord.getItemCode()))
                 .itemName(payload.getItemName())
                 .specification(payload.getSpecification())
-                .remark(importRecord.getRemark());
+                .remark(importRecord.getRemark())
+                .build();
     }
 
     private MesProFeedbackImportRecordDO validateImportRecordExists(Long id) {
