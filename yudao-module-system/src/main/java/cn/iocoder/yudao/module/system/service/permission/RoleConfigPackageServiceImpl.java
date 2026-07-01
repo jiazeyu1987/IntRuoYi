@@ -2,7 +2,9 @@ package cn.iocoder.yudao.module.system.service.permission;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleTypeEnum;
@@ -14,31 +16,47 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
+import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING;
 
 @Service
 @Slf4j
 public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
 
-    private static final String PACKAGE_VERSION = "1";
+    private static final String PACKAGE_VERSION = "2";
+    private static final String MENU_KEY_PERMISSION_PREFIX = "permission:";
+    private static final String MENU_KEY_ROUTE_PREFIX = "route:";
+    private static final String MENU_KEY_SEPARATOR = "|";
 
     @Resource
     private RoleMapper roleMapper;
+
+    @Resource
+    private MenuMapper menuMapper;
 
     @Resource
     private PermissionService permissionService;
 
     @Override
     public byte[] exportPackage() {
+        Map<Long, String> menuKeyById = buildMenuKeyById();
         RoleConfigPackage payload = new RoleConfigPackage();
         payload.setPackageVersion(PACKAGE_VERSION);
         payload.setRoles(roleMapper.selectList().stream()
                 .sorted(Comparator.comparing(RoleDO::getSort).thenComparing(RoleDO::getId))
-                .map(this::toItem)
+                .map(role -> toItem(role, menuKeyById))
                 .toList());
         return JsonUtils.toJsonByte(payload);
     }
@@ -48,8 +66,10 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
     public void importPackage(byte[] content) {
         RoleConfigPackage payload = JsonUtils.parseObject(content, RoleConfigPackage.class);
         validatePayload(payload);
+        Map<String, Long> menuIdByKey = buildMenuIdByKey();
         for (RoleConfigItem item : payload.getRoles()) {
             validateItem(item);
+            Set<Long> menuIds = resolveMenuIds(item, menuIdByKey);
             RoleDO existing = roleMapper.selectByCode(item.getCode());
             if (existing == null) {
                 RoleDO role = new RoleDO();
@@ -62,7 +82,7 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
                 role.setDataScope(defaultDataScope(item.getDataScope()));
                 role.setDataScopeDeptIds(item.getDataScopeDeptIds());
                 roleMapper.insert(role);
-                permissionService.assignRoleMenu(role.getId(), item.getMenuIds());
+                permissionService.assignRoleMenu(role.getId(), menuIds);
                 if (!Objects.equals(role.getType(), RoleTypeEnum.SYSTEM.getType())) {
                     permissionService.assignRoleDataScope(role.getId(), role.getDataScope(), role.getDataScopeDeptIds());
                 }
@@ -75,14 +95,14 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
             existing.setDataScope(defaultDataScope(item.getDataScope()));
             existing.setDataScopeDeptIds(item.getDataScopeDeptIds());
             roleMapper.updateById(existing);
-            permissionService.assignRoleMenu(existing.getId(), item.getMenuIds());
+            permissionService.assignRoleMenu(existing.getId(), menuIds);
             if (!Objects.equals(existing.getType(), RoleTypeEnum.SYSTEM.getType())) {
                 permissionService.assignRoleDataScope(existing.getId(), existing.getDataScope(), existing.getDataScopeDeptIds());
             }
         }
     }
 
-    private RoleConfigItem toItem(RoleDO role) {
+    private RoleConfigItem toItem(RoleDO role, Map<Long, String> menuKeyById) {
         RoleConfigItem item = new RoleConfigItem();
         item.setCode(role.getCode());
         item.setName(role.getName());
@@ -92,7 +112,7 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         item.setRemark(role.getRemark());
         item.setDataScope(role.getDataScope());
         item.setDataScopeDeptIds(role.getDataScopeDeptIds());
-        item.setMenuIds(permissionService.getRoleMenuListByRoleId(role.getId()));
+        item.setMenuKeys(buildMenuKeys(permissionService.getRoleMenuListByRoleId(role.getId()), menuKeyById));
         return item;
     }
 
@@ -124,9 +144,91 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         if (item.getStatus() == null) {
             throw new IllegalArgumentException("Role config package missing role status for code=" + item.getCode());
         }
-        if (item.getMenuIds() == null) {
-            throw new IllegalArgumentException("Role config package missing menuIds for code=" + item.getCode());
+        if (item.getMenuKeys() == null) {
+            throw new IllegalArgumentException("Role config package missing menuKeys for code=" + item.getCode());
         }
+    }
+
+    private List<String> buildMenuKeys(Set<Long> menuIds, Map<Long, String> menuKeyById) {
+        return menuIds.stream()
+                .map(menuKeyById::get)
+                .filter(Objects::nonNull)
+                .sorted()
+                .toList();
+    }
+
+    private Map<Long, String> buildMenuKeyById() {
+        List<MenuDO> menus = menuMapper.selectList();
+        Map<Long, MenuDO> menuById = convertMap(menus, MenuDO::getId);
+        Map<Long, String> keyById = new HashMap<>();
+        for (MenuDO menu : menus) {
+            keyById.put(menu.getId(), buildMenuKey(menu, menuById, keyById));
+        }
+        return keyById;
+    }
+
+    private Map<String, Long> buildMenuIdByKey() {
+        Map<String, Long> result = new HashMap<>();
+        Map<Long, String> menuKeyById = buildMenuKeyById();
+        for (Map.Entry<Long, String> entry : menuKeyById.entrySet()) {
+            Long duplicatedMenuId = result.put(entry.getValue(), entry.getKey());
+            if (duplicatedMenuId != null && !Objects.equals(duplicatedMenuId, entry.getKey())) {
+                throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                        "目标环境存在重复菜单标识【{}】",
+                        entry.getValue());
+            }
+        }
+        return result;
+    }
+
+    private Set<Long> resolveMenuIds(RoleConfigItem item, Map<String, Long> menuIdByKey) {
+        LinkedHashSet<Long> result = new LinkedHashSet<>();
+        List<String> missingMenuKeys = new ArrayList<>();
+        for (String menuKey : item.getMenuKeys()) {
+            Long menuId = menuIdByKey.get(menuKey);
+            if (menuId == null) {
+                missingMenuKeys.add(menuKey);
+                continue;
+            }
+            result.add(menuId);
+        }
+        if (!missingMenuKeys.isEmpty()) {
+            throw exception0(CONFIG_PACKAGE_REFERENCE_MISSING.getCode(),
+                    CONFIG_PACKAGE_REFERENCE_MISSING.getMsg(),
+                    "角色【" + item.getCode() + "】引用的菜单标识【" + String.join("，", missingMenuKeys) + "】在目标环境不存在");
+        }
+        return result;
+    }
+
+    private String buildMenuKey(MenuDO menu, Map<Long, MenuDO> menuById, Map<Long, String> keyById) {
+        String cached = keyById.get(menu.getId());
+        if (cached != null) {
+            return cached;
+        }
+        if (StringUtils.hasText(menu.getPermission())) {
+            return MENU_KEY_PERMISSION_PREFIX + menu.getPermission().trim();
+        }
+        String parentKey = "";
+        if (menu.getParentId() != null && menu.getParentId() > 0) {
+            MenuDO parent = menuById.get(menu.getParentId());
+            if (parent != null) {
+                parentKey = buildMenuKey(parent, menuById, keyById);
+            }
+        }
+        return MENU_KEY_ROUTE_PREFIX
+                + normalizeSegment(parentKey) + MENU_KEY_SEPARATOR
+                + normalizeSegment(menu.getType()) + MENU_KEY_SEPARATOR
+                + normalizeSegment(menu.getPath()) + MENU_KEY_SEPARATOR
+                + normalizeSegment(menu.getComponent()) + MENU_KEY_SEPARATOR
+                + normalizeSegment(menu.getComponentName()) + MENU_KEY_SEPARATOR
+                + normalizeSegment(menu.getName());
+    }
+
+    private String normalizeSegment(Object value) {
+        if (value == null) {
+            return "";
+        }
+        return String.valueOf(value).trim();
     }
 
     private Integer defaultRoleType(Integer type) {
@@ -156,6 +258,6 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         private String remark;
         private Integer dataScope = DataScopeEnum.ALL.getScope();
         private Set<Long> dataScopeDeptIds;
-        private Set<Long> menuIds = new HashSet<>();
+        private List<String> menuKeys = new ArrayList<>();
     }
 }

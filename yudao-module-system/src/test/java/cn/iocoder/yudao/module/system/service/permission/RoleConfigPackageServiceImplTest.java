@@ -1,11 +1,16 @@
 package cn.iocoder.yudao.module.system.service.permission;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
+import cn.iocoder.yudao.module.system.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
+import cn.iocoder.yudao.module.system.enums.permission.MenuTypeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleTypeEnum;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -17,7 +22,9 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 
 @Import(RoleConfigPackageServiceImpl.class)
@@ -29,11 +36,36 @@ class RoleConfigPackageServiceImplTest extends BaseDbUnitTest {
     @Resource
     private RoleMapper roleMapper;
 
+    @Resource
+    private MenuMapper menuMapper;
+
     @MockitoBean
     private PermissionService permissionService;
 
+    private void insertButtonMenu(String name, String permission) {
+        MenuDO menu = new MenuDO();
+        menu.setName(name);
+        menu.setPermission(permission);
+        menu.setType(MenuTypeEnum.BUTTON.getType());
+        menu.setSort(1);
+        menu.setParentId(0L);
+        menu.setPath("");
+        menu.setComponent("");
+        menu.setComponentName("");
+        menu.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        menu.setVisible(Boolean.TRUE);
+        menu.setKeepAlive(Boolean.FALSE);
+        menu.setAlwaysShow(Boolean.FALSE);
+        menuMapper.insert(menu);
+    }
+
     @Test
     void importPackage_shouldAllowSystemRoleRoundTripWithoutDataScopeMutation() {
+        insertButtonMenu("角色查询", "system:role:query");
+        insertButtonMenu("角色更新", "system:role:update");
+        MenuDO queryMenu = menuMapper.selectListByPermission("system:role:query").get(0);
+        MenuDO updateMenu = menuMapper.selectListByPermission("system:role:update").get(0);
+
         RoleDO existing = new RoleDO();
         existing.setName("租户管理员");
         existing.setCode("tenant_admin");
@@ -54,10 +86,10 @@ class RoleConfigPackageServiceImplTest extends BaseDbUnitTest {
         item.setRemark("导入回放");
         item.setDataScope(DataScopeEnum.DEPT_CUSTOM.getScope());
         item.setDataScopeDeptIds(Set.of(100L, 200L));
-        item.setMenuIds(Set.of(10L, 20L));
+        item.setMenuKeys(List.of("permission:system:role:query", "permission:system:role:update"));
 
         RoleConfigPackageServiceImpl.RoleConfigPackage payload = new RoleConfigPackageServiceImpl.RoleConfigPackage();
-        payload.setPackageVersion("1");
+        payload.setPackageVersion("2");
         payload.setRoles(List.of(item));
 
         roleConfigPackageService.importPackage(JsonUtils.toJsonByte(payload));
@@ -69,12 +101,17 @@ class RoleConfigPackageServiceImplTest extends BaseDbUnitTest {
         assertEquals("导入回放", dbRole.getRemark());
         assertEquals(DataScopeEnum.DEPT_CUSTOM.getScope(), dbRole.getDataScope());
         assertEquals(Set.of(100L, 200L), dbRole.getDataScopeDeptIds());
-        verify(permissionService).assignRoleMenu(existing.getId(), Set.of(10L, 20L));
+        verify(permissionService).assignRoleMenu(existing.getId(), Set.of(queryMenu.getId(), updateMenu.getId()));
         verify(permissionService, never()).assignRoleDataScope(existing.getId(), dbRole.getDataScope(), dbRole.getDataScopeDeptIds());
     }
 
     @Test
     void importPackage_shouldCreateMissingSystemRoleWithoutCallingDataScopeMutation() {
+        insertButtonMenu("角色创建", "system:role:create");
+        insertButtonMenu("角色更新", "system:role:update");
+        MenuDO createMenu = menuMapper.selectListByPermission("system:role:create").get(0);
+        MenuDO updateMenu = menuMapper.selectListByPermission("system:role:update").get(0);
+
         RoleConfigPackageServiceImpl.RoleConfigItem item = new RoleConfigPackageServiceImpl.RoleConfigItem();
         item.setCode("tenant_admin");
         item.setName("租户管理员");
@@ -84,10 +121,10 @@ class RoleConfigPackageServiceImplTest extends BaseDbUnitTest {
         item.setRemark("跨环境导入");
         item.setDataScope(DataScopeEnum.DEPT_CUSTOM.getScope());
         item.setDataScopeDeptIds(Set.of(300L, 400L));
-        item.setMenuIds(Set.of(30L, 40L));
+        item.setMenuKeys(List.of("permission:system:role:create", "permission:system:role:update"));
 
         RoleConfigPackageServiceImpl.RoleConfigPackage payload = new RoleConfigPackageServiceImpl.RoleConfigPackage();
-        payload.setPackageVersion("1");
+        payload.setPackageVersion("2");
         payload.setRoles(List.of(item));
 
         roleConfigPackageService.importPackage(JsonUtils.toJsonByte(payload));
@@ -100,7 +137,107 @@ class RoleConfigPackageServiceImplTest extends BaseDbUnitTest {
         assertEquals("跨环境导入", dbRole.getRemark());
         assertEquals(DataScopeEnum.DEPT_CUSTOM.getScope(), dbRole.getDataScope());
         assertEquals(Set.of(300L, 400L), dbRole.getDataScopeDeptIds());
-        verify(permissionService).assignRoleMenu(dbRole.getId(), Set.of(30L, 40L));
+        verify(permissionService).assignRoleMenu(dbRole.getId(), Set.of(createMenu.getId(), updateMenu.getId()));
         verify(permissionService, never()).assignRoleDataScope(dbRole.getId(), dbRole.getDataScope(), dbRole.getDataScopeDeptIds());
+    }
+
+    @Test
+    void exportPackage_shouldIncludeStableMenuKeys() {
+        MenuDO menu = new MenuDO();
+        menu.setName("角色查询");
+        menu.setPermission("system:role:query");
+        menu.setType(MenuTypeEnum.BUTTON.getType());
+        menu.setSort(1);
+        menu.setParentId(0L);
+        menu.setPath("");
+        menu.setComponent("");
+        menu.setComponentName("");
+        menu.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        menu.setVisible(Boolean.TRUE);
+        menu.setKeepAlive(Boolean.FALSE);
+        menu.setAlwaysShow(Boolean.FALSE);
+        menuMapper.insert(menu);
+
+        RoleDO role = new RoleDO();
+        role.setName("排产员");
+        role.setCode("scheduler");
+        role.setSort(1);
+        role.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        role.setType(RoleTypeEnum.CUSTOM.getType());
+        role.setRemark("导出测试");
+        role.setDataScope(DataScopeEnum.ALL.getScope());
+        roleMapper.insert(role);
+
+        reset(permissionService);
+        org.mockito.Mockito.when(permissionService.getRoleMenuListByRoleId(role.getId())).thenReturn(Set.of(menu.getId()));
+
+        byte[] data = roleConfigPackageService.exportPackage();
+        RoleConfigPackageServiceImpl.RoleConfigPackage payload = JsonUtils.parseObject(data, RoleConfigPackageServiceImpl.RoleConfigPackage.class);
+        RoleConfigPackageServiceImpl.RoleConfigItem item = payload.getRoles().stream()
+                .filter(current -> "scheduler".equals(current.getCode()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(List.of("permission:system:role:query"), item.getMenuKeys());
+    }
+
+    @Test
+    void importPackage_shouldFailFastWhenMenuKeyMissingInTargetEnv() {
+        RoleConfigPackageServiceImpl.RoleConfigItem item = new RoleConfigPackageServiceImpl.RoleConfigItem();
+        item.setCode("scheduler");
+        item.setName("排产员");
+        item.setSort(8);
+        item.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        item.setType(RoleTypeEnum.CUSTOM.getType());
+        item.setRemark("跨环境菜单缺失");
+        item.setDataScope(DataScopeEnum.ALL.getScope());
+        item.setMenuKeys(List.of("permission:system:role:query"));
+
+        RoleConfigPackageServiceImpl.RoleConfigPackage payload = new RoleConfigPackageServiceImpl.RoleConfigPackage();
+        payload.setPackageVersion("2");
+        payload.setRoles(List.of(item));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> roleConfigPackageService.importPackage(JsonUtils.toJsonByte(payload)));
+
+        assertEquals(ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING.getCode(), exception.getCode());
+        assertEquals("配置包引用缺失，原因：角色【scheduler】引用的菜单标识【permission:system:role:query】在目标环境不存在", exception.getMessage());
+    }
+
+    @Test
+    void importPackage_shouldResolveMenuByStableKeyInsteadOfSourceMenuId() {
+        MenuDO targetMenu = new MenuDO();
+        targetMenu.setName("角色查询");
+        targetMenu.setPermission("system:role:query");
+        targetMenu.setType(MenuTypeEnum.BUTTON.getType());
+        targetMenu.setSort(1);
+        targetMenu.setParentId(0L);
+        targetMenu.setPath("");
+        targetMenu.setComponent("");
+        targetMenu.setComponentName("");
+        targetMenu.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        targetMenu.setVisible(Boolean.TRUE);
+        targetMenu.setKeepAlive(Boolean.FALSE);
+        targetMenu.setAlwaysShow(Boolean.FALSE);
+        menuMapper.insert(targetMenu);
+
+        RoleConfigPackageServiceImpl.RoleConfigItem item = new RoleConfigPackageServiceImpl.RoleConfigItem();
+        item.setCode("scheduler");
+        item.setName("排产员");
+        item.setSort(3);
+        item.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        item.setType(RoleTypeEnum.CUSTOM.getType());
+        item.setRemark("业务键映射");
+        item.setDataScope(DataScopeEnum.ALL.getScope());
+        item.setMenuKeys(List.of("permission:system:role:query"));
+
+        RoleConfigPackageServiceImpl.RoleConfigPackage payload = new RoleConfigPackageServiceImpl.RoleConfigPackage();
+        payload.setPackageVersion("2");
+        payload.setRoles(List.of(item));
+
+        roleConfigPackageService.importPackage(JsonUtils.toJsonByte(payload));
+
+        RoleDO dbRole = roleMapper.selectByCode("scheduler");
+        verify(permissionService).assignRoleMenu(dbRole.getId(), Set.of(targetMenu.getId()));
     }
 }
