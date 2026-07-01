@@ -28,6 +28,10 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomAwardCoverImageService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomProductImportMode;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordExcelImportRow;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordExcelRow;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelImportRow;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardPageRespVO;
@@ -47,11 +51,14 @@ import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetVersion;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.asset.ShowroomPreviewAssetVersionDO;
+import cn.iocoder.yudao.module.showroom.dal.dataobject.keyword.ShowroomKeywordDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomChangeRequestDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.keyword.ShowroomKeywordMapper;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.translate.ShowroomProductTranslatePublishBatchTaskDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.translate.ShowroomProductTranslatePublishBatchTaskItemDO;
 import cn.iocoder.yudao.module.showroom.dal.mysql.translate.ShowroomProductTranslatePublishBatchTaskItemMapper;
@@ -313,6 +320,8 @@ public class ShowroomApiRuntime {
     private final ShowroomPreviewAssetOperations previewAssetService;
     private final ShowroomPreviewAssetVersionMapper previewAssetVersionMapper;
     private final FileMapper fileMapper;
+    private final FileService fileService;
+    private final ShowroomKeywordMapper keywordMapper;
     private final ConfigService configService;
     private final AiTtsAliyunNlsCredentialService aliyunNlsCredentialService;
     private final YudaoAiProperties yudaoAiProperties;
@@ -346,6 +355,8 @@ public class ShowroomApiRuntime {
                               ShowroomPreviewAssetOperations previewAssetService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               FileMapper fileMapper,
+                              FileService fileService,
+                              ShowroomKeywordMapper keywordMapper,
                               ConfigService configService,
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
                               YudaoAiProperties yudaoAiProperties,
@@ -357,7 +368,7 @@ public class ShowroomApiRuntime {
                 awardCoverImageServiceProvider == null ? null : awardCoverImageServiceProvider.getIfAvailable(),
                 imagePromptVersionService,
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
-                previewAssetService, previewAssetVersionMapper, fileMapper, configService,
+                previewAssetService, previewAssetVersionMapper, fileMapper, fileService, keywordMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
                 changeRequestMapper, assignmentService, versionBundleService);
     }
@@ -382,10 +393,38 @@ public class ShowroomApiRuntime {
                               ShowroomAssignmentService assignmentService,
                               ShowroomVersionBundleService versionBundleService) {
         this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
+                imagePromptVersionService, narrationService, narrationCodexService, narrationTranslationService,
+                productNarrationCodexService, previewAssetService, previewAssetVersionMapper, fileMapper,
+                null, null, configService, aliyunNlsCredentialService, yudaoAiProperties,
+                productRevisionRelationMapper, changeRequestMapper, assignmentService, versionBundleService);
+    }
+
+    public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
+                              ShowroomProductCommentService commentService,
+                              ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
+                              ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomImagePromptVersionService imagePromptVersionService,
+                              ShowroomPersistentNarrationService narrationService,
+                              ShowroomCompanyNarrationCodexService narrationCodexService,
+                              ShowroomCompanyNarrationTranslationService narrationTranslationService,
+                              ShowroomProductNarrationCodexService productNarrationCodexService,
+                              ShowroomPreviewAssetOperations previewAssetService,
+                              ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
+                              FileMapper fileMapper,
+                              FileService fileService,
+                              ShowroomKeywordMapper keywordMapper,
+                              ConfigService configService,
+                              AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
+                              YudaoAiProperties yudaoAiProperties,
+                              ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
+                              ShowroomChangeRequestMapper changeRequestMapper,
+                              ShowroomAssignmentService assignmentService,
+                              ShowroomVersionBundleService versionBundleService) {
+        this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
                 (ShowroomAwardCoverImageService) null,
                 imagePromptVersionService,
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
-                previewAssetService, previewAssetVersionMapper, fileMapper, configService,
+                previewAssetService, previewAssetVersionMapper, fileMapper, fileService, keywordMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
                 changeRequestMapper, assignmentService, versionBundleService);
     }
@@ -403,6 +442,36 @@ public class ShowroomApiRuntime {
                               ShowroomPreviewAssetOperations previewAssetService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               FileMapper fileMapper,
+                              ConfigService configService,
+                              AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
+                              YudaoAiProperties yudaoAiProperties,
+                              ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
+                              ShowroomChangeRequestMapper changeRequestMapper,
+                              ShowroomAssignmentService assignmentService,
+                              ShowroomVersionBundleService versionBundleService) {
+        this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
+                awardCoverImageService, imagePromptVersionService, narrationService, narrationCodexService,
+                narrationTranslationService, productNarrationCodexService, previewAssetService,
+                previewAssetVersionMapper, fileMapper, null, null, configService,
+                aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
+                changeRequestMapper, assignmentService, versionBundleService);
+    }
+
+    public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
+                              ShowroomProductCommentService commentService,
+                              ShowroomProductCoverBatchTaskService productCoverBatchTaskService,
+                              ShowroomProductCoverImageService productCoverImageService,
+                              ShowroomAwardCoverImageService awardCoverImageService,
+                              ShowroomImagePromptVersionService imagePromptVersionService,
+                              ShowroomPersistentNarrationService narrationService,
+                              ShowroomCompanyNarrationCodexService narrationCodexService,
+                              ShowroomCompanyNarrationTranslationService narrationTranslationService,
+                              ShowroomProductNarrationCodexService productNarrationCodexService,
+                              ShowroomPreviewAssetOperations previewAssetService,
+                              ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
+                              FileMapper fileMapper,
+                              FileService fileService,
+                              ShowroomKeywordMapper keywordMapper,
                               ConfigService configService,
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
                                YudaoAiProperties yudaoAiProperties,
@@ -429,6 +498,8 @@ public class ShowroomApiRuntime {
         this.previewAssetService = previewAssetService;
         this.previewAssetVersionMapper = previewAssetVersionMapper;
         this.fileMapper = fileMapper;
+        this.fileService = fileService;
+        this.keywordMapper = keywordMapper;
         this.configService = configService;
         this.aliyunNlsCredentialService = aliyunNlsCredentialService;
         this.yudaoAiProperties = yudaoAiProperties;
@@ -462,6 +533,8 @@ public class ShowroomApiRuntime {
                               ShowroomPreviewAssetOperations previewAssetService,
                               ShowroomPreviewAssetVersionMapper previewAssetVersionMapper,
                               FileMapper fileMapper,
+                              FileService fileService,
+                              ShowroomKeywordMapper keywordMapper,
                               ConfigService configService,
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
                               YudaoAiProperties yudaoAiProperties,
@@ -473,7 +546,7 @@ public class ShowroomApiRuntime {
                 awardCoverImageService,
                 imagePromptVersionService,
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
-                previewAssetService, previewAssetVersionMapper, fileMapper, configService,
+                previewAssetService, previewAssetVersionMapper, fileMapper, fileService, keywordMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
                 null, null, changeRequestMapper, assignmentService, versionBundleService,
                 null, null, null, null);
@@ -783,37 +856,6 @@ public class ShowroomApiRuntime {
                 published.revisionId(), operatorUserId, null);
         assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
                 published.revisionId());
-        return buildProductDetail(contentService.getProduct(published.productId()), published, true);
-    }
-
-    private ShowroomAdminController.ProductDetailRespVO publishImportedProductTextOnly(
-            ShowroomAdminController.ProductDraftReqVO req, Long operatorUserId) {
-        ShowroomProductRevision savedDraft = saveProductDraft(req);
-        Long sourceRevisionId = resolveProductNarrationSourceRevisionId(savedDraft.productId(), null);
-        ProductNarrationPair sourcePair = requireProductNarrationPairForRevision(savedDraft.productId(),
-                sourceRevisionId);
-        ProductNarrationPair publishPair = sourcePair;
-        if (!sourceRevisionId.equals(savedDraft.revisionId())) {
-            ProductNarrationPair draftPair = draftProductNarrationPair(savedDraft.productId(),
-                    savedDraft.revisionId(), sourcePair);
-            publishPair = carryForwardProductNarrationAudioPair(draftPair, sourcePair);
-        }
-        publishProductNarrationPair(publishPair);
-        ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
-                operatorUserId);
-        versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
-                published.revisionId(), operatorUserId, null);
-        assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
-                published.revisionId());
-        return buildProductDetail(contentService.getProduct(published.productId()), published, true);
-    }
-
-    private ShowroomAdminController.ProductDetailRespVO publishImportedNewProductTextOnly(
-            ShowroomAdminController.ProductDraftReqVO req, Long operatorUserId) {
-        validateImportedNewProductPublishFields(req);
-        ShowroomProductRevision savedDraft = saveProductDraft(req);
-        ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
-                operatorUserId);
         return buildProductDetail(contentService.getProduct(published.productId()), published, true);
     }
 
@@ -1279,6 +1321,14 @@ public class ShowroomApiRuntime {
                 .build());
     }
 
+    public List<ShowroomKeywordExcelRow> listKeywordExcelRows() {
+        return keywordMapper.selectListOrdered().stream()
+                .map(keyword -> new ShowroomKeywordExcelRow(
+                        normalizeExcelCell(keyword.getNameZh()),
+                        normalizeExcelCell(keyword.getNameEn())))
+                .toList();
+    }
+
     public List<ShowroomAwardExcelExportRow> listAwardExcelRows() {
         List<ShowroomAwardExcelExportRow> rows = contentService.listAwards().stream()
                 .map(snapshot -> {
@@ -1297,6 +1347,17 @@ public class ShowroomApiRuntime {
             throw new IllegalStateException("SHOWROOM_AWARD_EXPORT_EMPTY: 当前租户没有可导出的奖项，无法生成可回导文件");
         }
         return rows;
+    }
+
+    public List<ShowroomNarrationExcelRow> listNarrationExcelRows(ShowroomAdminController.PageQueryReqVO req) {
+        List<ShowroomNarrationExcelRow> rows = new ArrayList<>();
+        contentService.listProducts().stream()
+                .map(snapshot -> toProductPageRow(snapshot, true))
+                .filter(row -> matchesProduct(row, req))
+                .forEach(row -> rows.addAll(productNarrationExcelRows(row)));
+        contentService.listAwards().stream()
+                .forEach(snapshot -> rows.addAll(awardNarrationExcelRows(snapshot)));
+        return List.copyOf(rows);
     }
 
     public void deleteProduct(Long productId) {
@@ -1342,6 +1403,47 @@ public class ShowroomApiRuntime {
 
     private static String trimText(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private List<ShowroomNarrationExcelRow> productNarrationExcelRows(
+            ShowroomAdminController.ProductPageRespVO row) {
+        ShowroomAdminController.ProductDetailRespVO displayRevision = row.displayRevision();
+        return narrationExcelRows(TARGET_PRODUCT, row.productCode(), displayRevision.nameCn(),
+                row.productId(), displayRevision.revisionId());
+    }
+
+    private List<ShowroomNarrationExcelRow> awardNarrationExcelRows(ShowroomAwardSnapshot snapshot) {
+        ShowroomAwardRevision revision = contentService.getCurrentOrLatestAwardRevision(snapshot.awardId());
+        return narrationExcelRows(TARGET_AWARD, revision.awardCode(), revision.nameCn(),
+                snapshot.awardId(), revision.revisionId());
+    }
+
+    private List<ShowroomNarrationExcelRow> narrationExcelRows(String targetType,
+                                                               String targetCode,
+                                                               String targetName,
+                                                               Long targetId,
+                                                               Long sourceRevisionId) {
+        List<ShowroomNarrationExcelRow> rows = new ArrayList<>();
+        for (ShowroomNarrationLanguage language : List.of(ShowroomNarrationLanguage.ZH, ShowroomNarrationLanguage.EN)) {
+            ShowroomNarrationKey key = new ShowroomNarrationKey(ShowroomNarrationTargetType.valueOf(targetType),
+                    targetId, ShowroomNarrationAudienceType.PUBLIC, language);
+            ShowroomNarrationVersion version = narrationService.latest(key, sourceRevisionId).orElse(null);
+            if (version == null || !hasText(version.scriptText())) {
+                continue;
+            }
+            rows.add(new ShowroomNarrationExcelRow(
+                    targetType,
+                    normalizeExcelCell(targetCode),
+                    normalizeExcelCell(targetName),
+                    language.name(),
+                    normalizeExcelCell(version.scriptText()),
+                    version.audioFileId(),
+                    version.audioFileId() == null ? "" : fileUrl(version.audioFileId()),
+                    version.audioDurationSeconds(),
+                    normalizeExcelCell(version.voice())
+            ));
+        }
+        return rows;
     }
 
     public ShowroomAwardRevision saveAwardDraft(AwardDraftReqVO req) {
@@ -1481,6 +1583,8 @@ public class ShowroomApiRuntime {
     public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
                                                                                   Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
                                                                                   List<ShowroomAwardExcelImportRow> awardRows,
+                                                                                  List<ShowroomNarrationExcelImportRow> narrationRows,
+                                                                                  List<ShowroomKeywordExcelImportRow> keywordRows,
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction,
                                                                                   ShowroomProductImportMode importMode) {
@@ -1508,6 +1612,8 @@ public class ShowroomApiRuntime {
         List<String> successAwardCodes = new ArrayList<>();
         List<String> awardWarnings = new ArrayList<>();
         List<ShowroomAdminController.ShowroomAwardImportFailureRespVO> awardFailures = new ArrayList<>();
+        Map<String, ShowroomNarrationExcelImportRow> narrationByTargetAndLanguage =
+                indexNarrationRows(narrationRows, resolvedImportMode);
         Map<String, ShowroomHall> importHallsByName = loadImportHallsByName();
         List<OwnerCompanyExcelContract> ownerCompanyContracts = loadOwnerCompanyExcelContracts();
         List<ImportedHallProductMapping> importedHallProductMappings = new ArrayList<>();
@@ -1533,7 +1639,8 @@ public class ShowroomApiRuntime {
                                     createDraft.nameCn(),
                                     createDraft.nameEn(),
                                     createDraft.fields()
-                            ), operatorUserId);
+                            ), operatorUserId, resolveProductNarrationImportPair(productCode,
+                                    createDraft.nameCn(), narrationByTargetAndLanguage));
                     ShowroomProductSnapshot createdSnapshot = contentService.getProduct(created.productId());
                     productsByCode.put(createdSnapshot.productCode(), createdSnapshot);
                     if (importHall != null) {
@@ -1567,7 +1674,8 @@ public class ShowroomApiRuntime {
                         importDraft.nameCn(),
                         importDraft.nameEn(),
                         importDraft.fields()
-                ), operatorUserId);
+                ), operatorUserId, resolveProductNarrationImportPair(importDraft.productCode(),
+                        importDraft.nameCn(), narrationByTargetAndLanguage));
                 successProductCodes.add(productCode);
             } catch (RuntimeException exception) {
                 log.warn("Showroom product Excel import row failed. rowNo={}, productCode={}, message={}",
@@ -1582,7 +1690,9 @@ public class ShowroomApiRuntime {
 
         for (ShowroomAwardExcelImportRow awardRow : awardRows) {
             try {
-                ShowroomAwardRevision published = publishImportedAward(awardRow, operatorUserId, resolvedImportMode);
+                ShowroomAwardRevision published = publishImportedAward(awardRow, operatorUserId, resolvedImportMode,
+                        resolveAwardNarrationImportPair(awardRow.awardCode(), awardRow.nameCn(),
+                                narrationByTargetAndLanguage));
                 successAwardCodes.add(published.awardCode());
                 if (awardRow.extraImageCount() > 0) {
                     awardWarnings.add("第 " + awardRow.rowNo() + " 行奖项 " + awardRow.awardCode()
@@ -1599,6 +1709,8 @@ public class ShowroomApiRuntime {
                         exception.getMessage()));
             }
         }
+
+        replaceKeywords(keywordRows, resolvedImportMode);
 
         return new ShowroomAdminController.ShowroomProductImportRespVO(
                 rows.size(),
@@ -1621,12 +1733,14 @@ public class ShowroomApiRuntime {
                                                                                   Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
-        return importProductExcel(rows, extrasByRowNo, List.of(), operatorUserId, sameProductAction,
+        return importProductExcel(rows, extrasByRowNo, List.of(), List.of(), List.of(),
+                operatorUserId, sameProductAction,
                 ShowroomProductImportMode.STANDARD);
     }
 
     private ShowroomAwardRevision publishImportedAward(ShowroomAwardExcelImportRow awardRow, Long operatorUserId,
-                                                       ShowroomProductImportMode importMode) {
+                                                       ShowroomProductImportMode importMode,
+                                                       ImportedNarrationPair importedNarrationPair) {
         if (awardRow == null) {
             throw new IllegalStateException("SHOWROOM_AWARD_IMPORT_REQUIRED_FIELD_MISSING: 奖项行不能为空");
         }
@@ -1646,6 +1760,10 @@ public class ShowroomApiRuntime {
                 existingRevision == null ? "" : nullToEmpty(existingRevision.fields().get("description_zh")),
                 existingRevision == null ? "" : nullToEmpty(existingRevision.fields().get("description_en")),
                 awardRow.issuer(), awardRow.awardDateText(), coverImage));
+        if (importedNarrationPair == null && existingRevision != null) {
+            cloneAwardPublishedNarrationsToRevision(existingRevision, draft.revisionId());
+        }
+        publishImportedAwardNarrationPair(draft, importedNarrationPair);
         return contentService.publishAwardRevision(draft.revisionId(), operatorUserId);
     }
 
@@ -1705,6 +1823,246 @@ public class ShowroomApiRuntime {
         }
         return productCoverImageService.uploadImportedCoverImage(awardRow.awardCode(),
                 coverImage.content(), coverImage.fileExtension(), coverImage.mimeType());
+    }
+
+    private Map<String, ShowroomNarrationExcelImportRow> indexNarrationRows(
+            List<ShowroomNarrationExcelImportRow> narrationRows,
+            ShowroomProductImportMode importMode) {
+        if (narrationRows == null || narrationRows.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, ShowroomNarrationExcelImportRow> index = new LinkedHashMap<>();
+        for (ShowroomNarrationExcelImportRow row : narrationRows) {
+            String key = narrationRowKey(row.targetType(), row.targetCode(), row.language());
+            ShowroomNarrationExcelImportRow previous = index.putIfAbsent(key, row);
+            if (previous != null) {
+                throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_DUPLICATE: 讲解音频重复，目标类型="
+                        + row.targetType() + "，目标编码=" + row.targetCode() + "，语言=" + row.language());
+            }
+        }
+        return Map.copyOf(index);
+    }
+
+    private ImportedNarrationPair resolveProductNarrationImportPair(String productCode,
+                                                                    String productName,
+                                                                    Map<String, ShowroomNarrationExcelImportRow> narrationByTargetAndLanguage) {
+        return resolveImportedNarrationPair(TARGET_PRODUCT, productCode, productName, narrationByTargetAndLanguage);
+    }
+
+    private ImportedNarrationPair resolveAwardNarrationImportPair(String awardCode,
+                                                                  String awardName,
+                                                                  Map<String, ShowroomNarrationExcelImportRow> narrationByTargetAndLanguage) {
+        return resolveImportedNarrationPair(TARGET_AWARD, awardCode, awardName, narrationByTargetAndLanguage);
+    }
+
+    private ImportedNarrationPair resolveImportedNarrationPair(String targetType,
+                                                               String targetCode,
+                                                               String targetName,
+                                                               Map<String, ShowroomNarrationExcelImportRow> narrationByTargetAndLanguage) {
+        ShowroomNarrationExcelImportRow zh = narrationByTargetAndLanguage.get(
+                narrationRowKey(targetType, targetCode, ShowroomNarrationLanguage.ZH.name()));
+        ShowroomNarrationExcelImportRow en = narrationByTargetAndLanguage.get(
+                narrationRowKey(targetType, targetCode, ShowroomNarrationLanguage.EN.name()));
+        if (zh == null && en == null) {
+            return null;
+        }
+        if (zh == null || en == null) {
+            throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_REQUIRED_FIELD_MISSING: "
+                    + targetType + " " + targetCode + " 缺少中英文讲解音频行");
+        }
+        if (!normalizeExcelCell(targetName).isEmpty()) {
+            validateNarrationTargetName(zh, targetName);
+            validateNarrationTargetName(en, targetName);
+        }
+        return new ImportedNarrationPair(zh, en);
+    }
+
+    private void validateNarrationTargetName(ShowroomNarrationExcelImportRow row, String expectedName) {
+        String providedName = normalizeExcelCell(row.targetName());
+        if (hasText(providedName) && !providedName.equals(normalizeExcelCell(expectedName))) {
+            throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_TARGET_NAME_MISMATCH: 第 " + row.rowNo()
+                    + " 行目标名称与主数据不一致，期望=" + normalizeExcelCell(expectedName) + "，实际=" + providedName);
+        }
+    }
+
+    private void replaceKeywords(List<ShowroomKeywordExcelImportRow> keywordRows,
+                                 ShowroomProductImportMode importMode) {
+        if (ShowroomProductImportMode.BASE_WORKBOOK.equals(importMode)) {
+            return;
+        }
+        keywordMapper.deleteByTenantId(TenantContextHolder.getRequiredTenantId());
+        for (ShowroomKeywordExcelImportRow row : keywordRows == null ? List.<ShowroomKeywordExcelImportRow>of() : keywordRows) {
+            ShowroomKeywordDO keyword = new ShowroomKeywordDO();
+            keyword.setTenantId(TenantContextHolder.getRequiredTenantId());
+            keyword.setNameZh(normalizeExcelCell(row.nameZh()));
+            keyword.setNameEn(normalizeExcelCell(row.nameEn()));
+            keywordMapper.insert(keyword);
+        }
+    }
+
+    private ShowroomAdminController.ProductDetailRespVO publishImportedProductTextOnly(
+            ShowroomAdminController.ProductDraftReqVO req,
+            Long operatorUserId,
+            ImportedNarrationPair importedNarrationPair) {
+        ShowroomProductRevision savedDraft = saveProductDraft(req);
+        ProductNarrationPair publishPair;
+        if (importedNarrationPair == null) {
+            Long sourceRevisionId = resolveProductNarrationSourceRevisionId(savedDraft.productId(), null);
+            ProductNarrationPair sourcePair = requireProductNarrationPairForRevision(savedDraft.productId(),
+                    sourceRevisionId);
+            publishPair = sourcePair;
+            if (!sourceRevisionId.equals(savedDraft.revisionId())) {
+                ProductNarrationPair draftPair = draftProductNarrationPair(savedDraft.productId(),
+                        savedDraft.revisionId(), sourcePair);
+                publishPair = carryForwardProductNarrationAudioPair(draftPair, sourcePair);
+            }
+        } else {
+            publishPair = draftImportedProductNarrationPair(savedDraft, importedNarrationPair);
+        }
+        publishProductNarrationPair(publishPair);
+        ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
+                operatorUserId);
+        versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
+                published.revisionId(), operatorUserId, null);
+        assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
+                published.revisionId());
+        return buildProductDetail(contentService.getProduct(published.productId()), published, true);
+    }
+
+    private ShowroomAdminController.ProductDetailRespVO publishImportedNewProductTextOnly(
+            ShowroomAdminController.ProductDraftReqVO req,
+            Long operatorUserId,
+            ImportedNarrationPair importedNarrationPair) {
+        validateImportedNewProductPublishFields(req);
+        ShowroomProductRevision savedDraft = saveProductDraft(req);
+        if (importedNarrationPair != null) {
+            ProductNarrationPair publishPair = draftImportedProductNarrationPair(savedDraft, importedNarrationPair);
+            publishProductNarrationPair(publishPair);
+        }
+        ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
+                operatorUserId);
+        if (importedNarrationPair != null) {
+            versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
+                    published.revisionId(), operatorUserId, null);
+        }
+        return buildProductDetail(contentService.getProduct(published.productId()), published, true);
+    }
+
+    private ProductNarrationPair draftImportedProductNarrationPair(ShowroomProductRevision revision,
+                                                                   ImportedNarrationPair importedNarrationPair) {
+        ShowroomNarrationVersion zhDraft = draftImportedNarrationVersion(TARGET_PRODUCT, revision.productId(),
+                revision.revisionId(), importedNarrationPair.zh(), ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationVersion enDraft = draftImportedNarrationVersion(TARGET_PRODUCT, revision.productId(),
+                revision.revisionId(), importedNarrationPair.en(), ShowroomNarrationLanguage.EN);
+        return new ProductNarrationPair(zhDraft, enDraft);
+    }
+
+    private void publishImportedAwardNarrationPair(ShowroomAwardRevision draft,
+                                                   ImportedNarrationPair importedNarrationPair) {
+        if (importedNarrationPair == null) {
+            return;
+        }
+        ShowroomNarrationVersion zhDraft = draftImportedNarrationVersion(TARGET_AWARD, draft.awardId(),
+                draft.revisionId(), importedNarrationPair.zh(), ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationVersion enDraft = draftImportedNarrationVersion(TARGET_AWARD, draft.awardId(),
+                draft.revisionId(), importedNarrationPair.en(), ShowroomNarrationLanguage.EN);
+        narrationService.publishDirectly(zhDraft.id());
+        narrationService.publishDirectly(enDraft.id());
+    }
+
+    private ShowroomNarrationVersion draftImportedNarrationVersion(String targetType,
+                                                                   Long targetId,
+                                                                   Long sourceRevisionId,
+                                                                   ShowroomNarrationExcelImportRow importedRow,
+                                                                   ShowroomNarrationLanguage expectedLanguage) {
+        if (!expectedLanguage.name().equalsIgnoreCase(normalizeExcelCell(importedRow.language()))) {
+            throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_LANGUAGE_INVALID: 第 " + importedRow.rowNo()
+                    + " 行语言不匹配，期望=" + expectedLanguage.name() + "，实际="
+                    + normalizeExcelCell(importedRow.language()));
+        }
+        ShowroomNarrationVersion draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
+                ShowroomNarrationTargetType.valueOf(targetType),
+                targetId,
+                sourceRevisionId,
+                ShowroomNarrationAudienceType.PUBLIC,
+                expectedLanguage,
+                normalizeExcelCell(importedRow.scriptText()),
+                false));
+        Long audioFileId = resolveImportedNarrationAudioFileId(importedRow);
+        return narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
+                draft.id(),
+                audioFileId,
+                importedRow.audioDurationSeconds(),
+                normalizeExcelCell(importedRow.voice())
+        ));
+    }
+
+    private Long resolveImportedNarrationAudioFileId(ShowroomNarrationExcelImportRow importedRow) {
+        if (importedRow.audioFileId() != null) {
+            return importedRow.audioFileId();
+        }
+        ParsedAdminFileUrl parsed = parseAdminFileUrl(importedRow.audioUrl(), importedRow.rowNo(), "音频地址");
+        byte[] content;
+        try {
+            content = fileService.getFileContent(parsed.configId(), parsed.path());
+        } catch (Exception ex) {
+            throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_AUDIO_READ_FAILED: 第 " + importedRow.rowNo()
+                    + " 行音频地址读取失败：" + importedRow.audioUrl(), ex);
+        }
+        if (content == null || content.length == 0) {
+            throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_AUDIO_READ_FAILED: 第 " + importedRow.rowNo()
+                    + " 行音频内容为空");
+        }
+        String fileName = fileNameOf(parsed.path());
+        String mimeType = resolveNarrationMimeType(fileName);
+        return fileService.createFileAndReturnId(content, fileName, "showroom/narration/imported", mimeType);
+    }
+
+    private ParsedAdminFileUrl parseAdminFileUrl(String rawUrl, int rowNo, String fieldLabel) {
+        String normalized = normalizeExcelCell(rawUrl);
+        Matcher matcher = Pattern.compile("^/admin-api/infra/file/(\\d+)/get/(.+)$").matcher(normalized);
+        if (!matcher.matches()) {
+            throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_REQUIRED_FIELD_MISSING: 第 " + rowNo
+                    + " 行" + fieldLabel + "必须是系统导出的 /admin-api/infra/file/... 地址");
+        }
+        return new ParsedAdminFileUrl(Long.valueOf(matcher.group(1)),
+                java.net.URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8));
+    }
+
+    private String resolveNarrationMimeType(String fileName) {
+        String lower = fileName == null ? "" : fileName.toLowerCase();
+        if (lower.endsWith(".wav")) {
+            return "audio/wav";
+        }
+        if (lower.endsWith(".mp3")) {
+            return "audio/mpeg";
+        }
+        if (lower.endsWith(".m4a")) {
+            return "audio/mp4";
+        }
+        throw new IllegalStateException("SHOWROOM_NARRATION_IMPORT_AUDIO_UNSUPPORTED: 音频文件格式不支持：" + fileName);
+    }
+
+    private static String narrationRowKey(String targetType, String targetCode, String language) {
+        return normalizeNarrationKeyPart(targetType) + "|" + normalizeNarrationKeyPart(targetCode) + "|"
+                + normalizeNarrationKeyPart(language);
+    }
+
+    private static String normalizeNarrationKeyPart(String value) {
+        return value == null ? "" : value.trim().toUpperCase();
+    }
+
+    private static String fileNameOf(String path) {
+        String normalized = path == null ? "" : path.trim();
+        int separatorIndex = normalized.lastIndexOf('/');
+        return separatorIndex >= 0 ? normalized.substring(separatorIndex + 1) : normalized;
+    }
+
+    private record ImportedNarrationPair(ShowroomNarrationExcelImportRow zh,
+                                         ShowroomNarrationExcelImportRow en) {
+    }
+
+    private record ParsedAdminFileUrl(Long configId, String path) {
     }
 
     private Map<String, ShowroomHall> loadImportHallsByName() {

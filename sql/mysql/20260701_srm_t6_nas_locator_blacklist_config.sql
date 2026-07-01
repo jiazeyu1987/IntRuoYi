@@ -2,6 +2,7 @@
 -- SRM T6 NAS locator blacklist config permission menu.
 
 SET NAMES utf8mb4;
+SET @SRM_NAS_BLACKLIST_MENU_ID := 991105;
 
 DROP PROCEDURE IF EXISTS ensure_srm_t6_nas_locator_blacklist_config;
 
@@ -22,6 +23,17 @@ BEGIN
 
   IF EXISTS (
     SELECT 1
+    FROM `system_menu`
+    WHERE `deleted` = b'0'
+      AND `id` = @SRM_NAS_BLACKLIST_MENU_ID
+      AND `permission` <> 'srm:nas-locator:config'
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'SRM T6 NAS定位 黑名单菜单 ID 已被其他权限占用';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
     FROM `system_tenant_package`
     WHERE `deleted` = b'0'
       AND `menu_ids` IS NOT NULL
@@ -34,22 +46,25 @@ BEGIN
 
   INSERT INTO `system_menu`
   (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
-  SELECT 991104, 'NAS定位黑名单', 'srm:nas-locator:config', 3, 4, 991100, '', '', '', '', 0, b'1', b'1', b'1', 'srm-t6', NOW(), 'srm-t6', NOW(), b'0'
-  WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = 991104);
+  SELECT @SRM_NAS_BLACKLIST_MENU_ID, 'NAS定位黑名单', 'srm:nas-locator:config', 3, 4, 991100, '', '', '', '', 0, b'1', b'1', b'1', 'srm-t6', NOW(), 'srm-t6', NOW(), b'0'
+  WHERE NOT EXISTS (SELECT 1 FROM `system_menu` WHERE `id` = @SRM_NAS_BLACKLIST_MENU_ID);
 
   UPDATE `system_menu`
   SET `name` = 'NAS定位黑名单',
       `permission` = 'srm:nas-locator:config',
+      `type` = 3,
+      `sort` = 4,
+      `parent_id` = 991100,
       `updater` = 'srm-t6',
       `update_time` = NOW()
-  WHERE `id` = 991104;
+  WHERE `id` = @SRM_NAS_BLACKLIST_MENU_ID;
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_srm_t6_blacklist_menu_ids`;
   CREATE TEMPORARY TABLE `tmp_srm_t6_blacklist_menu_ids` AS
   SELECT `id`
   FROM `system_menu`
   WHERE `deleted` = b'0'
-    AND `id` IN (991104);
+    AND `id` = @SRM_NAS_BLACKLIST_MENU_ID;
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_srm_t6_blacklist_package_menu_ids`;
   CREATE TEMPORARY TABLE `tmp_srm_t6_blacklist_package_menu_ids` (
@@ -118,6 +133,7 @@ BEGIN
   WHERE `role`.`deleted` = b'0'
     AND (
       `role`.`code` = 'super_admin'
+      OR `role`.`code` = 'srm_admin'
       OR (
         `role`.`code` = 'tenant_admin'
         AND `package`.`id` IS NOT NULL

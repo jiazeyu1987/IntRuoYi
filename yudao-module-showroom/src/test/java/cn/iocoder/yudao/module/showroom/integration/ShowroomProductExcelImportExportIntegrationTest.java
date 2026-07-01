@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.showroom.integration;
 
 import cn.idev.excel.EasyExcel;
+import cn.idev.excel.FastExcelFactory;
 import com.sun.net.httpserver.HttpServer;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
@@ -11,10 +12,15 @@ import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardSnapshot;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomProductCommentService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetOperations;
@@ -30,6 +36,7 @@ import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskServi
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
+import cn.iocoder.yudao.module.showroom.dal.mysql.keyword.ShowroomKeywordMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationCodexService;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomCompanyNarrationTranslationService;
@@ -62,6 +69,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -152,13 +160,17 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
     @MockBean
     private ShowroomHallConfigPackageService hallConfigPackageService;
+    @Resource
+    private ShowroomKeywordMapper keywordMapper;
 
     private final AtomicLong narrationIds = new AtomicLong(10_000L);
     private final Map<Long, ShowroomNarrationVersion> narrationVersions = new HashMap<>();
+    private final AtomicLong importedFileIds = new AtomicLong(50_000L);
 
     @BeforeEach
     void setUp() {
         narrationIds.set(10_000L);
+        importedFileIds.set(50_000L);
         narrationVersions.clear();
         when(commentService.pageByProduct(anyLong(), any(), any(), any())).thenReturn(List.of());
         when(narrationService.live(any(ShowroomNarrationKey.class))).thenReturn(Optional.empty());
@@ -204,6 +216,16 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         when(productCoverImageService.uploadImportedCoverImage(anyString(), any(byte[].class), anyString(), anyString()))
                 .thenAnswer(invocation -> "/admin-api/infra/file/28/get/showroom/product/"
                         + invocation.getArgument(0) + "-imported-cover.png");
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
+                .thenAnswer(invocation -> {
+                    Long fileId = importedFileIds.incrementAndGet();
+                    FileDO file = new FileDO();
+                    file.setId(fileId);
+                    file.setConfigId(28L);
+                    file.setPath("showroom/narration/imported/" + invocation.getArgument(1));
+                    when(fileMapper.selectById(fileId)).thenReturn(file);
+                    return fileId;
+                });
         when(securityFrameworkService.hasRole(anyString())).thenAnswer(invocation -> {
             String roleCode = invocation.getArgument(0);
             Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
@@ -223,6 +245,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
                 "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        seedKeyword("介入手术", "Interventional Procedure");
         when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
                 .thenReturn(ONE_PIXEL_PNG_BYTES);
         var first = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
@@ -270,10 +293,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             return null;
         });
 
-        List<ShowroomProductExcelVO> rows = ExcelUtils.read(
-                new ByteArrayInputStream(response.getContentAsByteArray()),
-                ShowroomProductExcelVO.class
-        );
+        List<ShowroomProductExcelVO> rows = readProductRows(response.getContentAsByteArray());
         List<String> header = readHeader(response.getContentAsByteArray());
         Map<String, String> firstDataRow = readFirstDataRowByHeader(response.getContentAsByteArray());
 
@@ -288,7 +308,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
         assertEquals("", firstDataRow.get("产品图"));
         assertEquals(2, countEmbeddedPictures(response.getContentAsByteArray()));
-        assertEquals(List.of("产品列表", "奖项"), readSheetNames(response.getContentAsByteArray()));
+        assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"),
+                readSheetNames(response.getContentAsByteArray()));
         List<ShowroomAwardExcelImportRow> awardRows =
                 ShowroomAwardExcelImportExtras.read(response.getContentAsByteArray());
         assertEquals(1, awardRows.size());
@@ -308,9 +329,6 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertFalse(header.contains("核心卖点"));
         assertFalse(header.contains("注册证"));
         assertFalse(header.contains("产品归属/类型"));
-        assertFalse(header.contains("音频"));
-        assertFalse(header.contains("封面"));
-        assertFalse(header.contains("讲解稿"));
         assertEquals(first.productId(), contentService.getCurrentOrLatestProductRevision(first.productId()).productId());
         assertEquals(second.productId(), contentService.getCurrentOrLatestProductRevision(second.productId()).productId());
     }
@@ -503,7 +521,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         List<String> header = readHeader(response.getContentAsByteArray());
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
-        assertEquals(List.of("产品列表", "奖项"), readSheetNames(response.getContentAsByteArray()));
+        assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"),
+                readSheetNames(response.getContentAsByteArray()));
         List<ShowroomAwardExcelImportRow> awardRows =
                 ShowroomAwardExcelImportExtras.read(response.getContentAsByteArray());
         assertEquals(1, awardRows.size());
@@ -521,9 +540,71 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertFalse(header.contains("产品归属/类型"));
         assertFalse(header.contains("临床效果"));
         assertFalse(header.contains("FIM状态"));
-        assertFalse(header.contains("音频"));
-        assertFalse(header.contains("封面"));
-        assertFalse(header.contains("讲解稿"));
+    }
+
+    @Test
+    void exportProductExcelShouldIncludeKeywordSheetAndBilingualNarrationAudioSheet() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedKeyword("高分子材料", "Polymer Material");
+        seedKeyword("介入手术", "Interventional Procedure");
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        var currentAward = contentService.getCurrentOrLatestAwardRevision(contentService.listAwards().get(0).awardId());
+        mockAwardPublishNarrations(currentAward.awardId(), currentAward.revisionId());
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "EXCEL-AUDIO-001", "语音产品", "Audio Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/product/audio-cover.png"))).revisionId(), 901L);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/audio-cover.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        contentService.replaceHallProductMappings(contentService.listHalls().get(0).hallId(),
+                List.of(new ShowroomHallProductMapping(product.productId(), 1)));
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        withLoginUser(300L, () -> {
+            adminController.exportProductExcel(
+                    new ShowroomAdminController.PageQueryReqVO("EXCEL-AUDIO-001", 1, 10, null,
+                            null, null, null, null, null),
+                    response);
+            return null;
+        });
+
+        List<String> sheetNames = readSheetNames(response.getContentAsByteArray());
+        List<Map<String, String>> keywordRows = readSheetRowsByHeader(response.getContentAsByteArray(), "关键词中英对照");
+        List<Map<String, String>> narrationRows = readSheetRowsByHeader(response.getContentAsByteArray(), "讲解音频");
+
+        assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"), sheetNames);
+        assertEquals(2, keywordRows.size());
+        assertTrue(keywordRows.stream().anyMatch(row ->
+                "高分子材料".equals(row.get("中文关键词")) && "Polymer Material".equals(row.get("English Keyword"))));
+        assertTrue(keywordRows.stream().anyMatch(row ->
+                "介入手术".equals(row.get("中文关键词")) && "Interventional Procedure".equals(row.get("English Keyword"))));
+        assertTrue(narrationRows.stream().anyMatch(row ->
+                "PRODUCT".equals(row.get("目标类型"))
+                        && "EXCEL-AUDIO-001".equals(row.get("目标编码"))
+                        && "ZH".equals(row.get("语言"))
+                        && "产品中文讲解".equals(row.get("讲解稿"))
+                        && "30".equals(row.get("音频时长(秒)"))));
+        assertTrue(narrationRows.stream().anyMatch(row ->
+                "PRODUCT".equals(row.get("目标类型"))
+                        && "EXCEL-AUDIO-001".equals(row.get("目标编码"))
+                        && "EN".equals(row.get("语言"))
+                        && "English product narration".equals(row.get("讲解稿"))
+                        && "30".equals(row.get("音频时长(秒)"))));
+        assertTrue(narrationRows.stream().anyMatch(row ->
+                "AWARD".equals(row.get("目标类型"))
+                        && "AWARD-001".equals(row.get("目标编码"))
+                        && "ZH".equals(row.get("语言"))));
+        assertTrue(narrationRows.stream().anyMatch(row ->
+                "AWARD".equals(row.get("目标类型"))
+                        && "AWARD-001".equals(row.get("目标编码"))
+                        && "EN".equals(row.get("语言"))));
     }
 
     @Test
@@ -544,6 +625,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 "创新奖", "Innovation Award", "中文讲解", "English narration",
                 "颁发单位", "2026", awardCover));
         contentService.publishAwardRevision(awardDraft.revisionId(), 300L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+        mockAwardPublishNarrations(awardDraft.awardId(), awardDraft.revisionId());
         when(fileService.getFileContent(eq(28L), eq("showroom/product/cover/product.png")))
                 .thenReturn(ONE_PIXEL_PNG_BYTES);
         when(fileService.getFileContent(eq(28L), eq("showroom/product/cover/20260614/product-AWARD-001-imported-cover-17cea3c1b5b9f597.png")))
@@ -567,6 +650,108 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(awardCover, currentAward.fields().get("cover_image"));
         verify(productCoverImageService, never()).uploadImportedCoverImage(eq("AWARD-001"),
                 any(), anyString(), anyString());
+    }
+
+    @Test
+    void importProductExcelShouldImportNarrationSheetAndKeywordSheet() throws Exception {
+        seedOwnerCompany();
+        when(fileService.getFileContent(eq(28L), eq("showroom/narration/import-product-zh.wav")))
+                .thenReturn("product-zh".getBytes(StandardCharsets.UTF_8));
+        when(fileService.getFileContent(eq(28L), eq("showroom/narration/import-product-en.wav")))
+                .thenReturn("product-en".getBytes(StandardCharsets.UTF_8));
+        when(fileService.getFileContent(eq(28L), eq("showroom/narration/import-award-zh.wav")))
+                .thenReturn("award-zh".getBytes(StandardCharsets.UTF_8));
+        when(fileService.getFileContent(eq(28L), eq("showroom/narration/import-award-en.wav")))
+                .thenReturn("award-en".getBytes(StandardCharsets.UTF_8));
+
+        byte[] excelBytes = addNarrationAndKeywordSheets(
+                buildImportExcel(List.of(ShowroomProductExcelVO.builder()
+                        .productCode("IMPORT-AUDIO-001")
+                        .nameCn("导入语音产品")
+                        .nameEn("Imported Audio Product")
+                        .hallName("创新展柜")
+                        .ownerCompanyName("瑛泰")
+                        .lifecycleStage("已注册")
+                        .pipelineLayout("导入BU")
+                        .coreSellingPoints("中国")
+                        .indicationContent("导入适应症")
+                        .modelSpecification("导入型号")
+                        .registrationCertificate("导入注册证")
+                        .sellingPointsCopy("导入卖点文案")
+                        .productImage("")
+                        .awards("")
+                        .rawMaterialSheet("")
+                        .build())),
+                List.of(
+                        new NarrationSheetRow("PRODUCT", "IMPORT-AUDIO-001", "导入语音产品", "ZH",
+                                "导入中文讲解", null,
+                                "/admin-api/infra/file/28/get/showroom/narration/import-product-zh.wav",
+                                30, "ruoxi"),
+                        new NarrationSheetRow("PRODUCT", "IMPORT-AUDIO-001", "导入语音产品", "EN",
+                                "Imported English narration", null,
+                                "/admin-api/infra/file/28/get/showroom/narration/import-product-en.wav",
+                                32, "ruoxi"),
+                        new NarrationSheetRow("AWARD", "AWARD-001", "创新奖", "ZH",
+                                "奖项中文讲解", null,
+                                "/admin-api/infra/file/28/get/showroom/narration/import-award-zh.wav",
+                                28, "ruoxi"),
+                        new NarrationSheetRow("AWARD", "AWARD-001", "创新奖", "EN",
+                                "Award English narration", null,
+                                "/admin-api/infra/file/28/get/showroom/narration/import-award-en.wav",
+                                29, "ruoxi")),
+                List.of(
+                        new KeywordSheetRow("高分子材料", "Polymer Material"),
+                        new KeywordSheetRow("介入手术", "Interventional Procedure"))
+        );
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes, "OVERWRITE");
+        ShowroomProductSnapshot importedProduct = contentService.listProducts().stream()
+                .filter(item -> "IMPORT-AUDIO-001".equals(item.productCode()))
+                .findFirst()
+                .orElseThrow();
+        ShowroomProductRevision currentProduct = contentService.requireCurrentProductRevision(importedProduct.productId());
+        ShowroomAwardSnapshot importedAward = contentService.listAwards().stream()
+                .filter(item -> "AWARD-001".equals(item.awardCode()))
+                .findFirst()
+                .orElseThrow();
+        ShowroomAwardRevision currentAward = contentService.requireCurrentAwardRevision(importedAward.awardId());
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(1, response.awardSuccessCount(), response.awardFailures().toString());
+        assertEquals(List.of("高分子材料", "介入手术"),
+                keywordMapper.selectListOrdered().stream().map(cn.iocoder.yudao.module.showroom.dal.dataobject.keyword.ShowroomKeywordDO::getNameZh).toList());
+        assertTrue(narrationVersions.values().stream().anyMatch(version ->
+                version.key().targetType() == ShowroomNarrationTargetType.PRODUCT
+                        && version.key().targetId().equals(importedProduct.productId())
+                        && version.sourceRevisionId().equals(currentProduct.revisionId())
+                        && version.key().language() == ShowroomNarrationLanguage.ZH
+                        && "导入中文讲解".equals(version.scriptText())
+                        && version.audioFileId() != null
+                        && version.live()));
+        assertTrue(narrationVersions.values().stream().anyMatch(version ->
+                version.key().targetType() == ShowroomNarrationTargetType.PRODUCT
+                        && version.key().targetId().equals(importedProduct.productId())
+                        && version.sourceRevisionId().equals(currentProduct.revisionId())
+                        && version.key().language() == ShowroomNarrationLanguage.EN
+                        && "Imported English narration".equals(version.scriptText())
+                        && version.audioFileId() != null
+                        && version.live()));
+        assertTrue(narrationVersions.values().stream().anyMatch(version ->
+                version.key().targetType() == ShowroomNarrationTargetType.AWARD
+                        && version.key().targetId().equals(importedAward.awardId())
+                        && version.sourceRevisionId().equals(currentAward.revisionId())
+                        && version.key().language() == ShowroomNarrationLanguage.ZH
+                        && "奖项中文讲解".equals(version.scriptText())
+                        && version.audioFileId() != null
+                        && version.live()));
+        assertTrue(narrationVersions.values().stream().anyMatch(version ->
+                version.key().targetType() == ShowroomNarrationTargetType.AWARD
+                        && version.key().targetId().equals(importedAward.awardId())
+                        && version.sourceRevisionId().equals(currentAward.revisionId())
+                        && version.key().language() == ShowroomNarrationLanguage.EN
+                        && "Award English narration".equals(version.scriptText())
+                        && version.audioFileId() != null
+                        && version.live()));
     }
 
     @Test
@@ -624,6 +809,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 "创新奖", "Innovation Award", "已有中文", "Existing English",
                 "颁发单位", "2026", existingAwardCover));
         contentService.publishAwardRevision(awardDraft.revisionId(), 300L);
+        mockAwardPublishNarrations(awardDraft.awardId(), awardDraft.revisionId());
 
         byte[] excelBytes = buildBaseWorkbookImportExcel(List.of(
                 productMaterialRow("BASE-WORKBOOK-AWARD", "底表奖项封面保留产品", "Base Workbook Award Product",
@@ -1786,6 +1972,26 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         when(narrationService.latest(enKey)).thenReturn(Optional.of(en));
         when(narrationService.latest(zhKey, sourceRevisionId)).thenReturn(Optional.of(zh));
         when(narrationService.latest(enKey, sourceRevisionId)).thenReturn(Optional.of(en));
+        when(narrationService.latestPublished(zhKey, sourceRevisionId)).thenReturn(Optional.of(zh));
+        when(narrationService.latestPublished(enKey, sourceRevisionId)).thenReturn(Optional.of(en));
+    }
+
+    private void mockAwardPublishNarrations(Long awardId, Long sourceRevisionId) {
+        ShowroomNarrationKey zhKey = new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.AWARD, awardId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.ZH);
+        ShowroomNarrationKey enKey = new ShowroomNarrationKey(
+                ShowroomNarrationTargetType.AWARD, awardId,
+                ShowroomNarrationAudienceType.PUBLIC, ShowroomNarrationLanguage.EN);
+        ShowroomNarrationVersion zh = registerNarration(liveNarration(zhKey, sourceRevisionId, "奖项中文讲解"));
+        ShowroomNarrationVersion en = registerNarration(liveNarration(enKey, sourceRevisionId,
+                "English award narration"));
+        when(narrationService.latest(zhKey)).thenReturn(Optional.of(zh));
+        when(narrationService.latest(enKey)).thenReturn(Optional.of(en));
+        when(narrationService.latest(zhKey, sourceRevisionId)).thenReturn(Optional.of(zh));
+        when(narrationService.latest(enKey, sourceRevisionId)).thenReturn(Optional.of(en));
+        when(narrationService.latestPublished(zhKey, sourceRevisionId)).thenReturn(Optional.of(zh));
+        when(narrationService.latestPublished(enKey, sourceRevisionId)).thenReturn(Optional.of(en));
     }
 
     private ShowroomNarrationVersion liveNarration(ShowroomNarrationKey key, Long sourceRevisionId, String scriptText) {
@@ -1809,6 +2015,13 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private ShowroomNarrationVersion registerNarration(ShowroomNarrationVersion version) {
         narrationVersions.put(version.id(), version);
+        if (version.audioFileId() != null) {
+            FileDO file = new FileDO();
+            file.setId(version.audioFileId());
+            file.setConfigId(28L);
+            file.setPath("showroom/narration/test-" + version.audioFileId() + ".wav");
+            when(fileMapper.selectById(version.audioFileId())).thenReturn(file);
+        }
         return version;
     }
 
@@ -2098,8 +2311,23 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         }
     }
 
+    private static byte[] addNarrationAndKeywordSheets(byte[] bytes,
+                                                       List<NarrationSheetRow> narrationRows,
+                                                       List<KeywordSheetRow> keywordRows) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes));
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            addNarrationSheet(workbook, narrationRows);
+            addKeywordSheet(workbook, keywordRows);
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
     private static void addDefaultAwardSheet(org.apache.poi.ss.usermodel.Workbook workbook) {
         if (workbook.getSheet("奖项") != null) {
+            addNarrationSheet(workbook, List.of());
+            addKeywordSheet(workbook, List.of());
             return;
         }
         org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("奖项");
@@ -2117,6 +2345,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         anchor.setRow2(1);
         anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
         drawing.createPicture(anchor, imageIndex);
+        addNarrationSheet(workbook, List.of());
+        addKeywordSheet(workbook, List.of());
     }
 
     private static void addAwardSheet(org.apache.poi.ss.usermodel.Workbook workbook,
@@ -2149,6 +2379,58 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
                 drawing.createPicture(anchor, imageIndex);
             }
+        }
+    }
+
+    private static void addNarrationSheet(org.apache.poi.ss.usermodel.Workbook workbook,
+                                          List<NarrationSheetRow> rows) {
+        org.apache.poi.ss.usermodel.Sheet existing = workbook.getSheet("讲解音频");
+        if (existing != null) {
+            workbook.removeSheetAt(workbook.getSheetIndex(existing));
+        }
+        org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("讲解音频");
+        org.apache.poi.ss.usermodel.Row header = sheet.createRow(0);
+        header.createCell(0).setCellValue("目标类型");
+        header.createCell(1).setCellValue("目标编码");
+        header.createCell(2).setCellValue("目标名称");
+        header.createCell(3).setCellValue("语言");
+        header.createCell(4).setCellValue("讲解稿");
+        header.createCell(5).setCellValue("音频文件ID");
+        header.createCell(6).setCellValue("音频地址");
+        header.createCell(7).setCellValue("音频时长(秒)");
+        header.createCell(8).setCellValue("音色");
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            NarrationSheetRow source = rows.get(rowIndex);
+            org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIndex + 1);
+            row.createCell(0).setCellValue(source.targetType());
+            row.createCell(1).setCellValue(source.targetCode());
+            row.createCell(2).setCellValue(source.targetName());
+            row.createCell(3).setCellValue(source.language());
+            row.createCell(4).setCellValue(source.scriptText());
+            row.createCell(5).setCellValue(source.audioFileId() == null ? "" : String.valueOf(source.audioFileId()));
+            row.createCell(6).setCellValue(source.audioUrl());
+            row.createCell(7).setCellValue(source.audioDurationSeconds() == null
+                    ? ""
+                    : String.valueOf(source.audioDurationSeconds()));
+            row.createCell(8).setCellValue(source.voice());
+        }
+    }
+
+    private static void addKeywordSheet(org.apache.poi.ss.usermodel.Workbook workbook,
+                                        List<KeywordSheetRow> rows) {
+        org.apache.poi.ss.usermodel.Sheet existing = workbook.getSheet("关键词中英对照");
+        if (existing != null) {
+            workbook.removeSheetAt(workbook.getSheetIndex(existing));
+        }
+        org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("关键词中英对照");
+        org.apache.poi.ss.usermodel.Row header = sheet.createRow(0);
+        header.createCell(0).setCellValue("中文关键词");
+        header.createCell(1).setCellValue("English Keyword");
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            KeywordSheetRow source = rows.get(rowIndex);
+            org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIndex + 1);
+            row.createCell(0).setCellValue(source.nameZh());
+            row.createCell(1).setCellValue(source.nameEn());
         }
     }
 
@@ -2202,6 +2484,52 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         }
     }
 
+    private static List<ShowroomProductExcelVO> readProductRows(byte[] bytes) {
+        return FastExcelFactory.read(new ByteArrayInputStream(bytes), ShowroomProductExcelVO.class, null)
+                .autoCloseStream(false)
+                .sheet("产品列表")
+                .doReadSync();
+    }
+
+    private static List<Map<String, String>> readSheetRowsByHeader(byte[] bytes, String sheetName) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheet(sheetName);
+            if (sheet == null) {
+                return List.of();
+            }
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.getRow(0);
+            if (headerRow == null) {
+                return List.of();
+            }
+            org.apache.poi.ss.usermodel.DataFormatter dataFormatter = new org.apache.poi.ss.usermodel.DataFormatter();
+            List<String> headers = new java.util.ArrayList<>();
+            for (int cellIndex = 0; cellIndex < headerRow.getLastCellNum(); cellIndex++) {
+                headers.add(dataFormatter.formatCellValue(headerRow.getCell(cellIndex)));
+            }
+            List<Map<String, String>> rows = new java.util.ArrayList<>();
+            for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+                org.apache.poi.ss.usermodel.Row row = sheet.getRow(rowIndex);
+                if (row == null) {
+                    continue;
+                }
+                Map<String, String> values = new java.util.LinkedHashMap<>();
+                boolean nonBlank = false;
+                for (int cellIndex = 0; cellIndex < headers.size(); cellIndex++) {
+                    String value = dataFormatter.formatCellValue(row.getCell(cellIndex));
+                    if (!value.isBlank()) {
+                        nonBlank = true;
+                    }
+                    values.put(headers.get(cellIndex), value);
+                }
+                if (nonBlank) {
+                    rows.add(values);
+                }
+            }
+            return rows;
+        }
+    }
+
     private static boolean isCellWrapped(byte[] bytes, String header, int rowIndex) throws IOException {
         try (org.apache.poi.ss.usermodel.Workbook workbook =
                      org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
@@ -2236,6 +2564,15 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         contentService.publishAwardRevision(draft.revisionId(), 300L);
     }
 
+    private void seedKeyword(String nameZh, String nameEn) {
+        cn.iocoder.yudao.module.showroom.dal.dataobject.keyword.ShowroomKeywordDO keyword =
+                new cn.iocoder.yudao.module.showroom.dal.dataobject.keyword.ShowroomKeywordDO();
+        keyword.setTenantId(1L);
+        keyword.setNameZh(nameZh);
+        keyword.setNameEn(nameEn);
+        keywordMapper.insert(keyword);
+    }
+
     private cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision seedAwardDraft(
             String awardCode, String nameCn, String awardDateText, String issuer, String coverImage) {
         return contentService.saveAwardDraft(new ShowroomAwardDraft(null, awardCode, nameCn, "",
@@ -2260,6 +2597,20 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     private record BaseAwardRow(int sequence, String nameCn, String awardDateText, String issuer) {
+    }
+
+    private record NarrationSheetRow(String targetType,
+                                     String targetCode,
+                                     String targetName,
+                                     String language,
+                                     String scriptText,
+                                     Long audioFileId,
+                                     String audioUrl,
+                                     Integer audioDurationSeconds,
+                                     String voice) {
+    }
+
+    private record KeywordSheetRow(String nameZh, String nameEn) {
     }
 
     private <T> T withLoginUser(Long userId, CheckedSupplier<T> supplier) throws Exception {

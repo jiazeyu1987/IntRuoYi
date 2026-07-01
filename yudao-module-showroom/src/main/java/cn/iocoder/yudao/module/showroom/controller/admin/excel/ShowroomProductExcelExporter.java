@@ -44,6 +44,8 @@ public final class ShowroomProductExcelExporter {
     private static final String PRODUCT_IMAGE_HEADER = "产品图";
     private static final String SELLING_POINTS_COPY_HEADER = "卖点文案";
     private static final String AWARD_SHEET_NAME = "奖项";
+    private static final String NARRATION_SHEET_NAME = "讲解音频";
+    private static final String KEYWORD_SHEET_NAME = "关键词中英对照";
     private static final int AWARD_SEQUENCE_COLUMN = 0;
     private static final int AWARD_NAME_CN_COLUMN = 1;
     private static final int AWARD_DATE_COLUMN = 2;
@@ -57,24 +59,28 @@ public final class ShowroomProductExcelExporter {
 
     public static void write(HttpServletResponse response, String filename, String sheetName,
                              List<ShowroomProductExcelVO> rows, FileService fileService) throws IOException {
-        byte[] content = buildWorkbook(sheetName, rows, List.of(), fileService);
+        byte[] content = buildWorkbook(sheetName, rows, List.of(), List.of(), List.of(), fileService);
         writeResponse(response, filename, content);
     }
 
     public static void write(HttpServletResponse response, String filename, String productSheetName,
                              List<ShowroomProductExcelVO> productRows,
                              List<ShowroomAwardExcelExportRow> awardRows,
+                             List<ShowroomNarrationExcelRow> narrationRows,
+                             List<ShowroomKeywordExcelRow> keywordRows,
                              FileService fileService) throws IOException {
-        byte[] content = buildWorkbook(productSheetName, productRows, awardRows, fileService);
+        byte[] content = buildWorkbook(productSheetName, productRows, awardRows, narrationRows, keywordRows,
+                fileService);
         writeResponse(response, filename, content);
     }
 
     public static void writeTemplate(HttpServletResponse response, String filename, String productSheetName,
-                                     List<ShowroomProductExcelVO> productRows) throws IOException {
+                                     List<ShowroomProductExcelVO> productRows,
+                                     List<ShowroomKeywordExcelRow> keywordRows) throws IOException {
         List<ShowroomAwardExcelExportRow> awardRows = List.of(new ShowroomAwardExcelExportRow(
                 "AWARD-001", "001", "示例奖项", "2026年度", "示例颁发单位", "",
                 TEMPLATE_AWARD_COVER_IMAGE));
-        byte[] content = buildWorkbook(productSheetName, productRows, awardRows, null);
+        byte[] content = buildWorkbook(productSheetName, productRows, awardRows, List.of(), keywordRows, null);
         writeResponse(response, filename, content);
     }
 
@@ -86,6 +92,8 @@ public final class ShowroomProductExcelExporter {
 
     private static byte[] buildWorkbook(String sheetName, List<ShowroomProductExcelVO> rows,
                                         List<ShowroomAwardExcelExportRow> awardRows,
+                                        List<ShowroomNarrationExcelRow> narrationRows,
+                                        List<ShowroomKeywordExcelRow> keywordRows,
                                         FileService fileService) throws IOException {
         try (ByteArrayOutputStream baseOutput = new ByteArrayOutputStream()) {
             FastExcelFactory.write(baseOutput, ShowroomProductExcelVO.class)
@@ -106,6 +114,8 @@ public final class ShowroomProductExcelExporter {
                 applySellingPointsWrap(sheet, sellingPointsColumn);
                 embedProductImages(workbook, sheet, productImageColumn, rows, fileService);
                 writeAwardSheet(workbook, awardRows, fileService);
+                writeNarrationSheet(workbook, narrationRows);
+                writeKeywordSheet(workbook, keywordRows);
                 workbook.write(finalOutput);
                 return finalOutput.toByteArray();
             }
@@ -217,6 +227,73 @@ public final class ShowroomProductExcelExporter {
             anchor.setRow2(rowIndex + 1);
             anchor.setAnchorType(ClientAnchor.AnchorType.MOVE_AND_RESIZE);
             drawing.createPicture(anchor, pictureIndex);
+        }
+    }
+
+    private static void writeNarrationSheet(Workbook workbook, List<ShowroomNarrationExcelRow> narrationRows) {
+        Sheet existingSheet = workbook.getSheet(NARRATION_SHEET_NAME);
+        if (existingSheet != null) {
+            workbook.removeSheetAt(workbook.getSheetIndex(existingSheet));
+        }
+        Sheet sheet = workbook.createSheet(NARRATION_SHEET_NAME);
+        Row headerRow = sheet.createRow(0);
+        headerRow.createCell(0).setCellValue("目标类型");
+        headerRow.createCell(1).setCellValue("目标编码");
+        headerRow.createCell(2).setCellValue("目标名称");
+        headerRow.createCell(3).setCellValue("语言");
+        headerRow.createCell(4).setCellValue("讲解稿");
+        headerRow.createCell(5).setCellValue("音频文件ID");
+        headerRow.createCell(6).setCellValue("音频地址");
+        headerRow.createCell(7).setCellValue("音频时长(秒)");
+        headerRow.createCell(8).setCellValue("音色");
+        sheet.setColumnWidth(0, 14 * 256);
+        sheet.setColumnWidth(1, 20 * 256);
+        sheet.setColumnWidth(2, 24 * 256);
+        sheet.setColumnWidth(3, 10 * 256);
+        sheet.setColumnWidth(4, 48 * 256);
+        sheet.setColumnWidth(5, 18 * 256);
+        sheet.setColumnWidth(6, 56 * 256);
+        sheet.setColumnWidth(7, 16 * 256);
+        sheet.setColumnWidth(8, 18 * 256);
+        if (narrationRows == null || narrationRows.isEmpty()) {
+            return;
+        }
+        for (int rowIndex = 0; rowIndex < narrationRows.size(); rowIndex++) {
+            ShowroomNarrationExcelRow row = narrationRows.get(rowIndex);
+            Row sheetRow = sheet.createRow(rowIndex + 1);
+            sheetRow.createCell(0).setCellValue(normalizeText(row.targetType()));
+            sheetRow.createCell(1).setCellValue(normalizeText(row.targetCode()));
+            sheetRow.createCell(2).setCellValue(normalizeText(row.targetName()));
+            sheetRow.createCell(3).setCellValue(normalizeText(row.language()));
+            sheetRow.createCell(4).setCellValue(normalizeText(row.scriptText()));
+            sheetRow.createCell(5).setCellValue(row.audioFileId() == null ? "" : String.valueOf(row.audioFileId()));
+            sheetRow.createCell(6).setCellValue(normalizeText(row.audioUrl()));
+            sheetRow.createCell(7).setCellValue(row.audioDurationSeconds() == null
+                    ? ""
+                    : String.valueOf(row.audioDurationSeconds()));
+            sheetRow.createCell(8).setCellValue(normalizeText(row.voice()));
+        }
+    }
+
+    private static void writeKeywordSheet(Workbook workbook, List<ShowroomKeywordExcelRow> keywordRows) {
+        Sheet existingSheet = workbook.getSheet(KEYWORD_SHEET_NAME);
+        if (existingSheet != null) {
+            workbook.removeSheetAt(workbook.getSheetIndex(existingSheet));
+        }
+        Sheet sheet = workbook.createSheet(KEYWORD_SHEET_NAME);
+        Row headerRow = sheet.createRow(0);
+        headerRow.createCell(0).setCellValue(ShowroomKeywordExcelImportExtras.NAME_ZH_HEADER);
+        headerRow.createCell(1).setCellValue(ShowroomKeywordExcelImportExtras.NAME_EN_HEADER);
+        sheet.setColumnWidth(0, 26 * 256);
+        sheet.setColumnWidth(1, 32 * 256);
+        if (keywordRows == null || keywordRows.isEmpty()) {
+            return;
+        }
+        for (int rowIndex = 0; rowIndex < keywordRows.size(); rowIndex++) {
+            ShowroomKeywordExcelRow row = keywordRows.get(rowIndex);
+            Row sheetRow = sheet.createRow(rowIndex + 1);
+            sheetRow.createCell(0).setCellValue(normalizeText(row.nameZh()));
+            sheetRow.createCell(1).setCellValue(normalizeText(row.nameEn()));
         }
     }
 

@@ -22,6 +22,12 @@ import cn.iocoder.yudao.module.showroom.content.service.ShowroomMdmProductMappin
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomAwardExcelImportExtras;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordExcelImportExtras;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordExcelImportRow;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordExcelRow;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelImportExtras;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelImportRow;
+import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelExporter;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
@@ -351,7 +357,10 @@ public class ShowroomAdminController {
                 : runtime.listProductExcelRows(reqVO, resolveVisibleProductScope(operatorUserId),
                 resolveEditableProductScope(operatorUserId));
         List<ShowroomAwardExcelExportRow> awardRows = runtime.listAwardExcelRows();
+        List<ShowroomNarrationExcelRow> narrationRows = runtime.listNarrationExcelRows(reqVO);
+        List<ShowroomKeywordExcelRow> keywordRows = runtime.listKeywordExcelRows();
         ShowroomProductExcelExporter.write(response, "产品资料修改版-补充产品资料.xlsx", "产品列表", rows, awardRows,
+                narrationRows, keywordRows,
                 fileService);
     }
 
@@ -360,7 +369,7 @@ public class ShowroomAdminController {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "下载产品导入模板");
         ShowroomProductExcelExporter.writeTemplate(response, "产品资料修改版-补充产品资料.xlsx", "产品列表",
-                runtime.buildProductImportTemplateRows());
+                runtime.buildProductImportTemplateRows(), runtime.listKeywordExcelRows());
     }
 
     @PostMapping("/product/create")
@@ -449,8 +458,12 @@ public class ShowroomAdminController {
                 .doReadSync();
         Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
         List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content, importMode);
-        return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, operatorUserId,
-                resolvedSameProductAction, importMode));
+        List<ShowroomNarrationExcelImportRow> narrationRows = ShowroomNarrationExcelImportExtras.read(content,
+                importMode);
+        List<ShowroomKeywordExcelImportRow> keywordRows = ShowroomKeywordExcelImportExtras.read(content,
+                importMode);
+        return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, narrationRows, keywordRows,
+                operatorUserId, resolvedSameProductAction, importMode));
     }
 
     @GetMapping("/product/mdm-mapping-preview")

@@ -7,7 +7,7 @@
           AND refresh_task_id = #{successTaskId}
           AND entry_type = 'FILE'
         <if test="wildcardMode">
-            AND UPPER(name) LIKE UPPER(#{likeKeyword}) ESCAPE '\'
+            AND UPPER(name) LIKE UPPER(#{likeKeyword})
         </if>
         <if test="!wildcardMode and keyword != null and keyword != ''">
             AND UPPER(name) LIKE CONCAT('%', UPPER(#{keyword}), '%')

@@ -238,6 +238,24 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getFilePage_shouldTreatPercentAndUnderscoreAsWildcardLiterals() {
+        mockProtectedConfig();
+        SrmNasLocatorRefreshTaskDO successTask = buildTask(1L, SrmNasLocatorServiceImpl.STATUS_SUCCESS, 0L, 2L, null);
+        successTask.setFinishedTime(LocalDateTime.now().minusMinutes(3));
+        refreshTaskMapper.insert(successTask);
+        entryMapper.insert(buildEntry(successTask.getId(), SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
+                "100%_MO13-report.pdf", "质量体系文件/reports/100%_MO13-report.pdf", "质量体系文件/reports", 10L, 1710000000000L));
+        entryMapper.insert(buildEntry(successTask.getId(), SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
+                "100A_MO13-report.pdf", "质量体系文件/reports/100A_MO13-report.pdf", "质量体系文件/reports", 11L, 1710000001000L));
+
+        PageResult<SrmNasLocatorFileRespVO> page = nasLocatorService.getFilePage(buildPageReq("*100%_MO13*.pdf"));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(List.of("100%_MO13-report.pdf"),
+                page.getList().stream().map(SrmNasLocatorFileRespVO::getFileName).toList());
+    }
+
+    @Test
     void runRefreshNow_shouldSkipSystemOrHiddenDirectoriesWhileKeepingBusinessDirectoriesIndexed() {
         mockProtectedConfig();
         when(nasBrowserService.listFiles("")).thenReturn(new FileNasListRespVO()

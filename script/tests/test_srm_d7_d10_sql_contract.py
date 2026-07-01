@@ -658,7 +658,8 @@ def test_srm_t6_nas_locator_schema_menu_and_guards_are_contractual() -> None:
         "SELECT 991101, 'NAS定位查询'",
         "SELECT 991102, 'NAS定位刷新'",
         "SELECT 991103, 'NAS定位下载'",
-        "SELECT 991104, 'NAS定位黑名单'",
+        "SET @SRM_NAS_BLACKLIST_MENU_ID := 991105;",
+        "SELECT @SRM_NAS_BLACKLIST_MENU_ID, 'NAS定位黑名单'",
         "`path` = 'nas-locator'",
         "`component` = 'srm/nas-locator/index'",
         "`component_name` = 'SrmNasLocator'",
@@ -675,6 +676,8 @@ def test_srm_t6_nas_locator_schema_menu_and_guards_are_contractual() -> None:
         "Invalid system_tenant_package.menu_ids JSON",
         "缺少 SRM 基础菜单，禁止安装 T6 NAS定位 菜单",
         "缺少 SRM T6 NAS定位 路由菜单，禁止安装黑名单按钮权限",
+        "SRM T6 NAS定位 黑名单菜单 ID 已被其他权限占用",
+        "`role`.`code` = 'srm_admin'",
     ]:
         assert snippet in sql
 
