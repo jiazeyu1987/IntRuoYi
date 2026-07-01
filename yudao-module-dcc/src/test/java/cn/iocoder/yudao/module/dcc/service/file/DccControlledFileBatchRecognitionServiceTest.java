@@ -366,6 +366,59 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void processWaitingTasksPersistsFailedLedgerWhenRecognitionServiceFailsBeforeWritingRecord() {
+        DccControlledFileBatchRecognitionTaskDO task = task(308L);
+        task.setCandidateIdsJson("[916]");
+        task.setTotalCount(1L);
+        task.setRemainingCount(1L);
+        task.setOverwriteExisting(true);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(308L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(308L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        DccControlledFileDO file = DccControlledFileDO.builder()
+                .id(916L)
+                .tenantId(0L)
+                .sourceFileId(321L)
+                .build();
+        when(controlledFileMapper.selectById(916L)).thenReturn(file);
+        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(recognitionRecordMapper.selectLatestByFileAndVersion(916L, "BASIC_INFO", "project-code-v1"))
+                .thenReturn(null);
+        when(recognitionRecordMapper.upsert(any(DccControlledFileRecognitionRecordDO.class))).thenReturn(1);
+        holder[0].setOperatorUserId(99L);
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 916L, 308L))
+                .thenThrow(new IllegalStateException("source file missing"));
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(1L, holder[0].getProcessedCount());
+        assertEquals(0L, holder[0].getSuccessCount());
+        assertEquals(1L, holder[0].getFailedCount());
+        ArgumentCaptor<DccControlledFileRecognitionRecordDO> recordCaptor =
+                ArgumentCaptor.forClass(DccControlledFileRecognitionRecordDO.class);
+        verify(recognitionRecordMapper).upsert(recordCaptor.capture());
+        DccControlledFileRecognitionRecordDO record = recordCaptor.getValue();
+        assertEquals(916L, record.getControlledFileId());
+        assertEquals("BASIC_INFO", record.getRecognitionScope());
+        assertEquals("BATCH_PROJECT_CODE", record.getRecognitionMethod());
+        assertEquals("project-code-v1", record.getRecognitionVersion());
+        assertEquals("FAILED", record.getStatus());
+        assertEquals(308L, record.getBatchTaskId());
+        assertEquals("source file missing", record.getFailureMessage());
+    }
+
+    @Test
     void processWaitingTasksUsesConfiguredWorkersInsideOneTask() throws Exception {
         DccControlledFileBatchRecognitionTaskDO task = task(306L);
         task.setCandidateIdsJson("[910,911,912,913,914]");

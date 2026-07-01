@@ -50,6 +50,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String TASK_STATUS_STOPPED = "STOPPED";
     static final String SCOPE_CURRENT = "CURRENT";
     static final String SCOPE_GLOBAL = "GLOBAL";
+    static final String RECOGNITION_METHOD_BATCH_PROJECT_CODE = "BATCH_PROJECT_CODE";
     private static final String STARTUP_INTERRUPTED_REASON = "Interrupted by application restart before batch recognition completed";
     private static final String USER_STOPPED_REASON = "Stopped by user";
     private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 512;
@@ -273,8 +274,37 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             }
         } catch (RuntimeException exception) {
             lastFailureMessage = resolveThrowableMessage(exception);
+            recordBatchFailureIfMissing(task, fileId, lastFailureMessage);
             updateProgressAfterCandidate(task, progress, ProgressOutcome.FAILED, lastFailureMessage);
         }
+    }
+
+    private void recordBatchFailureIfMissing(DccControlledFileBatchRecognitionTaskDO task, Long fileId,
+                                             String failureMessage) {
+        String recognitionVersion = recognitionVersionSnapshotOrCurrent(task);
+        DccControlledFileRecognitionRecordDO existingRecord =
+                recognitionRecordMapper.selectLatestByFileAndVersion(
+                        fileId,
+                        DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                        recognitionVersion);
+        if (existingRecord != null) {
+            return;
+        }
+        DccControlledFileDO file = controlledFileMapper.selectById(fileId);
+        Long tenantId = file == null ? TenantContextHolder.getTenantId() : file.getTenantId();
+        recognitionRecordMapper.upsert(DccControlledFileRecognitionRecordDO.builder()
+                .tenantId(tenantId)
+                .controlledFileId(fileId)
+                .recognitionScope(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO)
+                .recognitionMethod(RECOGNITION_METHOD_BATCH_PROJECT_CODE)
+                .recognitionVersion(recognitionVersion)
+                .status(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_FAILED)
+                .batchTaskId(task.getId())
+                .failureMessage(normalizeLastFailureMessage(failureMessage))
+                .recognizedBy(task.getOperatorUserId())
+                .recognizedTime(LocalDateTime.now())
+                .sourceFileId(file == null ? null : file.getSourceFileId())
+                .build());
     }
 
     private void updateProgressAfterCandidate(DccControlledFileBatchRecognitionTaskDO task, TaskProgress progress,
