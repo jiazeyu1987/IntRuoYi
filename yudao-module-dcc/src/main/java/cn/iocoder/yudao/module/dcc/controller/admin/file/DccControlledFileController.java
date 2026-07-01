@@ -359,6 +359,14 @@ public class DccControlledFileController {
         return success(batchRecognitionService.getTask(getLoginUserId(), taskId));
     }
 
+    @PostMapping("/batch-recognition/tasks/{taskId}/stop")
+    @Operation(summary = "Stop one controlled file batch recognition task")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileBatchRecognitionTaskRespVO> stopBatchRecognitionTask(
+            @PathVariable("taskId") Long taskId) {
+        return success(batchRecognitionService.stopTask(getLoginUserId(), taskId));
+    }
+
     @PutMapping("/{id:\\d+}/metadata")
     @Operation(summary = "Update controlled file metadata")
     @PreAuthorize("@ss.hasRole('doc_control')")

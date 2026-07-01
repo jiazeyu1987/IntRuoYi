@@ -47,9 +47,11 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String TASK_STATUS_RUNNING = "RUNNING";
     static final String TASK_STATUS_COMPLETED = "COMPLETED";
     static final String TASK_STATUS_FAILED = "FAILED";
+    static final String TASK_STATUS_STOPPED = "STOPPED";
     static final String SCOPE_CURRENT = "CURRENT";
     static final String SCOPE_GLOBAL = "GLOBAL";
     private static final String STARTUP_INTERRUPTED_REASON = "Interrupted by application restart before batch recognition completed";
+    private static final String USER_STOPPED_REASON = "Stopped by user";
     private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 512;
 
     @Resource
@@ -131,6 +133,19 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     }
 
     @Override
+    public DccControlledFileBatchRecognitionTaskRespVO stopTask(Long userId, Long taskId) {
+        DccControlledFileBatchRecognitionTaskDO task = taskMapper.selectById(taskId);
+        if (task == null || !Objects.equals(task.getOperatorUserId(), userId)) {
+            throw new IllegalStateException("dcc batch recognition task not found: " + taskId);
+        }
+        if (isTerminalStatus(task.getStatus())) {
+            return toRespVO(task);
+        }
+        taskMapper.stopActiveTask(taskId, userId, LocalDateTime.now(), USER_STOPPED_REASON);
+        return getTask(userId, taskId);
+    }
+
+    @Override
     public void processWaitingTasks() {
         for (DccControlledFileBatchRecognitionTaskDO task : taskMapper.selectWaitingTasks()) {
             try {
@@ -164,7 +179,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     private void executeTask(Long taskId) {
         DccControlledFileBatchRecognitionTaskDO task = taskMapper.selectById(taskId);
-        if (task == null || TASK_STATUS_COMPLETED.equals(task.getStatus()) || TASK_STATUS_FAILED.equals(task.getStatus())) {
+        if (task == null || isTerminalStatus(task.getStatus())) {
             return;
         }
         if (taskMapper.claimWaitingTask(taskId, LocalDateTime.now()) == 0) {
@@ -178,6 +193,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             }
             TaskProgress progress = TaskProgress.from(task);
             processCandidates(task, candidateIds, progress);
+            if (isStopRequested(taskId)) {
+                return;
+            }
             TaskProgress.ProgressSnapshot snapshot = progress.snapshot();
             markTaskCompleted(taskId, snapshot.processedCount(), snapshot.successCount(),
                     snapshot.failedCount(), snapshot.skippedExistingCount());
@@ -192,6 +210,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         int workerCount = resolveWorkerCount(task.getWorkerCount(), candidateIds.size());
         if (workerCount == 1) {
             for (Long fileId : candidateIds) {
+                if (isStopRequested(task.getId())) {
+                    return;
+                }
                 processOneCandidate(task, fileId, progress);
             }
             return;
@@ -202,6 +223,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             List<CompletableFuture<Void>> futures = candidateIds.stream()
                     .map(fileId -> CompletableFuture.runAsync(() -> {
                         try {
+                            if (isStopRequested(task.getId())) {
+                                return;
+                            }
                             processOneCandidate(task, fileId, progress);
                         } catch (RuntimeException exception) {
                             unexpectedFailure.compareAndSet(null, exception);
@@ -231,6 +255,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     private void processOneCandidate(DccControlledFileBatchRecognitionTaskDO task, Long fileId, TaskProgress progress) {
         String lastFailureMessage = null;
         try {
+            if (isStopRequested(task.getId())) {
+                return;
+            }
             DccControlledFileDO file = controlledFileMapper.selectById(fileId);
             if (file == null) {
                 throw new IllegalStateException("controlled file not found: " + fileId);
@@ -258,9 +285,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     }
 
     private boolean hasExistingRecognition(DccControlledFileDO file, DccControlledFileBatchRecognitionTaskDO task) {
-        String recognitionVersion = StrUtil.blankToDefault(
-                StrUtil.trimToNull(task.getRecognitionVersionSnapshot()),
-                requireRecognitionVersion());
+        String recognitionVersion = recognitionVersionSnapshotOrCurrent(task);
         DccControlledFileRecognitionRecordDO record =
                 recognitionRecordMapper.selectLatestByFileAndVersion(
                         file.getId(),
@@ -411,6 +436,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setOverwriteExisting(task.getOverwriteExisting());
         respVO.setSyncFileNameTitle(task.getSyncFileNameTitle());
         respVO.setWorkerCount(task.getWorkerCount());
+        respVO.setActiveWorkerCount(resolveActiveWorkerCount(task));
+        respVO.setRecordedFileCount(resolveRecordedFileCount(task));
         respVO.setTotalCount(defaultLong(task.getTotalCount()));
         respVO.setProcessedCount(defaultLong(task.getProcessedCount()));
         respVO.setSuccessCount(defaultLong(task.getSuccessCount()));
@@ -421,6 +448,41 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setStartedAt(task.getStartedAt());
         respVO.setCompletedAt(task.getCompletedAt());
         return respVO;
+    }
+
+    private boolean isTerminalStatus(String status) {
+        return TASK_STATUS_COMPLETED.equals(status)
+                || TASK_STATUS_FAILED.equals(status)
+                || TASK_STATUS_STOPPED.equals(status);
+    }
+
+    private boolean isStopRequested(Long taskId) {
+        DccControlledFileBatchRecognitionTaskDO current = taskMapper.selectById(taskId);
+        return current == null || TASK_STATUS_STOPPED.equals(current.getStatus());
+    }
+
+    private int resolveActiveWorkerCount(DccControlledFileBatchRecognitionTaskDO task) {
+        if (!TASK_STATUS_RUNNING.equals(task.getStatus())) {
+            return 0;
+        }
+        return resolveWorkerCount(task.getWorkerCount(), parseCandidateIds(task.getCandidateIdsJson()).size());
+    }
+
+    private long resolveRecordedFileCount(DccControlledFileBatchRecognitionTaskDO task) {
+        List<Long> candidateIds = parseCandidateIds(task.getCandidateIdsJson());
+        if (candidateIds.isEmpty()) {
+            return 0L;
+        }
+        Long count = recognitionRecordMapper.countRecordedFilesByFileIdsAndVersion(
+                candidateIds,
+                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                recognitionVersionSnapshotOrCurrent(task));
+        return count == null ? 0L : count;
+    }
+
+    private String recognitionVersionSnapshotOrCurrent(DccControlledFileBatchRecognitionTaskDO task) {
+        String snapshot = StrUtil.trimToNull(task.getRecognitionVersionSnapshot());
+        return snapshot == null ? requireRecognitionVersion() : snapshot;
     }
 
     private long defaultLong(Long value) {

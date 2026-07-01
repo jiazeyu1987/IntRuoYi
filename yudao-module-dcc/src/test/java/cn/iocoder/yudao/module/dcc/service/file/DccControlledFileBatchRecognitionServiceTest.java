@@ -158,7 +158,6 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
         when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
         when(taskMapper.selectById(300L)).thenAnswer(invocation -> holder[0]);
-        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         when(taskMapper.claimWaitingTask(eq(300L), any())).thenAnswer(invocation -> {
             holder[0].setStatus("RUNNING");
             holder[0].setStartedAt(java.time.LocalDateTime.now());
@@ -205,7 +204,6 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
         when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
         when(taskMapper.selectById(307L)).thenAnswer(invocation -> holder[0]);
-        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         when(taskMapper.claimWaitingTask(eq(307L), any())).thenAnswer(invocation -> {
             holder[0].setStatus("RUNNING");
             holder[0].setStartedAt(java.time.LocalDateTime.now());
@@ -248,7 +246,6 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
         when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
         when(taskMapper.selectById(303L)).thenAnswer(invocation -> holder[0]);
-        when(recognitionProperties.getVersion()).thenReturn("project-code-v2");
         holder[0].setRecognitionVersionSnapshot("project-code-v2");
         when(taskMapper.claimWaitingTask(eq(303L), any())).thenAnswer(invocation -> {
             holder[0].setStatus("RUNNING");
@@ -292,7 +289,6 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
         when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
         when(taskMapper.selectById(304L)).thenAnswer(invocation -> holder[0]);
-        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         when(taskMapper.claimWaitingTask(eq(304L), any())).thenAnswer(invocation -> {
             holder[0].setStatus("RUNNING");
             holder[0].setStartedAt(java.time.LocalDateTime.now());
@@ -421,6 +417,51 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals(0L, holder[0].getFailedCount());
         assertEquals(0L, holder[0].getRemainingCount());
         assertEquals(5, maxRunning.get());
+    }
+
+    @Test
+    void getTaskReturnsRuntimeWorkerAndRecordedFileCounts() {
+        DccControlledFileBatchRecognitionTaskDO task = task(308L);
+        task.setStatus("RUNNING");
+        task.setCandidateIdsJson("[920,921,922]");
+        task.setTotalCount(3L);
+        task.setWorkerCount(5);
+        when(taskMapper.selectById(308L)).thenReturn(task);
+        when(recognitionRecordMapper.countRecordedFilesByFileIdsAndVersion(
+                List.of(920L, 921L, 922L), "BASIC_INFO", "project-code-v1")).thenReturn(2L);
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO = service.getTask(99L, 308L);
+
+        assertEquals(3, respVO.getActiveWorkerCount());
+        assertEquals(2L, respVO.getRecordedFileCount());
+    }
+
+    @Test
+    void stopTaskMarksActiveTaskStoppedAndReturnsSnapshot() {
+        DccControlledFileBatchRecognitionTaskDO task = task(309L);
+        task.setStatus("RUNNING");
+        task.setCandidateIdsJson("[930,931]");
+        task.setTotalCount(2L);
+        task.setProcessedCount(1L);
+        task.setRemainingCount(1L);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectById(309L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.stopActiveTask(eq(309L), eq(99L), any(), eq("Stopped by user"))).thenAnswer(invocation -> {
+            holder[0].setStatus("STOPPED");
+            holder[0].setCompletedAt(invocation.getArgument(2));
+            holder[0].setLastFailureMessage(invocation.getArgument(3));
+            return 1;
+        });
+        when(recognitionRecordMapper.countRecordedFilesByFileIdsAndVersion(
+                List.of(930L, 931L), "BASIC_INFO", "project-code-v1")).thenReturn(1L);
+
+        DccControlledFileBatchRecognitionTaskRespVO respVO = service.stopTask(99L, 309L);
+
+        assertEquals("STOPPED", respVO.getStatus());
+        assertEquals(0, respVO.getActiveWorkerCount());
+        assertEquals(1L, respVO.getRecordedFileCount());
+        assertEquals("Stopped by user", respVO.getLastFailureMessage());
+        verify(taskMapper).stopActiveTask(eq(309L), eq(99L), any(), eq("Stopped by user"));
     }
 
     @Test

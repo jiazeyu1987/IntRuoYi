@@ -40,4 +40,14 @@ public interface DccControlledFileBatchRecognitionTaskMapper extends BaseMapperX
                 .set(DccControlledFileBatchRecognitionTaskDO::getCompletedAt, completedAt)
                 .set(DccControlledFileBatchRecognitionTaskDO::getLastFailureMessage, reason));
     }
+
+    default int stopActiveTask(Long taskId, Long operatorUserId, LocalDateTime completedAt, String reason) {
+        return update(null, new LambdaUpdateWrapper<DccControlledFileBatchRecognitionTaskDO>()
+                .eq(DccControlledFileBatchRecognitionTaskDO::getId, taskId)
+                .eq(DccControlledFileBatchRecognitionTaskDO::getOperatorUserId, operatorUserId)
+                .in(DccControlledFileBatchRecognitionTaskDO::getStatus, "WAITING", "RUNNING")
+                .set(DccControlledFileBatchRecognitionTaskDO::getStatus, "STOPPED")
+                .set(DccControlledFileBatchRecognitionTaskDO::getCompletedAt, completedAt)
+                .set(DccControlledFileBatchRecognitionTaskDO::getLastFailureMessage, reason));
+    }
 }

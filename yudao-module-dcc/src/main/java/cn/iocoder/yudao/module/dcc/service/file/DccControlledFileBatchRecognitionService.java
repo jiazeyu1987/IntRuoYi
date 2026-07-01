@@ -10,6 +10,8 @@ public interface DccControlledFileBatchRecognitionService {
 
     DccControlledFileBatchRecognitionTaskRespVO getTask(Long userId, Long taskId);
 
+    DccControlledFileBatchRecognitionTaskRespVO stopTask(Long userId, Long taskId);
+
     void processWaitingTasks();
 
     void recoverInterruptedTasksOnStartup();

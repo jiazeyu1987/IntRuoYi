@@ -33,6 +33,7 @@ class DccControlledFileBatchRecognitionControllerTest extends BaseMockitoUnitTes
 
     private static final String CREATE_PATH = "/dcc/controlled-files/batch-recognition/tasks";
     private static final String GET_PATH = "/dcc/controlled-files/batch-recognition/tasks/{taskId}";
+    private static final String STOP_PATH = "/dcc/controlled-files/batch-recognition/tasks/{taskId}/stop";
 
     @Mock
     private DccControlledFileBatchRecognitionService batchRecognitionService;
@@ -44,11 +45,14 @@ class DccControlledFileBatchRecognitionControllerTest extends BaseMockitoUnitTes
     void batchRecognitionTaskEndpointsRequireDocControlAndDelegate() throws Exception {
         Method createMethod = findMappedMethod(PostMapping.class, CREATE_PATH);
         Method getMethod = findMappedMethod(GetMapping.class, GET_PATH);
+        Method stopMethod = findMappedMethod(PostMapping.class, STOP_PATH);
         assertCommonResultType(createMethod, DccControlledFileBatchRecognitionTaskRespVO.class);
         assertCommonResultType(getMethod, DccControlledFileBatchRecognitionTaskRespVO.class);
+        assertCommonResultType(stopMethod, DccControlledFileBatchRecognitionTaskRespVO.class);
 
         assertDocControl(createMethod);
         assertDocControl(getMethod);
+        assertDocControl(stopMethod);
 
         DccControlledFileBatchRecognitionTaskRespVO taskRespVO = new DccControlledFileBatchRecognitionTaskRespVO();
         taskRespVO.setTaskId(100L);
@@ -63,25 +67,32 @@ class DccControlledFileBatchRecognitionControllerTest extends BaseMockitoUnitTes
         reqVO.setWorkerCount(5);
         when(batchRecognitionService.createTask(99L, reqVO)).thenReturn(taskRespVO);
         when(batchRecognitionService.getTask(99L, 100L)).thenReturn(taskRespVO);
+        when(batchRecognitionService.stopTask(99L, 100L)).thenReturn(taskRespVO);
 
         CommonResult<?> createResult;
         CommonResult<?> getResult;
+        CommonResult<?> stopResult;
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             createResult = (CommonResult<?>) createMethod.invoke(controller, reqVO);
             getResult = (CommonResult<?>) getMethod.invoke(controller, 100L);
+            stopResult = (CommonResult<?>) stopMethod.invoke(controller, 100L);
         }
 
         assertEquals(taskRespVO, createResult.getData());
         assertEquals(taskRespVO, getResult.getData());
+        assertEquals(taskRespVO, stopResult.getData());
         verify(batchRecognitionService).createTask(99L, reqVO);
         verify(batchRecognitionService).getTask(99L, 100L);
+        verify(batchRecognitionService).stopTask(99L, 100L);
     }
 
     @Test
     void createRequestSupportsWorkerCount() throws Exception {
         assertNotNull(DccControlledFileBatchRecognitionCreateReqVO.class.getDeclaredField("workerCount"));
         assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("workerCount"));
+        assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("activeWorkerCount"));
+        assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("recordedFileCount"));
     }
 
     private void assertDocControl(Method method) {
