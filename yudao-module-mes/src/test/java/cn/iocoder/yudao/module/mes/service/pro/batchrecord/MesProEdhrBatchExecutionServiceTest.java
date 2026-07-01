@@ -1819,6 +1819,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-MULTI-AUTO-ROUTE")),
                 PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+    }
+
     @Test
     void workbench_prefersReleaseStageWhenReleaseTransactionExists() {
         Fixture fixture = insertRouteFixture(true, true);
