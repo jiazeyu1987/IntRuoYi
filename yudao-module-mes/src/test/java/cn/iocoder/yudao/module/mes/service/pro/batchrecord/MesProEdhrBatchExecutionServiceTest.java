@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchWorkbenchRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionSignatureTimeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProBatchRecordExecutionOpenOrCreateByContextRespVO;
@@ -49,6 +50,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchDoss
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
@@ -114,15 +116,23 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@Import(MesProEdhrBatchExecutionServiceImpl.class)
+@Import({
+        MesProEdhrBatchExecutionServiceImpl.class,
+        MesProEdhrBatchWorkbenchServiceImpl.class,
+        MesProEdhrBatchStageResolver.class
+})
 class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
 
     @Resource
     private MesProEdhrBatchExecutionService batchExecutionService;
     @Resource
+    private MesProEdhrBatchWorkbenchService batchWorkbenchService;
+    @Resource
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
+    @Resource
+    private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Resource
     private MesProEdhrBatchExecutionArchiveMapper batchArchiveMapper;
     @Resource
@@ -1809,6 +1819,28 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-MULTI-AUTO-ROUTE")),
                 PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+    @Test
+    void workbench_prefersReleaseStageWhenReleaseTransactionExists() {
+        Fixture fixture = insertRouteFixture(true, true);
+        insertInitialFillAssignmentRule(fixture.routeId());
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-WORKBENCH-STAGE")
+                .setRouteId(fixture.routeId()));
+        releaseTransactionMapper.insert(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO()
+                .setBatchExecutionId(batch.getId())
+                .setReleaseCode("REL-" + randomLongId())
+                .setReleaseStatus(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL)
+                .setBlockingCheckCount(0)
+                .setFailedCheckCount(0)
+                .setRequiredCheckCount(6));
+
+        EdhrBatchWorkbenchRespVO workbench = batchWorkbenchService.getWorkbench(batch.getId());
+
+        assertEquals("IN_RELEASE", workbench.getMainStage());
+        assertEquals("放行审批中", workbench.getMainStageLabel());
+        assertEquals("QA/放行员", workbench.getStageOwnerRole());
+        assertEquals("待审批", workbench.getReleaseSummary().getReleaseStatusLabel());
     }
 
     private List<EdhrBatchExecutionTaskRespVO> routeTasks(EdhrBatchExecutionRespVO batch) {

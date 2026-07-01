@@ -59,6 +59,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrFlowEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
@@ -258,6 +259,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProEdhrRecordChangeEventMapper recordChangeEventMapper;
     @Resource
+    private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
+    @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper workTaskAssignmentRuleMapper;
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
@@ -265,6 +268,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private FileService fileService;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private MesProEdhrBatchStageResolver batchStageResolver;
 
     @Override
     public PageResult<EdhrBatchExecutionRespVO> getPage(EdhrBatchExecutionPageReqVO reqVO) {
@@ -1658,6 +1663,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         Map<Long, TaskGate> taskGateMap = buildTaskGateMap(tasks);
         List<String> blockers = Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                 || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED) ? List.of() : collectCloseBlockers(batch.getId());
+        var releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
+        String mainStage = batchStageResolver.resolveMainStageCode(latest, releaseTransaction);
         return new EdhrBatchExecutionRespVO()
                 .setId(latest.getId())
                 .setBatchExecutionCode(latest.getBatchExecutionCode())
@@ -1674,6 +1681,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setTaskTotal(latest.getTaskTotal())
                 .setTaskApprovedCount(latest.getTaskApprovedCount())
                 .setBlockedCount(latest.getBlockedCount())
+                .setMainStage(mainStage)
+                .setMainStageLabel(batchStageResolver.resolveMainStageDisplayLabel(mainStage))
+                .setStageOwnerRole(batchStageResolver.resolveStageOwnerRole(mainStage))
+                .setStageBlockers(batchStageResolver.resolveStageBlockers(latest, releaseTransaction))
                 .setCanClose(blockers.isEmpty() && !tasks.isEmpty()
                         && !Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                         && !Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED))

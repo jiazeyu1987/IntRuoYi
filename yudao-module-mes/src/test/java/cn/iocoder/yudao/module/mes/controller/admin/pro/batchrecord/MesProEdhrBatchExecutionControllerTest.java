@@ -8,7 +8,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionTaskOpenRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchWorkbenchRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchWorkbenchService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrRehearsalReadinessService;
@@ -39,6 +41,8 @@ class MesProEdhrBatchExecutionControllerTest {
     @Mock
     private MesProEdhrBatchExecutionService batchExecutionService;
     @Mock
+    private MesProEdhrBatchWorkbenchService batchWorkbenchService;
+    @Mock
     private MesProEdhrRehearsalReadinessService rehearsalReadinessService;
     @InjectMocks
     private MesProEdhrBatchExecutionController controller;
@@ -48,6 +52,10 @@ class MesProEdhrBatchExecutionControllerTest {
         EdhrBatchExecutionRespVO batch = new EdhrBatchExecutionRespVO().setId(1L).setBatchCode("BATCH-1");
         when(batchExecutionService.getPage(any())).thenReturn(new PageResult<>(List.of(batch), 1L));
         when(batchExecutionService.get(1L)).thenReturn(batch);
+        EdhrBatchWorkbenchRespVO workbench = new EdhrBatchWorkbenchRespVO()
+                .setBatchExecutionId(1L)
+                .setMainStage("IN_FILLING");
+        when(batchWorkbenchService.getWorkbench(1L)).thenReturn(workbench);
         when(batchExecutionService.openOrCreate(any())).thenReturn(batch);
         when(batchExecutionService.close(any())).thenReturn(batch);
         when(batchExecutionService.getReviewTimeline(1L)).thenReturn(new EdhrBatchExecutionReviewTimelineRespVO()
@@ -59,6 +67,7 @@ class MesProEdhrBatchExecutionControllerTest {
 
         assertSame(batch, controller.getPage(new EdhrBatchExecutionPageReqVO()).getData().getList().get(0));
         assertSame(batch, controller.get(1L).getData());
+        assertSame(workbench, controller.getWorkbench(1L).getData());
         assertSame(batch, controller.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()).getData());
         assertSame(taskOpen, controller.openTask(new EdhrBatchExecutionTaskOpenReqVO()).getData());
         assertSame(batch, controller.close(new EdhrBatchExecutionCloseReqVO()).getData());
@@ -79,6 +88,12 @@ class MesProEdhrBatchExecutionControllerTest {
         Method get = MesProEdhrBatchExecutionController.class.getDeclaredMethod("get", Long.class);
         assertArrayEquals(new String[]{"/get"}, get.getAnnotation(GetMapping.class).value());
         assertEquals("id", get.getParameters()[0].getAnnotation(RequestParam.class).value());
+
+        Method workbench = MesProEdhrBatchExecutionController.class.getDeclaredMethod("getWorkbench", Long.class);
+        assertArrayEquals(new String[]{"/workbench"}, workbench.getAnnotation(GetMapping.class).value());
+        assertEquals("id", workbench.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-batch-execution:query')",
+                workbench.getAnnotation(PreAuthorize.class).value());
 
         Method open = MesProEdhrBatchExecutionController.class.getDeclaredMethod("openOrCreate",
                 EdhrBatchExecutionOpenOrCreateReqVO.class);

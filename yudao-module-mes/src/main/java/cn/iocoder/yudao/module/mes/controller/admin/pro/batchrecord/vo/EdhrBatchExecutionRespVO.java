@@ -40,6 +40,14 @@ public class EdhrBatchExecutionRespVO {
 
     private Integer blockedCount;
 
+    private String mainStage;
+
+    private String mainStageLabel;
+
+    private String stageOwnerRole;
+
+    private List<String> stageBlockers;
+
     private Boolean canClose;
 
     private Boolean canArchive;
