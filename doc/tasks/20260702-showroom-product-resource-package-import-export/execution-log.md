@@ -9,4 +9,4 @@
 - GREEN: frontend-feature-evidence validation -> PASS
 RED: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIncludeKeywordSheetAndBilingualNarrationAudioSheet" test -> FAIL, 导出仍按单 Excel 合同校验且未打包音频二进制。
 GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIncludeKeywordSheetAndBilingualNarrationAudioSheet" test -> PASS
-GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" test -> PASS
+- GREEN: Playwright E2E showroom product resource package -> PASS, browser at http://localhost:8081 logged in, exported zip, imported zip through /showroom/product/import-excel, and verified manifest/product-data/audio assets.
