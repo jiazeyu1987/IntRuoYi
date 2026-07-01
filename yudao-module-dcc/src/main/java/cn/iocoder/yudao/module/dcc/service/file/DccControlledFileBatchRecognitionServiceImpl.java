@@ -263,8 +263,10 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             if (file == null) {
                 throw new IllegalStateException("controlled file not found: " + fileId);
             }
-            if (!Boolean.TRUE.equals(task.getOverwriteExisting()) && hasExistingRecognition(file, task)) {
-                updateProgressAfterCandidate(task, progress, ProgressOutcome.SKIPPED, null);
+            DccControlledFileRecognitionRecordDO existingRecord = findExistingRecognition(file, task);
+            if (!Boolean.TRUE.equals(task.getOverwriteExisting()) && existingRecord != null) {
+                ProgressOutcome outcome = resolveExistingRecognitionOutcome(existingRecord);
+                updateProgressAfterCandidate(task, progress, outcome, resolveExistingFailureMessage(existingRecord));
                 return;
             } else {
                 acquireBatchFileClaim(task, file);
@@ -314,14 +316,28 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 snapshot.successCount(), snapshot.failedCount(), snapshot.skippedExistingCount(), lastFailureMessage);
     }
 
-    private boolean hasExistingRecognition(DccControlledFileDO file, DccControlledFileBatchRecognitionTaskDO task) {
+    private DccControlledFileRecognitionRecordDO findExistingRecognition(DccControlledFileDO file,
+                                                                         DccControlledFileBatchRecognitionTaskDO task) {
         String recognitionVersion = recognitionVersionSnapshotOrCurrent(task);
-        DccControlledFileRecognitionRecordDO record =
-                recognitionRecordMapper.selectLatestByFileAndVersion(
-                        file.getId(),
-                        DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
-                        recognitionVersion);
-        return record != null;
+        return recognitionRecordMapper.selectLatestByFileAndVersion(
+                file.getId(),
+                DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO,
+                recognitionVersion);
+    }
+
+    private ProgressOutcome resolveExistingRecognitionOutcome(DccControlledFileRecognitionRecordDO record) {
+        if (DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS.equals(record.getStatus())) {
+            return ProgressOutcome.SUCCESS;
+        }
+        return ProgressOutcome.FAILED;
+    }
+
+    private String resolveExistingFailureMessage(DccControlledFileRecognitionRecordDO record) {
+        if (DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS.equals(record.getStatus())) {
+            return null;
+        }
+        return StrUtil.blankToDefault(record.getFailureMessage(),
+                "Existing recognition record status: " + record.getStatus());
     }
 
     private void acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {

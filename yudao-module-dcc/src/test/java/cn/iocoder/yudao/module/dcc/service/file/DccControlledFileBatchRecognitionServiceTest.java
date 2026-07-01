@@ -149,7 +149,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void processWaitingTasksSkipsExistingValuesWhenOverwriteDisabled() {
+    void processWaitingTasksCountsExistingSuccessLedgerWhenOverwriteDisabled() {
         DccControlledFileBatchRecognitionTaskDO task = task(300L);
         task.setCandidateIdsJson("[900]");
         task.setTotalCount(1L);
@@ -188,14 +188,14 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
 
         assertEquals("COMPLETED", holder[0].getStatus());
         assertEquals(1L, holder[0].getProcessedCount());
-        assertEquals(0L, holder[0].getSuccessCount());
+        assertEquals(1L, holder[0].getSuccessCount());
         assertEquals(0L, holder[0].getFailedCount());
-        assertEquals(1L, holder[0].getSkippedExistingCount());
+        assertEquals(0L, holder[0].getSkippedExistingCount());
         verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any());
     }
 
     @Test
-    void processWaitingTasksSkipsExistingFailedLedgerWhenOverwriteDisabled() {
+    void processWaitingTasksCountsExistingFailedLedgerWhenOverwriteDisabled() {
         DccControlledFileBatchRecognitionTaskDO task = task(307L);
         task.setCandidateIdsJson("[915]");
         task.setTotalCount(1L);
@@ -224,6 +224,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                         .recognitionScope("BASIC_INFO")
                         .recognitionVersion("project-code-v1")
                         .status("FAILED")
+                        .failureMessage("previous failed")
                         .build());
 
         service.processWaitingTasks();
@@ -231,8 +232,9 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals("COMPLETED", holder[0].getStatus());
         assertEquals(1L, holder[0].getProcessedCount());
         assertEquals(0L, holder[0].getSuccessCount());
-        assertEquals(0L, holder[0].getFailedCount());
-        assertEquals(1L, holder[0].getSkippedExistingCount());
+        assertEquals(1L, holder[0].getFailedCount());
+        assertEquals(0L, holder[0].getSkippedExistingCount());
+        assertEquals("previous failed", holder[0].getLastFailureMessage());
         verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any(), any());
     }
 
@@ -319,8 +321,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
 
         service.processWaitingTasks();
 
-        assertEquals(0L, holder[0].getSuccessCount());
-        assertEquals(1L, holder[0].getSkippedExistingCount());
+        assertEquals(1L, holder[0].getSuccessCount());
+        assertEquals(0L, holder[0].getSkippedExistingCount());
         verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any(), any());
     }
 
