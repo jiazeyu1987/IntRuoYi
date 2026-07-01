@@ -21,8 +21,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -88,10 +90,50 @@ class MesProSchedulerWorkbenchFullConfigPackageServiceTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.importPackage(invalid));
+        assertServiceException(() -> service.importPackage(invalid),
+                CONFIG_PACKAGE_CONTENT_INVALID, "排产员工作台全量配置包缺少 userRoleBindings");
+    }
 
-        assertEquals("Full config package userRoleBindings cannot be null", ex.getMessage());
+    @Test
+    void importPackage_shouldExposeSpecificErrorWhenSubPackageBase64Invalid() {
+        byte[] invalid = """
+                {
+                  "packageVersion":"scheduler-workbench-full-config.v1",
+                  "postConfigPackageBase64":"not-base64",
+                  "roleConfigPackage":{"packageVersion":"2","roles":[]},
+                  "routeConfigPackage":{"packageVersion":"scheduler-route-config.v1","routes":[{"routeId":10,"routeCode":"ROUTE-001","routeVersionId":100,"useProcessConfigs":[],"scheduleConfigs":[],"resources":[]}]},
+                  "userRoleBindings":[]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        assertServiceException(() -> service.importPackage(invalid),
+                CONFIG_PACKAGE_CONTENT_INVALID,
+                "排产员工作台全量配置包中的岗位配置包 Base64 非法");
+    }
+
+    @Test
+    void importPackage_shouldExposeSpecificErrorWhenUserMissing() {
+        when(adminUserService.getUserByUsername("smokeplan1")).thenReturn(null);
+        when(roleService.getRoleList()).thenReturn(List.of(role(11L, "super_admin", "超级管理员")));
+
+        byte[] payload = """
+                {
+                  "packageVersion":"scheduler-workbench-full-config.v1",
+                  "postConfigPackage":{"packageVersion":"1","posts":[]},
+                  "roleConfigPackage":{"packageVersion":"1","roles":[]},
+                  "routeConfigPackage":{"packageVersion":"scheduler-route-config.v1","routes":[{"routeId":10,"routeCode":"ROUTE-001","routeVersionId":100,"useProcessConfigs":[],"scheduleConfigs":[],"resources":[]}]},
+                  "userRoleBindings":[
+                    {
+                      "username":"smokeplan1",
+                      "roleCodes":["super_admin"]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        assertServiceException(() -> service.importPackage(payload),
+                CONFIG_PACKAGE_REFERENCE_MISSING,
+                "用户【smokeplan1】在目标环境不存在");
     }
 
     @Test
@@ -128,6 +170,32 @@ class MesProSchedulerWorkbenchFullConfigPackageServiceTest {
         assertEquals(Set.of(11L, 12L), roleIdsCaptor.getValue());
         assertEquals(1, result.getUserRoleBindingCount());
         assertEquals(2, result.getAssignedRoleCount());
+    }
+
+    @Test
+    void importPackage_shouldExposeSpecificErrorWhenRoleCodeMissingAfterImport() {
+        when(adminUserService.getUserByUsername("smokeplan1"))
+                .thenReturn(AdminUserDO.builder().id(101L).username("smokeplan1").build());
+        when(roleService.getRoleList()).thenReturn(List.of(role(11L, "super_admin", "超级管理员")));
+
+        byte[] payload = """
+                {
+                  "packageVersion":"scheduler-workbench-full-config.v1",
+                  "postConfigPackage":{"packageVersion":"1","posts":[]},
+                  "roleConfigPackage":{"packageVersion":"1","roles":[]},
+                  "routeConfigPackage":{"packageVersion":"scheduler-route-config.v1","routes":[{"routeId":10,"routeCode":"ROUTE-001","routeVersionId":100,"useProcessConfigs":[],"scheduleConfigs":[],"resources":[]}]},
+                  "userRoleBindings":[
+                    {
+                      "username":"smokeplan1",
+                      "roleCodes":["super_admin","mes_scheduler"]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        assertServiceException(() -> service.importPackage(payload),
+                CONFIG_PACKAGE_REFERENCE_MISSING,
+                "角色编码【mes_scheduler】在目标环境不存在，无法为用户【smokeplan1】回放角色");
     }
 
     private static ArgumentCaptor<byte[]> anyBytesCaptor() {

@@ -3,7 +3,7 @@
 - Task ID: `20260630-mes-material-shortage-use-production-material-list`
 - Workspace: `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`
 - Created: `2026-06-30`
-- Current Status: `in_progress`
+- Current Status: `blocked`
 - User Request: `需要改成通过生产用料清单来判定缺少什么物料,这个要定死`
 - Follow-up Request: `检查是不是全部改成了生产用料清单来判定缺少什么物料` / `继续`
 
@@ -44,7 +44,7 @@
 1. M1：阻塞上一后端任务并建立本次任务文档。`completed`
 2. M2：补 RED 测试锁定“当前仍使用本地 BOM 口径”的问题。`completed`
 3. M3：实现自动排产缺料判定改为生产用料清单口径。`completed`
-4. M4：完成自动排产定向测试、证据文档与任务收口。`in_progress`
+4. M4：完成自动排产定向测试、证据文档与任务收口。`blocked`
 5. M5：复核“是否全部切换为生产用料清单口径”。`completed`
 6. M6：把排程日历缺料汇总链路统一切换到生产用料清单。`completed`
 
@@ -58,6 +58,7 @@
 - 当前 `mvn -pl yudao-module-mes -Dtest=MesProAutoScheduleServiceImplTest test` 被工作区内既有审批中心编译错误阻塞：`MesProEdhrApprovalTaskAdapter`、`MesProFeedbackApprovalTaskAdapter` 引用的 `ApprovalTaskQueryContext/ApprovalTaskTimelineQueryContext.isGlobalView()` 在当前源码中不存在，导致测试尚未执行到本任务用例。
 - 已完成生产代码切换与定向编译验证；待不相关审批中心编译阻塞解除后补跑更完整的目标单测与证据校验。
 - 定向真实测试中，`MesProAutoScheduleContractTest.preview_shouldIgnoreMissingRouteScheduleOrderAndKeepAutoSchedulingReadyOrders` 仍按旧预期要求“忽略不可自动排产的请求工单”；而当前服务 `validateRequestedScheduleOrderScope(...)` 会 fail-fast 拒绝这类请求。该冲突属于当前主干既有 contract 行为与测试预期不一致，不是本次生产用料清单口径切换引入的新问题。
+- 当前线程用户优先级已切换到“排程日历正式排程为空空态回归修复”；本任务保留当前证据并显式阻塞，待用户恢复该主题后再继续补完整收尾验证。
 
 ## Final Verification Result
 

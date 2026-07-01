@@ -39,8 +39,10 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -109,10 +111,58 @@ class MesProSchedulerWorkbenchRouteConfigPackageServiceTest {
         byte[] invalid = "{\"packageVersion\":\"scheduler-route-config.v1\",\"routes\":[]}"
                 .getBytes(StandardCharsets.UTF_8);
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> service.importPackage(invalid));
+        assertServiceException(() -> service.importPackage(invalid),
+                CONFIG_PACKAGE_CONTENT_INVALID, "排产路线配置包 routes 不能为空");
+    }
 
-        assertEquals("Route config package routes cannot be empty", ex.getMessage());
+    @Test
+    void importPackage_shouldExposeSpecificErrorWhenRouteMissing() throws Exception {
+        MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage payload =
+                new MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage();
+        payload.setPackageVersion("scheduler-route-config.v1");
+        MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigRoutePayload route =
+                new MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigRoutePayload();
+        route.setRouteId(10L);
+        route.setRouteCode("ROUTE-404");
+        route.setRouteVersionId(100L);
+        route.setUseProcessConfigs(List.of());
+        route.setScheduleConfigs(List.of());
+        route.setResources(List.of());
+        payload.setRoutes(List.of(route));
+        when(routeService.getRoutePageRespVO(any())).thenReturn(new PageResult<>(List.of(), 0L));
+
+        assertServiceException(() -> service.importPackage(objectMapper.writeValueAsBytes(payload)),
+                CONFIG_PACKAGE_REFERENCE_MISSING,
+                "路线编码【ROUTE-404】在目标环境不存在");
+    }
+
+    @Test
+    void importPackage_shouldExposeSpecificErrorWhenWorkstationMissing() throws Exception {
+        MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage payload =
+                new MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigPackage();
+        payload.setPackageVersion("scheduler-route-config.v1");
+        MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigRoutePayload route =
+                new MesProSchedulerWorkbenchRouteConfigPackageServiceImpl.RouteConfigRoutePayload();
+        route.setRouteId(10L);
+        route.setRouteCode("ROUTE-001");
+        route.setRouteVersionId(100L);
+        route.setUseProcessConfigs(List.of(useProcess(200L).setProcessCode("PROC-A").setSort(1)));
+        route.setScheduleConfigs(List.of(scheduleConfig(200L)));
+        route.setResources(List.of(workerResourceRow()));
+        payload.setRoutes(List.of(route));
+
+        MesProRouteRespVO targetRoute = new MesProRouteRespVO()
+                .setId(110L)
+                .setCode("ROUTE-001")
+                .setActiveRouteVersionId(1010L);
+        when(routeService.getRoutePageRespVO(any())).thenReturn(new PageResult<>(List.of(targetRoute), 1L));
+        when(routeProcessMapper.selectByRouteIdAndSort(110L, 1))
+                .thenReturn(MesProRouteProcessDO.builder().id(1200L).routeId(110L).processId(310L).sort(1).build());
+        when(workstationMapper.selectByCode("WS-001")).thenReturn(null);
+
+        assertServiceException(() -> service.importPackage(objectMapper.writeValueAsBytes(payload)),
+                CONFIG_PACKAGE_REFERENCE_MISSING,
+                "工位编码【WS-001】在目标环境不存在");
     }
 
     @Test

@@ -27,6 +27,10 @@ def test_role_scope_sql_declares_expected_roles_and_targets() -> None:
         "5550",
         "5580",
         "900121",
+        "tmp_mes_role_scope_target_tenants",
+        "tmp_mes_role_scope_effective_allowed_menu",
+        "system_tenant_package",
+        "JSON_VALID(`tenant_package`.`menu_ids`)",
     ]
 
     for snippet in required:
@@ -167,10 +171,10 @@ def test_role_scope_sql_keeps_scheduler_feedback_button_permissions_without_expa
     )[0]
     team_leader_block = text.split("INSERT INTO `tmp_mes_role_scope_allowed_menu` (`scope_key`, `menu_id`)\n  SELECT 'team_leader'")[1]
 
-    assert "5552" in scheduler_block, "scheduler block must keep feedback create permission"
-    for menu_id in ["5555", "5969"]:
+    for menu_id in ["5552", "5553", "5555", "5969"]:
         assert menu_id in scheduler_block, f"scheduler block must keep feedback button permission {menu_id}"
         assert menu_id not in workshop_block, f"workshop director block must not grow into scheduler-only feedback button permission {menu_id}"
+    for menu_id in ["5555", "5969"]:
         assert menu_id not in team_leader_block, f"team leader block must not grow into scheduler-only feedback button permission {menu_id}"
 
 
@@ -198,7 +202,7 @@ def test_role_scope_sql_soft_deletes_out_of_scope_role_menus_instead_of_deleting
 
     assert "UPDATE `system_role_menu` AS `role_menu`" in text
     assert "`role_menu`.`deleted` = b'1'" in text
-    assert "`allowed_menu`.`menu_id` IS NULL" in text
+    assert "`effective_allowed_menu`.`menu_id` IS NULL" in text
     assert "DELETE FROM `system_role_menu`" not in text
 
 
@@ -209,6 +213,7 @@ def test_role_scope_sql_restores_or_inserts_missing_bindings_idempotently() -> N
     assert "INSERT INTO `system_role_menu`" in text
     assert "NOT EXISTS (" in text
     assert "FROM `system_role_menu` AS `existing`" in text
+    assert "JOIN `tmp_mes_role_scope_effective_allowed_menu` AS `effective_allowed_menu`" in text
 
 
 def test_role_scope_sql_creates_team_leader_role_when_missing() -> None:
@@ -261,3 +266,33 @@ def test_role_scope_sql_resolves_single_enabled_target_role_ids_for_followup_ass
     assert "ORDER BY CASE WHEN `code` = 'mes_workshop_director' THEN 0 ELSE 1 END, `id`" in text
     assert "SELECT 'workshop_director', v_workshop_director_role_id, 1" in text
     assert "SELECT `id`\n  INTO v_team_leader_role_id" in text
+
+
+def test_role_scope_sql_targets_non_admin_tenants_with_existing_mes_scheduler_and_smart_package() -> None:
+    text = _read_sql()
+
+    assert "INSERT IGNORE INTO `tmp_mes_role_scope_target_tenants` (`tenant_id`)" in text
+    assert "VALUES (1);" in text
+    assert "FROM `system_role` AS `role`" in text
+    assert "`role`.`tenant_id` <> 1" in text
+    assert "(`role`.`name` = '排产员' OR `role`.`code` = 'mes_scheduler')" in text
+    assert "JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST('900120' AS JSON), '$')" in text
+
+
+def test_role_scope_sql_collects_non_admin_workshop_director_and_team_leader_roles_from_target_tenants() -> None:
+    text = _read_sql()
+
+    assert "INSERT IGNORE INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)\n  SELECT 'workshop_director', `role`.`id`, `role`.`tenant_id`" in text
+    assert "INSERT IGNORE INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)\n  SELECT 'team_leader', `role`.`id`, `role`.`tenant_id`" in text
+    assert "(`role`.`name` = '车间主任' OR `role`.`code` = 'mes_workshop_director')" in text
+    assert "(`role`.`name` = '班组长' OR `role`.`code` = 'mes_team_leader')" in text
+
+
+def test_role_scope_sql_filters_non_admin_effective_menus_by_tenant_package() -> None:
+    text = _read_sql()
+
+    assert "CREATE TEMPORARY TABLE `tmp_mes_role_scope_effective_allowed_menu`" in text
+    assert "WHERE `target_role`.`tenant_id` = 1;" in text
+    assert "WHERE `target_role`.`tenant_id` <> 1" in text
+    assert "JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `allowed_menu`.`menu_id`) AS JSON), '$')" in text
+    assert "JOIN `tmp_mes_role_scope_effective_allowed_menu` AS `effective_allowed_menu`" in text

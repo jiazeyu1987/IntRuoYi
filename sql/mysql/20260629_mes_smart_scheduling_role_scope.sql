@@ -121,6 +121,31 @@ BEGIN
   ORDER BY CASE WHEN `code` = 'mes_team_leader' THEN 0 ELSE 1 END, `id`
   LIMIT 1;
 
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_target_tenants`;
+  CREATE TEMPORARY TABLE `tmp_mes_role_scope_target_tenants` (
+    `tenant_id` bigint NOT NULL,
+    PRIMARY KEY (`tenant_id`)
+  );
+
+  INSERT IGNORE INTO `tmp_mes_role_scope_target_tenants` (`tenant_id`)
+  VALUES (1);
+
+  INSERT IGNORE INTO `tmp_mes_role_scope_target_tenants` (`tenant_id`)
+  SELECT DISTINCT `role`.`tenant_id`
+  FROM `system_role` AS `role`
+  JOIN `system_tenant` AS `tenant`
+    ON `tenant`.`id` = `role`.`tenant_id`
+   AND `tenant`.`deleted` = b'0'
+  JOIN `system_tenant_package` AS `tenant_package`
+    ON `tenant_package`.`id` = `tenant`.`package_id`
+   AND `tenant_package`.`deleted` = b'0'
+   AND JSON_VALID(`tenant_package`.`menu_ids`)
+  WHERE `role`.`deleted` = b'0'
+    AND `role`.`tenant_id` <> 1
+    AND `role`.`status` = 0
+    AND (`role`.`name` = '排产员' OR `role`.`code` = 'mes_scheduler')
+    AND JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST('900120' AS JSON), '$');
+
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_targets`;
   CREATE TEMPORARY TABLE `tmp_mes_role_scope_targets` (
     `scope_key` varchar(64) NOT NULL,
@@ -130,20 +155,41 @@ BEGIN
   );
 
   INSERT INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
-  SELECT 'scheduler', `id`, `tenant_id`
-  FROM `system_role`
-  WHERE `deleted` = b'0'
-    AND `tenant_id` = 1
-    AND `status` = 0
-    AND (`name` = '排产员' OR `code` = 'mes_scheduler');
+  SELECT 'scheduler', `role`.`id`, `role`.`tenant_id`
+  FROM `system_role` AS `role`
+  JOIN `tmp_mes_role_scope_target_tenants` AS `target_tenant`
+    ON `target_tenant`.`tenant_id` = `role`.`tenant_id`
+  WHERE `role`.`deleted` = b'0'
+    AND `role`.`status` = 0
+    AND (`role`.`name` = '排产员' OR `role`.`code` = 'mes_scheduler');
 
   INSERT INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
   SELECT 'workshop_director', v_workshop_director_role_id, 1
   WHERE v_workshop_director_role_id IS NOT NULL;
 
+  INSERT IGNORE INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
+  SELECT 'workshop_director', `role`.`id`, `role`.`tenant_id`
+  FROM `system_role` AS `role`
+  JOIN `tmp_mes_role_scope_target_tenants` AS `target_tenant`
+    ON `target_tenant`.`tenant_id` = `role`.`tenant_id`
+  WHERE `role`.`deleted` = b'0'
+    AND `role`.`tenant_id` <> 1
+    AND `role`.`status` = 0
+    AND (`role`.`name` = '车间主任' OR `role`.`code` = 'mes_workshop_director');
+
   INSERT INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
   SELECT 'team_leader', v_team_leader_role_id, 1
   WHERE v_team_leader_role_id IS NOT NULL;
+
+  INSERT IGNORE INTO `tmp_mes_role_scope_targets` (`scope_key`, `role_id`, `tenant_id`)
+  SELECT 'team_leader', `role`.`id`, `role`.`tenant_id`
+  FROM `system_role` AS `role`
+  JOIN `tmp_mes_role_scope_target_tenants` AS `target_tenant`
+    ON `target_tenant`.`tenant_id` = `role`.`tenant_id`
+  WHERE `role`.`deleted` = b'0'
+    AND `role`.`tenant_id` <> 1
+    AND `role`.`status` = 0
+    AND (`role`.`name` = '班组长' OR `role`.`code` = 'mes_team_leader');
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_allowed_menu`;
   CREATE TEMPORARY TABLE `tmp_mes_role_scope_allowed_menu` (
@@ -185,6 +231,7 @@ BEGIN
     UNION ALL SELECT 5587
     UNION ALL SELECT 5550
     UNION ALL SELECT 5552
+    UNION ALL SELECT 5553
     UNION ALL SELECT 5555
     UNION ALL SELECT 5969
     UNION ALL SELECT 5262
@@ -238,6 +285,45 @@ BEGIN
     UNION ALL SELECT 5553
   ) AS `team_leader_menu_ids`;
 
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_effective_allowed_menu`;
+  CREATE TEMPORARY TABLE `tmp_mes_role_scope_effective_allowed_menu` (
+    `scope_key` varchar(64) NOT NULL,
+    `role_id` bigint NOT NULL,
+    `tenant_id` bigint NOT NULL,
+    `menu_id` bigint NOT NULL,
+    PRIMARY KEY (`scope_key`, `role_id`, `tenant_id`, `menu_id`)
+  );
+
+  INSERT INTO `tmp_mes_role_scope_effective_allowed_menu` (`scope_key`, `role_id`, `tenant_id`, `menu_id`)
+  SELECT
+    `target_role`.`scope_key`,
+    `target_role`.`role_id`,
+    `target_role`.`tenant_id`,
+    `allowed_menu`.`menu_id`
+  FROM `tmp_mes_role_scope_targets` AS `target_role`
+  JOIN `tmp_mes_role_scope_allowed_menu` AS `allowed_menu`
+    ON `allowed_menu`.`scope_key` = `target_role`.`scope_key`
+  WHERE `target_role`.`tenant_id` = 1;
+
+  INSERT INTO `tmp_mes_role_scope_effective_allowed_menu` (`scope_key`, `role_id`, `tenant_id`, `menu_id`)
+  SELECT
+    `target_role`.`scope_key`,
+    `target_role`.`role_id`,
+    `target_role`.`tenant_id`,
+    `allowed_menu`.`menu_id`
+  FROM `tmp_mes_role_scope_targets` AS `target_role`
+  JOIN `system_tenant` AS `tenant`
+    ON `tenant`.`id` = `target_role`.`tenant_id`
+   AND `tenant`.`deleted` = b'0'
+  JOIN `system_tenant_package` AS `tenant_package`
+    ON `tenant_package`.`id` = `tenant`.`package_id`
+   AND `tenant_package`.`deleted` = b'0'
+   AND JSON_VALID(`tenant_package`.`menu_ids`)
+  JOIN `tmp_mes_role_scope_allowed_menu` AS `allowed_menu`
+    ON `allowed_menu`.`scope_key` = `target_role`.`scope_key`
+  WHERE `target_role`.`tenant_id` <> 1
+    AND JSON_CONTAINS(CAST(`tenant_package`.`menu_ids` AS JSON), CAST(CONCAT('', `allowed_menu`.`menu_id`) AS JSON), '$');
+
   UPDATE `system_role_menu` AS `role_menu`
   JOIN `tmp_mes_role_scope_targets` AS `target_role`
     ON `target_role`.`role_id` = `role_menu`.`role_id`
@@ -245,9 +331,11 @@ BEGIN
   JOIN `system_menu` AS `menu`
     ON `menu`.`id` = `role_menu`.`menu_id`
    AND `menu`.`deleted` = b'0'
-  LEFT JOIN `tmp_mes_role_scope_allowed_menu` AS `allowed_menu`
-    ON `allowed_menu`.`scope_key` = `target_role`.`scope_key`
-   AND `allowed_menu`.`menu_id` = `role_menu`.`menu_id`
+  LEFT JOIN `tmp_mes_role_scope_effective_allowed_menu` AS `effective_allowed_menu`
+    ON `effective_allowed_menu`.`scope_key` = `target_role`.`scope_key`
+   AND `effective_allowed_menu`.`role_id` = `target_role`.`role_id`
+   AND `effective_allowed_menu`.`tenant_id` = `target_role`.`tenant_id`
+   AND `effective_allowed_menu`.`menu_id` = `role_menu`.`menu_id`
   SET `role_menu`.`deleted` = b'1',
       `role_menu`.`updater` = 'mes-smart-role-scope',
       `role_menu`.`update_time` = NOW()
@@ -257,15 +345,17 @@ BEGIN
       OR `menu`.`parent_id` = 900120
       OR `menu`.`parent_id` IN (5590, 5580, 5550, 900121)
     )
-    AND `allowed_menu`.`menu_id` IS NULL;
+    AND `effective_allowed_menu`.`menu_id` IS NULL;
 
   UPDATE `system_role_menu` AS `role_menu`
   JOIN `tmp_mes_role_scope_targets` AS `target_role`
     ON `target_role`.`role_id` = `role_menu`.`role_id`
    AND `target_role`.`tenant_id` = `role_menu`.`tenant_id`
-  JOIN `tmp_mes_role_scope_allowed_menu` AS `allowed_menu`
-    ON `allowed_menu`.`scope_key` = `target_role`.`scope_key`
-   AND `allowed_menu`.`menu_id` = `role_menu`.`menu_id`
+  JOIN `tmp_mes_role_scope_effective_allowed_menu` AS `effective_allowed_menu`
+    ON `effective_allowed_menu`.`scope_key` = `target_role`.`scope_key`
+   AND `effective_allowed_menu`.`role_id` = `target_role`.`role_id`
+   AND `effective_allowed_menu`.`tenant_id` = `target_role`.`tenant_id`
+   AND `effective_allowed_menu`.`menu_id` = `role_menu`.`menu_id`
   SET `role_menu`.`deleted` = b'0',
       `role_menu`.`updater` = 'mes-smart-role-scope',
       `role_menu`.`update_time` = NOW()
@@ -276,7 +366,7 @@ BEGIN
   )
   SELECT
     `target_role`.`role_id`,
-    `allowed_menu`.`menu_id`,
+    `effective_allowed_menu`.`menu_id`,
     'mes-smart-role-scope',
     NOW(),
     'mes-smart-role-scope',
@@ -284,22 +374,26 @@ BEGIN
     b'0',
     `target_role`.`tenant_id`
   FROM `tmp_mes_role_scope_targets` AS `target_role`
-  JOIN `tmp_mes_role_scope_allowed_menu` AS `allowed_menu`
-    ON `allowed_menu`.`scope_key` = `target_role`.`scope_key`
+  JOIN `tmp_mes_role_scope_effective_allowed_menu` AS `effective_allowed_menu`
+    ON `effective_allowed_menu`.`scope_key` = `target_role`.`scope_key`
+   AND `effective_allowed_menu`.`role_id` = `target_role`.`role_id`
+   AND `effective_allowed_menu`.`tenant_id` = `target_role`.`tenant_id`
   JOIN `system_menu` AS `menu`
-    ON `menu`.`id` = `allowed_menu`.`menu_id`
+    ON `menu`.`id` = `effective_allowed_menu`.`menu_id`
    AND `menu`.`deleted` = b'0'
    AND `menu`.`status` = 0
   WHERE NOT EXISTS (
     SELECT 1
     FROM `system_role_menu` AS `existing`
     WHERE `existing`.`role_id` = `target_role`.`role_id`
-      AND `existing`.`menu_id` = `allowed_menu`.`menu_id`
+      AND `existing`.`menu_id` = `effective_allowed_menu`.`menu_id`
       AND `existing`.`tenant_id` = `target_role`.`tenant_id`
       AND `existing`.`deleted` = b'0'
   );
 
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_effective_allowed_menu`;
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_targets`;
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_target_tenants`;
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_role_scope_allowed_menu`;
 END//
 DELIMITER ;

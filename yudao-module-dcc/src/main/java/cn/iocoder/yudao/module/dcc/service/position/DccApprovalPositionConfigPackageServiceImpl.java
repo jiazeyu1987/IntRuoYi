@@ -16,6 +16,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_FILE_EMPTY;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_FORMAT_UNSUPPORTED;
+
 @Service
 public class DccApprovalPositionConfigPackageServiceImpl implements DccApprovalPositionConfigPackageService {
 
@@ -41,7 +46,7 @@ public class DccApprovalPositionConfigPackageServiceImpl implements DccApprovalP
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void importPackage(byte[] content) {
-        DccApprovalPositionConfigPackage payload = JsonUtils.parseObject(content, DccApprovalPositionConfigPackage.class);
+        DccApprovalPositionConfigPackage payload = parsePayload(content);
         validatePayload(payload);
         for (DccApprovalPositionConfigItem item : payload.getPositions()) {
             validateItem(item);
@@ -64,6 +69,17 @@ public class DccApprovalPositionConfigPackageServiceImpl implements DccApprovalP
             existing.setRemark(item.getRemark());
             positionMapper.updateById(existing);
             replaceAssignments(existing.getId(), item.getAssignments());
+        }
+    }
+
+    private DccApprovalPositionConfigPackage parsePayload(byte[] content) {
+        if (content == null || content.length == 0) {
+            throw exception(CONFIG_PACKAGE_FILE_EMPTY);
+        }
+        try {
+            return JsonUtils.parseObject(content, DccApprovalPositionConfigPackage.class);
+        } catch (RuntimeException ex) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "审批角色配置包 JSON 非法");
         }
     }
 
@@ -110,28 +126,28 @@ public class DccApprovalPositionConfigPackageServiceImpl implements DccApprovalP
 
     private void validatePayload(DccApprovalPositionConfigPackage payload) {
         if (payload == null) {
-            throw new IllegalArgumentException("Invalid approval position config package JSON");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "审批角色配置包 JSON 非法");
         }
         if (!PACKAGE_VERSION.equals(payload.getPackageVersion())) {
-            throw new IllegalArgumentException("Unsupported approval position config package version: " + payload.getPackageVersion());
+            throw exception(CONFIG_PACKAGE_FORMAT_UNSUPPORTED, payload.getPackageVersion());
         }
         if (payload.getPositions() == null) {
-            throw new IllegalArgumentException("Approval position config package positions cannot be null");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "审批角色配置包 positions 不能为空");
         }
     }
 
     private void validateItem(DccApprovalPositionConfigItem item) {
         if (item == null) {
-            throw new IllegalArgumentException("Approval position config package contains null position");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "审批角色配置包存在空 position");
         }
         if (!StringUtils.hasText(item.getCode())) {
-            throw new IllegalArgumentException("Approval position config package missing position code");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "审批角色配置包缺少 position code");
         }
         if (!StringUtils.hasText(item.getName())) {
-            throw new IllegalArgumentException("Approval position config package missing position name for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "审批角色配置包缺少 position name，code={}", item.getCode());
         }
         if (item.getAssignments() == null) {
-            throw new IllegalArgumentException("Approval position config package missing assignments for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "审批角色配置包缺少 assignments，code={}", item.getCode());
         }
     }
 

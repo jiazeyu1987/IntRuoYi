@@ -43,7 +43,8 @@
 ## Verification
 
 - `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-system "-Dtest=RoleConfigPackageServiceImplTest" test` -> PASS
-- `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260701-role-config-package-cross-env-menu-identity\bug-regression-evidence.md` -> 待执行
+- `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes "-Dtest=MesProSchedulerWorkbenchFullConfigPackageServiceTest" test` -> PASS
+- `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260701-role-config-package-cross-env-menu-identity\bug-regression-evidence.md` -> PASS
 
 ## Risk And Regression Scope
 
@@ -53,4 +54,4 @@
 
 ## Blockers
 
-- 暂无
+- 若要关闭测试服务器现场异常，还需将包含本修复的 `ruoyi-vue-pro` 后端发布到测试服务器并重新导入验证。

@@ -48,6 +48,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_FORMAT_UNSUPPORTED;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING;
+
 @Service
 public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         implements MesProSchedulerWorkbenchRouteConfigPackageService {
@@ -116,10 +121,10 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
     public MesProSchedulerWorkbenchRouteConfigImportRespVO importPackage(byte[] content) {
         RouteConfigPackage payload = parsePackage(content);
         if (!PACKAGE_VERSION.equals(payload.getPackageVersion())) {
-            throw new IllegalArgumentException("Unsupported route config package version: " + payload.getPackageVersion());
+            throw exception(CONFIG_PACKAGE_FORMAT_UNSUPPORTED, payload.getPackageVersion());
         }
         if (payload.getRoutes() == null || payload.getRoutes().isEmpty()) {
-            throw new IllegalArgumentException("Route config package routes cannot be empty");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "排产路线配置包 routes 不能为空");
         }
 
         int useConfigProcessCount = 0;
@@ -193,28 +198,36 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         try {
             return objectMapper.readValue(content, RouteConfigPackage.class);
         } catch (IOException ex) {
-            throw new IllegalArgumentException("Invalid route config package JSON", ex);
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "排产路线配置包 JSON 非法");
         }
     }
 
     private void validateRoutePayload(RouteConfigRoutePayload route) {
+        if (route == null) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "排产路线配置包包含空路线项");
+        }
         if (route.getRouteId() == null) {
-            throw new IllegalArgumentException("Route config package missing routeId");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "排产路线配置包缺少 routeId");
         }
         if (StrUtil.isBlank(route.getRouteCode())) {
-            throw new IllegalArgumentException("Route config package missing routeCode for routeId=" + route.getRouteId());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
+                    "排产路线配置包缺少 routeCode，routeId=" + route.getRouteId());
         }
         if (route.getRouteVersionId() == null) {
-            throw new IllegalArgumentException("Route config package missing routeVersionId for routeId=" + route.getRouteId());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
+                    "排产路线配置包缺少 routeVersionId，routeCode=" + route.getRouteCode());
         }
         if (route.getUseProcessConfigs() == null) {
-            throw new IllegalArgumentException("Route config package missing useProcessConfigs for routeId=" + route.getRouteId());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
+                    "排产路线配置包缺少 useProcessConfigs，routeCode=" + route.getRouteCode());
         }
         if (route.getScheduleConfigs() == null) {
-            throw new IllegalArgumentException("Route config package missing scheduleConfigs for routeId=" + route.getRouteId());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
+                    "排产路线配置包缺少 scheduleConfigs，routeCode=" + route.getRouteCode());
         }
         if (route.getResources() == null) {
-            throw new IllegalArgumentException("Route config package missing resources for routeId=" + route.getRouteId());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
+                    "排产路线配置包缺少 resources，routeCode=" + route.getRouteCode());
         }
     }
 
@@ -282,21 +295,24 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
     private ResolvedRouteContext resolveRouteContext(RouteConfigRoutePayload route) {
         MesProRouteRespVO targetRoute = findTargetRoute(route.getRouteCode());
         if (targetRoute.getId() == null) {
-            throw new IllegalArgumentException("Target route missing id for routeCode=" + route.getRouteCode());
+            throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                    "路线编码【" + route.getRouteCode() + "】在目标环境缺少 routeId");
         }
         if (targetRoute.getActiveRouteVersionId() == null) {
-            throw new IllegalArgumentException("Target route missing activeRouteVersionId for routeCode=" + route.getRouteCode());
+            throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                    "路线编码【" + route.getRouteCode() + "】在目标环境缺少 activeRouteVersionId");
         }
         Map<Long, ProcessMatchKey> sourceProcessKeys = collectSourceProcessKeys(route);
         Map<Long, Long> routeProcessIdMap = new HashMap<>();
         for (Map.Entry<Long, ProcessMatchKey> entry : sourceProcessKeys.entrySet()) {
-            routeProcessIdMap.put(entry.getKey(), resolveTargetRouteProcessId(targetRoute.getId(), entry.getValue()));
+            routeProcessIdMap.put(entry.getKey(),
+                    resolveTargetRouteProcessId(targetRoute.getId(), route.getRouteCode(), entry.getValue()));
         }
         Map<String, Long> workstationIdByCode = collectWorkstationIds(route.getResources());
         Map<Long, List<MesMdWorkstationMachineDO>> machineBindings = collectMachineBindings(workstationIdByCode.values());
         Map<Long, List<MesMdWorkstationWorkerDO>> workerBindings = collectWorkerBindings(workstationIdByCode.values());
-        return new ResolvedRouteContext(targetRoute.getId(), targetRoute.getActiveRouteVersionId(), routeProcessIdMap,
-                workstationIdByCode, machineBindings, workerBindings);
+        return new ResolvedRouteContext(route.getRouteCode(), targetRoute.getId(), targetRoute.getActiveRouteVersionId(),
+                routeProcessIdMap, workstationIdByCode, machineBindings, workerBindings);
     }
 
     private MesProRouteRespVO findTargetRoute(String routeCode) {
@@ -306,7 +322,8 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         return routes.stream()
                 .filter(item -> StrUtil.equals(routeCode, item.getCode()))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Target route not found for routeCode=" + routeCode));
+                .orElseThrow(() -> exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                        "路线编码【" + routeCode + "】在目标环境不存在"));
     }
 
     private Map<Long, ProcessMatchKey> collectSourceProcessKeys(RouteConfigRoutePayload route) {
@@ -329,7 +346,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         return result;
     }
 
-    private Long resolveTargetRouteProcessId(Long targetRouteId, ProcessMatchKey key) {
+    private Long resolveTargetRouteProcessId(Long targetRouteId, String routeCode, ProcessMatchKey key) {
         if (key.sort() != null) {
             MesProRouteProcessDO routeProcess = routeProcessMapper.selectByRouteIdAndSort(targetRouteId, key.sort());
             if (routeProcess != null) {
@@ -356,8 +373,9 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                 return routeProcess.getId();
             }
         }
-        throw new IllegalArgumentException("Target route process not found for routeId=" + targetRouteId
-                + ", processCode=" + key.processCode() + ", sort=" + key.sort());
+        throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                "路线编码【" + routeCode + "】下未找到匹配工序，processCode="
+                        + key.processCode() + "，sort=" + key.sort());
     }
 
     private Map<String, Long> collectWorkstationIds(List<MesProRouteResourceRespVO> resources) {
@@ -368,8 +386,8 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
             }
             MesMdWorkstationDO workstation = workstationMapper.selectByCode(resource.getWorkstationCode());
             if (workstation == null || workstation.getId() == null) {
-                throw new IllegalArgumentException("Target workstation not found for workstationCode="
-                        + resource.getWorkstationCode());
+                throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                        "工位编码【" + resource.getWorkstationCode() + "】在目标环境不存在");
             }
             result.put(resource.getWorkstationCode(), workstation.getId());
         }
@@ -400,6 +418,7 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
 
     private final class ResolvedRouteContext {
 
+        private final String routeCode;
         private final Long routeId;
         private final Long routeVersionId;
         private final Map<Long, Long> routeProcessIdMap;
@@ -407,10 +426,11 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
         private final Map<Long, List<MesMdWorkstationMachineDO>> machineBindings;
         private final Map<Long, List<MesMdWorkstationWorkerDO>> workerBindings;
 
-        private ResolvedRouteContext(Long routeId, Long routeVersionId, Map<Long, Long> routeProcessIdMap,
+        private ResolvedRouteContext(String routeCode, Long routeId, Long routeVersionId, Map<Long, Long> routeProcessIdMap,
                                      Map<String, Long> workstationIdByCode,
                                      Map<Long, List<MesMdWorkstationMachineDO>> machineBindings,
                                      Map<Long, List<MesMdWorkstationWorkerDO>> workerBindings) {
+            this.routeCode = routeCode;
             this.routeId = routeId;
             this.routeVersionId = routeVersionId;
             this.routeProcessIdMap = routeProcessIdMap;
@@ -432,8 +452,9 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
             if (targetId != null) {
                 return targetId;
             }
-            throw new IllegalArgumentException("Target routeProcessId not resolved for sourceRouteProcessId="
-                    + sourceRouteProcessId + ", processCode=" + processCode + ", sort=" + sort);
+            throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                    "路线编码【" + routeCode + "】下的工序引用无法解析，sourceRouteProcessId="
+                            + sourceRouteProcessId + "，processCode=" + processCode + "，sort=" + sort);
         }
 
         private Long resolveWorkstationId(String workstationCode, Long sourceWorkstationId) {
@@ -443,8 +464,8 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                     return targetId;
                 }
             }
-            throw new IllegalArgumentException("Target workstation not resolved for workstationCode="
-                    + workstationCode + ", sourceWorkstationId=" + sourceWorkstationId);
+            throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                    "工位编码【" + workstationCode + "】在目标环境不存在");
         }
 
         private Long resolveWorkstationMachineId(MesProRouteResourceRespVO resource, Long workstationId) {
@@ -452,19 +473,22 @@ public class MesProSchedulerWorkbenchRouteConfigPackageServiceImpl
                 return null;
             }
             if (StrUtil.isBlank(resource.getMachineryCode())) {
-                throw new IllegalArgumentException("Machine resource missing machineryCode for workstationCode="
-                        + resource.getWorkstationCode());
+                throw exception(CONFIG_PACKAGE_CONTENT_INVALID,
+                        "路线编码【" + routeCode + "】的设备资源缺少 machineryCode，workstationCode="
+                                + resource.getWorkstationCode());
             }
             MesDvMachineryDO machinery = machineryMapper.selectByCode(resource.getMachineryCode());
             if (machinery == null || machinery.getId() == null) {
-                throw new IllegalArgumentException("Target machinery not found for machineryCode=" + resource.getMachineryCode());
+                throw exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                        "设备编码【" + resource.getMachineryCode() + "】在目标环境不存在");
             }
             return machineBindings.getOrDefault(workstationId, List.of()).stream()
                     .filter(item -> ObjUtil.equal(item.getMachineryId(), machinery.getId()))
                     .map(MesMdWorkstationMachineDO::getId)
                     .findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Target workstationMachine binding not found for workstationId="
-                            + workstationId + ", machineryCode=" + resource.getMachineryCode()));
+                    .orElseThrow(() -> exception(CONFIG_PACKAGE_REFERENCE_MISSING,
+                            "工位编码【" + resource.getWorkstationCode() + "】未绑定设备编码【"
+                                    + resource.getMachineryCode() + "】"));
         }
 
         private ResolvedWorker resolveWorker(MesProRouteResourceRespVO resource, Long workstationId) {

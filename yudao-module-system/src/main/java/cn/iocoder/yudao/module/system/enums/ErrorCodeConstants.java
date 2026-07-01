@@ -45,6 +45,7 @@ public interface ErrorCodeConstants {
     ErrorCode CONFIG_PACKAGE_SNAPSHOT_MISMATCH = new ErrorCode(1_002_030_006, "目标环境已变化，请重新预检后再导入");
     ErrorCode CONFIG_PACKAGE_CONFIRM_REQUIRED = new ErrorCode(1_002_030_007, "请确认覆盖后再执行导入");
     ErrorCode CONFIG_PACKAGE_FORMAT_UNSUPPORTED = new ErrorCode(1_002_030_008, "配置包版本不支持，当前版本：{}");
+    ErrorCode CONFIG_PACKAGE_CONTENT_INVALID = new ErrorCode(1_002_030_009, "配置包内容非法，原因：{}");
 
     // ========== 用户模块 1-002-003-000 ==========
     ErrorCode USER_USERNAME_EXISTS = new ErrorCode(1_002_003_000, "用户账号已经存在");

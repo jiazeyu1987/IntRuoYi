@@ -14,6 +14,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_FILE_EMPTY;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_FORMAT_UNSUPPORTED;
+
 @Service
 public class PostConfigPackageServiceImpl implements PostConfigPackageService {
 
@@ -36,7 +41,7 @@ public class PostConfigPackageServiceImpl implements PostConfigPackageService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void importPackage(byte[] content) {
-        PostConfigPackage payload = JsonUtils.parseObject(content, PostConfigPackage.class);
+        PostConfigPackage payload = parsePayload(content);
         validatePayload(payload);
         for (PostConfigItem item : payload.getPosts()) {
             validateItem(item);
@@ -59,6 +64,17 @@ public class PostConfigPackageServiceImpl implements PostConfigPackageService {
         }
     }
 
+    private PostConfigPackage parsePayload(byte[] content) {
+        if (content == null || content.length == 0) {
+            throw exception(CONFIG_PACKAGE_FILE_EMPTY);
+        }
+        try {
+            return JsonUtils.parseObject(content, PostConfigPackage.class);
+        } catch (RuntimeException ex) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包 JSON 非法");
+        }
+    }
+
     private PostConfigItem toItem(PostDO post) {
         PostConfigItem item = new PostConfigItem();
         item.setCode(post.getCode());
@@ -71,31 +87,31 @@ public class PostConfigPackageServiceImpl implements PostConfigPackageService {
 
     private void validatePayload(PostConfigPackage payload) {
         if (payload == null) {
-            throw new IllegalArgumentException("Invalid post config package JSON");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包 JSON 非法");
         }
         if (!PACKAGE_VERSION.equals(payload.getPackageVersion())) {
-            throw new IllegalArgumentException("Unsupported post config package version: " + payload.getPackageVersion());
+            throw exception(CONFIG_PACKAGE_FORMAT_UNSUPPORTED, payload.getPackageVersion());
         }
         if (payload.getPosts() == null) {
-            throw new IllegalArgumentException("Post config package posts cannot be null");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包 posts 不能为空");
         }
     }
 
     private void validateItem(PostConfigItem item) {
         if (item == null) {
-            throw new IllegalArgumentException("Post config package contains null post");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包存在空 post");
         }
         if (!StringUtils.hasText(item.getCode())) {
-            throw new IllegalArgumentException("Post config package missing post code");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包缺少 post code");
         }
         if (!StringUtils.hasText(item.getName())) {
-            throw new IllegalArgumentException("Post config package missing post name for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包缺少 post name，code={}", item.getCode());
         }
         if (item.getSort() == null) {
-            throw new IllegalArgumentException("Post config package missing post sort for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包缺少 post sort，code={}", item.getCode());
         }
         if (item.getStatus() == null) {
-            throw new IllegalArgumentException("Post config package missing post status for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "组织角色配置包缺少 post status，code={}", item.getCode());
         }
     }
 

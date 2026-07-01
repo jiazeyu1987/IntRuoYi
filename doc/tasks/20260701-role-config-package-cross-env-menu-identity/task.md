@@ -54,11 +54,19 @@
 
 ## Current Blockers
 
-- 暂无；当前需先用测试锁定跨环境菜单标识合同。
+- 无代码阻塞；若要关闭用户现场“测试服务器导入系统异常”，仍需把包含本修复的 `ruoyi-vue-pro` 后端发布到测试服务器并重新导入验证。
 
 ## Final Verification Result
 
 - `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-system "-Dtest=RoleConfigPackageServiceImplTest" test` -> FAIL（RED，新增 `menuKeys` 合同测试无法编译，证明当前结构仍停留在 `menuIds`）
 - `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-system "-Dtest=RoleConfigPackageServiceImplTest" test` -> PASS
+- `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes "-Dtest=MesProSchedulerWorkbenchFullConfigPackageServiceTest" test` -> PASS
 - `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260701-role-config-package-cross-env-menu-identity\bug-regression-evidence.md` -> PASS
 - `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260701-role-config-package-cross-env-menu-identity\backend-api-evidence.md` -> PASS
+
+## Final Result
+
+- 角色配置包正式升级为 `packageVersion=2`，角色菜单不再导出源环境 `menuIds`，而是导出跨环境稳定的 `menuKeys`。
+- `menuKeys` 优先使用 `permission:<permission>`；无权限标识的菜单退回到由父链、类型、路由、组件、组件名和名称构成的稳定路由键。
+- 导入阶段会先把 `menuKeys` 解析为目标环境菜单 ID，再调用 `assignRoleMenu(...)`；目标环境缺少任何菜单业务标识时，明确返回 `CONFIG_PACKAGE_REFERENCE_MISSING`，不再笼统抛系统异常。
+- 排产员工作台全量包 `/mes/pro/scheduler-workbench/full-config/import` 已通过定向回归，确认其复用的角色配置包导入链路与本次合同升级兼容。

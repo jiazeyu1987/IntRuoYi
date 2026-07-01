@@ -50,5 +50,41 @@ def test_srm_admin_role_visibility_sql_scopes_role_to_srm_menu_tree_only() -> No
 
     assert "CREATE TEMPORARY TABLE `tmp_srm_admin_menu_ids` AS" in text
     assert "`parent_id` = 991000" in text
-    assert "AND (`id` = 910240 OR `code` = 'srm_admin')" in text
-    assert "role_id` = 910240" in text
+    assert "`code` = 'srm_admin'" in text
+
+
+def test_srm_admin_role_visibility_sql_must_not_repurpose_fixed_role_id_910240() -> None:
+    text = _read_sql()
+
+    forbidden_snippets = [
+        "(`id` = 910240 OR `code` = 'srm_admin')",
+        "`role_id` = 910240",
+        "SELECT\n    910240,",
+        "    910240,\n    'SRM管理员'",
+    ]
+
+    for snippet in forbidden_snippets:
+        assert snippet not in text, f"migration must not hard-wire historical role id 910240: {snippet}"
+
+
+def test_srm_admin_role_visibility_sql_must_cleanup_non_srm_role_menus() -> None:
+    text = _read_sql()
+
+    assert "UPDATE `system_role_menu` AS `role_menu`" in text
+    assert "`role_menu`.`deleted` = b'1'" in text
+    assert "LEFT JOIN `tmp_srm_admin_menu_ids` AS `srm_menu`" in text
+    assert "`srm_menu`.`id` IS NULL" in text
+    assert "`role_id` = v_srm_admin_role_id" in text or "`role_menu`.`role_id` = v_srm_admin_role_id" in text
+
+
+def test_srm_admin_role_visibility_sql_resolves_srm_admin_role_id_dynamically() -> None:
+    text = _read_sql()
+
+    assert "DECLARE v_srm_admin_role_id BIGINT DEFAULT NULL;" in text
+    assert "SELECT `id`\n  INTO v_srm_admin_role_id" in text
+    assert "`code` = 'srm_admin'" in text
+    assert "ORDER BY CASE WHEN `code` = 'srm_admin' THEN 0 ELSE 1 END, `id`" in text
+    assert (
+        "WHERE v_srm_admin_role_id IS NOT NULL" in text
+        or "IF v_srm_admin_role_id IS NULL THEN" in text
+    )

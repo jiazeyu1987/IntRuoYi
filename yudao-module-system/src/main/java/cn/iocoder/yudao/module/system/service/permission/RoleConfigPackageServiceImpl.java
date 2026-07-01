@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -27,8 +26,10 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
-import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertList;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_FILE_EMPTY;
+import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_FORMAT_UNSUPPORTED;
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PACKAGE_REFERENCE_MISSING;
 
 @Service
@@ -64,7 +65,7 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void importPackage(byte[] content) {
-        RoleConfigPackage payload = JsonUtils.parseObject(content, RoleConfigPackage.class);
+        RoleConfigPackage payload = parsePayload(content);
         validatePayload(payload);
         Map<String, Long> menuIdByKey = buildMenuIdByKey();
         for (RoleConfigItem item : payload.getRoles()) {
@@ -102,6 +103,17 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         }
     }
 
+    private RoleConfigPackage parsePayload(byte[] content) {
+        if (content == null || content.length == 0) {
+            throw exception(CONFIG_PACKAGE_FILE_EMPTY);
+        }
+        try {
+            return JsonUtils.parseObject(content, RoleConfigPackage.class);
+        } catch (RuntimeException ex) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包 JSON 非法");
+        }
+    }
+
     private RoleConfigItem toItem(RoleDO role, Map<Long, String> menuKeyById) {
         RoleConfigItem item = new RoleConfigItem();
         item.setCode(role.getCode());
@@ -118,34 +130,34 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
 
     private void validatePayload(RoleConfigPackage payload) {
         if (payload == null) {
-            throw new IllegalArgumentException("Invalid role config package JSON");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包 JSON 非法");
         }
         if (!PACKAGE_VERSION.equals(payload.getPackageVersion())) {
-            throw new IllegalArgumentException("Unsupported role config package version: " + payload.getPackageVersion());
+            throw exception(CONFIG_PACKAGE_FORMAT_UNSUPPORTED, payload.getPackageVersion());
         }
         if (payload.getRoles() == null || payload.getRoles().isEmpty()) {
-            throw new IllegalArgumentException("Role config package roles cannot be empty");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包 roles 不能为空");
         }
     }
 
     private void validateItem(RoleConfigItem item) {
         if (item == null) {
-            throw new IllegalArgumentException("Role config package contains null role");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包存在空角色");
         }
         if (!StringUtils.hasText(item.getCode())) {
-            throw new IllegalArgumentException("Role config package missing role code");
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 role code");
         }
         if (!StringUtils.hasText(item.getName())) {
-            throw new IllegalArgumentException("Role config package missing role name for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 role name，code={}", item.getCode());
         }
         if (item.getSort() == null) {
-            throw new IllegalArgumentException("Role config package missing role sort for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 role sort，code={}", item.getCode());
         }
         if (item.getStatus() == null) {
-            throw new IllegalArgumentException("Role config package missing role status for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 role status，code={}", item.getCode());
         }
         if (item.getMenuKeys() == null) {
-            throw new IllegalArgumentException("Role config package missing menuKeys for code=" + item.getCode());
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 menuKeys，code={}", item.getCode());
         }
     }
 

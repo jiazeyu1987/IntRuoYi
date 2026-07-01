@@ -47,13 +47,15 @@
 
 - `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-system "-Dtest=RoleConfigPackageServiceImplTest" test`
 - PASS：5 条定向测试全部通过。
+- `mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-mes "-Dtest=MesProSchedulerWorkbenchFullConfigPackageServiceTest" test`
+- PASS：工作台全量数据包服务 3 条定向测试全部通过。
 
 ## Verification
 
 - 角色配置包导出后，菜单引用改为稳定业务键。
 - 角色配置包导入时，不再接受旧版 `packageVersion=1` 包静默混用。
 - 缺失菜单标识会被明确映射到 `CONFIG_PACKAGE_REFERENCE_MISSING`。
-- `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260701-role-config-package-cross-env-menu-identity\backend-api-evidence.md` -> 待执行
+- `python C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260701-role-config-package-cross-env-menu-identity\backend-api-evidence.md` -> PASS
 
 ## Observability Touchpoints
 

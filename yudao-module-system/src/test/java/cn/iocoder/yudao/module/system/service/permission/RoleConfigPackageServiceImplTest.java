@@ -21,6 +21,7 @@ import jakarta.annotation.Resource;
 import java.util.List;
 import java.util.Set;
 
+import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.never;
@@ -41,6 +42,44 @@ class RoleConfigPackageServiceImplTest extends BaseDbUnitTest {
 
     @MockitoBean
     private PermissionService permissionService;
+
+    @Test
+    void importPackage_shouldReturnBusinessErrorWhenJsonInvalid() {
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> roleConfigPackageService.importPackage("not-json".getBytes()));
+
+        assertEquals(ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID.getCode(), exception.getCode());
+        assertEquals("配置包内容非法，原因：权限角色配置包 JSON 非法", exception.getMessage());
+    }
+
+    @Test
+    void importPackage_shouldReturnBusinessErrorWhenVersionUnsupported() {
+        RoleConfigPackageServiceImpl.RoleConfigPackage payload = new RoleConfigPackageServiceImpl.RoleConfigPackage();
+        payload.setPackageVersion("1");
+        payload.setRoles(List.of());
+
+        assertServiceException(() -> roleConfigPackageService.importPackage(JsonUtils.toJsonByte(payload)),
+                ErrorCodeConstants.CONFIG_PACKAGE_FORMAT_UNSUPPORTED, "1");
+    }
+
+    @Test
+    void importPackage_shouldReturnBusinessErrorWhenRoleCodeMissing() {
+        RoleConfigPackageServiceImpl.RoleConfigItem item = new RoleConfigPackageServiceImpl.RoleConfigItem();
+        item.setName("排产员");
+        item.setSort(1);
+        item.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        item.setMenuKeys(List.of());
+
+        RoleConfigPackageServiceImpl.RoleConfigPackage payload = new RoleConfigPackageServiceImpl.RoleConfigPackage();
+        payload.setPackageVersion("2");
+        payload.setRoles(List.of(item));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> roleConfigPackageService.importPackage(JsonUtils.toJsonByte(payload)));
+
+        assertEquals(ErrorCodeConstants.CONFIG_PACKAGE_CONTENT_INVALID.getCode(), exception.getCode());
+        assertEquals("配置包内容非法，原因：权限角色配置包缺少 role code", exception.getMessage());
+    }
 
     private void insertButtonMenu(String name, String permission) {
         MenuDO menu = new MenuDO();
