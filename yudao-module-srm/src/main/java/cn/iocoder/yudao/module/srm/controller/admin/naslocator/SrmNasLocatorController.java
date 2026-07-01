@@ -2,6 +2,8 @@ package cn.iocoder.yudao.module.srm.controller.admin.naslocator;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorBlacklistRespVO;
+import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorBlacklistSaveReqVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorFileRespVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorPageReqVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorStatusRespVO;
@@ -16,6 +18,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,6 +40,21 @@ public class SrmNasLocatorController {
     @PreAuthorize("@ss.hasPermission('srm:nas-locator:query')")
     public CommonResult<SrmNasLocatorStatusRespVO> getStatus() {
         return success(nasLocatorService.getStatus());
+    }
+
+    @GetMapping("/blacklist")
+    @Operation(summary = "获得 NAS定位 黑名单规则")
+    @PreAuthorize("@ss.hasPermission('srm:nas-locator:config')")
+    public CommonResult<SrmNasLocatorBlacklistRespVO> getBlacklist() {
+        return success(nasLocatorService.getBlacklist());
+    }
+
+    @PutMapping("/blacklist")
+    @Operation(summary = "保存 NAS定位 黑名单规则")
+    @PreAuthorize("@ss.hasPermission('srm:nas-locator:config')")
+    public CommonResult<Boolean> saveBlacklist(@Valid @RequestBody SrmNasLocatorBlacklistSaveReqVO reqVO) {
+        nasLocatorService.saveBlacklist(reqVO);
+        return success(true);
     }
 
     @GetMapping("/page")

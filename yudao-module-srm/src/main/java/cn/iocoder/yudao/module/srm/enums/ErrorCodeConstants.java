@@ -176,5 +176,6 @@ public interface ErrorCodeConstants {
     ErrorCode NAS_LOCATOR_ENTRY_NOT_FILE = new ErrorCode(1_090_900_003, "该 NAS 索引记录不是文件，不能下载");
     ErrorCode NAS_LOCATOR_SHARE_CONFIG_INVALID = new ErrorCode(1_090_900_004, "当前 NAS 配置不是受保护共享 \\\\172.30.30.4\\质量体系文件 或 \\\\172.30.30.4\\生产部");
     ErrorCode NAS_LOCATOR_REFRESH_TASK_NOT_EXISTS = new ErrorCode(1_090_900_005, "NAS 索引刷新任务不存在");
+    ErrorCode NAS_LOCATOR_BLACKLIST_CONFIG_INVALID = new ErrorCode(1_090_900_006, "NAS 定位黑名单配置不是合法 JSON 数组");
 
 }

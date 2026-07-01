@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasFileReadResult;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
+import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorBlacklistRespVO;
+import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorBlacklistSaveReqVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorFileRespVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorPageReqVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorStatusRespVO;
@@ -26,6 +28,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import java.nio.charset.StandardCharsets;
 import java.io.OutputStream;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +64,8 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
     private NasBrowserService nasBrowserService;
     @MockBean
     private NasSettingsService nasSettingsService;
+    @MockBean
+    private SrmNasLocatorBlacklistSettingsService blacklistSettingsService;
 
     @Test
     void getStatusAndPage_shouldFailFastWhenNoSuccessSnapshot() {
@@ -81,6 +86,21 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
                 () -> nasLocatorService.getFilePage(buildPageReq(null)),
                 NAS_LOCATOR_NO_SUCCESS_SNAPSHOT
         );
+    }
+
+    @Test
+    void getAndSaveBlacklist_shouldDelegateToSettingsService() {
+        when(blacklistSettingsService.getPatterns()).thenReturn(List.of("*.pyc", "*MO13*.pdf"));
+
+        SrmNasLocatorBlacklistRespVO blacklist = nasLocatorService.getBlacklist();
+
+        assertEquals(List.of("*.pyc", "*MO13*.pdf"), blacklist.getPatterns());
+
+        SrmNasLocatorBlacklistSaveReqVO reqVO = new SrmNasLocatorBlacklistSaveReqVO();
+        reqVO.setPatterns(List.of("*.pyc"));
+        nasLocatorService.saveBlacklist(reqVO);
+
+        verify(blacklistSettingsService).savePatterns(List.of("*.pyc"));
     }
 
     @Test
@@ -152,6 +172,69 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
                 page.getList().stream().map(SrmNasLocatorFileRespVO::getFileName).toList());
         assertEquals("质量体系文件/制度", page.getList().get(0).getDirectoryPath());
         assertEquals("质量体系文件", page.getList().get(1).getDirectoryPath());
+    }
+
+    @Test
+    void runRefreshNow_shouldExcludeFilesMatchedByBlacklistPatterns() {
+        mockProtectedConfig();
+        when(blacklistSettingsService.getPatterns()).thenReturn(List.of("*.pyc"));
+        when(nasBrowserService.listFiles("")).thenReturn(new FileNasListRespVO()
+                .setCurrentPath("")
+                .setItems(List.of(
+                        buildItem("cache.pyc", "cache.pyc", false, 10L, 1710000000000L),
+                        buildItem("质量手册.docx", "质量手册.docx", false, 1024L, 1710000001000L)
+                )));
+
+        SrmNasLocatorRefreshTaskDO runningTask = buildTask(1L, SrmNasLocatorServiceImpl.STATUS_RUNNING, 0L, 0L, null);
+        refreshTaskMapper.insert(runningTask);
+
+        nasLocatorService.runRefreshNow(runningTask.getId());
+
+        SrmNasLocatorRefreshTaskDO savedTask = refreshTaskMapper.selectById(runningTask.getId());
+        assertEquals(1L, savedTask.getFileCount());
+        assertEquals(List.of("生产部", "质量体系文件", "质量体系文件/质量手册.docx"),
+                entryMapper.selectListByRefreshTaskId(runningTask.getId()).stream()
+                        .map(SrmNasLocatorEntryDO::getPath)
+                        .sorted()
+                        .toList());
+    }
+
+    @Test
+    void getFilePage_shouldSupportWildcardKeywordMatchingOnFileNameOnly() {
+        mockProtectedConfig();
+        SrmNasLocatorRefreshTaskDO successTask = buildTask(1L, SrmNasLocatorServiceImpl.STATUS_SUCCESS, 0L, 3L, null);
+        successTask.setFinishedTime(LocalDateTime.now().minusMinutes(3));
+        refreshTaskMapper.insert(successTask);
+        entryMapper.insert(buildEntry(successTask.getId(), SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
+                "MO13-report.pdf", "质量体系文件/reports/MO13-report.pdf", "质量体系文件/reports", 10L, 1710000000000L));
+        entryMapper.insert(buildEntry(successTask.getId(), SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
+                "QC-MO13-final.pdf", "质量体系文件/reports/QC-MO13-final.pdf", "质量体系文件/reports", 11L, 1710000001000L));
+        entryMapper.insert(buildEntry(successTask.getId(), SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
+                "MO13-report.xlsx", "质量体系文件/reports/MO13-report.xlsx", "质量体系文件/reports", 12L, 1710000002000L));
+
+        PageResult<SrmNasLocatorFileRespVO> page = nasLocatorService.getFilePage(buildPageReq("*MO13*.pdf"));
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(List.of("MO13-report.pdf", "QC-MO13-final.pdf"),
+                page.getList().stream().map(SrmNasLocatorFileRespVO::getFileName).toList());
+    }
+
+    @Test
+    void getFilePage_shouldKeepPlainKeywordContainsBehavior() {
+        mockProtectedConfig();
+        SrmNasLocatorRefreshTaskDO successTask = buildTask(1L, SrmNasLocatorServiceImpl.STATUS_SUCCESS, 0L, 2L, null);
+        successTask.setFinishedTime(LocalDateTime.now().minusMinutes(3));
+        refreshTaskMapper.insert(successTask);
+        entryMapper.insert(buildEntry(successTask.getId(), SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
+                "MO13-report.pdf", "质量体系文件/reports/MO13-report.pdf", "质量体系文件/reports", 10L, 1710000000000L));
+        entryMapper.insert(buildEntry(successTask.getId(), SrmNasLocatorServiceImpl.ENTRY_TYPE_FILE,
+                "report-MO13.txt", "质量体系文件/reports/report-MO13.txt", "质量体系文件/reports", 11L, 1710000001000L));
+
+        PageResult<SrmNasLocatorFileRespVO> page = nasLocatorService.getFilePage(buildPageReq("MO13"));
+
+        assertEquals(2L, page.getTotal());
+        assertEquals(List.of("MO13-report.pdf", "report-MO13.txt"),
+                page.getList().stream().map(SrmNasLocatorFileRespVO::getFileName).toList());
     }
 
     @Test
@@ -543,6 +626,7 @@ class SrmNasLocatorServiceTest extends BaseDbUnitTest {
         when(nasSettingsService.getRequiredNasConfig()).thenReturn(
                 new NasConnectionConfig("172.30.30.4", 445, "质量体系文件", "", "tester", "secret")
         );
+        when(blacklistSettingsService.getPatterns()).thenReturn(new ArrayList<>());
         doAnswer(invocation -> {
             NasConnectionConfig config = invocation.getArgument(0);
             NasBrowserService.NasSessionCallback<?> callback = invocation.getArgument(1);

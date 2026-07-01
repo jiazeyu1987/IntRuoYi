@@ -9,6 +9,7 @@ T3_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260619_srm_d8_1_non_bidding.sql"
 T4_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260620_srm_d10_1_tender.sql"
 T5_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260620_srm_d9_1_contract.sql"
 T6_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260628_srm_t6_nas_locator.sql"
+T6_BLACKLIST_SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260701_srm_t6_nas_locator_blacklist_config.sql"
 ERROR_CODE_PATH = (
     REPO_ROOT / "yudao-module-srm" / "src" / "main" / "java" / "cn" / "iocoder" / "yudao"
     / "module" / "srm" / "enums" / "ErrorCodeConstants.java"
@@ -76,6 +77,7 @@ def test_srm_d7_d10_release_migration_metadata_uses_manifest_contract() -> None:
         T4_SQL_PATH: "dependsOn=20260619_srm_d8_1_non_bidding; type=schema; riskLevel=medium",
         T5_SQL_PATH: "dependsOn=20260620_srm_d10_1_tender; type=schema; riskLevel=medium",
         T6_SQL_PATH: "dependsOn=20260621_srm_phase45_simulated_execution; type=schema; riskLevel=medium",
+        T6_BLACKLIST_SQL_PATH: "dependsOn=20260628_srm_t6_nas_locator; type=schema; riskLevel=medium",
     }
     for sql_path, suffix in expected_metadata.items():
         first_line = read(sql_path).splitlines()[0]
@@ -86,6 +88,13 @@ def test_srm_d7_d10_release_migration_metadata_uses_manifest_contract() -> None:
 
 def normalized_sql() -> str:
     return " ".join(read(SQL_PATH).split())
+
+
+def read_t6_combined_sql() -> str:
+    return "\n".join([
+        read(T6_SQL_PATH),
+        read(T6_BLACKLIST_SQL_PATH),
+    ])
 
 
 def test_srm_t1_tables_and_columns_are_declared() -> None:
@@ -618,7 +627,7 @@ def test_srm_t5_contract_schema_menu_and_services_are_contractual() -> None:
 
 
 def test_srm_t6_nas_locator_schema_menu_and_guards_are_contractual() -> None:
-    sql = read(T6_SQL_PATH)
+    sql = read_t6_combined_sql()
     for table_name in [
         "srm_nas_locator_refresh_task",
         "srm_nas_locator_entry",
@@ -649,11 +658,13 @@ def test_srm_t6_nas_locator_schema_menu_and_guards_are_contractual() -> None:
         "SELECT 991101, 'NAS定位查询'",
         "SELECT 991102, 'NAS定位刷新'",
         "SELECT 991103, 'NAS定位下载'",
+        "SELECT 991104, 'NAS定位黑名单'",
         "`path` = 'nas-locator'",
         "`component` = 'srm/nas-locator/index'",
         "`component_name` = 'SrmNasLocator'",
         "'srm:nas-locator:query'",
         "'srm:nas-locator:refresh'",
+        "'srm:nas-locator:config'",
         "'srm:nas-locator:download'",
         "`system_role_menu`",
         "`system_tenant_package`",
@@ -663,6 +674,7 @@ def test_srm_t6_nas_locator_schema_menu_and_guards_are_contractual() -> None:
         "Missing SRM nas-locator route menu for get-permission-info",
         "Invalid system_tenant_package.menu_ids JSON",
         "缺少 SRM 基础菜单，禁止安装 T6 NAS定位 菜单",
+        "缺少 SRM T6 NAS定位 路由菜单，禁止安装黑名单按钮权限",
     ]:
         assert snippet in sql
 

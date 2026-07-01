@@ -11,6 +11,8 @@ import cn.iocoder.yudao.module.infra.framework.file.core.utils.FileTypeUtils;
 import cn.iocoder.yudao.module.infra.service.file.NasBrowserService;
 import cn.iocoder.yudao.module.infra.service.file.NasConnectionConfig;
 import cn.iocoder.yudao.module.infra.service.file.NasSettingsService;
+import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorBlacklistRespVO;
+import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorBlacklistSaveReqVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorFileRespVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorPageReqVO;
 import cn.iocoder.yudao.module.srm.controller.admin.naslocator.vo.SrmNasLocatorStatusRespVO;
@@ -34,13 +36,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.infra.enums.ErrorCodeConstants.FILE_NAS_READ_FAILED;
@@ -80,6 +82,8 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
     private NasBrowserService nasBrowserService;
     @Resource
     private NasSettingsService nasSettingsService;
+    @Resource
+    private SrmNasLocatorBlacklistSettingsService blacklistSettingsService;
     private final TransactionTemplate transactionTemplate;
 
     public SrmNasLocatorServiceImpl(PlatformTransactionManager transactionManager) {
@@ -131,6 +135,18 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
             respVO.setMessage("最近一次刷新成功");
         }
         return respVO;
+    }
+
+    @Override
+    public SrmNasLocatorBlacklistRespVO getBlacklist() {
+        SrmNasLocatorBlacklistRespVO respVO = new SrmNasLocatorBlacklistRespVO();
+        respVO.setPatterns(blacklistSettingsService.getPatterns());
+        return respVO;
+    }
+
+    @Override
+    public void saveBlacklist(SrmNasLocatorBlacklistSaveReqVO reqVO) {
+        blacklistSettingsService.savePatterns(reqVO == null ? List.of() : reqVO.getPatterns());
     }
 
     @Override
@@ -217,12 +233,14 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
         NasConnectionConfig config = nasSettingsService.getRequiredNasConfig();
         verifyProtectedConfig(config);
         RUNNING_PROGRESS.put(taskId, RunningProgress.initial(orderedProtectedShares().size()));
-        RefreshSnapshot snapshot = loadSnapshot(taskId, config);
+        List<FilenamePatternMatcher> blacklistMatchers = buildBlacklistMatchers(blacklistSettingsService.getPatterns());
+        RefreshSnapshot snapshot = loadSnapshot(taskId, config, blacklistMatchers);
         persistSuccessSnapshot(task, snapshot);
         cleanupOldSnapshots(task.getTenantId());
     }
 
-    private RefreshSnapshot loadSnapshot(Long taskId, NasConnectionConfig config) {
+    private RefreshSnapshot loadSnapshot(Long taskId, NasConnectionConfig config,
+                                         List<FilenamePatternMatcher> blacklistMatchers) {
         long directoryCount = 0L;
         long fileCount = 0L;
         List<SrmNasLocatorEntryDO> entries = new ArrayList<>();
@@ -236,7 +254,7 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
             NasConnectionConfig shareConfig = toShareConfig(config, share);
             RefreshSnapshot shareSnapshot = nasBrowserService.executeInSession(shareConfig,
                     scope -> loadSnapshotForShare(taskId, share, shareIndex, shares.size(),
-                            baseDirectoryCount, baseFileCount, scope));
+                            baseDirectoryCount, baseFileCount, scope, blacklistMatchers));
             directoryCount += shareSnapshot.directoryCount();
             fileCount += shareSnapshot.fileCount();
             entries.addAll(shareSnapshot.entries());
@@ -246,7 +264,8 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
 
     private RefreshSnapshot loadSnapshotForShare(Long taskId, String share, int shareIndex, int shareTotal,
                                                  long baseDirectoryCount, long baseFileCount,
-                                                 NasBrowserService.NasSessionScope nasSessionScope) {
+                                                 NasBrowserService.NasSessionScope nasSessionScope,
+                                                 List<FilenamePatternMatcher> blacklistMatchers) {
         long directoryCount = 0L;
         long fileCount = 0L;
         List<SrmNasLocatorEntryDO> entries = new ArrayList<>();
@@ -289,6 +308,9 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
                 if (Boolean.TRUE.equals(item.getDir())) {
                     queue.addLast(QueuedDirectory.fromItem(share, item));
                 } else {
+                    if (matchesBlacklist(item.getName(), blacklistMatchers)) {
+                        continue;
+                    }
                     fileCount++;
                     String fullPath = buildScopedPath(share, item.getPath());
                     updateRunningProgress(taskId, share, fullPath,
@@ -485,6 +507,27 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
         return respVO;
     }
 
+    private List<FilenamePatternMatcher> buildBlacklistMatchers(List<String> patterns) {
+        if (patterns == null || patterns.isEmpty()) {
+            return List.of();
+        }
+        return patterns.stream()
+                .map(FilenamePatternMatcher::fromPattern)
+                .toList();
+    }
+
+    private boolean matchesBlacklist(String fileName, List<FilenamePatternMatcher> blacklistMatchers) {
+        if (StrUtil.isBlank(fileName) || blacklistMatchers == null || blacklistMatchers.isEmpty()) {
+            return false;
+        }
+        for (FilenamePatternMatcher matcher : blacklistMatchers) {
+            if (matcher.matches(fileName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private record RefreshSnapshot(List<SrmNasLocatorEntryDO> entries, long directoryCount, long fileCount) {
     }
 
@@ -504,6 +547,35 @@ public class SrmNasLocatorServiceImpl implements SrmNasLocatorService {
 
         private static QueuedDirectory fromItem(String share, FileNasListRespVO.Item item) {
             return new QueuedDirectory(share, item, item.getPath(), false);
+        }
+    }
+
+    private record FilenamePatternMatcher(Pattern regex) {
+
+        private static FilenamePatternMatcher fromPattern(String pattern) {
+            return new FilenamePatternMatcher(Pattern.compile(toRegex(pattern),
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
+        }
+
+        private boolean matches(String fileName) {
+            return regex.matcher(fileName).matches();
+        }
+
+        private static String toRegex(String pattern) {
+            StringBuilder builder = new StringBuilder("^");
+            for (int i = 0; i < pattern.length(); i++) {
+                char current = pattern.charAt(i);
+                if (current == '*') {
+                    builder.append(".*");
+                    continue;
+                }
+                if ("\\.[]{}()+-^$|?".indexOf(current) >= 0) {
+                    builder.append('\\');
+                }
+                builder.append(current);
+            }
+            builder.append('$');
+            return builder.toString();
         }
     }
 
