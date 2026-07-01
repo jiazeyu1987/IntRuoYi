@@ -12,4 +12,5 @@ public class DccProjectCodeRecognitionProperties {
     private String codexCliCommand = "cmd.exe /c codex.cmd";
     private Integer timeoutSeconds = 120;
     private String version;
+    private Integer workerCount = 1;
 }

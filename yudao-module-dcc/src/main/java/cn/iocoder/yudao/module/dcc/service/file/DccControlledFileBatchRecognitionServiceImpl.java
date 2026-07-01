@@ -31,6 +31,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 @Service
@@ -170,14 +174,54 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 return;
             }
             TaskProgress progress = TaskProgress.from(task);
-            for (Long fileId : candidateIds) {
-                processOneCandidate(task, fileId, progress);
-            }
-            markTaskCompleted(taskId, progress.processedCount, progress.successCount,
-                    progress.failedCount, progress.skippedExistingCount);
+            processCandidates(task, candidateIds, progress);
+            TaskProgress.ProgressSnapshot snapshot = progress.snapshot();
+            markTaskCompleted(taskId, snapshot.processedCount(), snapshot.successCount(),
+                    snapshot.failedCount(), snapshot.skippedExistingCount());
         } catch (RuntimeException exception) {
             log.error("[executeTask][taskId({}) DCC batch recognition failed]", taskId, exception);
             markTaskFailed(taskId, resolveThrowableMessage(exception));
+        }
+    }
+
+    private void processCandidates(DccControlledFileBatchRecognitionTaskDO task, List<Long> candidateIds,
+                                   TaskProgress progress) {
+        int workerCount = resolveWorkerCount(candidateIds.size());
+        if (workerCount == 1) {
+            for (Long fileId : candidateIds) {
+                processOneCandidate(task, fileId, progress);
+            }
+            return;
+        }
+        ExecutorService executor = Executors.newFixedThreadPool(workerCount);
+        AtomicReference<RuntimeException> unexpectedFailure = new AtomicReference<>();
+        try {
+            List<CompletableFuture<Void>> futures = candidateIds.stream()
+                    .map(fileId -> CompletableFuture.runAsync(() -> {
+                        try {
+                            processOneCandidate(task, fileId, progress);
+                        } catch (RuntimeException exception) {
+                            unexpectedFailure.compareAndSet(null, exception);
+                            throw exception;
+                        }
+                    }, executor))
+                    .toList();
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+        } finally {
+            executor.shutdown();
+            try {
+                if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                    executor.shutdownNow();
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                executor.shutdownNow();
+                throw new IllegalStateException("dcc batch recognition worker shutdown interrupted", exception);
+            }
+        }
+        RuntimeException failure = unexpectedFailure.get();
+        if (failure != null) {
+            throw failure;
         }
     }
 
@@ -189,20 +233,25 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 throw new IllegalStateException("controlled file not found: " + fileId);
             }
             if (!Boolean.TRUE.equals(task.getOverwriteExisting()) && hasExistingRecognition(file, task)) {
-                progress.skippedExistingCount++;
+                updateProgressAfterCandidate(task, progress, ProgressOutcome.SKIPPED, null);
+                return;
             } else {
                 acquireBatchFileClaim(task, file);
                 projectCodeRecognitionService.recognizeProjectCode(task.getOperatorUserId(), fileId, task.getId());
-                progress.successCount++;
+                updateProgressAfterCandidate(task, progress, ProgressOutcome.SUCCESS, null);
+                return;
             }
         } catch (RuntimeException exception) {
-            progress.failedCount++;
             lastFailureMessage = resolveThrowableMessage(exception);
-        } finally {
-            progress.processedCount++;
-            updateTaskProgress(task.getId(), task.getTotalCount(), progress.processedCount,
-                    progress.successCount, progress.failedCount, progress.skippedExistingCount, lastFailureMessage);
+            updateProgressAfterCandidate(task, progress, ProgressOutcome.FAILED, lastFailureMessage);
         }
+    }
+
+    private void updateProgressAfterCandidate(DccControlledFileBatchRecognitionTaskDO task, TaskProgress progress,
+                                              ProgressOutcome outcome, String lastFailureMessage) {
+        TaskProgress.ProgressSnapshot snapshot = progress.recordOutcome(outcome);
+        updateTaskProgress(task.getId(), task.getTotalCount(), snapshot.processedCount(),
+                snapshot.successCount(), snapshot.failedCount(), snapshot.skippedExistingCount(), lastFailureMessage);
     }
 
     private boolean hasExistingRecognition(DccControlledFileDO file, DccControlledFileBatchRecognitionTaskDO task) {
@@ -399,6 +448,17 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         return normalized.substring(0, MAX_LAST_FAILURE_MESSAGE_LENGTH);
     }
 
+    private int resolveWorkerCount(int candidateCount) {
+        if (candidateCount <= 1) {
+            return 1;
+        }
+        Integer configured = recognitionProperties.getWorkerCount();
+        if (configured == null || configured <= 1) {
+            return 1;
+        }
+        return Math.min(configured, candidateCount);
+    }
+
     private String requireRecognitionVersion() {
         String version = StrUtil.trimToNull(recognitionProperties.getVersion());
         if (version == null) {
@@ -411,12 +471,32 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         return new TransactionTemplate(transactionManager);
     }
 
+    private enum ProgressOutcome {
+        SUCCESS,
+        FAILED,
+        SKIPPED
+    }
+
     private static final class TaskProgress {
 
         private long processedCount;
         private long successCount;
         private long failedCount;
         private long skippedExistingCount;
+
+        private synchronized ProgressSnapshot recordOutcome(ProgressOutcome outcome) {
+            switch (outcome) {
+                case SUCCESS -> successCount++;
+                case FAILED -> failedCount++;
+                case SKIPPED -> skippedExistingCount++;
+            }
+            processedCount++;
+            return new ProgressSnapshot(processedCount, successCount, failedCount, skippedExistingCount);
+        }
+
+        private synchronized ProgressSnapshot snapshot() {
+            return new ProgressSnapshot(processedCount, successCount, failedCount, skippedExistingCount);
+        }
 
         private static TaskProgress from(DccControlledFileBatchRecognitionTaskDO task) {
             TaskProgress progress = new TaskProgress();
@@ -425,6 +505,10 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             progress.failedCount = task.getFailedCount() == null ? 0L : task.getFailedCount();
             progress.skippedExistingCount = task.getSkippedExistingCount() == null ? 0L : task.getSkippedExistingCount();
             return progress;
+        }
+
+        private record ProgressSnapshot(long processedCount, long successCount, long failedCount,
+                                        long skippedExistingCount) {
         }
     }
 }

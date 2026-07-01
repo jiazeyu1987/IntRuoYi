@@ -295,6 +295,7 @@ yudao:
       codex-cli-command: ${DCC_PROJECT_CODE_CODEX_CLI_COMMAND:cmd.exe /c codex.cmd}
       timeout-seconds: ${DCC_PROJECT_CODE_CODEX_TIMEOUT_SECONDS:120}
       version: ${DCC_PROJECT_CODE_RECOGNITION_VERSION}
+      worker-count: ${DCC_PROJECT_CODE_RECOGNITION_WORKER_COUNT:1}
     download:
       encryption:
         policy-version: ${DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION}

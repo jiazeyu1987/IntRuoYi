@@ -23,6 +23,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -284,6 +287,60 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals(0L, holder[0].getSkippedExistingCount());
         assertEquals(0L, holder[0].getRemainingCount());
         assertEquals("no match", holder[0].getLastFailureMessage());
+    }
+
+    @Test
+    void processWaitingTasksUsesConfiguredWorkersInsideOneTask() throws Exception {
+        DccControlledFileBatchRecognitionTaskDO task = task(306L);
+        task.setCandidateIdsJson("[910,911,912,913,914]");
+        task.setTotalCount(5L);
+        task.setRemainingCount(5L);
+        task.setOverwriteExisting(true);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        CountDownLatch entered = new CountDownLatch(5);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger maxRunning = new AtomicInteger();
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(306L)).thenAnswer(invocation -> holder[0]);
+        when(recognitionProperties.getWorkerCount()).thenReturn(5);
+        when(taskMapper.claimWaitingTask(eq(306L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        for (long fileId = 910L; fileId <= 914L; fileId++) {
+            when(controlledFileMapper.selectById(fileId))
+                    .thenReturn(DccControlledFileDO.builder().id(fileId).tenantId(0L).build());
+        }
+        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(projectCodeRecognitionService.recognizeProjectCode(eq(99L), any(), eq(306L))).thenAnswer(invocation -> {
+            int current = running.incrementAndGet();
+            maxRunning.accumulateAndGet(current, Math::max);
+            entered.countDown();
+            assertTrue(release.await(2, TimeUnit.SECONDS));
+            running.decrementAndGet();
+            return new DccControlledFileProjectCodeRecognitionRespVO();
+        });
+        holder[0].setOperatorUserId(99L);
+
+        Thread worker = new Thread(service::processWaitingTasks);
+        worker.start();
+        assertTrue(entered.await(2, TimeUnit.SECONDS));
+        release.countDown();
+        worker.join(2000);
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(5L, holder[0].getProcessedCount());
+        assertEquals(5L, holder[0].getSuccessCount());
+        assertEquals(0L, holder[0].getFailedCount());
+        assertEquals(0L, holder[0].getRemainingCount());
+        assertEquals(5, maxRunning.get());
     }
 
     @Test
