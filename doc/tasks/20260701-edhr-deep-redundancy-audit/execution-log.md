@@ -19,3 +19,4 @@ GREEN: real-e2e-system-chrome -> PASS，使用项目允许的显式系统 Chrome
 GREEN: final-scope-decision -> PASS，本轮可删除对象限定为前端隐藏路由别名；任务看板、会签、归档、打印、表单、标签等正式能力仍有菜单、页面、API 或业务职责证据，继续保留。
 GREEN: closeout-preview -> PASS，已运行 `task-closeout-cleanup --mode preview`；预览无待删除临时产物，调试脚本与调试输出目录已人工清理，保留项已写入任务文档。
 GREEN: final-regression-rerun -> PASS，清理调试产物后重新运行 eDHR 静态契约、`pnpm ts:check` 与真实 E2E，全部通过。
+GREEN: merged-result-verification -> PASS，前端分支已快进合并到 `int_main`；后端单任务文档提交已 cherry-pick 到 `int_main`。在合并结果上重新验证：`edhr-redundant-route-alias-static`、eDHR 既有静态契约、`pnpm ts:check` 均通过；重启主后端 `48081` 后，测试租户 `aoteman` 通过主前端 `8081` 真实进入 eDHR 批次详情，`/page`、`/get`、`/workbench` 均 200，输出 `EDHR_DEEP_DEDUP_LIST_DETAIL_REAL_E2E_PASS`。
