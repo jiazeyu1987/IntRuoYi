@@ -63,7 +63,9 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
                 role.setDataScopeDeptIds(item.getDataScopeDeptIds());
                 roleMapper.insert(role);
                 permissionService.assignRoleMenu(role.getId(), item.getMenuIds());
-                permissionService.assignRoleDataScope(role.getId(), role.getDataScope(), role.getDataScopeDeptIds());
+                if (!Objects.equals(role.getType(), RoleTypeEnum.SYSTEM.getType())) {
+                    permissionService.assignRoleDataScope(role.getId(), role.getDataScope(), role.getDataScopeDeptIds());
+                }
                 continue;
             }
             existing.setName(item.getName());
