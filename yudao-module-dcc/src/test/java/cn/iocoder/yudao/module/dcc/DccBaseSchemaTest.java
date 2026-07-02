@@ -607,7 +607,8 @@ class DccBaseSchemaTest {
         String repairSchema = Files.readString(repairSchemaFile);
 
         for (String categoryCode : List.of("QMSFC-0001", "QMSFC-0011", "QMSFC-0012", "QMSFC-0025",
-                "QMSFC-0036", "QMSFC-0048", "CODEX_DCC_LOCAL\\_%", "CODEX_E2E\\_%")) {
+                "QMSFC-0036", "QMSFC-0048", "INTAUTH-1", "INTAUTH-28", "INTAUTH-36", "INTAUTH-48",
+                "NASCAT-%", "CODEX_DCC_LOCAL\\_%", "CODEX_E2E\\_%")) {
             assertTrue(repairSchema.contains(categoryCode),
                     "DCC runtime repair schema must backfill legacy category lifecycle stage for " + categoryCode);
         }

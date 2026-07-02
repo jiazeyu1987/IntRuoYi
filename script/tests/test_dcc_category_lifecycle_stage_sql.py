@@ -44,6 +44,11 @@ def test_runtime_repair_backfills_all_confirmed_category_stage_groups_and_blocks
         "QMSFC-0025",
         "QMSFC-0036",
         "QMSFC-0048",
+        "INTAUTH-1",
+        "INTAUTH-28",
+        "INTAUTH-36",
+        "INTAUTH-48",
+        "NASCAT-%",
         "CODEX_DCC_LOCAL\\_%",
         "CODEX_E2E\\_%",
     ]:
@@ -52,7 +57,6 @@ def test_runtime_repair_backfills_all_confirmed_category_stage_groups_and_blocks
     for stage in ["PLAN", "INPUT", "OUTPUT", "VERIFICATION", "VALIDATION", "TRANSFER"]:
         assert stage in repair
 
-    assert "INTAUTH-%" not in repair
     assert "SIGNAL SQLSTATE '45000'" in repair
     assert "DCC category lifecycle_stage backfill incomplete" in repair
     assert "ALTER TABLE `dcc_file_category` MODIFY COLUMN `lifecycle_stage` varchar(32) NOT NULL" in repair

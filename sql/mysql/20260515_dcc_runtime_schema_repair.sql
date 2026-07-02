@@ -65,6 +65,7 @@ SET `lifecycle_stage` = CASE
                          'DCC_FVM_DHF_033', 'DCC_FVM_DHF_034', 'DCC_FVM_DHF_035')
     OR UPPER(`code`) LIKE 'DCC_OTHER_TEMPLATE\_%' THEN 'TRANSFER'
   WHEN UPPER(`code`) IN ('QMSFC-0028', 'QMSFC-0029', 'QMSFC-0034') THEN 'PLAN'
+  WHEN UPPER(`code`) IN ('INTAUTH-28', 'INTAUTH-29', 'INTAUTH-34') THEN 'PLAN'
   WHEN UPPER(`code`) IN ('QMSFC-0001', 'QMSFC-0002', 'QMSFC-0003', 'QMSFC-0004',
                          'QMSFC-0005', 'QMSFC-0006', 'QMSFC-0007', 'QMSFC-0008',
                          'QMSFC-0009', 'QMSFC-0010', 'QMSFC-0011', 'QMSFC-0012',
@@ -73,10 +74,23 @@ SET `lifecycle_stage` = CASE
                          'QMSFC-0021', 'QMSFC-0022', 'QMSFC-0023', 'QMSFC-0024',
                          'QMSFC-0025', 'QMSFC-0026', 'QMSFC-0027', 'QMSFC-0030',
                          'QMSFC-0031', 'QMSFC-0032', 'QMSFC-0033') THEN 'INPUT'
+  WHEN UPPER(`code`) IN ('INTAUTH-1', 'INTAUTH-2', 'INTAUTH-3', 'INTAUTH-4',
+                         'INTAUTH-5', 'INTAUTH-6', 'INTAUTH-7', 'INTAUTH-8',
+                         'INTAUTH-9', 'INTAUTH-10', 'INTAUTH-11', 'INTAUTH-12',
+                         'INTAUTH-13', 'INTAUTH-14', 'INTAUTH-15', 'INTAUTH-16',
+                         'INTAUTH-17', 'INTAUTH-18', 'INTAUTH-19', 'INTAUTH-20',
+                         'INTAUTH-21', 'INTAUTH-22', 'INTAUTH-23', 'INTAUTH-24',
+                         'INTAUTH-25', 'INTAUTH-26', 'INTAUTH-27', 'INTAUTH-30',
+                         'INTAUTH-31', 'INTAUTH-32', 'INTAUTH-33') THEN 'INPUT'
   WHEN UPPER(`code`) IN ('QMSFC-0035', 'QMSFC-0036', 'QMSFC-0037', 'QMSFC-0038') THEN 'VERIFICATION'
+  WHEN UPPER(`code`) IN ('INTAUTH-35', 'INTAUTH-36', 'INTAUTH-37', 'INTAUTH-38') THEN 'VERIFICATION'
   WHEN UPPER(`code`) IN ('QMSFC-0040', 'QMSFC-0041', 'QMSFC-0042', 'QMSFC-0043',
                          'QMSFC-0044', 'QMSFC-0045', 'QMSFC-0046') THEN 'VALIDATION'
+  WHEN UPPER(`code`) IN ('INTAUTH-40', 'INTAUTH-41', 'INTAUTH-42', 'INTAUTH-43',
+                         'INTAUTH-44', 'INTAUTH-45', 'INTAUTH-46') THEN 'VALIDATION'
   WHEN UPPER(`code`) IN ('QMSFC-0039', 'QMSFC-0047', 'QMSFC-0048')
+    OR UPPER(`code`) IN ('INTAUTH-39', 'INTAUTH-47', 'INTAUTH-48')
+    OR UPPER(`code`) LIKE 'NASCAT-%'
     OR UPPER(`code`) LIKE 'CODEX_DCC_LOCAL\_%'
     OR UPPER(`code`) LIKE 'CODEX_E2E\_%' THEN 'TRANSFER'
   ELSE `lifecycle_stage`
@@ -102,7 +116,7 @@ DELIMITER ;
 CALL ensure_dcc_category_lifecycle_stage_backfilled();
 DROP PROCEDURE IF EXISTS ensure_dcc_category_lifecycle_stage_backfilled;
 
--- Lifecycle backfill contract includes DCC_FVM_DMR_% and DCC_OTHER_TEMPLATE_% patterns; unmatched categories fail fast above.
+-- Lifecycle backfill contract includes DCC_FVM_DMR_%, DCC_OTHER_TEMPLATE_%, INTAUTH, and NASCAT legacy patterns; unmatched categories fail fast above.
 ALTER TABLE `dcc_file_category` MODIFY COLUMN `lifecycle_stage` varchar(32) NOT NULL COMMENT 'Lifecycle stage: PLAN/INPUT/OUTPUT/VERIFICATION/VALIDATION/TRANSFER';
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
