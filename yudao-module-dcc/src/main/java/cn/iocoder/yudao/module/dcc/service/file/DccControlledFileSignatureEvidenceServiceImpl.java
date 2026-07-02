@@ -25,7 +25,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 @Validated
 public class DccControlledFileSignatureEvidenceServiceImpl implements DccControlledFileSignatureEvidenceService {
 
-    public static final String PAYLOAD_VERSION_V1 = "v1";
+    public static final String PAYLOAD_VERSION_V2 = "v2";
     public static final String EVIDENCE_HASH_ALGORITHM = "HMAC_SHA256";
     public static final String FILE_HASH_ALGORITHM = "SHA-256";
     public static final String STATUS_VALID = "VALID";
@@ -68,12 +68,14 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                 .controlledCopyHash(controlledCopyEvidence.hash())
                 .controlledCopyHashAlgorithm(controlledCopyEvidence.hashAlgorithm())
                 .controlledCopyHashStatus(req.getControlledCopyHashStatus())
-                .evidencePayloadVersion(PAYLOAD_VERSION_V1)
+                .evidencePayloadVersion(PAYLOAD_VERSION_V2)
                 .evidenceKeyVersion(signatureEvidenceProperties.getKeyVersion())
                 .evidenceHash(hmacSha256Hex(canonicalPayload))
                 .evidenceHashAlgorithm(EVIDENCE_HASH_ALGORITHM)
                 .evidenceStatus(STATUS_VALID)
                 .canonicalPayload(canonicalPayload)
+                .recordVersionSnapshot(revision.getVersionNo())
+                .recordHashSnapshot(sourceFileHash)
                 .build();
     }
 
@@ -89,6 +91,13 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                 || StrUtil.isBlank(req.getTaskActionResult())
                 || StrUtil.isBlank(req.getMeaningCode())
                 || req.getSignerUserId() == null
+                || StrUtil.isBlank(req.getSignerUsername())
+                || StrUtil.isBlank(req.getSignerNickname())
+                || StrUtil.isBlank(req.getSignerPostNames())
+                || StrUtil.isBlank(req.getSignerRoleNames())
+                || StrUtil.isBlank(req.getSignaturePurpose())
+                || StrUtil.isBlank(req.getAuthorizationBasis())
+                || StrUtil.isBlank(req.getAuthenticationMethod())
                 || req.getSignedAt() == null) {
             throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
         }
@@ -153,7 +162,7 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                                          String controlledCopyHash,
                                          String signedAtText) {
         StringBuilder payload = new StringBuilder("{");
-        append(payload, "payloadVersion", PAYLOAD_VERSION_V1);
+        append(payload, "payloadVersion", PAYLOAD_VERSION_V2);
         append(payload, "hashAlgorithm", EVIDENCE_HASH_ALGORITHM);
         append(payload, "keyVersion", signatureEvidenceProperties.getKeyVersion());
         append(payload, "tenantId", req.getTenantId());
@@ -169,7 +178,15 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
         append(payload, "taskActionResult", req.getTaskActionResult());
         append(payload, "meaningCode", req.getMeaningCode());
         append(payload, "signerUserId", req.getSignerUserId());
+        append(payload, "signerUsername", req.getSignerUsername());
+        append(payload, "signerNickname", req.getSignerNickname());
         append(payload, "signerDeptId", req.getSignerDeptId());
+        append(payload, "signerDeptName", req.getSignerDeptName());
+        append(payload, "signerPostNames", req.getSignerPostNames());
+        append(payload, "signerRoleNames", req.getSignerRoleNames());
+        append(payload, "signaturePurpose", req.getSignaturePurpose());
+        append(payload, "authorizationBasis", req.getAuthorizationBasis());
+        append(payload, "authenticationMethod", req.getAuthenticationMethod());
         append(payload, "signedAt", signedAtText);
         append(payload, "reasonText", StrUtil.trimToEmpty(req.getReasonText()));
         payload.append('}');

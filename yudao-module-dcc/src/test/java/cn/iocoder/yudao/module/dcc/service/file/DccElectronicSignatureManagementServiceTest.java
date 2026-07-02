@@ -530,7 +530,9 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         assertEquals(List.of("payloadVersion", "hashAlgorithm", "keyVersion", "tenantId", "controlledFileId",
                 "fileNumber", "revisionId", "versionNo", "sourceFileHash", "controlledCopyHashStatus",
                 "controlledCopyHash", "processInstanceId", "taskId", "taskActionResult", "meaningCode",
-                "signerUserId", "signerDeptId", "signedAt", "reasonText"),
+                "signerUserId", "signerUsername", "signerNickname", "signerDeptId", "signerDeptName",
+                "signerPostNames", "signerRoleNames", "signaturePurpose", "authorizationBasis",
+                "authenticationMethod", "signedAt", "reasonText"),
                 result.getCanonicalPayloadFieldOrder());
     }
 
@@ -565,6 +567,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         String canonicalPayload = canonicalPayload(file, null);
         DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
         signature.setActorDeptIdSnapshot(null);
+        signature.setActorDeptNameSnapshot(null);
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
@@ -588,6 +591,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
         String canonicalPayload = canonicalPayload(file, null);
         DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
         signature.setActorDeptIdSnapshot(null);
+        signature.setActorDeptNameSnapshot(null);
         when(signatureMapper.selectById(1001L)).thenReturn(signature);
         when(controlledFileMapper.selectById(900L)).thenReturn(file);
 
@@ -918,13 +922,24 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .versionNo("A.1")
                 .taskId("bpm-task-9001")
                 .actorId(101L)
+                .actorUsernameSnapshot("auditor")
+                .actorNicknameSnapshot("审核员")
                 .actorDeptIdSnapshot(20L)
+                .actorDeptNameSnapshot("质量部")
+                .actorPostNamesSnapshot("QA岗位")
+                .actorRoleNamesSnapshot("质量审核员")
+                .signaturePurpose("REVIEW_APPROVE")
+                .authorizationBasis("DCC电子签名授权启用；系统角色/岗位快照已记录")
+                .authenticationMethod("PASSWORD")
+                .recordVersionSnapshot("A.1")
+                .recordHashSnapshot("0e7b12ca44fe")
+                .snapshotStatus("CAPTURED")
                 .actionType(actionType)
                 .meaningCode("REVIEW_APPROVE")
                 .sourceFileHash("0e7b12ca44fe")
                 .sourceFileHashStatus("BOUND")
                 .controlledCopyHashStatus("NOT_APPLICABLE")
-                .evidencePayloadVersion("v1")
+                .evidencePayloadVersion("v2")
                 .evidenceKeyVersion("kv1")
                 .evidenceHash(evidenceHash)
                 .evidenceHashAlgorithm("HMAC_SHA256")
@@ -944,13 +959,19 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
 
     private String canonicalPayload(DccControlledFileDO file, Long signerDeptId,
                                     String taskActionResult, String meaningCode) {
-        return "{\"payloadVersion\":\"v1\",\"hashAlgorithm\":\"HMAC_SHA256\",\"keyVersion\":\"kv1\","
+        return "{\"payloadVersion\":\"v2\",\"hashAlgorithm\":\"HMAC_SHA256\",\"keyVersion\":\"kv1\","
                 + "\"tenantId\":1,\"controlledFileId\":900,\"fileNumber\":\"" + file.getFileNumber() + "\","
                 + "\"revisionId\":900,\"versionNo\":\"A.1\",\"sourceFileHash\":\"0e7b12ca44fe\","
                 + "\"controlledCopyHashStatus\":\"NOT_APPLICABLE\",\"controlledCopyHash\":\"\","
                 + "\"processInstanceId\":\"bpm-pi-8001\",\"taskId\":\"bpm-task-9001\","
                 + "\"taskActionResult\":\"" + taskActionResult + "\",\"meaningCode\":\"" + meaningCode + "\","
-                + "\"signerUserId\":101,\"signerDeptId\":" + signerDeptId
+                + "\"signerUserId\":101,\"signerUsername\":\"auditor\","
+                + "\"signerNickname\":\"审核员\",\"signerDeptId\":" + signerDeptId
+                + ",\"signerDeptName\":\"" + (signerDeptId == null ? "" : "质量部") + "\","
+                + "\"signerPostNames\":\"QA岗位\",\"signerRoleNames\":\"质量审核员\","
+                + "\"signaturePurpose\":\"REVIEW_APPROVE\","
+                + "\"authorizationBasis\":\"DCC电子签名授权启用；系统角色/岗位快照已记录\","
+                + "\"authenticationMethod\":\"PASSWORD\""
                 + ",\"signedAt\":\"2026-05-26T14:32:18+08:00\","
                 + "\"reasonText\":\"\"}";
     }

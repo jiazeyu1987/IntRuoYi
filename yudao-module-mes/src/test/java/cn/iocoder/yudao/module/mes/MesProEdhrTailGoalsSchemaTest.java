@@ -106,10 +106,20 @@ class MesProEdhrTailGoalsSchemaTest {
 
         assertSchemaContainsColumns(runtimeSchema, "mes_pro_batch_record_execution_signature",
                 "selected_signed_at", "signature_display_at", "signature_time_mode", "selected_time_zone",
-                "selected_time_reason", "selected_time_policy_version", "selected_time_audit_hash");
+                "selected_time_reason", "selected_time_policy_version", "selected_time_audit_hash",
+                "actor_username_snapshot", "actor_nickname_snapshot", "actor_dept_id_snapshot",
+                "actor_dept_name_snapshot", "actor_post_names_snapshot", "actor_role_names_snapshot",
+                "signature_purpose", "authorization_basis", "authentication_method",
+                "record_version_snapshot", "record_hash_snapshot", "client_ip_snapshot",
+                "user_agent_snapshot", "snapshot_status");
         assertSchemaContainsColumns(testSchema, "mes_pro_batch_record_execution_signature",
                 "selected_signed_at", "signature_display_at", "signature_time_mode", "selected_time_zone",
-                "selected_time_reason", "selected_time_policy_version", "selected_time_audit_hash");
+                "selected_time_reason", "selected_time_policy_version", "selected_time_audit_hash",
+                "actor_username_snapshot", "actor_nickname_snapshot", "actor_dept_id_snapshot",
+                "actor_dept_name_snapshot", "actor_post_names_snapshot", "actor_role_names_snapshot",
+                "signature_purpose", "authorization_basis", "authentication_method",
+                "record_version_snapshot", "record_hash_snapshot", "client_ip_snapshot",
+                "user_agent_snapshot", "snapshot_status");
         assertSchemaContainsColumns(runtimeSchema, "mes_pro_edhr_batch_execution_signature",
                 "selected_signed_at", "signature_display_at", "signature_time_mode", "selected_time_zone",
                 "selected_time_reason", "selected_time_policy_version", "selected_time_audit_hash");

@@ -52,6 +52,26 @@ CALL ensure_dcc_column('dcc_controlled_file_signature', 'actor_dept_id_snapshot'
   'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `actor_dept_id_snapshot` bigint DEFAULT NULL AFTER `actor_nickname_snapshot`');
 CALL ensure_dcc_column('dcc_controlled_file_signature', 'actor_dept_name_snapshot',
   'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `actor_dept_name_snapshot` varchar(128) DEFAULT NULL AFTER `actor_dept_id_snapshot`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'actor_post_names_snapshot',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `actor_post_names_snapshot` varchar(512) DEFAULT NULL AFTER `actor_dept_name_snapshot`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'actor_role_names_snapshot',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `actor_role_names_snapshot` varchar(512) DEFAULT NULL AFTER `actor_post_names_snapshot`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'signature_purpose',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `signature_purpose` varchar(128) DEFAULT NULL AFTER `actor_role_names_snapshot`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'authorization_basis',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `authorization_basis` varchar(500) DEFAULT NULL AFTER `signature_purpose`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'authentication_method',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `authentication_method` varchar(64) DEFAULT NULL AFTER `authorization_basis`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'record_version_snapshot',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `record_version_snapshot` varchar(64) DEFAULT NULL AFTER `authentication_method`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'record_hash_snapshot',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `record_hash_snapshot` varchar(128) DEFAULT NULL AFTER `record_version_snapshot`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'client_ip_snapshot',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `client_ip_snapshot` varchar(64) DEFAULT NULL AFTER `record_hash_snapshot`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'user_agent_snapshot',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `user_agent_snapshot` varchar(512) DEFAULT NULL AFTER `client_ip_snapshot`');
+CALL ensure_dcc_column('dcc_controlled_file_signature', 'snapshot_status',
+  'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `snapshot_status` varchar(32) DEFAULT NULL AFTER `user_agent_snapshot`');
 CALL ensure_dcc_column('dcc_controlled_file_signature', 'meaning_code',
   'ALTER TABLE `dcc_controlled_file_signature` ADD COLUMN `meaning_code` varchar(64) DEFAULT NULL AFTER `action_type`');
 CALL ensure_dcc_column('dcc_controlled_file_signature', 'meaning_label',

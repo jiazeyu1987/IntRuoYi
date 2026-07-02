@@ -4,13 +4,23 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileSignatureDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
+import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import cn.iocoder.yudao.module.system.service.dept.PostService;
+import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+
+import java.util.List;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -41,6 +51,14 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     private DccElectronicSignatureFailureAuditService electronicSignatureFailureAuditService;
     @Mock
     private DccControlledFileSignatureEvidenceService signatureEvidenceService;
+    @Mock
+    private DeptService deptService;
+    @Mock
+    private PostService postService;
+    @Mock
+    private PermissionService permissionService;
+    @Mock
+    private RoleService roleService;
 
     @InjectMocks
     private DccSignatureVerificationServiceImpl signatureVerificationService;
@@ -53,14 +71,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     @Test
     void verifyPasswordAndCreateSignature_success() {
         TenantContextHolder.setTenantId(1L);
-        when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                .id(99L)
-                .username("auditor")
-                .nickname("审核员")
-                .deptId(20L)
-                .password("encoded-password")
-                .build());
+        when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+        stubActorSnapshot(true);
         when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
                 .thenReturn(signatureEvidence());
         when(signatureMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class))).thenReturn(1);
@@ -77,7 +90,15 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("APPROVED", evidenceCaptor.getValue().getTaskActionResult());
         assertEquals("MATRIX_REVIEW_APPROVE", evidenceCaptor.getValue().getMeaningCode());
         assertEquals(99L, evidenceCaptor.getValue().getSignerUserId());
+        assertEquals("auditor", evidenceCaptor.getValue().getSignerUsername());
+        assertEquals("审核员", evidenceCaptor.getValue().getSignerNickname());
         assertEquals(20L, evidenceCaptor.getValue().getSignerDeptId());
+        assertEquals("质量部", evidenceCaptor.getValue().getSignerDeptName());
+        assertEquals("QA岗位", evidenceCaptor.getValue().getSignerPostNames());
+        assertEquals("质量审核员", evidenceCaptor.getValue().getSignerRoleNames());
+        assertEquals("MATRIX_REVIEW_APPROVE", evidenceCaptor.getValue().getSignaturePurpose());
+        assertEquals("DCC电子签名授权启用；系统角色/岗位快照已记录", evidenceCaptor.getValue().getAuthorizationBasis());
+        assertEquals("PASSWORD", evidenceCaptor.getValue().getAuthenticationMethod());
         assertEquals("looks good", evidenceCaptor.getValue().getReasonText());
 
         ArgumentCaptor<DccControlledFileSignatureDO> signatureCaptor = ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
@@ -90,6 +111,15 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         assertEquals("auditor", signatureCaptor.getValue().getActorUsernameSnapshot());
         assertEquals("审核员", signatureCaptor.getValue().getActorNicknameSnapshot());
         assertEquals(20L, signatureCaptor.getValue().getActorDeptIdSnapshot());
+        assertEquals("质量部", signatureCaptor.getValue().getActorDeptNameSnapshot());
+        assertEquals("QA岗位", signatureCaptor.getValue().getActorPostNamesSnapshot());
+        assertEquals("质量审核员", signatureCaptor.getValue().getActorRoleNamesSnapshot());
+        assertEquals("MATRIX_REVIEW_APPROVE", signatureCaptor.getValue().getSignaturePurpose());
+        assertEquals("DCC电子签名授权启用；系统角色/岗位快照已记录", signatureCaptor.getValue().getAuthorizationBasis());
+        assertEquals("PASSWORD", signatureCaptor.getValue().getAuthenticationMethod());
+        assertEquals("A.1", signatureCaptor.getValue().getRecordVersionSnapshot());
+        assertEquals("0e7b12ca44fe", signatureCaptor.getValue().getRecordHashSnapshot());
+        assertEquals("CAPTURED", signatureCaptor.getValue().getSnapshotStatus());
         assertEquals("APPROVE", signatureCaptor.getValue().getActionType());
         assertEquals("MATRIX_REVIEW_APPROVE", signatureCaptor.getValue().getMeaningCode());
         assertEquals("looks good", signatureCaptor.getValue().getComment());
@@ -101,12 +131,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     @Test
     void verifyPasswordAndCreateSignature_derivesDistinctMeaningCodeFromStageAndAction() {
         TenantContextHolder.setTenantId(1L);
-        when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                .id(99L)
-                .deptId(20L)
-                .password("encoded-password")
-                .build());
+        when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+        stubActorSnapshot(true);
         when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
                 .thenReturn(signatureEvidence());
         when(signatureMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class))).thenReturn(1);
@@ -128,12 +155,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     @Test
     void verifyPasswordAndCreateSignature_derivesDistributionReceiptMeaningCodeStrictly() {
         TenantContextHolder.setTenantId(1L);
-        when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                .id(99L)
-                .deptId(20L)
-                .password("encoded-password")
-                .build());
+        when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+        stubActorSnapshot(true);
         when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
                 .thenReturn(signatureEvidence());
         when(signatureMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class))).thenReturn(1);
@@ -160,9 +184,11 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
                 .username("auditor")
                 .nickname("Auditor")
                 .deptId(null)
+                .postIds(Set.of(30L))
                 .password("encoded-password")
                 .build());
         when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+        stubActorSnapshot(false);
         when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
                 .thenReturn(signatureEvidence());
         when(signatureMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class))).thenReturn(1);
@@ -175,6 +201,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
         verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
         assertEquals(99L, evidenceCaptor.getValue().getSignerUserId());
         assertNull(evidenceCaptor.getValue().getSignerDeptId());
+        assertNull(evidenceCaptor.getValue().getSignerDeptName());
+        assertEquals("QA岗位", evidenceCaptor.getValue().getSignerPostNames());
+        assertEquals("质量审核员", evidenceCaptor.getValue().getSignerRoleNames());
 
         ArgumentCaptor<DccControlledFileSignatureDO> signatureCaptor =
                 ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
@@ -240,12 +269,9 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     @Test
     void verifyPasswordAndCreateSignature_insertFailure_isExplicit() {
         TenantContextHolder.setTenantId(1L);
-        when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                .id(99L)
-                .deptId(20L)
-                .password("encoded-password")
-                .build());
+        when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
         when(adminUserService.isPasswordMatch(eq("secret"), eq("encoded-password"))).thenReturn(true);
+        stubActorSnapshot(true);
         when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
                 .thenReturn(signatureEvidence());
         when(signatureMapper.insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class))).thenReturn(0);
@@ -296,11 +322,42 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
                 .sourceFileHashAlgorithm("SHA-256")
                 .sourceFileHashStatus("BOUND")
                 .controlledCopyHashStatus("NOT_APPLICABLE")
-                .evidencePayloadVersion("v1")
+                .evidencePayloadVersion("v2")
                 .evidenceKeyVersion("dcc-signature-2026-05")
                 .evidenceHash("6f2c91ab03d4aabb")
                 .evidenceHashAlgorithm("HMAC_SHA256")
                 .evidenceStatus("VALID")
+                .recordVersionSnapshot("A.1")
+                .recordHashSnapshot("0e7b12ca44fe")
                 .build();
+    }
+
+    private AdminUserDO snapshotUser(Long deptId, String nickname) {
+        return AdminUserDO.builder()
+                .id(99L)
+                .username("auditor")
+                .nickname(nickname)
+                .deptId(deptId)
+                .postIds(Set.of(30L))
+                .password("encoded-password")
+                .build();
+    }
+
+    private void stubActorSnapshot(boolean withDept) {
+        if (withDept) {
+            DeptDO dept = new DeptDO();
+            dept.setId(20L);
+            dept.setName("质量部");
+            when(deptService.getDept(20L)).thenReturn(dept);
+        }
+        PostDO post = new PostDO();
+        post.setId(30L);
+        post.setName("QA岗位");
+        RoleDO role = new RoleDO();
+        role.setId(40L);
+        role.setName("质量审核员");
+        when(postService.getPostList(Set.of(30L))).thenReturn(List.of(post));
+        when(permissionService.getUserRoleIdListByUserId(99L)).thenReturn(Set.of(40L));
+        when(roleService.getRoleList(Set.of(40L))).thenReturn(List.of(role));
     }
 }

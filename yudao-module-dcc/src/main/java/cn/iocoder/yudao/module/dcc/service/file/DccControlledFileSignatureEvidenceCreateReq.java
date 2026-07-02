@@ -20,6 +20,14 @@ public class DccControlledFileSignatureEvidenceCreateReq {
     private String meaningCode;
     private Long signerUserId;
     private Long signerDeptId;
+    private String signerUsername;
+    private String signerNickname;
+    private String signerDeptName;
+    private String signerPostNames;
+    private String signerRoleNames;
+    private String signaturePurpose;
+    private String authorizationBasis;
+    private String authenticationMethod;
     private LocalDateTime signedAt;
     private String reasonText;
     private String controlledCopyHashStatus;

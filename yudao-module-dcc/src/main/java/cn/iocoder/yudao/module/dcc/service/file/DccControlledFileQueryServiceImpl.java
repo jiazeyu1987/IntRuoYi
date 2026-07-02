@@ -1466,6 +1466,27 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setTaskId(signature.getTaskId());
                     respVO.setActorId(signature.getActorId());
                     respVO.setActionType(signature.getActionType());
+                    respVO.setTaskActionResult(normalizeSignatureTaskActionResult(signature.getActionType()));
+                    respVO.setRevisionId(signature.getRevisionId());
+                    respVO.setVersionNo(signature.getVersionNo());
+                    respVO.setMeaningCode(signature.getMeaningCode());
+                    respVO.setControlledCopyHashStatus(signature.getControlledCopyHashStatus());
+                    respVO.setEvidenceStatus(signature.getEvidenceStatus());
+                    respVO.setEvidenceHashShort(shortSignatureHash(signature.getEvidenceHash()));
+                    respVO.setActorUsernameSnapshot(signature.getActorUsernameSnapshot());
+                    respVO.setActorNicknameSnapshot(signature.getActorNicknameSnapshot());
+                    respVO.setActorDeptIdSnapshot(signature.getActorDeptIdSnapshot());
+                    respVO.setActorDeptNameSnapshot(signature.getActorDeptNameSnapshot());
+                    respVO.setActorPostNamesSnapshot(signature.getActorPostNamesSnapshot());
+                    respVO.setActorRoleNamesSnapshot(signature.getActorRoleNamesSnapshot());
+                    respVO.setSignaturePurpose(signature.getSignaturePurpose());
+                    respVO.setAuthorizationBasis(signature.getAuthorizationBasis());
+                    respVO.setAuthenticationMethod(signature.getAuthenticationMethod());
+                    respVO.setRecordVersionSnapshot(signature.getRecordVersionSnapshot());
+                    respVO.setRecordHashSnapshot(signature.getRecordHashSnapshot());
+                    respVO.setClientIpSnapshot(signature.getClientIpSnapshot());
+                    respVO.setUserAgentSnapshot(signature.getUserAgentSnapshot());
+                    respVO.setSnapshotStatus(signature.getSnapshotStatus());
                     respVO.setSignatureMode(signature.getSignatureMode());
                     respVO.setComment(signature.getComment());
                     respVO.setSignedAt(signature.getSignedAt());
@@ -1474,8 +1495,31 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .toList();
     }
 
+    private String normalizeSignatureTaskActionResult(String actionType) {
+        if (actionType == null) {
+            return null;
+        }
+        return switch (actionType) {
+            case "APPROVE" -> "APPROVED";
+            case "REJECT" -> "REJECTED";
+            case "RETURN" -> "RETURNED";
+            case "TRANSFER" -> "TRANSFERRED";
+            case "ADD_SIGN" -> "SIGN_ADDED";
+            case "DISTRIBUTION_ACK" -> "DISTRIBUTION_ACK";
+            case "DISTRIBUTION_SIGN" -> "DISTRIBUTION_SIGN";
+            default -> actionType;
+        };
+    }
+
+    private String shortSignatureHash(String hash) {
+        if (hash == null || hash.isBlank()) {
+            return null;
+        }
+        return hash.length() <= 12 ? hash.toLowerCase(Locale.ROOT) : hash.substring(0, 12).toLowerCase(Locale.ROOT);
+    }
+
     private DccControlledFileTrainingAssignmentRespVO toTrainingAssignmentRespVO(Long controlledFileId,
-                                                                                DccControlledFileTrainingAssignmentDO assignment) {
+                                                                                 DccControlledFileTrainingAssignmentDO assignment) {
         DccControlledFileTrainingAssignmentRespVO respVO = new DccControlledFileTrainingAssignmentRespVO();
         respVO.setId(assignment.getId());
         respVO.setUserId(assignment.getUserId());

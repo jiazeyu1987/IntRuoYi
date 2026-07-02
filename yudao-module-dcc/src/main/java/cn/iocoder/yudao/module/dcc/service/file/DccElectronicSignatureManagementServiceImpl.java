@@ -83,8 +83,9 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
     private static final List<String> CANONICAL_PAYLOAD_FIELD_ORDER = List.of(
             "payloadVersion", "hashAlgorithm", "keyVersion", "tenantId", "controlledFileId", "fileNumber",
             "revisionId", "versionNo", "sourceFileHash", "controlledCopyHashStatus", "controlledCopyHash",
-            "processInstanceId", "taskId", "taskActionResult", "meaningCode", "signerUserId", "signerDeptId",
-            "signedAt", "reasonText");
+            "processInstanceId", "taskId", "taskActionResult", "meaningCode", "signerUserId", "signerUsername",
+            "signerNickname", "signerDeptId", "signerDeptName", "signerPostNames", "signerRoleNames",
+            "signaturePurpose", "authorizationBasis", "authenticationMethod", "signedAt", "reasonText");
 
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
@@ -447,6 +448,20 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         respVO.setActorUsername(actor != null ? actor.getUsername() : signature.getActorUsernameSnapshot());
         respVO.setActorNickname(actor != null ? actor.getNickname() : signature.getActorNicknameSnapshot());
         respVO.setSignerName(actor != null ? displayUserName(actor) : signature.getActorNicknameSnapshot());
+        respVO.setActorUsernameSnapshot(signature.getActorUsernameSnapshot());
+        respVO.setActorNicknameSnapshot(signature.getActorNicknameSnapshot());
+        respVO.setActorDeptIdSnapshot(signature.getActorDeptIdSnapshot());
+        respVO.setActorDeptNameSnapshot(signature.getActorDeptNameSnapshot());
+        respVO.setActorPostNamesSnapshot(signature.getActorPostNamesSnapshot());
+        respVO.setActorRoleNamesSnapshot(signature.getActorRoleNamesSnapshot());
+        respVO.setSignaturePurpose(signature.getSignaturePurpose());
+        respVO.setAuthorizationBasis(signature.getAuthorizationBasis());
+        respVO.setAuthenticationMethod(signature.getAuthenticationMethod());
+        respVO.setRecordVersionSnapshot(signature.getRecordVersionSnapshot());
+        respVO.setRecordHashSnapshot(signature.getRecordHashSnapshot());
+        respVO.setClientIpSnapshot(signature.getClientIpSnapshot());
+        respVO.setUserAgentSnapshot(signature.getUserAgentSnapshot());
+        respVO.setSnapshotStatus(signature.getSnapshotStatus());
         respVO.setActionType(signature.getActionType());
         respVO.setTaskActionResult(resolveDisplayTaskActionResult(signature));
         respVO.setMeaningCode(signature.getMeaningCode());
@@ -582,7 +597,9 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                 signature.getEvidenceKeyVersion(), signature.getEvidenceHash(), controlledFile.getFileNumber(),
                 controlledFile.getProcessInstanceId(), signature.getVersionNo(), signature.getSourceFileHash(),
                 signature.getControlledCopyHashStatus(), signature.getTaskId(), signature.getActionType(),
-                signature.getMeaningCode())) {
+                signature.getMeaningCode(), signature.getActorUsernameSnapshot(), signature.getActorNicknameSnapshot(),
+                signature.getActorPostNamesSnapshot(), signature.getActorRoleNamesSnapshot(),
+                signature.getSignaturePurpose(), signature.getAuthorizationBasis(), signature.getAuthenticationMethod())) {
             return false;
         }
         if (signature.getControlledFileId() == null || signature.getRevisionId() == null
@@ -615,7 +632,15 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         append(payload, "taskActionResult", normalizeTaskActionResult(signature.getActionType()));
         append(payload, "meaningCode", signature.getMeaningCode());
         append(payload, "signerUserId", signature.getActorId());
+        append(payload, "signerUsername", signature.getActorUsernameSnapshot());
+        append(payload, "signerNickname", signature.getActorNicknameSnapshot());
         append(payload, "signerDeptId", signature.getActorDeptIdSnapshot());
+        append(payload, "signerDeptName", signature.getActorDeptNameSnapshot());
+        append(payload, "signerPostNames", signature.getActorPostNamesSnapshot());
+        append(payload, "signerRoleNames", signature.getActorRoleNamesSnapshot());
+        append(payload, "signaturePurpose", signature.getSignaturePurpose());
+        append(payload, "authorizationBasis", signature.getAuthorizationBasis());
+        append(payload, "authenticationMethod", signature.getAuthenticationMethod());
         append(payload, "signedAt", OffsetDateTime.of(signature.getSignedAt(), ZoneOffset.ofHours(8)).toString());
         append(payload, "reasonText", StrUtil.trimToEmpty(signature.getComment()));
         payload.append('}');
@@ -663,6 +688,14 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         item.put("signerNickname", signature.getActorNicknameSnapshot());
         item.put("signerDeptId", signature.getActorDeptIdSnapshot());
         item.put("signerDeptName", signature.getActorDeptNameSnapshot());
+        item.put("signerPostNames", signature.getActorPostNamesSnapshot());
+        item.put("signerRoleNames", signature.getActorRoleNamesSnapshot());
+        item.put("signaturePurpose", signature.getSignaturePurpose());
+        item.put("authorizationBasis", signature.getAuthorizationBasis());
+        item.put("authenticationMethod", signature.getAuthenticationMethod());
+        item.put("recordVersionSnapshot", signature.getRecordVersionSnapshot());
+        item.put("recordHashSnapshot", signature.getRecordHashSnapshot());
+        item.put("snapshotStatus", signature.getSnapshotStatus());
         item.put("signedAt", toBeijingOffsetString(signature.getSignedAt()));
         item.put("reasonText", StrUtil.trimToEmpty(signature.getComment()));
         item.put("sourceFileHash", signature.getSourceFileHash());

@@ -63,7 +63,15 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
                         .taskActionResult("APPROVED")
                         .meaningCode("REVIEW_APPROVE")
                         .signerUserId(101L)
+                        .signerUsername("auditor")
+                        .signerNickname("审核员")
                         .signerDeptId(20L)
+                        .signerDeptName("质量部")
+                        .signerPostNames("QA岗位")
+                        .signerRoleNames("质量审核员")
+                        .signaturePurpose("REVIEW_APPROVE")
+                        .authorizationBasis("DCC电子签名授权启用；系统角色/岗位快照已记录")
+                        .authenticationMethod("PASSWORD")
                         .signedAt(signedAt)
                         .reasonText("")
                         .controlledCopyHashStatus("NOT_APPLICABLE")
@@ -71,22 +79,29 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
 
         String sourceHash = sha256Hex("approved source bytes".getBytes(StandardCharsets.UTF_8));
         String signedAtText = OffsetDateTime.of(signedAt, ZoneOffset.ofHours(8)).toString();
-        String expectedPayload = "{\"payloadVersion\":\"v1\",\"hashAlgorithm\":\"HMAC_SHA256\","
+        String expectedPayload = "{\"payloadVersion\":\"v2\",\"hashAlgorithm\":\"HMAC_SHA256\","
                 + "\"keyVersion\":\"dcc-signature-2026-05\",\"tenantId\":1,\"controlledFileId\":710088,"
                 + "\"fileNumber\":\"DCC-SOP-001\",\"revisionId\":710088,\"versionNo\":\"A.1\","
                 + "\"sourceFileHash\":\"" + sourceHash + "\",\"controlledCopyHashStatus\":\"NOT_APPLICABLE\","
                 + "\"controlledCopyHash\":\"\",\"processInstanceId\":\"bpm-pi-8001\","
                 + "\"taskId\":\"bpm-task-9001\",\"taskActionResult\":\"APPROVED\","
-                + "\"meaningCode\":\"REVIEW_APPROVE\",\"signerUserId\":101,\"signerDeptId\":20,"
+                + "\"meaningCode\":\"REVIEW_APPROVE\",\"signerUserId\":101,\"signerUsername\":\"auditor\","
+                + "\"signerNickname\":\"审核员\",\"signerDeptId\":20,\"signerDeptName\":\"质量部\","
+                + "\"signerPostNames\":\"QA岗位\",\"signerRoleNames\":\"质量审核员\","
+                + "\"signaturePurpose\":\"REVIEW_APPROVE\","
+                + "\"authorizationBasis\":\"DCC电子签名授权启用；系统角色/岗位快照已记录\","
+                + "\"authenticationMethod\":\"PASSWORD\","
                 + "\"signedAt\":\"" + signedAtText + "\",\"reasonText\":\"\"}";
 
-        assertEquals("v1", evidence.getEvidencePayloadVersion());
+        assertEquals("v2", evidence.getEvidencePayloadVersion());
         assertEquals("HMAC_SHA256", evidence.getEvidenceHashAlgorithm());
         assertEquals("VALID", evidence.getEvidenceStatus());
         assertEquals(710088L, evidence.getRevisionId());
         assertEquals("A.1", evidence.getVersionNo());
+        assertEquals("A.1", evidence.getRecordVersionSnapshot());
         assertEquals(1001L, evidence.getSourceFileId());
         assertEquals(sourceHash, evidence.getSourceFileHash());
+        assertEquals(sourceHash, evidence.getRecordHashSnapshot());
         assertEquals("SHA-256", evidence.getSourceFileHashAlgorithm());
         assertEquals("BOUND", evidence.getSourceFileHashStatus());
         assertEquals("NOT_APPLICABLE", evidence.getControlledCopyHashStatus());
@@ -122,7 +137,15 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
                         .taskActionResult("APPROVED")
                         .meaningCode("REVIEW_APPROVE")
                         .signerUserId(101L)
+                        .signerUsername("auditor")
+                        .signerNickname("审核员")
                         .signerDeptId(null)
+                        .signerDeptName(null)
+                        .signerPostNames("QA岗位")
+                        .signerRoleNames("质量审核员")
+                        .signaturePurpose("REVIEW_APPROVE")
+                        .authorizationBasis("DCC电子签名授权启用；系统角色/岗位快照已记录")
+                        .authenticationMethod("PASSWORD")
                         .signedAt(signedAt)
                         .reasonText("")
                         .controlledCopyHashStatus("NOT_APPLICABLE")
@@ -130,13 +153,18 @@ class DccControlledFileSignatureEvidenceServiceTest extends BaseMockitoUnitTest 
 
         String sourceHash = sha256Hex("approved source bytes".getBytes(StandardCharsets.UTF_8));
         String signedAtText = OffsetDateTime.of(signedAt, ZoneOffset.ofHours(8)).toString();
-        String expectedPayload = "{\"payloadVersion\":\"v1\",\"hashAlgorithm\":\"HMAC_SHA256\","
+        String expectedPayload = "{\"payloadVersion\":\"v2\",\"hashAlgorithm\":\"HMAC_SHA256\","
                 + "\"keyVersion\":\"dcc-signature-2026-05\",\"tenantId\":1,\"controlledFileId\":710088,"
                 + "\"fileNumber\":\"DCC-SOP-001\",\"revisionId\":710088,\"versionNo\":\"A.1\","
                 + "\"sourceFileHash\":\"" + sourceHash + "\",\"controlledCopyHashStatus\":\"NOT_APPLICABLE\","
                 + "\"controlledCopyHash\":\"\",\"processInstanceId\":\"bpm-pi-8001\","
                 + "\"taskId\":\"bpm-task-9001\",\"taskActionResult\":\"APPROVED\","
-                + "\"meaningCode\":\"REVIEW_APPROVE\",\"signerUserId\":101,\"signerDeptId\":null,"
+                + "\"meaningCode\":\"REVIEW_APPROVE\",\"signerUserId\":101,\"signerUsername\":\"auditor\","
+                + "\"signerNickname\":\"审核员\",\"signerDeptId\":null,\"signerDeptName\":\"\","
+                + "\"signerPostNames\":\"QA岗位\",\"signerRoleNames\":\"质量审核员\","
+                + "\"signaturePurpose\":\"REVIEW_APPROVE\","
+                + "\"authorizationBasis\":\"DCC电子签名授权启用；系统角色/岗位快照已记录\","
+                + "\"authenticationMethod\":\"PASSWORD\","
                 + "\"signedAt\":\"" + signedAtText + "\",\"reasonText\":\"\"}";
 
         assertEquals("VALID", evidence.getEvidenceStatus());

@@ -2,18 +2,31 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
+import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import cn.iocoder.yudao.module.system.service.dept.PostService;
+import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED;
@@ -37,6 +50,14 @@ public class MesProBatchRecordExecutionSignatureService {
 
     @Resource
     private AdminUserService adminUserService;
+    @Resource
+    private DeptService deptService;
+    @Resource
+    private PostService postService;
+    @Resource
+    private PermissionService permissionService;
+    @Resource
+    private RoleService roleService;
     @Resource
     private DccElectronicSignatureAuthorizationService authorizationService;
     @Resource
@@ -150,6 +171,7 @@ public class MesProBatchRecordExecutionSignatureService {
         SignatureTimeEvidence signatureTimeEvidence =
                 buildSignatureTimeEvidence(command.getExecutionId(), ACTION_FIELD_CHANGE, actorId, signedAt,
                         command.getSignatureTimeCommand());
+        SignatureActorSnapshot actorSnapshot = buildActorSnapshot(user, ACTION_FIELD_CHANGE, null, null);
         MesProBatchRecordExecutionSignatureDO signature = MesProBatchRecordExecutionSignatureDO.builder()
                 .executionId(command.getExecutionId())
                 .actorId(actorId)
@@ -167,6 +189,20 @@ public class MesProBatchRecordExecutionSignatureService {
                 .selectedTimeAuditHash(signatureTimeEvidence.selectedTimeAuditHash())
                 .reason(command.getReasonText())
                 .actorName(user.getNickname())
+                .actorUsernameSnapshot(actorSnapshot.actorUsernameSnapshot())
+                .actorNicknameSnapshot(actorSnapshot.actorNicknameSnapshot())
+                .actorDeptIdSnapshot(actorSnapshot.actorDeptIdSnapshot())
+                .actorDeptNameSnapshot(actorSnapshot.actorDeptNameSnapshot())
+                .actorPostNamesSnapshot(actorSnapshot.actorPostNamesSnapshot())
+                .actorRoleNamesSnapshot(actorSnapshot.actorRoleNamesSnapshot())
+                .signaturePurpose(actorSnapshot.signaturePurpose())
+                .authorizationBasis(actorSnapshot.authorizationBasis())
+                .authenticationMethod(actorSnapshot.authenticationMethod())
+                .recordVersionSnapshot(actorSnapshot.recordVersionSnapshot())
+                .recordHashSnapshot(actorSnapshot.recordHashSnapshot())
+                .clientIpSnapshot(actorSnapshot.clientIpSnapshot())
+                .userAgentSnapshot(actorSnapshot.userAgentSnapshot())
+                .snapshotStatus(actorSnapshot.snapshotStatus())
                 .reasonCategory(command.getReasonCategory())
                 .signatureChallengeHash(command.getSignatureChallengeHash())
                 .build();
@@ -255,6 +291,8 @@ public class MesProBatchRecordExecutionSignatureService {
         LocalDateTime signedAt = nowAtDatabasePrecision();
         SignatureTimeEvidence signatureTimeEvidence =
                 buildSignatureTimeEvidence(executionId, actionType, actorId, signedAt, signatureTimeCommand);
+        SignatureActorSnapshot actorSnapshot =
+                buildActorSnapshot(user, actionType, fieldAuditRevision, cellValuesHash);
         MesProBatchRecordExecutionSignatureDO signature = MesProBatchRecordExecutionSignatureDO.builder()
                 .executionId(executionId)
                 .actorId(actorId)
@@ -283,6 +321,20 @@ public class MesProBatchRecordExecutionSignatureService {
                 .approvalResult(approvalResult)
                 .reason(StrUtil.blankToDefault(StrUtil.trim(reason), null))
                 .actorName(user.getNickname())
+                .actorUsernameSnapshot(actorSnapshot.actorUsernameSnapshot())
+                .actorNicknameSnapshot(actorSnapshot.actorNicknameSnapshot())
+                .actorDeptIdSnapshot(actorSnapshot.actorDeptIdSnapshot())
+                .actorDeptNameSnapshot(actorSnapshot.actorDeptNameSnapshot())
+                .actorPostNamesSnapshot(actorSnapshot.actorPostNamesSnapshot())
+                .actorRoleNamesSnapshot(actorSnapshot.actorRoleNamesSnapshot())
+                .signaturePurpose(actorSnapshot.signaturePurpose())
+                .authorizationBasis(actorSnapshot.authorizationBasis())
+                .authenticationMethod(actorSnapshot.authenticationMethod())
+                .recordVersionSnapshot(actorSnapshot.recordVersionSnapshot())
+                .recordHashSnapshot(actorSnapshot.recordHashSnapshot())
+                .clientIpSnapshot(actorSnapshot.clientIpSnapshot())
+                .userAgentSnapshot(actorSnapshot.userAgentSnapshot())
+                .snapshotStatus(actorSnapshot.snapshotStatus())
                 .fieldAuditRevision(fieldAuditRevision)
                 .fieldAuditHeadHash(fieldAuditHeadHash)
                 .cellValuesHash(cellValuesHash)
@@ -292,6 +344,100 @@ public class MesProBatchRecordExecutionSignatureService {
             throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
         }
         return signature.getId();
+    }
+
+    private SignatureActorSnapshot buildActorSnapshot(AdminUserDO user, String actionType,
+                                                      Long fieldAuditRevision, String cellValuesHash) {
+        if (user == null || user.getId() == null || StrUtil.isBlank(user.getUsername())
+                || StrUtil.isBlank(user.getNickname())) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        Long actorId = user.getId();
+        String postNames = resolvePostNames(user);
+        String roleNames = resolveRoleNames(actorId);
+        String deptName = resolveDeptName(user.getDeptId());
+        if (StrUtil.hasBlank(postNames, roleNames)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED);
+        }
+        String recordVersion = fieldAuditRevision == null ? null : String.valueOf(fieldAuditRevision);
+        String recordHash = StrUtil.blankToDefault(StrUtil.trim(cellValuesHash), null);
+        return new SignatureActorSnapshot(
+                user.getUsername(),
+                user.getNickname(),
+                user.getDeptId(),
+                deptName,
+                postNames,
+                roleNames,
+                resolveSignaturePurpose(actionType),
+                "统一电子签名授权启用；系统角色/岗位快照已记录",
+                SIGNATURE_MODE_PASSWORD,
+                recordVersion,
+                recordHash,
+                resolveClientIpSnapshot(),
+                resolveUserAgentSnapshot(),
+                "CAPTURED");
+    }
+
+    private String resolveDeptName(Long deptId) {
+        if (deptId == null) {
+            return null;
+        }
+        DeptDO dept = deptService.getDept(deptId);
+        return dept == null ? null : StrUtil.blankToDefault(StrUtil.trim(dept.getName()), null);
+    }
+
+    private String resolvePostNames(AdminUserDO user) {
+        Set<Long> postIds = user.getPostIds();
+        if (postIds == null || postIds.isEmpty()) {
+            return null;
+        }
+        List<PostDO> posts = postService.getPostList(postIds);
+        if (posts == null || posts.isEmpty()) {
+            return null;
+        }
+        return posts.stream()
+                .filter(post -> post != null && StrUtil.isNotBlank(post.getName()))
+                .sorted(Comparator.comparing(PostDO::getName))
+                .map(PostDO::getName)
+                .collect(Collectors.joining("、"));
+    }
+
+    private String resolveRoleNames(Long actorId) {
+        Set<Long> roleIds = permissionService.getUserRoleIdListByUserId(actorId);
+        if (roleIds == null || roleIds.isEmpty()) {
+            return null;
+        }
+        List<RoleDO> roles = roleService.getRoleList(roleIds);
+        if (roles == null || roles.isEmpty()) {
+            return null;
+        }
+        return roles.stream()
+                .filter(role -> role != null && StrUtil.isNotBlank(role.getName()))
+                .sorted(Comparator.comparing(RoleDO::getName))
+                .map(RoleDO::getName)
+                .collect(Collectors.joining("、"));
+    }
+
+    private String resolveSignaturePurpose(String actionType) {
+        return switch (StrUtil.nullToEmpty(actionType)) {
+            case ACTION_SUBMIT -> "提交审批";
+            case ACTION_APPROVE -> "审批通过";
+            case ACTION_REJECT -> "审批驳回";
+            case ACTION_ARCHIVE_SEAL -> "归档封存";
+            case ACTION_FIELD_CHANGE -> "字段变更";
+            case ACTION_FORM_REVIEW -> "表单复核";
+            default -> actionType;
+        };
+    }
+
+    private String resolveClientIpSnapshot() {
+        HttpServletRequest request = ServletUtils.getRequest();
+        return request == null ? null : StrUtil.blankToDefault(ServletUtils.getClientIP(request), null);
+    }
+
+    private String resolveUserAgentSnapshot() {
+        HttpServletRequest request = ServletUtils.getRequest();
+        return request == null ? null : StrUtil.blankToDefault(ServletUtils.getUserAgent(request), null);
     }
 
     private SignatureTimeEvidence buildSignatureTimeEvidence(
@@ -344,11 +490,27 @@ public class MesProBatchRecordExecutionSignatureService {
     }
 
     private record SignatureTimeEvidence(LocalDateTime selectedSignedAt,
-                                         LocalDateTime signatureDisplayAt,
-                                         String signatureTimeMode,
+                                          LocalDateTime signatureDisplayAt,
+                                          String signatureTimeMode,
                                          String selectedTimeZone,
                                          String selectedTimeReason,
                                          String selectedTimePolicyVersion,
-                                         String selectedTimeAuditHash) {
+                                          String selectedTimeAuditHash) {
+    }
+
+    private record SignatureActorSnapshot(String actorUsernameSnapshot,
+                                          String actorNicknameSnapshot,
+                                          Long actorDeptIdSnapshot,
+                                          String actorDeptNameSnapshot,
+                                          String actorPostNamesSnapshot,
+                                          String actorRoleNamesSnapshot,
+                                          String signaturePurpose,
+                                          String authorizationBasis,
+                                          String authenticationMethod,
+                                          String recordVersionSnapshot,
+                                          String recordHashSnapshot,
+                                          String clientIpSnapshot,
+                                          String userAgentSnapshot,
+                                          String snapshotStatus) {
     }
 }

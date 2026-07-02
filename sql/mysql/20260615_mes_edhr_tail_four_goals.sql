@@ -195,6 +195,76 @@ CALL ensure_mes_edhr_tail_goal_column(
   'selected_time_audit_hash',
   'char(64) DEFAULT NULL COMMENT ''签名时间选择审计摘要'' AFTER `selected_time_policy_version`'
 );
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'actor_username_snapshot',
+  'varchar(64) DEFAULT NULL COMMENT ''签名当时账号快照'' AFTER `selected_time_audit_hash`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'actor_nickname_snapshot',
+  'varchar(64) DEFAULT NULL COMMENT ''签名当时昵称快照'' AFTER `actor_username_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'actor_dept_id_snapshot',
+  'bigint DEFAULT NULL COMMENT ''签名当时部门ID快照'' AFTER `actor_nickname_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'actor_dept_name_snapshot',
+  'varchar(128) DEFAULT NULL COMMENT ''签名当时部门名称快照'' AFTER `actor_dept_id_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'actor_post_names_snapshot',
+  'varchar(512) DEFAULT NULL COMMENT ''签名当时岗位快照'' AFTER `actor_dept_name_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'actor_role_names_snapshot',
+  'varchar(512) DEFAULT NULL COMMENT ''签名当时角色快照'' AFTER `actor_post_names_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'signature_purpose',
+  'varchar(128) DEFAULT NULL COMMENT ''签名目的标签'' AFTER `actor_role_names_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'authorization_basis',
+  'varchar(500) DEFAULT NULL COMMENT ''签名权限依据快照'' AFTER `signature_purpose`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'authentication_method',
+  'varchar(64) DEFAULT NULL COMMENT ''签名认证方式'' AFTER `authorization_basis`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'record_version_snapshot',
+  'varchar(64) DEFAULT NULL COMMENT ''业务记录版本快照'' AFTER `authentication_method`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'record_hash_snapshot',
+  'varchar(128) DEFAULT NULL COMMENT ''业务记录摘要快照'' AFTER `record_version_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'client_ip_snapshot',
+  'varchar(64) DEFAULT NULL COMMENT ''签名客户端IP快照'' AFTER `record_hash_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'user_agent_snapshot',
+  'varchar(512) DEFAULT NULL COMMENT ''签名客户端User-Agent快照'' AFTER `client_ip_snapshot`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution_signature',
+  'snapshot_status',
+  'varchar(32) DEFAULT NULL COMMENT ''签名快照状态'' AFTER `user_agent_snapshot`'
+);
 
 UPDATE `mes_pro_batch_record_execution_signature`
 SET `signature_display_at` = `signed_at`,

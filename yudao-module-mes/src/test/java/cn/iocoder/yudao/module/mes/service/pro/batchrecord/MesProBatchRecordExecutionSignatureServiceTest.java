@@ -5,7 +5,14 @@ import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.DeptDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.dept.PostDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
+import cn.iocoder.yudao.module.system.service.dept.DeptService;
+import cn.iocoder.yudao.module.system.service.dept.PostService;
+import cn.iocoder.yudao.module.system.service.permission.PermissionService;
+import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -14,6 +21,8 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED;
@@ -37,6 +46,14 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     private DccElectronicSignatureAuthorizationService authorizationService;
     @Mock
     private MesProBatchRecordExecutionSignatureMapper signatureMapper;
+    @Mock
+    private DeptService deptService;
+    @Mock
+    private PostService postService;
+    @Mock
+    private PermissionService permissionService;
+    @Mock
+    private RoleService roleService;
 
     @InjectMocks
     private MesProBatchRecordExecutionSignatureService signatureService;
@@ -46,11 +63,9 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                    .id(99L)
-                    .password("encoded-password")
-                    .build());
+            when(adminUserService.getUser(99L)).thenReturn(snapshotUser("签名人"));
             when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+            stubActorSnapshot();
             when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenReturn(1);
 
             signatureService.recordSubmitSignature(900L, "secret", "提交执行");
@@ -63,6 +78,16 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             assertEquals("SUBMIT", captor.getValue().getActionType());
             assertEquals("PASSWORD", captor.getValue().getSignatureMode());
             assertEquals("提交执行", captor.getValue().getComment());
+            assertEquals("operator", captor.getValue().getActorUsernameSnapshot());
+            assertEquals("签名人", captor.getValue().getActorNicknameSnapshot());
+            assertEquals(20L, captor.getValue().getActorDeptIdSnapshot());
+            assertEquals("质量部", captor.getValue().getActorDeptNameSnapshot());
+            assertEquals("QA岗位", captor.getValue().getActorPostNamesSnapshot());
+            assertEquals("质量审核员", captor.getValue().getActorRoleNamesSnapshot());
+            assertEquals("提交审批", captor.getValue().getSignaturePurpose());
+            assertEquals("统一电子签名授权启用；系统角色/岗位快照已记录", captor.getValue().getAuthorizationBasis());
+            assertEquals("PASSWORD", captor.getValue().getAuthenticationMethod());
+            assertEquals("CAPTURED", captor.getValue().getSnapshotStatus());
             assertTrue(Boolean.TRUE.equals(captor.getValue().getPasswordVerified()));
         }
     }
@@ -72,12 +97,9 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                    .id(99L)
-                    .password("encoded-password")
-                    .nickname("签名人")
-                    .build());
+            when(adminUserService.getUser(99L)).thenReturn(snapshotUser("签名人"));
             when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+            stubActorSnapshot();
             when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenReturn(1);
             LocalDateTime selectedSignedAt = LocalDateTime.of(2026, 6, 15, 9, 5, 30);
 
@@ -139,11 +161,9 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                    .id(99L)
-                    .password("encoded-password")
-                    .build());
+            when(adminUserService.getUser(99L)).thenReturn(snapshotUser("签名人"));
             when(adminUserService.isPasswordMatch(eq("secret"), eq("encoded-password"))).thenReturn(true);
+            stubActorSnapshot();
             when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenReturn(0);
 
             assertServiceException(() -> signatureService.recordSubmitSignature(900L, "secret", "提交执行"),
@@ -156,12 +176,9 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                    .id(99L)
-                    .password("encoded-password")
-                    .nickname("QA")
-                    .build());
+            when(adminUserService.getUser(99L)).thenReturn(snapshotUser("QA"));
             when(adminUserService.isPasswordMatch("secret", "encoded-password")).thenReturn(true);
+            stubActorSnapshot();
             when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenAnswer(invocation -> {
                 MesProBatchRecordExecutionSignatureDO signature = invocation.getArgument(0);
                 signature.setId(777L);
@@ -209,12 +226,9 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
             when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
-            when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                    .id(99L)
-                    .password("encoded-password")
-                    .nickname("复核人")
-                    .build());
+            when(adminUserService.getUser(99L)).thenReturn(snapshotUser("复核人"));
             when(adminUserService.isPasswordMatch("review-secret", "encoded-password")).thenReturn(true);
+            stubActorSnapshot();
             when(signatureMapper.insert(any(MesProBatchRecordExecutionSignatureDO.class))).thenAnswer(invocation -> {
                 MesProBatchRecordExecutionSignatureDO signature = invocation.getArgument(0);
                 signature.setId(778L);
@@ -234,11 +248,41 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             assertEquals("FORM_REVIEW", captor.getValue().getActionType());
             assertEquals("PASSWORD", captor.getValue().getSignatureMode());
             assertEquals("复核无异常", captor.getValue().getComment());
+            assertEquals("表单复核", captor.getValue().getSignaturePurpose());
+            assertEquals("2", captor.getValue().getRecordVersionSnapshot());
+            assertEquals("d".repeat(64), captor.getValue().getRecordHashSnapshot());
             assertEquals(2L, captor.getValue().getFieldAuditRevision());
             assertEquals("c".repeat(64), captor.getValue().getFieldAuditHeadHash());
             assertEquals("d".repeat(64), captor.getValue().getCellValuesHash());
             assertTrue(Boolean.TRUE.equals(captor.getValue().getPasswordVerified()));
         }
+    }
+
+    private AdminUserDO snapshotUser(String nickname) {
+        return AdminUserDO.builder()
+                .id(99L)
+                .username("operator")
+                .nickname(nickname)
+                .deptId(20L)
+                .postIds(Set.of(30L))
+                .password("encoded-password")
+                .build();
+    }
+
+    private void stubActorSnapshot() {
+        DeptDO dept = new DeptDO();
+        dept.setId(20L);
+        dept.setName("质量部");
+        PostDO post = new PostDO();
+        post.setId(30L);
+        post.setName("QA岗位");
+        RoleDO role = new RoleDO();
+        role.setId(40L);
+        role.setName("质量审核员");
+        when(deptService.getDept(20L)).thenReturn(dept);
+        when(postService.getPostList(Set.of(30L))).thenReturn(List.of(post));
+        when(permissionService.getUserRoleIdListByUserId(99L)).thenReturn(Set.of(40L));
+        when(roleService.getRoleList(Set.of(40L))).thenReturn(List.of(role));
     }
 
     @Test

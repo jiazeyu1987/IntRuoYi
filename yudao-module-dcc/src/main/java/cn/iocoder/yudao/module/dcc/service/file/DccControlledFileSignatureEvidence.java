@@ -27,5 +27,7 @@ public class DccControlledFileSignatureEvidence {
     private String evidenceHashAlgorithm;
     private String evidenceStatus;
     private String canonicalPayload;
+    private String recordVersionSnapshot;
+    private String recordHashSnapshot;
 
 }

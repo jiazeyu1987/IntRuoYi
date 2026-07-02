@@ -54,6 +54,48 @@ public class DccElectronicSignatureRespVO {
     @Schema(description = "签名人名称", example = "审核员")
     private String signerName;
 
+    @Schema(description = "签名人账号快照", example = "auditor")
+    private String actorUsernameSnapshot;
+
+    @Schema(description = "签名人昵称快照", example = "审核员")
+    private String actorNicknameSnapshot;
+
+    @Schema(description = "签名人部门ID快照", example = "20")
+    private Long actorDeptIdSnapshot;
+
+    @Schema(description = "签名人部门名称快照", example = "质量部")
+    private String actorDeptNameSnapshot;
+
+    @Schema(description = "签名人岗位名称快照", example = "QA复核员")
+    private String actorPostNamesSnapshot;
+
+    @Schema(description = "签名人角色名称快照", example = "质量管理员")
+    private String actorRoleNamesSnapshot;
+
+    @Schema(description = "签名目的", example = "会签审核通过")
+    private String signaturePurpose;
+
+    @Schema(description = "权限依据", example = "DCC电子签名授权启用")
+    private String authorizationBasis;
+
+    @Schema(description = "认证方式", example = "PASSWORD")
+    private String authenticationMethod;
+
+    @Schema(description = "记录版本快照", example = "A.1")
+    private String recordVersionSnapshot;
+
+    @Schema(description = "记录摘要快照")
+    private String recordHashSnapshot;
+
+    @Schema(description = "客户端IP快照")
+    private String clientIpSnapshot;
+
+    @Schema(description = "客户端User-Agent快照")
+    private String userAgentSnapshot;
+
+    @Schema(description = "快照状态", example = "CAPTURED")
+    private String snapshotStatus;
+
     @Schema(description = "签名动作", requiredMode = Schema.RequiredMode.REQUIRED, example = "APPROVE")
     private String actionType;
 
