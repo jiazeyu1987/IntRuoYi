@@ -15,4 +15,4 @@ GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-mod
 - GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" test -> PASS- RED: API zip import resource package with existing product missing narration assets -> FAIL, row failed with SHOWROOM_AUDIO_GENERATION_FAILED when package did not include that product narration.
 - GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest#importProductResourcePackageShouldAllowProductWithoutNarrationAssets" test -> PASS
 - GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" test -> PASS
-- GREEN: API zip import existing exported package -> PASS, failureCount=0 and awardFailureCount=0.
+- GREEN: API zip import existing exported package -> PASS, failureCount=0 and awardFailureCount=0.- GREEN: API zip import existing exported package on rebuilt current runtime -> PASS, failureCount=0 and awardFailureCount=0.
