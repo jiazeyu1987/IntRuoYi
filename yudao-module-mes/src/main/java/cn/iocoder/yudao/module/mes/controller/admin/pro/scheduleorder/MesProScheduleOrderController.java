@@ -17,18 +17,23 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdatePriorityReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -75,6 +80,8 @@ public class MesProScheduleOrderController {
     private MesProRouteService routeService;
     @Resource
     private MesProProcessService processService;
+    @Resource
+    private AdminUserApi adminUserApi;
 
     @PostMapping("/create-from-work-order")
     @Operation(summary = "从生产工单生成排产工单")
@@ -206,6 +213,12 @@ public class MesProScheduleOrderController {
                 scheduleOrderService.calculateProcessProgressMetrics(scheduleOrderId, processes);
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(
                 convertSet(processes, MesProScheduleOrderProcessDO::getProcessId));
+        List<MesProFeedbackDO> feedbackList = scheduleOrderService.getProgressFeedbackList(scheduleOrderId);
+        Map<Long, List<MesProFeedbackDO>> feedbackMap = feedbackList.stream()
+                .filter(feedback -> feedback.getScheduleOrderProcessId() != null)
+                .collect(Collectors.groupingBy(MesProFeedbackDO::getScheduleOrderProcessId));
+        Map<Long, AdminUserRespDTO> userMap = adminUserApi.getUserMap(
+                convertSet(feedbackList, MesProFeedbackDO::getFeedbackUserId));
         return success(BeanUtils.toBean(processes, MesProScheduleOrderProcessRespVO.class, vo -> {
             MesProProcessDO process = processMap.get(vo.getProcessId());
             if (process != null) {
@@ -222,7 +235,41 @@ public class MesProScheduleOrderController {
                 vo.setRemainingQuantity(metrics.remainingQuantity());
                 vo.setProgressPercent(metrics.progressPercent());
             }
+            List<MesProFeedbackDO> processFeedbackList = feedbackMap.getOrDefault(vo.getId(), Collections.emptyList());
+            vo.setFeedbackCount(processFeedbackList.size());
+            vo.setLatestFeedbackTime(processFeedbackList.stream()
+                    .map(MesProFeedbackDO::getFeedbackTime)
+                    .filter(java.util.Objects::nonNull)
+                    .max(Comparator.naturalOrder())
+                    .orElse(null));
+            vo.setFeedbackHistoryList(BeanUtils.toBean(processFeedbackList,
+                    MesProScheduleOrderProcessRespVO.FeedbackHistoryRespVO.class, history -> {
+                        AdminUserRespDTO user = userMap.get(history.getFeedbackUserId());
+                        if (user != null) {
+                            history.setFeedbackUserNickname(user.getNickname());
+                        }
+                        history.setStatusName(getFeedbackStatusName(history.getStatus()));
+                    }));
         }));
+    }
+
+    private String getFeedbackStatusName(Integer status) {
+        if (status == null) {
+            return null;
+        }
+        for (MesProFeedbackStatusEnum item : MesProFeedbackStatusEnum.values()) {
+            if (item.getStatus().equals(status)) {
+                return item.getName();
+            }
+        }
+        return null;
+    }
+
+    @GetMapping("/process-wip-statistics")
+    @Operation(summary = "获得当前工序在制订单统计")
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:query')")
+    public CommonResult<List<MesProScheduleOrderProcessWipRespVO>> getProcessWipStatistics() {
+        return success(scheduleOrderService.getProcessWipStatistics());
     }
 
     @PostMapping("/sync-progress")

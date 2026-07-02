@@ -31,6 +31,9 @@ public class MesProScheduleOrderPageReqVO extends PageParam {
     @Schema(description = "产品编号", example = "200")
     private Long productId;
 
+    @Schema(description = "当前工序编号", example = "300")
+    private Long currentProcessId;
+
     @Schema(description = "状态", example = "0")
     private Integer status;
 

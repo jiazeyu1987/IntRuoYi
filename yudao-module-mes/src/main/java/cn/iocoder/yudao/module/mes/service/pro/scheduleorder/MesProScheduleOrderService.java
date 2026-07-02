@@ -10,7 +10,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDailyCompareDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
@@ -113,6 +115,11 @@ public interface MesProScheduleOrderService {
     List<MesProScheduleOrderProcessDO> getScheduleOrderProcessListByScheduleOrderIds(Collection<Long> scheduleOrderIds);
 
     /**
+     * 获得排产工单用于进度展示的报工列表。
+     */
+    List<MesProFeedbackDO> getProgressFeedbackList(Long scheduleOrderId);
+
+    /**
      * 按真实已完成报工同步排产工单和工序进度。
      */
     void syncFeedbackProgress(Long scheduleOrderId);
@@ -121,6 +128,11 @@ public interface MesProScheduleOrderService {
      * 获得排产工单按天计划实际对比。
      */
     List<MesProScheduleOrderDailyCompareDO> getDailyCompare(Long scheduleOrderId, LocalDate startDate, LocalDate endDate);
+
+    /**
+     * 按当前工序聚合未完成排产工单在制订单数。
+     */
+    List<MesProScheduleOrderProcessWipRespVO> getProcessWipStatistics();
 
     /**
      * 获得排产工单操作追溯。

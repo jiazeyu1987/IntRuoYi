@@ -12,17 +12,23 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdatePriorityReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -32,6 +38,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,6 +60,8 @@ class MesProScheduleOrderControllerTest {
     private MesProRouteService routeService;
     @Mock
     private MesProProcessService processService;
+    @Mock
+    private AdminUserApi adminUserApi;
 
     @InjectMocks
     private MesProScheduleOrderController controller;
@@ -269,6 +278,105 @@ class MesProScheduleOrderControllerTest {
     }
 
     @Test
+    void getProcessList_returnsPerProcessFeedbackHistoryAndSummary() {
+        MesProScheduleOrderProcessDO cutting = MesProScheduleOrderProcessDO.builder()
+                .id(701L)
+                .scheduleOrderId(10L)
+                .routeProcessId(801L)
+                .processId(301L)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("100.000000"))
+                .build();
+        MesProScheduleOrderProcessDO welding = MesProScheduleOrderProcessDO.builder()
+                .id(702L)
+                .scheduleOrderId(10L)
+                .routeProcessId(802L)
+                .processId(302L)
+                .sort(2)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("100.000000"))
+                .build();
+        MesProFeedbackDO firstFeedback = MesProFeedbackDO.builder()
+                .id(901L)
+                .code("FB-001")
+                .scheduleOrderId(10L)
+                .scheduleOrderProcessId(701L)
+                .processId(301L)
+                .feedbackTime(LocalDateTime.of(2026, 7, 1, 10, 30))
+                .feedbackQuantity(new BigDecimal("30.000000"))
+                .qualifiedQuantity(new BigDecimal("30.000000"))
+                .unqualifiedQuantity(BigDecimal.ZERO.setScale(6))
+                .feedbackUserId(1001L)
+                .status(MesProFeedbackStatusEnum.FINISHED.getStatus())
+                .build();
+        MesProFeedbackDO secondFeedback = MesProFeedbackDO.builder()
+                .id(902L)
+                .code("FB-002")
+                .scheduleOrderId(10L)
+                .scheduleOrderProcessId(701L)
+                .processId(301L)
+                .feedbackTime(LocalDateTime.of(2026, 7, 2, 14, 20))
+                .feedbackQuantity(new BigDecimal("25.000000"))
+                .qualifiedQuantity(new BigDecimal("24.000000"))
+                .unqualifiedQuantity(new BigDecimal("1.000000"))
+                .feedbackUserId(1002L)
+                .status(MesProFeedbackStatusEnum.APPROVING.getStatus())
+                .build();
+        AdminUserRespDTO zhangSan = new AdminUserRespDTO();
+        zhangSan.setId(1001L);
+        zhangSan.setNickname("张三");
+        AdminUserRespDTO liSi = new AdminUserRespDTO();
+        liSi.setId(1002L);
+        liSi.setNickname("李四");
+
+        when(scheduleOrderService.getScheduleOrderProcessList(10L)).thenReturn(List.of(cutting, welding));
+        when(scheduleOrderService.calculateProcessProgressMetrics(10L, List.of(cutting, welding)))
+                .thenReturn(Map.of(
+                        701L, new MesProScheduleOrderService.ProcessProgressMetrics(
+                                new BigDecimal("55.000000"),
+                                new BigDecimal("25.000000"),
+                                BigDecimal.ZERO.setScale(6),
+                                BigDecimal.ZERO.setScale(6),
+                                new BigDecimal("55.000000"),
+                                new BigDecimal("45.000000"),
+                                new BigDecimal("55.000000")),
+                        702L, new MesProScheduleOrderService.ProcessProgressMetrics(
+                                BigDecimal.ZERO.setScale(6),
+                                BigDecimal.ZERO.setScale(6),
+                                BigDecimal.ZERO.setScale(6),
+                                BigDecimal.ZERO.setScale(6),
+                                BigDecimal.ZERO.setScale(6),
+                                new BigDecimal("100.000000"),
+                                BigDecimal.ZERO.setScale(6))));
+        when(processService.getProcessMap(Set.of(301L, 302L))).thenReturn(Map.of(
+                301L, MesProProcessDO.builder().id(301L).code("PROC-CUT").name("切割").build(),
+                302L, MesProProcessDO.builder().id(302L).code("PROC-WELD").name("焊接").build()));
+        when(scheduleOrderService.getProgressFeedbackList(10L)).thenReturn(List.of(firstFeedback, secondFeedback));
+        when(adminUserApi.getUserMap(Set.of(1001L, 1002L))).thenReturn(Map.of(1001L, zhangSan, 1002L, liSi));
+
+        CommonResult<List<MesProScheduleOrderProcessRespVO>> response = controller.getProcessList(10L);
+
+        MesProScheduleOrderProcessRespVO cuttingResp = response.getData().get(0);
+        assertEquals(2, cuttingResp.getFeedbackCount());
+        assertEquals(LocalDateTime.of(2026, 7, 2, 14, 20), cuttingResp.getLatestFeedbackTime());
+        assertEquals(new BigDecimal("55.000000"), cuttingResp.getReportedQuantity());
+        assertEquals(2, cuttingResp.getFeedbackHistoryList().size());
+        assertEquals("FB-001", cuttingResp.getFeedbackHistoryList().get(0).getCode());
+        assertEquals(new BigDecimal("30.000000"), cuttingResp.getFeedbackHistoryList().get(0).getFeedbackQuantity());
+        assertEquals("张三", cuttingResp.getFeedbackHistoryList().get(0).getFeedbackUserNickname());
+        assertEquals("已完成", cuttingResp.getFeedbackHistoryList().get(0).getStatusName());
+        assertEquals("FB-002", cuttingResp.getFeedbackHistoryList().get(1).getCode());
+        assertEquals("李四", cuttingResp.getFeedbackHistoryList().get(1).getFeedbackUserNickname());
+        assertEquals("审批中", cuttingResp.getFeedbackHistoryList().get(1).getStatusName());
+
+        MesProScheduleOrderProcessRespVO weldingResp = response.getData().get(1);
+        assertEquals(0, weldingResp.getFeedbackCount());
+        assertEquals(null, weldingResp.getLatestFeedbackTime());
+        assertEquals(List.of(), weldingResp.getFeedbackHistoryList());
+    }
+
+    @Test
     void createFromWorkOrders_delegatesBatchRequestAndUsesCreatePermission() throws NoSuchMethodException {
         MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
         reqVO.setWorkOrderIds(List.of(100L, 101L));
@@ -303,6 +411,31 @@ class MesProScheduleOrderControllerTest {
                 .getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize);
         assertEquals("@ss.hasPermission('mes:pro-schedule-order:preflight')", preAuthorize.value());
+    }
+
+    @Test
+    void getProcessWipStatistics_returnsProcessOrderCountsAndUsesQueryPermission() throws NoSuchMethodException {
+        MesProScheduleOrderProcessWipRespVO clean = MesProScheduleOrderProcessWipRespVO.builder()
+                .processId(301L)
+                .processCode("PROC-CLEAN")
+                .processName("清洗")
+                .wipOrderCount(5L)
+                .scheduleOrderIds(List.of(10L, 11L, 12L, 13L, 14L))
+                .build();
+        when(scheduleOrderService.getProcessWipStatistics()).thenReturn(List.of(clean));
+
+        CommonResult<List<MesProScheduleOrderProcessWipRespVO>> response = controller.getProcessWipStatistics();
+
+        assertEquals(1, response.getData().size());
+        assertEquals("清洗", response.getData().get(0).getProcessName());
+        assertEquals(5L, response.getData().get(0).getWipOrderCount());
+        assertEquals(List.of(10L, 11L, 12L, 13L, 14L), response.getData().get(0).getScheduleOrderIds());
+        verify(scheduleOrderService).getProcessWipStatistics();
+        PreAuthorize preAuthorize = MesProScheduleOrderController.class
+                .getMethod("getProcessWipStatistics")
+                .getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize);
+        assertEquals("@ss.hasPermission('mes:pro-schedule-order:query')", preAuthorize.value());
     }
 
     @Test

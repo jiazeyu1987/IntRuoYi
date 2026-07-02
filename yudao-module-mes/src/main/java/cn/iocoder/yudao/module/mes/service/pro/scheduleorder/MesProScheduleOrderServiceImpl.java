@@ -20,6 +20,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightScopeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightSummaryRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
@@ -490,7 +491,32 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     @Override
     public PageResult<MesProScheduleOrderDO> getScheduleOrderPage(MesProScheduleOrderPageReqVO pageReqVO) {
-        return scheduleOrderMapper.selectPage(pageReqVO);
+        if (pageReqVO.getCurrentProcessId() != null) {
+            pageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
+        }
+        PageResult<MesProScheduleOrderDO> pageResult = scheduleOrderMapper.selectPage(pageReqVO);
+        if (pageReqVO.getCurrentProcessId() == null || CollUtil.isEmpty(pageResult.getList())) {
+            return pageResult;
+        }
+        List<MesProScheduleOrderDO> filteredList = filterByCurrentProcess(pageResult.getList(), pageReqVO.getCurrentProcessId());
+        return new PageResult<>(filteredList, (long) filteredList.size());
+    }
+
+    private List<MesProScheduleOrderDO> filterByCurrentProcess(List<MesProScheduleOrderDO> scheduleOrders,
+                                                               Long currentProcessId) {
+        Set<Long> scheduleOrderIds = scheduleOrders.stream()
+                .map(MesProScheduleOrderDO::getId)
+                .collect(Collectors.toSet());
+        Map<Long, List<MesProScheduleOrderProcessDO>> processMap = scheduleOrderProcessMapper
+                .selectListByScheduleOrderIds(scheduleOrderIds)
+                .stream()
+                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId));
+        return scheduleOrders.stream()
+                .filter(order -> resolveCurrentProcess(processMap.getOrDefault(order.getId(), Collections.emptyList()))
+                        .map(MesProScheduleOrderProcessDO::getProcessId)
+                        .filter(currentProcessId::equals)
+                        .isPresent())
+                .toList();
     }
 
     @Override
@@ -1178,6 +1204,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     @Override
+    public List<MesProFeedbackDO> getProgressFeedbackList(Long scheduleOrderId) {
+        return feedbackMapper.selectProgressListByScheduleOrderId(scheduleOrderId);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void syncFeedbackProgress(Long scheduleOrderId) {
         MesProScheduleOrderDO scheduleOrder = validateWritableScheduleOrder(scheduleOrderId);
@@ -1241,6 +1272,57 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .map(key -> buildDailyCompare(scheduleOrderId, key, plannedByKey.getOrDefault(key, BigDecimal.ZERO),
                         actualByKey.getOrDefault(key, BigDecimal.ZERO)))
                 .toList();
+    }
+
+    @Override
+    public List<MesProScheduleOrderProcessWipRespVO> getProcessWipStatistics() {
+        List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListForNightlyReplan().stream()
+                .filter(order -> !Boolean.TRUE.equals(order.getManualFinished()))
+                .toList();
+        if (CollUtil.isEmpty(scheduleOrders)) {
+            return Collections.emptyList();
+        }
+        List<MesProScheduleOrderProcessDO> allProcesses = scheduleOrderProcessMapper.selectListByScheduleOrderIds(
+                scheduleOrders.stream().map(MesProScheduleOrderDO::getId).collect(Collectors.toSet()));
+        Map<Long, MesProProcessDO> processMap = processMapper.selectListByIds(
+                        allProcesses.stream()
+                                .map(MesProScheduleOrderProcessDO::getProcessId)
+                                .filter(Objects::nonNull)
+                                .collect(Collectors.toSet()))
+                .stream()
+                .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (left, right) -> left));
+        Map<Long, List<Long>> scheduleOrderIdsByProcessId = new LinkedHashMap<>();
+        allProcesses.stream()
+                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId))
+                .forEach((scheduleOrderId, processes) -> resolveCurrentProcess(processes)
+                        .ifPresent(process -> scheduleOrderIdsByProcessId
+                                .computeIfAbsent(process.getProcessId(), key -> new ArrayList<>())
+                                .add(scheduleOrderId)));
+        return scheduleOrderIdsByProcessId.entrySet().stream()
+                .map(entry -> {
+                    MesProProcessDO process = processMap.get(entry.getKey());
+                    return MesProScheduleOrderProcessWipRespVO.builder()
+                            .processId(entry.getKey())
+                            .processCode(process == null ? null : process.getCode())
+                            .processName(process == null ? null : process.getName())
+                            .wipOrderCount((long) entry.getValue().size())
+                            .scheduleOrderIds(entry.getValue().stream().sorted().toList())
+                            .build();
+                })
+                .sorted(Comparator.comparing(MesProScheduleOrderProcessWipRespVO::getWipOrderCount).reversed()
+                        .thenComparing(MesProScheduleOrderProcessWipRespVO::getProcessName,
+                                Comparator.nullsLast(String::compareTo)))
+                .toList();
+    }
+
+    private java.util.Optional<MesProScheduleOrderProcessDO> resolveCurrentProcess(List<MesProScheduleOrderProcessDO> processes) {
+        return processes.stream()
+                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
+                .sorted(Comparator.comparing(MesProScheduleOrderProcessDO::getSort,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .filter(process -> process.getProgressPercent() == null
+                        || process.getProgressPercent().compareTo(new BigDecimal("100")) < 0)
+                .findFirst();
     }
 
     @Override
