@@ -7,6 +7,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderActionReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
@@ -265,6 +266,24 @@ class MesProScheduleOrderControllerTest {
                 .getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize);
         assertEquals("@ss.hasPermission('mes:pro-schedule-order:admission-diff')", preAuthorize.value());
+    }
+
+    @Test
+    void createFromWorkOrders_delegatesBatchRequestAndUsesCreatePermission() throws NoSuchMethodException {
+        MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
+        reqVO.setWorkOrderIds(List.of(100L, 101L));
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
+        when(scheduleOrderService.createFromWorkOrders(reqVO)).thenReturn(List.of(900L, 901L));
+
+        CommonResult<List<Long>> response = controller.createFromWorkOrders(reqVO);
+
+        assertEquals(List.of(900L, 901L), response.getData());
+        verify(scheduleOrderService).createFromWorkOrders(reqVO);
+        PreAuthorize preAuthorize = MesProScheduleOrderController.class
+                .getMethod("createFromWorkOrders", MesProScheduleOrderCreateFromWorkOrdersReqVO.class)
+                .getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize);
+        assertEquals("@ss.hasPermission('mes:pro-schedule-order:create')", preAuthorize.value());
     }
 
     @Test
