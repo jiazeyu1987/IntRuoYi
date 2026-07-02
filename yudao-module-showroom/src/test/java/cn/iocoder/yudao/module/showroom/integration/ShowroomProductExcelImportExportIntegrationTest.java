@@ -81,6 +81,7 @@ import java.util.Base64;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -775,6 +776,45 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         && "Award English narration".equals(version.scriptText())
                         && version.audioFileId() != null
                         && version.live()));
+    }
+
+    @Test
+    void importProductResourcePackageShouldAllowProductWithoutNarrationAssets() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "PACKAGE-NO-AUDIO", "导入前无音频产品", "Package No Audio",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "pipeline_layout", "旧BU")))
+                .revisionId(), 901L);
+        byte[] workbook = buildImportExcel(List.of(ShowroomProductExcelVO.builder()
+                .productCode("PACKAGE-NO-AUDIO")
+                .nameCn("导入后无音频产品")
+                .nameEn("Package No Audio")
+                .hallName("创新展柜")
+                .ownerCompanyName("瑛泰")
+                .lifecycleStage("已注册")
+                .pipelineLayout("新BU")
+                .coreSellingPoints("")
+                .indicationContent("")
+                .modelSpecification("")
+                .registrationCertificate("")
+                .sellingPointsCopy("")
+                .productImage("")
+                .awards("")
+                .rawMaterialSheet("")
+                .build()));
+        byte[] packageBytes = buildResourcePackage(workbook);
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importPackage(packageBytes, "OVERWRITE");
+        ShowroomProductRevision current = contentService.requireCurrentProductRevision(product.productId());
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals("导入后无音频产品", current.nameCn());
+        assertEquals("新BU", current.fields().get("pipeline_layout"));
     }
 
     @Test
@@ -2380,6 +2420,22 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private static byte[] buildResourcePackage(byte[] workbookBytes) throws IOException {
+        try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+             ZipOutputStream zip = new ZipOutputStream(outputStream, StandardCharsets.UTF_8)) {
+            zip.putNextEntry(new ZipEntry("manifest.json"));
+            zip.write("""
+                    {"schemaVersion":"showroom-product-resource-package.v1","workbookPath":"product-data.xlsx","narrations":[]}
+                    """.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("product-data.xlsx"));
+            zip.write(workbookBytes);
+            zip.closeEntry();
+            zip.finish();
             return outputStream.toByteArray();
         }
     }

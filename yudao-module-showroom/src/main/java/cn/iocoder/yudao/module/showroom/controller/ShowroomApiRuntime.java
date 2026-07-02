@@ -1588,7 +1588,8 @@ public class ShowroomApiRuntime {
                                                                                   List<ShowroomKeywordExcelImportRow> keywordRows,
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction,
-                                                                                  ShowroomProductImportMode importMode) {
+                                                                                  ShowroomProductImportMode importMode,
+                                                                                  boolean allowMissingNarration) {
         if (rows == null || rows.isEmpty()) {
             throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: 产品导入文件不能为空");
         }
@@ -1676,7 +1677,7 @@ public class ShowroomApiRuntime {
                         importDraft.nameEn(),
                         importDraft.fields()
                 ), operatorUserId, resolveProductNarrationImportPair(importDraft.productCode(),
-                        importDraft.nameCn(), narrationByTargetAndLanguage));
+                        importDraft.nameCn(), narrationByTargetAndLanguage), allowMissingNarration);
                 successProductCodes.add(productCode);
             } catch (RuntimeException exception) {
                 log.warn("Showroom product Excel import row failed. rowNo={}, productCode={}, message={}",
@@ -1736,7 +1737,7 @@ public class ShowroomApiRuntime {
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
         return importProductExcel(rows, extrasByRowNo, List.of(), List.of(), List.of(),
                 operatorUserId, sameProductAction,
-                ShowroomProductImportMode.STANDARD);
+                ShowroomProductImportMode.STANDARD, false);
     }
 
     private ShowroomAwardRevision publishImportedAward(ShowroomAwardExcelImportRow awardRow, Long operatorUserId,
@@ -1904,30 +1905,56 @@ public class ShowroomApiRuntime {
     private ShowroomAdminController.ProductDetailRespVO publishImportedProductTextOnly(
             ShowroomAdminController.ProductDraftReqVO req,
             Long operatorUserId,
-            ImportedNarrationPair importedNarrationPair) {
+            ImportedNarrationPair importedNarrationPair,
+            boolean allowMissingNarration) {
         ShowroomProductRevision savedDraft = saveProductDraft(req);
-        ProductNarrationPair publishPair;
+        ProductNarrationPair publishPair = null;
         if (importedNarrationPair == null) {
-            Long sourceRevisionId = resolveProductNarrationSourceRevisionId(savedDraft.productId(), null);
-            ProductNarrationPair sourcePair = requireProductNarrationPairForRevision(savedDraft.productId(),
-                    sourceRevisionId);
-            publishPair = sourcePair;
-            if (!sourceRevisionId.equals(savedDraft.revisionId())) {
-                ProductNarrationPair draftPair = draftProductNarrationPair(savedDraft.productId(),
-                        savedDraft.revisionId(), sourcePair);
-                publishPair = carryForwardProductNarrationAudioPair(draftPair, sourcePair);
+            if (allowMissingNarration) {
+                publishPair = findReusableProductNarrationPairForImport(savedDraft.productId(), savedDraft.revisionId());
+            } else {
+                Long sourceRevisionId = resolveProductNarrationSourceRevisionId(savedDraft.productId(), null);
+                ProductNarrationPair sourcePair = requireProductNarrationPairForRevision(savedDraft.productId(),
+                        sourceRevisionId);
+                publishPair = sourcePair;
+                if (!sourceRevisionId.equals(savedDraft.revisionId())) {
+                    ProductNarrationPair draftPair = draftProductNarrationPair(savedDraft.productId(),
+                            savedDraft.revisionId(), sourcePair);
+                    publishPair = carryForwardProductNarrationAudioPair(draftPair, sourcePair);
+                }
             }
         } else {
             publishPair = draftImportedProductNarrationPair(savedDraft, importedNarrationPair);
         }
-        publishProductNarrationPair(publishPair);
+        if (publishPair != null) {
+            publishProductNarrationPair(publishPair);
+        }
         ShowroomProductRevision published = contentService.publishProductRevision(savedDraft.revisionId(),
                 operatorUserId);
-        versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
-                published.revisionId(), operatorUserId, null);
+        if (publishPair != null) {
+            versionBundleService.ensureBundleForPublishedRevision(TARGET_PRODUCT, published.productId(),
+                    published.revisionId(), operatorUserId, null);
+        }
         assignmentService.markWholeProductAssignmentDirectPublished(published.productId(), operatorUserId,
                 published.revisionId());
         return buildProductDetail(contentService.getProduct(published.productId()), published, true);
+    }
+
+    private ProductNarrationPair findReusableProductNarrationPairForImport(Long productId, Long draftRevisionId) {
+        try {
+            Long sourceRevisionId = resolveProductNarrationSourceRevisionId(productId, null);
+            ProductNarrationPair sourcePair = requireProductNarrationPairForRevision(productId, sourceRevisionId);
+            if (!hasReusableProductNarrationAudio(sourcePair.zh()) || !hasReusableProductNarrationAudio(sourcePair.en())) {
+                return null;
+            }
+            if (!sourceRevisionId.equals(draftRevisionId)) {
+                ProductNarrationPair draftPair = draftProductNarrationPair(productId, draftRevisionId, sourcePair);
+                return carryForwardProductNarrationAudioPair(draftPair, sourcePair);
+            }
+            return sourcePair;
+        } catch (IllegalStateException exception) {
+            return null;
+        }
     }
 
     private ShowroomAdminController.ProductDetailRespVO publishImportedNewProductTextOnly(

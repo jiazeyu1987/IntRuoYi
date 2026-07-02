@@ -475,7 +475,7 @@ public class ShowroomAdminController {
         List<ShowroomKeywordExcelImportRow> keywordRows = ShowroomKeywordExcelImportExtras.read(content,
                 importMode);
         return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, narrationRows, keywordRows,
-                operatorUserId, resolvedSameProductAction, importMode));
+                operatorUserId, resolvedSameProductAction, importMode, parsedPackage != null));
     }
 
     private static boolean isZipFile(MultipartFile file, byte[] content) {
