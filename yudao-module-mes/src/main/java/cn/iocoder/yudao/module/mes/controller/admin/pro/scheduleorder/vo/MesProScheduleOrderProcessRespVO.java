@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Schema(description = "管理后台 - MES 排产工单工序快照 Response VO")
 @Data
@@ -76,6 +77,15 @@ public class MesProScheduleOrderProcessRespVO {
     @Schema(description = "工序进度百分比", example = "50.000000")
     private BigDecimal progressPercent;
 
+    @Schema(description = "报工次数", example = "3")
+    private Integer feedbackCount;
+
+    @Schema(description = "最近报工时间")
+    private LocalDateTime latestFeedbackTime;
+
+    @Schema(description = "历史报工明细")
+    private List<FeedbackHistoryRespVO> feedbackHistoryList;
+
     @Schema(description = "计划开始时间")
     private LocalDateTime plannedStartTime;
 
@@ -87,5 +97,47 @@ public class MesProScheduleOrderProcessRespVO {
 
     @Schema(description = "是否关键工序", example = "true")
     private Boolean keyProcessFlag;
+
+    @Schema(description = "管理后台 - MES 排产工单工序历史报工 Response VO")
+    @Data
+    public static class FeedbackHistoryRespVO {
+
+        @Schema(description = "报工编号", example = "1001")
+        private Long id;
+
+        @Schema(description = "报工单号", example = "FB202607020001")
+        private String code;
+
+        @Schema(description = "报工时间")
+        private LocalDateTime feedbackTime;
+
+        @Schema(description = "本次报工数量", example = "25.000000")
+        private BigDecimal feedbackQuantity;
+
+        @Schema(description = "合格品数量", example = "24.000000")
+        private BigDecimal qualifiedQuantity;
+
+        @Schema(description = "不良品数量", example = "1.000000")
+        private BigDecimal unqualifiedQuantity;
+
+        @Schema(description = "待检数量", example = "0.000000")
+        private BigDecimal uncheckQuantity;
+
+        @Schema(description = "报工人编号", example = "1024")
+        private Long feedbackUserId;
+
+        @Schema(description = "报工人昵称", example = "张三")
+        private String feedbackUserNickname;
+
+        @Schema(description = "报工状态", example = "20")
+        private Integer status;
+
+        @Schema(description = "报工状态名称", example = "已完成")
+        private String statusName;
+
+        @Schema(description = "备注")
+        private String remark;
+
+    }
 
 }
