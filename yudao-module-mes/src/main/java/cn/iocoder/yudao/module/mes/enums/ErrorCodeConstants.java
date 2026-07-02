@@ -217,6 +217,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_STATUS_INVALID = new ErrorCode(1_040_270_016, "排产工单当前状态不允许人工完成");
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_ALREADY = new ErrorCode(1_040_270_017, "排产工单已人工完成，不能重复操作");
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE = new ErrorCode(1_040_270_018, "排产工单未处于人工完成状态，不能撤销");
+    ErrorCode PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED = new ErrorCode(1_040_270_019, "排产资源缺少人员数量配置，routeProcessId={}, workstationId={}");
 
     // ========== MES 第三方报工待归属（1-040-272-000） ==========
     ErrorCode PRO_FEEDBACK_IMPORT_RECORD_NOT_EXISTS = new ErrorCode(1_040_272_000, "待归属记录不存在");

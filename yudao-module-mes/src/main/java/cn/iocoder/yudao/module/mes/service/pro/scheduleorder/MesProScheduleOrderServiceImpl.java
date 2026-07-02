@@ -125,6 +125,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
@@ -803,6 +804,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 return AdmissionRouteCheck.blocked("BLOCKED_SHIFT_HOURS_REQUIRED",
                         "排产资源缺少班次小时配置", "工艺维护",
                         workstationAction(route.getId(), "维护工作站班次"));
+            }
+            if (ObjUtil.equal(ex.getCode(), PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED.getCode())) {
+                return AdmissionRouteCheck.blocked("BLOCKED_WORKER_QUANTITY_REQUIRED",
+                        "排产资源缺少人员数量配置", "工艺维护",
+                        workstationAction(route.getId(), "维护工作站人员"));
             }
             throw ex;
         }
@@ -2090,8 +2096,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private Integer requireWorkerQuantity(MesMdWorkstationWorkerDO worker, MesMdWorkstationDO workstation,
                                           MesProRouteProcessDO routeProcess) {
         if (worker == null || worker.getQuantity() == null || worker.getQuantity() <= 0) {
-            throw new IllegalStateException("排产资源缺少人员数量，routeProcessId=" + routeProcess.getId()
-                    + ", workstationId=" + workstation.getId());
+            throw exception(PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED, routeProcess.getId(), workstation.getId());
         }
         return worker.getQuantity();
     }

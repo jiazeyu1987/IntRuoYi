@@ -73,6 +73,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_BATCH_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
@@ -80,6 +81,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -1107,6 +1109,59 @@ class MesProScheduleOrderServiceImplTest {
 
         assertEquals(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED.getCode(), exception.getCode());
         verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+    }
+
+
+    @Test
+    void createFromWorkOrders_shouldRejectMissingWorkerQuantityAsBusinessError() {
+        MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
+        reqVO.setWorkOrderIds(List.of(109L));
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(109L).code("ERP-MO-010").productId(29L).quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).temporaryFrozen(Boolean.FALSE).build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(39L).itemId(29L).build();
+        MesProRouteDO route = MesProRouteDO.builder().id(39L).code("ROUTE-J").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder().id(309L).routeId(39L).processId(49L).sort(1).build();
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder().id(709L).routeId(39L).versionNo("V1").active(Boolean.TRUE).build();
+
+        when(workOrderMapper.selectById(109L)).thenReturn(workOrder);
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(109L)).thenReturn(null);
+        when(routeProductMapper.selectByItemId(29L)).thenReturn(routeProduct);
+        when(routeMapper.selectById(39L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(39L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectActiveByRouteId(39L)).thenReturn(routeVersion);
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(39L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder().routeId(39L).routeProcessId(309L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(709L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(813L)
+                        .routeVersionId(709L)
+                        .routeProcessId(309L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("9.000000"))
+                        .build()));
+        when(processMapper.selectBatchIds(List.of(49L))).thenReturn(List.of(
+                MesProProcessDO.builder().id(49L).code("B049").name("人工工序").build()
+        ));
+        when(workstationMapper.selectListByProcessIds(List.of(49L))).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(509L).code("WS-509").name("人工工位")
+                        .processId(49L).shiftHours(new BigDecimal("8.0"))
+                        .singleStandardHourlyCapacity(new BigDecimal("2.0")).build()
+        ));
+        when(workstationMachineMapper.selectListByWorkstationIds(List.of(509L))).thenReturn(List.of());
+        when(workstationWorkerMapper.selectListByWorkstationIds(List.of(509L))).thenReturn(List.of(
+                MesMdWorkstationWorkerDO.builder().id(609L).workstationId(509L).quantity(null).build()
+        ));
+        when(machineryProcessMapper.selectListByMachineryIds(Set.of())).thenReturn(List.of());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrders(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED.getCode(), exception.getCode());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+        verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
     }
 
     private MesProWorkOrderDO workOrder(Long id, String code, Long productId) {

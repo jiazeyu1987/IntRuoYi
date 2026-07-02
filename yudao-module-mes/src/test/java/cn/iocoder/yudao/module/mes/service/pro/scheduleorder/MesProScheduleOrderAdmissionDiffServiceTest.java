@@ -5,6 +5,8 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -41,6 +43,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -243,6 +246,74 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         assertEquals("WARN", row.getSchedulableStatus());
         assertEquals("WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG", row.getReasonCode());
         assertTrue(row.getSelectable());
+    }
+
+
+    @Test
+    void getAdmissionDiff_shouldBlockMissingWorkerQuantityBeforeSelection() {
+        MesProWorkOrderDO workOrder = buildWorkOrder(105L, "MO-MISSING-WORKER-QUANTITY", 15L, Boolean.FALSE,
+                MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
+
+        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(105L))).thenReturn(List.of());
+        when(routeProductMapper.selectByItemId(15L)).thenReturn(MesProRouteProductDO.builder()
+                .routeId(205L)
+                .itemId(15L)
+                .build());
+        when(routeMapper.selectById(205L)).thenReturn(MesProRouteDO.builder()
+                .id(205L)
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build());
+        when(routeVersionMapper.selectActiveByRouteId(205L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(305L)
+                .routeId(205L)
+                .active(Boolean.TRUE)
+                .versionNo("V1")
+                .build());
+        when(routeProcessMapper.selectListByRouteId(205L)).thenReturn(List.of(MesProRouteProcessDO.builder()
+                .id(405L)
+                .routeId(205L)
+                .processId(505L)
+                .build()));
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(205L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .routeId(205L)
+                        .routeProcessId(405L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType())
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(305L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(605L)
+                        .routeVersionId(305L)
+                        .routeProcessId(405L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("1.000000"))
+                        .build()));
+        when(workstationMapper.selectListByProcessIds(List.of(505L))).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(705L).code("WS-705").name("人工工位")
+                        .processId(505L).shiftHours(new BigDecimal("8.0"))
+                        .singleStandardHourlyCapacity(new BigDecimal("2.0")).build()
+        ));
+        when(workstationMachineMapper.selectListByWorkstationIds(List.of(705L))).thenReturn(List.of());
+        when(workstationWorkerMapper.selectListByWorkstationIds(List.of(705L))).thenReturn(List.of(
+                MesMdWorkstationWorkerDO.builder().id(805L).workstationId(705L).quantity(null).build()
+        ));
+        when(machineryProcessMapper.selectListByMachineryIds(Set.of())).thenReturn(List.of());
+
+        MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        MesProScheduleOrderAdmissionDiffPageRespVO result = scheduleOrderService.getAdmissionDiff(reqVO);
+
+        MesProScheduleOrderAdmissionDiffRespVO row = result.getList().get(0);
+        assertEquals("BLOCKED", row.getAdmissionStatus());
+        assertEquals("BLOCKED_WORKER_QUANTITY_REQUIRED", row.getReasonCode());
+        assertFalse(row.getSelectable());
+        assertEquals(1, result.getSummary().getBlockedCount());
+        assertEquals(0, result.getSummary().getReadyCount());
     }
 
     private MesProWorkOrderDO buildWorkOrder(Long id, String code, Long productId, Boolean frozen, Integer status) {
