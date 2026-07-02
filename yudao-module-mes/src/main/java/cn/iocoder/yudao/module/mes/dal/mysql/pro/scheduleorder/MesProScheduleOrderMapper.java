@@ -93,6 +93,17 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .orderByAsc(MesProScheduleOrderDO::getId));
     }
 
+    default List<MesProScheduleOrderDO> selectListForProcessWip() {
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .in(MesProScheduleOrderDO::getStatus,
+                        MesProScheduleOrderStatusEnum.PREPARE.getStatus(),
+                        MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(),
+                        MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
+                .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
+                .orderByAsc(MesProScheduleOrderDO::getId));
+    }
+
     default List<MesProScheduleOrderDO> selectListWithoutRoute() {
         return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
                 .eq(MesProScheduleOrderDO::getAutoSchedulable, Boolean.FALSE)

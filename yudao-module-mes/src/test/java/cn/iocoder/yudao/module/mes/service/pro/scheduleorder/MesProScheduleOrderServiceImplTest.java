@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProS
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderProcessWipRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderUpdateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO;
@@ -140,6 +141,46 @@ class MesProScheduleOrderServiceImplTest {
     private MesProProcessMapper processMapper;
     @Mock
     private MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
+
+    @Test
+    void getProcessWipStatistics_shouldIncludeFrozenActiveScheduleOrders() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(900331L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .frozen(Boolean.TRUE)
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO processSnapshot = MesProScheduleOrderProcessDO.builder()
+                .id(800331L)
+                .scheduleOrderId(900331L)
+                .processId(700331L)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("40"))
+                .build();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(700331L)
+                .code("B010")
+                .name("吹球囊成型")
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900331L)))
+                .thenReturn(List.of(processSnapshot));
+        when(processMapper.selectListByIds(Set.of(700331L))).thenReturn(List.of(process));
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(1, result.size());
+        MesProScheduleOrderProcessWipRespVO processWip = result.get(0);
+        assertEquals(700331L, processWip.getProcessId());
+        assertEquals("B010", processWip.getProcessCode());
+        assertEquals("吹球囊成型", processWip.getProcessName());
+        assertEquals(1L, processWip.getWipOrderCount());
+        assertEquals(List.of(900331L), processWip.getScheduleOrderIds());
+        verify(scheduleOrderMapper).selectListForProcessWip();
+        verify(scheduleOrderMapper, never()).selectListForNightlyReplan();
+    }
 
     @Test
     void getAdmissionDiff_shouldFilterComputedAdmissionStatusBeforePagination() {
