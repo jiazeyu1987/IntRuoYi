@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdProductionLineMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.cal.plan.MesCalPlanShiftMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
@@ -120,6 +121,8 @@ class MesProScheduleCalendarServiceImplTest {
     private MesCalPlanService planService;
     @Mock
     private MesCalPlanShiftService planShiftService;
+    @Mock
+    private MesCalPlanShiftMapper planShiftMapper;
 
     @BeforeEach
     void setUp() {
@@ -328,6 +331,37 @@ class MesProScheduleCalendarServiceImplTest {
 
         assertEquals(LocalDate.now().plusDays(30).toString(), resp.getSimulationCurrentDate());
         verify(simulationMapper, atLeastOnce()).updateById(any(MesProScheduleCalendarSimulationDO.class));
+    }
+
+    @Test
+    void refreshPlanCapacityForShiftHours_shouldUpdatePrimaryShiftWindowAndFutureCapacityPlans() {
+        MesProScheduleCalendarSimulationDO simulation = MesProScheduleCalendarSimulationDO.builder()
+                .id(11L)
+                .currentDate(LocalDateTime.of(2026, 5, 13, 0, 0))
+                .build();
+        MesMdProductionLineDO line = MesMdProductionLineDO.builder()
+                .id(600L)
+                .code("LINE-01")
+                .name("Line 01")
+                .calendarPlanId(800L)
+                .build();
+        MesCalPlanShiftDO shift = MesCalPlanShiftDO.builder()
+                .id(801L)
+                .planId(800L)
+                .sort(1)
+                .name("Day")
+                .startTime("08:00")
+                .endTime("16:00")
+                .build();
+        when(simulationMapper.selectByTenantId(1L)).thenReturn(simulation);
+        when(productionLineMapper.selectListByStatus(0)).thenReturn(List.of(line));
+        when(planShiftService.getPlanShiftListByPlanId(800L)).thenReturn(List.of(shift));
+
+        service.refreshPlanCapacityForShiftHours(new BigDecimal("10.50"));
+
+        verify(planShiftMapper).updateEndTimeById(801L, "18:30");
+        verify(capacityPlanMapper).updateCapacityMinutesByLineAndShiftFromDate(
+                600L, 801L, LocalDate.now().atStartOfDay(), 630);
     }
 
     @Test

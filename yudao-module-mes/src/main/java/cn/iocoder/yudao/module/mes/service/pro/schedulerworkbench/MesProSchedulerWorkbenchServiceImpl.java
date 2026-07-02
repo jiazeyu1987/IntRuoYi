@@ -13,10 +13,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProScheduleCalendarService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -42,6 +44,8 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     private ConfigService configService;
     @Resource
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
+    @Resource
+    private MesProScheduleCalendarService scheduleCalendarService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
@@ -81,8 +85,10 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public MesProSchedulerWorkbenchShiftHoursRespVO saveShiftHoursSetting(BigDecimal shiftHours) {
         int updatedCount = workstationMapper.updateAllShiftHours(shiftHours);
+        scheduleCalendarService.refreshPlanCapacityForShiftHours(shiftHours);
         return buildShiftHoursSetting(workstationMapper.selectListForShiftHours(), updatedCount);
     }
 

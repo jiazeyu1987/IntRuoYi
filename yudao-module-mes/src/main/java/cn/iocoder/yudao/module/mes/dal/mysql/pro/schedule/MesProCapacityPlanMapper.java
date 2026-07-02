@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.time.LocalDateTime;
@@ -38,6 +39,18 @@ public interface MesProCapacityPlanMapper extends BaseMapperX<MesProCapacityPlan
                 .orderByAsc(MesProCapacityPlanDO::getCalendarDate)
                 .orderByAsc(MesProCapacityPlanDO::getLineId)
                 .orderByAsc(MesProCapacityPlanDO::getShiftId));
+    }
+
+    default int updateCapacityMinutesByLineAndShiftFromDate(Long lineId,
+                                                            Long shiftId,
+                                                            LocalDateTime startDate,
+                                                            Integer capacityMinutes) {
+        return update(null, new LambdaUpdateWrapper<MesProCapacityPlanDO>()
+                .eq(MesProCapacityPlanDO::getLineId, lineId)
+                .eq(MesProCapacityPlanDO::getShiftId, shiftId)
+                .ge(MesProCapacityPlanDO::getCalendarDate, startDate)
+                .eq(MesProCapacityPlanDO::getEnabled, Boolean.TRUE)
+                .set(MesProCapacityPlanDO::getCapacityMinutes, capacityMinutes));
     }
 
 }

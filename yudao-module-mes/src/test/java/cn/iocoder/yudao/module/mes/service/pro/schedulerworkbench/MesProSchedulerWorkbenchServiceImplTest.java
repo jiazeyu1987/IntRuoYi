@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedulerworkbench.MesProSchedulerWorkbenchMapper;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProScheduleCalendarService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -45,6 +46,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
     private ConfigService configService;
     @Mock
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
+    @Mock
+    private MesProScheduleCalendarService scheduleCalendarService;
 
     @Test
     void getSummary_shouldAggregateTodayStatsAndFixedSchedulerSteps() {
@@ -137,6 +140,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(1L, setting.getDistinctShiftHoursCount());
         assertEquals(21, setting.getUpdatedWorkstationCount());
         verify(workstationMapper).updateAllShiftHours(shiftHours);
+        verify(scheduleCalendarService).refreshPlanCapacityForShiftHours(shiftHours);
     }
 
     @Test

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.controller.admin.cal.plan.vo.shift.MesCalPlanShiftPageReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
@@ -37,6 +38,12 @@ public interface MesCalPlanShiftMapper extends BaseMapperX<MesCalPlanShiftDO> {
     default void deleteByPlanId(Long planId) {
         delete(new LambdaQueryWrapperX<MesCalPlanShiftDO>()
                 .eq(MesCalPlanShiftDO::getPlanId, planId));
+    }
+
+    default int updateEndTimeById(Long id, String endTime) {
+        return update(null, new LambdaUpdateWrapper<MesCalPlanShiftDO>()
+                .eq(MesCalPlanShiftDO::getId, id)
+                .set(MesCalPlanShiftDO::getEndTime, endTime));
     }
 
 }

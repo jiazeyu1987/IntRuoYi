@@ -31,6 +31,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdProductionLineMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.cal.plan.MesCalPlanShiftMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarSimulationMapper;
@@ -128,6 +129,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     @Resource
     private MesCalPlanShiftService planShiftService;
     @Resource
+    private MesCalPlanShiftMapper planShiftMapper;
+    @Resource
     private MesMdWorkstationCapacityService workstationCapacityService;
     @Resource
     private MesMdWorkstationMachineService workstationMachineService;
@@ -208,6 +211,37 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return;
         }
         generateCapacityPlans(lines, startDate, endDate);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void refreshPlanCapacityForShiftHours(BigDecimal shiftHours) {
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception0(400, "班次小时必须大于 0");
+        }
+        Integer capacityMinutes = shiftHours
+                .multiply(BigDecimal.valueOf(60))
+                .setScale(0, java.math.RoundingMode.HALF_UP)
+                .intValueExact();
+        if (capacityMinutes <= 0) {
+            throw exception0(400, "班次分钟必须大于 0");
+        }
+        List<MesMdProductionLineDO> lines = loadCapacityGenerationLines(new MesProScheduleCalendarCapacityGenerateReqVO());
+        if (CollUtil.isEmpty(lines)) {
+            throw exception0(400, "未找到已启用且绑定排班计划的产线，无法同步班时");
+        }
+        LocalDateTime refreshStartDate = getOrCreateSimulation().getCurrentDate().toLocalDate().atStartOfDay();
+        Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId = loadPlanShifts(lines);
+        Set<Long> refreshedShiftIds = new LinkedHashSet<>();
+        for (MesMdProductionLineDO line : lines) {
+            MesCalPlanShiftDO shift = firstShiftForLine(line, shiftsByPlanId);
+            String refreshedEndTime = calculateShiftEndTime(shift.getStartTime(), capacityMinutes);
+            if (refreshedShiftIds.add(shift.getId())) {
+                planShiftMapper.updateEndTimeById(shift.getId(), refreshedEndTime);
+            }
+            capacityPlanMapper.updateCapacityMinutesByLineAndShiftFromDate(
+                    line.getId(), shift.getId(), refreshStartDate, capacityMinutes);
+        }
     }
 
     private MesProScheduleCalendarCapacityGenerateRespVO.SkippedDetail buildCapacitySkippedDetail(
@@ -1076,6 +1110,22 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .toList());
         }
         return shiftsByPlanId;
+    }
+
+    private MesCalPlanShiftDO firstShiftForLine(MesMdProductionLineDO line,
+                                                Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId) {
+        List<MesCalPlanShiftDO> shifts = shiftsByPlanId.get(line.getCalendarPlanId());
+        if (CollUtil.isEmpty(shifts)) {
+            throw exception0(400, "产线 " + line.getName() + " 未配置排班班次，无法同步班时");
+        }
+        return shifts.get(0);
+    }
+
+    private String calculateShiftEndTime(String startTime, Integer capacityMinutes) {
+        if (startTime == null || startTime.length() != 5) {
+            throw exception0(400, "排班班次开始时间必须为 HH:mm 格式");
+        }
+        return LocalTime.parse(startTime).plusMinutes(capacityMinutes).toString();
     }
 
     private Integer calculateShiftCapacityMinutes(LocalDate date, MesCalPlanShiftDO shift) {
