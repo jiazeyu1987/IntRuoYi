@@ -120,6 +120,7 @@ class MesProBatchRecordCodexCliImageParserTest {
         assertEquals(true, prompt.contains("只返回符合 schema 的 JSON"));
         assertEquals(true, prompt.contains("rowSpan 和 colSpan 至少为 1"));
         assertEquals(true, prompt.contains("issues 列出不确定点"));
+        assertEquals(true, prompt.contains("不要把表格最右侧外边框"));
     }
 
     @Test
@@ -174,6 +175,62 @@ class MesProBatchRecordCodexCliImageParserTest {
         assertEquals(5, parsedTable.getRows().get(1).size());
         assertEquals("复核人/日期", parsedTable.getRows().get(1).get(4).getText());
         assertEquals(20, sumColSpan(parsedTable.getRows().get(2)));
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(3)));
+    }
+
+    @Test
+    void parse_trimsSingleImageRecognizedRightEdgeBlankColumnAcrossRows() throws Exception {
+        MesProBatchRecordCodexCliImageParser.CodexImageResponse response =
+                new MesProBatchRecordCodexCliImageParser.CodexImageResponse();
+        response.setConfidence(0.95D);
+        response.setIssues(List.of());
+
+        MesProBatchRecordCodexCliImageParser.CodexTable table =
+                new MesProBatchRecordCodexCliImageParser.CodexTable();
+        table.setTitle("清洗工序生产记录");
+        table.setTemplateName("清洗工序生产记录");
+        table.setProductName("");
+        table.setRows(List.of(
+                imageRow(imageCell("清洗工序生产记录", 1, 21)),
+                imageRow(
+                        imageCell("清洗生产操作及自检记录", 2, 1),
+                        imageCell("设备编码", 1, 2),
+                        imageCell("超声波清洗机：B09353", 1, 12),
+                        imageCell("是否在计量效期内", 1, 2),
+                        imageCell("□是\n□否", 1, 3),
+                        imageCell("", 1, 1)),
+                imageRow(
+                        imageCell("操作日期", 1, 1),
+                        imageCell("物料编码", 1, 1),
+                        imageCell("物料名称", 1, 1),
+                        imageCell("批号", 1, 1),
+                        imageCell("清洗次数", 1, 2),
+                        imageCell("清洗介质", 1, 2),
+                        imageCell("清洗功率", 1, 2),
+                        imageCell("清洗温度", 1, 2),
+                        imageCell("清洗时间", 1, 2),
+                        imageCell("生产数量/pcs", 1, 2),
+                        imageCell("自检合格数量/pcs", 1, 1),
+                        imageCell("不合格数量/pcs", 1, 1),
+                        imageCell("操作人", 1, 1),
+                        imageCell("复核人", 1, 1),
+                        imageCell("", 1, 1)),
+                imageRow(
+                        imageCell("烘干温度℃", 1, 10),
+                        imageCell("烘干时间", 1, 10),
+                        imageCell("", 1, 1))
+        ));
+        response.setTables(List.of(table));
+
+        List<MesProBatchRecordParsedTable> tables =
+                toParsedTables(new MesProBatchRecordCodexCliImageParser(), response);
+
+        MesProBatchRecordParsedTable parsedTable = tables.get(0);
+        assertEquals(20, parsedTable.getColumnCount());
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(0)));
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(1)));
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(2)));
+        assertEquals("复核人", parsedTable.getRows().get(2).get(13).getText());
         assertEquals(20, sumColSpan(parsedTable.getRows().get(3)));
     }
 

@@ -96,6 +96,7 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
             7. rowSpan 和 colSpan 至少为 1；遇到明显合并单元格时要体现出来。
             8. confidence 输出 0 到 1 之间的小数。
             9. issues 列出不确定点；没有不确定点时返回空数组。
+            10. 不要把表格最右侧外边框、页面边距或无文字空白竖线识别成额外单元格。
             """;
     private static final double DEFAULT_MIN_CONFIDENCE = 0.60D;
     private static final long DEFAULT_TIMEOUT_MS = 600000L;
@@ -318,8 +319,7 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
     private List<List<MesProBatchRecordParsedCell>> trimTrailingRightEdgeBlankColumns(
             List<List<MesProBatchRecordParsedCell>> rows, int maxColumnCount) {
         int meaningfulColumnCount = resolveMeaningfulColumnCount(rows);
-        if (meaningfulColumnCount <= 0 || meaningfulColumnCount >= maxColumnCount
-                || maxColumnCount - meaningfulColumnCount < 2) {
+        if (meaningfulColumnCount <= 0 || meaningfulColumnCount >= maxColumnCount) {
             return rows;
         }
         List<List<MesProBatchRecordParsedCell>> trimmedRows = new ArrayList<>();

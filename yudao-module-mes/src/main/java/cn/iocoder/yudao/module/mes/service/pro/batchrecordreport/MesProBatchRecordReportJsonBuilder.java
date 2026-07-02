@@ -223,7 +223,7 @@ public class MesProBatchRecordReportJsonBuilder {
                     renderedColumnWidthMap.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX));
             colsObject.put(String.valueOf(columnIndex), colObject);
         }
-        colsObject.put("len", Math.max(effectiveColumnCount, MesProBatchRecordReportShapeRules.DEFAULT_COLS_LEN));
+        colsObject.put("len", effectiveColumnCount);
         root.put("cols", colsObject);
 
         JSONObject rpBar = new JSONObject(true);
@@ -280,7 +280,12 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private int sumWidths(Map<Integer, Integer> widthsByColumn) {
-        return widthsByColumn.values().stream().reduce(0, Integer::sum);
+        return widthsByColumn.values().stream().mapToInt(width -> {
+            if (width == null || width <= 0) {
+                throw new IllegalArgumentException("Column width must be positive");
+            }
+            return width;
+        }).sum();
     }
 
     private void applyPrintPageLayout(JSONObject printConfig, int dataRectWidth, int columnCount) {
@@ -310,10 +315,14 @@ public class MesProBatchRecordReportJsonBuilder {
         int sharedBudget = MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(columnCount);
         int rawTotalWidth = sumWidths(rawColumnWidths);
         if (hasAuthoritativeSourceColumnWidths(parsedTable, rawColumnWidths, rawTotalWidth, effectiveColumnCount)) {
-            for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+            for (int columnIndex = 0; columnIndex < parsedTable.getColumnWidths().size(); columnIndex++) {
                 renderedColumnWidths.put(columnIndex, rawColumnWidths.get(columnIndex));
             }
             return renderedColumnWidths;
+        }
+        int sourceAnchoredWidth = resolveImageRecognizedSourceAnchoredFullRowWidth(parsedTable, columnCount);
+        if (sourceAnchoredWidth > 0) {
+            return distributeWidthAcrossColumns(sourceAnchoredWidth, columnCount);
         }
         int tolerance = Math.max(12, columnCount * 2);
         boolean preserveBudgetSizedWidths = rawColumnWidths.size() >= columnCount
@@ -343,15 +352,57 @@ public class MesProBatchRecordReportJsonBuilder {
         return renderedColumnWidths;
     }
 
+    private int resolveImageRecognizedSourceAnchoredFullRowWidth(MesProBatchRecordParsedTable parsedTable, int columnCount) {
+        if (parsedTable.getRows() == null || parsedTable.getRows().isEmpty() || columnCount <= 0) {
+            return 0;
+        }
+        if (parsedTable.getColumnWidths() != null && !parsedTable.getColumnWidths().isEmpty()) {
+            return 0;
+        }
+        if (columnCount < MesProBatchRecordReportShapeRules.DENSE_TAIL_MIN_COLUMN_COUNT) {
+            return 0;
+        }
+        int anchoredWidth = 0;
+        for (List<MesProBatchRecordParsedCell> row : parsedTable.getRows()) {
+            int rowColSpan = 0;
+            int rowWidth = 0;
+            boolean hasMergedCell = false;
+            for (MesProBatchRecordParsedCell cell : row) {
+                int colSpan = Math.max(cell.getColSpan(), 1);
+                rowColSpan += colSpan;
+                rowWidth += Math.max(cell.getWidthPx(), 0);
+                hasMergedCell = hasMergedCell || colSpan > 1;
+            }
+            if (rowColSpan == columnCount && hasMergedCell && rowWidth > 0) {
+                anchoredWidth = Math.max(anchoredWidth, rowWidth);
+            }
+        }
+        return anchoredWidth;
+    }
+
+    private Map<Integer, Integer> distributeWidthAcrossColumns(int totalWidth, int columnCount) {
+        Map<Integer, Integer> distributedWidths = new HashMap<>();
+        if (totalWidth <= 0 || columnCount <= 0) {
+            return distributedWidths;
+        }
+        int baseWidth = Math.max(1, totalWidth / columnCount);
+        int remainder = totalWidth - baseWidth * columnCount;
+        for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+            int width = baseWidth + (columnIndex < remainder ? 1 : 0);
+            distributedWidths.put(columnIndex, Math.max(MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX, width));
+        }
+        return distributedWidths;
+    }
+
     private boolean hasAuthoritativeSourceColumnWidths(MesProBatchRecordParsedTable parsedTable,
                                                        Map<Integer, Integer> rawColumnWidths,
                                                        int rawTotalWidth,
                                                        int effectiveColumnCount) {
         List<Integer> sourceColumnWidths = parsedTable.getColumnWidths();
-        if (sourceColumnWidths == null || sourceColumnWidths.size() != effectiveColumnCount) {
+        if (sourceColumnWidths == null || sourceColumnWidths.isEmpty()) {
             return false;
         }
-        if (rawColumnWidths.size() < effectiveColumnCount) {
+        if (rawColumnWidths.size() < sourceColumnWidths.size()) {
             return false;
         }
         int sourceTotalWidth = 0;

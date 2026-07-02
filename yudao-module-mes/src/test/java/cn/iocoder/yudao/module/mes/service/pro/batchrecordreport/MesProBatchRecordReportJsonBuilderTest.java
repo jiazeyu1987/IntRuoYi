@@ -69,7 +69,7 @@ class MesProBatchRecordReportJsonBuilderTest {
         assertNotNull(queryFormSetting);
         assertEquals("", queryFormSetting.getString("idField"));
         assertEquals(100, root.getJSONObject("rows").getIntValue("len"));
-        assertEquals(100, root.getJSONObject("cols").getIntValue("len"));
+        assertEquals(1, root.getJSONObject("cols").getIntValue("len"));
         assertEquals(9, root.getJSONArray("styles").getJSONObject(0).getJSONObject("font").getIntValue("size"));
         assertEquals(false, root.getJSONObject("rpbar").getBoolean("show"));
         assertEquals(false, root.getJSONObject("fillFormToolbar").getBoolean("show"));
@@ -79,6 +79,39 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject("cells")
                 .getJSONObject("0")
                 .getString("text"));
+    }
+
+    @Test
+    void build_shouldNotExposeDefaultRightSideBlankGridColumns() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(2)
+                .tableTitle("清洗工序生产记录")
+                .rowCount(4)
+                .columnCount(20)
+                .rows(List.of(
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("清洗工序生产记录")
+                                .rowSpan(1)
+                                .colSpan(20)
+                                .widthPx(1040)
+                                .bold(true)
+                                .build()),
+                        row("操作日期", "物料编码", "物料名称", "批号", "清洗次数", "清洗介质", "清洗功率",
+                                "清洗温度", "清洗时间", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs",
+                                "操作人", "复核人"),
+                        List.of(
+                                MesProBatchRecordParsedCell.builder().text("烘干温度℃").colSpan(10).widthPx(520).build(),
+                                MesProBatchRecordParsedCell.builder().text("烘干时间").colSpan(10).widthPx(520).build()),
+                        row("2", "", "/", "股塞", "2", "纯化水", "100%", "室温", "30min", "", "", "", "", "")
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        JSONObject cols = root.getJSONObject("cols");
+        assertEquals(20, cols.getIntValue("len"));
+        assertFalse(cols.containsKey("20"), "right-side default grid columns must not be exposed after the real table");
+        assertEquals(1040, root.getIntValue("dataRectWidth"));
     }
 
     @Test
