@@ -95,6 +95,9 @@ function Get-IntRuoyiGitWorktrees {
         if (-not (Test-Path -LiteralPath $fullPath)) {
             throw "Stale $Kind worktree path listed by git. Prune or repair it first: $fullPath"
         }
+        if ($fullPath -match '\\runtime\\clean-build-worktrees\\') {
+            continue
+        }
         if ($fullPath -match '\\release-worktrees\\') {
             continue
         }

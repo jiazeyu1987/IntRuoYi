@@ -10,7 +10,7 @@
 - [x] M2 复现 RED：证明当前实现仍存在结构不一致、右侧空列或局部错位问题。
 - [x] M3 从通用解析/校准/JSON 构建规则修复根因，不写标题、文件名或单表特判。
 - [x] M4 跑 GREEN 与回归测试，确认真实 DOC `精洗工序生产记录` 结构 diff 为 0，且既有右侧空列回归不复发。
-- [ ] M5 如本地真实前端入口可用，使用真实页面导入/预览该 DOC 并截图验证；若前置缺失则 fail fast 记录影响。
+- [x] M5 使用 worktree 专属真实前端入口导入/预览该 DOC 并截图验证；同时记录旧存量模板仍保留历史 26 列布局，不作为新链路通过证据。
 - [x] M6 任务收口：更新文档、提交仅本任务相关文件。
 
 ## 预期验证
@@ -21,19 +21,19 @@
 
 ## 当前状态
 
-- 状态：本地解析/JSON 构建链路已完成，待按用户授权继续启动前后端运行态做真实页面 E2E。
+- 状态：后端真实 DOC 结构 diff、回归测试、worktree 专属运行态、真实页面上传/预览 E2E 均已完成；新上传批记录预览无右侧多余空列。
 - worktree：`D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_table_jingxi`
 - 后端分支：`codex/edhr_table_jingxi`
 - 前端分支：`codex/edhr_table_jingxi`
-- FE 端口：未启动，E2E 前需按 worktree 台账登记。
-- BE 端口：未启动，E2E 前需按 worktree 台账登记。
-- DB/Redis/File：未启动运行态，当前完成本地真实 DOC 解析与单元/回归测试。
+- FE 端口：`8143`，已由标准 worktree 端口台账登记并完成 HTTP 200 运行态验证。
+- BE 端口：`48143`，已由标准 worktree 端口台账登记并完成 HTTP 200 运行态验证。
+- DB/Redis/File：当前 worktree 前后端已启动并通过真实页面 E2E；Playwright 使用前端仓 `node_modules` 中 1.60.0 与系统 Chrome。
 
 ## 经验门禁
 
 - PowerShell / Windows shell：已读取 `docs/powershell-memory.md`；中文路径、here-string、管道、文件读写均使用显式 UTF-8。
 - worktree / 分支 / 清理：已读取 `docs/worktree-memory.md`；开发在 `D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_table_jingxi` 隔离 worktree 内完成。
-- 真实 E2E：执行前必须先读取 `docs/login-access.md`、登记 FE/BE 运行态、启动目标 worktree 前后端并记录 `experience-preflight`；本次尚未启动运行态，因此未声称前端 E2E 完成。
+- 真实 E2E：执行前必须先读取 `docs/login-access.md`、登记 FE/BE 运行态、启动目标 worktree 前后端并记录 `experience-preflight`；已启动并验证当前 worktree FE `8143` / BE `48143` 运行态；真实页面 E2E 使用测试租户 `aoteman` 登录，不复用默认 `8081/48081`。
 
 ## 设计约束检查
 
@@ -60,6 +60,11 @@
 - GREEN: `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordJingxiTableStructureVerificationTest,MesProBatchRecordReportJsonBuilderTest#build_shouldPreferSourceRowHeightsForFixedRouteANonPagedProcessRows+build_routeAT13_shouldUseLandscapeA4ForFixedWideTemplate+build_shouldNotOverCompressFixedRouteADetectionPageIntoLargeBottomWhitespace+build_shouldFollowSourceHeightForLiveLikeMediumProcessPages+build_shouldPreferSourceRowHeightsForDenseRowsWithVisualBlanksAndShortWrappedCells' test` -> PASS, 6 tests, 0 failures, finished 2026-07-03T02:40:54+08:00.
 - REGRESSION: `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordJingxiTableStructureVerificationTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordCodexCliImageParserTest' test` -> PASS, 81 tests, 0 failures, finished 2026-07-03T02:44:53+08:00.
 
+## 页面 E2E 结果
+
+- RED / 存量数据定位：读取已有批记录 EDHR-TABLE-VERIFY-20260630-1 的 精洗工序生产记录，页面 DOM 检测仍为 26 列，右侧发现 20 个可疑窄空白单元格；证据文件：artifacts/edhr-jingxi-template-preview-e2e-report.json。该证据用于证明旧模板数据仍携带历史布局，不能作为新链路验收通过证据。
+- GREEN / 当前生成链路：通过页面 导入 Word 上传真实 DOC，生成新批记录 EDHR-JINGXI-E2E-20260703035210，再选择 精洗工序生产记录 预览；页面 DOM 检测为 19 列，右侧可疑窄空白单元格 0 个，截图：artifacts/edhr-jingxi-template-preview-upload-e2e.png，报告：artifacts/edhr-jingxi-template-preview-upload-e2e-report.json。
+
 ## 未完成 / 阻塞
 
-- 前端真实页面导入/预览 E2E 未执行：当前 worktree 尚未登记并启动 FE/BE 运行态，按项目门禁不能复用默认 `8081/48081` 主工作区运行态充当证据。后续若继续 E2E，需要先读取 `docs/login-access.md`、启动当前 worktree 前后端并校验运行态归属。
+- 无当前代码链路阻塞。注意：旧批记录 EDHR-TABLE-VERIFY-20260630-1 是修复前生成的存量模板，仍保留历史 26 列布局；若业务需要旧模板同步修复，需要另起数据迁移/重生成任务，不应混入本次解析链路修复提交。
