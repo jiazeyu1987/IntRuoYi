@@ -47,7 +47,10 @@ class DccBaseSchemaTest {
                     "stage_code", "stage_name", "stage_order", "candidate_source_ids", "require_all_approvals")),
             Map.entry("dcc_controlled_file_signature", List.of(
                     "controlled_file_id", "task_id", "actor_id", "action_type",
-                    "signature_mode", "password_verified", "comment", "signed_at")),
+                    "signature_mode", "password_verified", "comment", "signed_at",
+                    "actor_post_names_snapshot", "actor_role_names_snapshot", "signature_purpose",
+                    "authorization_basis", "authentication_method", "record_version_snapshot",
+                    "record_hash_snapshot", "client_ip_snapshot", "user_agent_snapshot", "snapshot_status")),
             Map.entry("dcc_electronic_signature_authorization", List.of(
                     "user_id", "electronic_signature_enabled")),
             Map.entry("dcc_controlled_file_distribution", List.of(
@@ -288,6 +291,9 @@ class DccBaseSchemaTest {
                 "DCC runtime repair schema must explicitly backfill known DHF, DMR, and OTHER category stages");
         assertTrue(schema.contains("SIGNAL SQLSTATE '45000'") && schema.contains("lifecycle_stage"),
                 "DCC runtime repair schema must fail fast when category stage mapping is incomplete");
+        assertTrue(schema.contains("ensure_dcc_category_lifecycle_stage_not_null_ready")
+                        && schema.contains("DCC category lifecycle_stage not-null normalization incomplete"),
+                "DCC runtime repair schema must fail fast before NOT NULL when any category stage remains blank");
         assertTrue(schema.contains("'description'"),
                 "DCC runtime repair schema must add the category description column");
         assertTrue(schema.contains("'dcc_controlled_file'"),
@@ -612,6 +618,9 @@ class DccBaseSchemaTest {
             assertTrue(repairSchema.contains(categoryCode),
                     "DCC runtime repair schema must backfill legacy category lifecycle stage for " + categoryCode);
         }
+        assertTrue(repairSchema.contains("WHERE `deleted` <> 0")
+                        && repairSchema.contains("SET `lifecycle_stage` = 'TRANSFER'"),
+                "DCC runtime repair schema must normalize deleted legacy categories before lifecycle stage becomes NOT NULL");
     }
 
     @Test
@@ -800,7 +809,10 @@ class DccBaseSchemaTest {
                 "controlled_copy_file_id", "controlled_copy_hash", "controlled_copy_hash_algorithm",
                 "controlled_copy_hash_status", "evidence_payload_version", "evidence_hash",
                 "evidence_hash_algorithm", "evidence_status", "actor_username_snapshot",
-                "actor_nickname_snapshot", "actor_dept_id_snapshot", "actor_dept_name_snapshot"));
+                "actor_nickname_snapshot", "actor_dept_id_snapshot", "actor_dept_name_snapshot",
+                "actor_post_names_snapshot", "actor_role_names_snapshot", "signature_purpose",
+                "authorization_basis", "authentication_method", "record_version_snapshot",
+                "record_hash_snapshot", "client_ip_snapshot", "user_agent_snapshot", "snapshot_status"));
         assertSchemaHasColumns(schema, "dcc_electronic_signature_authorization", List.of(
                 "authorization_state", "locked_until", "lock_reason", "last_failure_at", "failure_count"));
         assertNotNull(findCreateBlock(schema, "dcc_electronic_signature_authorization_audit"),

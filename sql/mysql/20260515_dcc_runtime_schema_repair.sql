@@ -116,7 +116,30 @@ DELIMITER ;
 CALL ensure_dcc_category_lifecycle_stage_backfilled();
 DROP PROCEDURE IF EXISTS ensure_dcc_category_lifecycle_stage_backfilled;
 
--- Lifecycle backfill contract includes DCC_FVM_DMR_%, DCC_OTHER_TEMPLATE_%, INTAUTH, and NASCAT legacy patterns; unmatched categories fail fast above.
+-- Deleted legacy categories are archived rows; normalize their blank stage before applying NOT NULL.
+UPDATE `dcc_file_category`
+SET `lifecycle_stage` = 'TRANSFER'
+WHERE `deleted` <> 0
+  AND (`lifecycle_stage` IS NULL OR `lifecycle_stage` = '');
+
+DROP PROCEDURE IF EXISTS ensure_dcc_category_lifecycle_stage_not_null_ready;
+DELIMITER $$
+CREATE PROCEDURE ensure_dcc_category_lifecycle_stage_not_null_ready()
+BEGIN
+  IF EXISTS (
+      SELECT 1
+      FROM `dcc_file_category`
+      WHERE `lifecycle_stage` IS NULL OR `lifecycle_stage` = ''
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'DCC category lifecycle_stage not-null normalization incomplete';
+  END IF;
+END$$
+DELIMITER ;
+CALL ensure_dcc_category_lifecycle_stage_not_null_ready();
+DROP PROCEDURE IF EXISTS ensure_dcc_category_lifecycle_stage_not_null_ready;
+
+-- Lifecycle backfill contract includes DCC_FVM_DMR_%, DCC_OTHER_TEMPLATE_%, INTAUTH, NASCAT legacy patterns, and deleted legacy normalization; unmatched active categories fail fast above.
 ALTER TABLE `dcc_file_category` MODIFY COLUMN `lifecycle_stage` varchar(32) NOT NULL COMMENT 'Lifecycle stage: PLAN/INPUT/OUTPUT/VERIFICATION/VALIDATION/TRANSFER';
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (

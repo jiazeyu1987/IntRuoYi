@@ -59,4 +59,8 @@ def test_runtime_repair_backfills_all_confirmed_category_stage_groups_and_blocks
 
     assert "SIGNAL SQLSTATE '45000'" in repair
     assert "DCC category lifecycle_stage backfill incomplete" in repair
+    assert "WHERE `deleted` <> 0" in repair
+    assert "SET `lifecycle_stage` = 'TRANSFER'" in repair
+    assert "DCC category lifecycle_stage not-null normalization incomplete" in repair
+    assert "ensure_dcc_category_lifecycle_stage_not_null_ready" in repair
     assert "ALTER TABLE `dcc_file_category` MODIFY COLUMN `lifecycle_stage` varchar(32) NOT NULL" in repair
