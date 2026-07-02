@@ -302,6 +302,8 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
                 maxColumnCount = Math.max(maxColumnCount, columnCount);
                 rows.add(cells);
             }
+            rows = trimTrailingRightEdgeBlankColumns(rows, maxColumnCount);
+            maxColumnCount = rows.stream().mapToInt(this::sumColSpan).max().orElse(0);
             tables.add(MesProBatchRecordParsedTable.builder()
                     .sourceTableIndex(tableIndex++)
                     .tableTitle(StrUtil.blankToDefault(table.getTitle(), table.getTemplateName()))
@@ -311,6 +313,87 @@ public class MesProBatchRecordCodexCliImageParser implements MesProBatchRecordIm
                     .build());
         }
         return tables;
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> trimTrailingRightEdgeBlankColumns(
+            List<List<MesProBatchRecordParsedCell>> rows, int maxColumnCount) {
+        int meaningfulColumnCount = resolveMeaningfulColumnCount(rows);
+        if (meaningfulColumnCount <= 0 || meaningfulColumnCount >= maxColumnCount
+                || maxColumnCount - meaningfulColumnCount < 2) {
+            return rows;
+        }
+        List<List<MesProBatchRecordParsedCell>> trimmedRows = new ArrayList<>();
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            trimmedRows.add(trimTrailingBlankCellsToColumnBudget(row, meaningfulColumnCount));
+        }
+        return trimmedRows;
+    }
+
+    private int resolveMeaningfulColumnCount(List<List<MesProBatchRecordParsedCell>> rows) {
+        int meaningfulColumnCount = 0;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row.size() == 1) {
+                continue;
+            }
+            int cursor = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                int colSpan = normalizeSpan(cell.getColSpan());
+                if (StrUtil.isNotBlank(cell.getText())) {
+                    meaningfulColumnCount = Math.max(meaningfulColumnCount, cursor + colSpan);
+                }
+                cursor += colSpan;
+            }
+        }
+        return meaningfulColumnCount;
+    }
+
+    private List<MesProBatchRecordParsedCell> trimTrailingBlankCellsToColumnBudget(
+            List<MesProBatchRecordParsedCell> row, int columnBudget) {
+        if (row.isEmpty()) {
+            return row;
+        }
+        int columnCount = sumColSpan(row);
+        if (columnCount <= columnBudget) {
+            return row;
+        }
+        if (row.size() == 1 && StrUtil.isNotBlank(row.get(0).getText())) {
+            MesProBatchRecordParsedCell cell = row.get(0);
+            return List.of(MesProBatchRecordParsedCell.builder()
+                    .text(StrUtil.blankToDefault(cell.getText(), ""))
+                    .rowSpan(normalizeSpan(cell.getRowSpan()))
+                    .colSpan(columnBudget)
+                    .build());
+        }
+        List<MesProBatchRecordParsedCell> trimmedRow = new ArrayList<>(row);
+        while (columnCount > columnBudget && !trimmedRow.isEmpty()) {
+            int lastIndex = trimmedRow.size() - 1;
+            MesProBatchRecordParsedCell lastCell = trimmedRow.get(lastIndex);
+            if (StrUtil.isNotBlank(lastCell.getText())) {
+                return trimmedRow;
+            }
+            int colSpan = normalizeSpan(lastCell.getColSpan());
+            int overflow = columnCount - columnBudget;
+            if (colSpan > overflow) {
+                trimmedRow.set(lastIndex, MesProBatchRecordParsedCell.builder()
+                        .text(StrUtil.blankToDefault(lastCell.getText(), ""))
+                        .rowSpan(normalizeSpan(lastCell.getRowSpan()))
+                        .colSpan(colSpan - overflow)
+                        .build());
+                columnCount = columnBudget;
+            } else {
+                trimmedRow.remove(lastIndex);
+                columnCount -= colSpan;
+            }
+        }
+        return trimmedRow;
+    }
+
+    private int sumColSpan(List<MesProBatchRecordParsedCell> row) {
+        return row.stream().mapToInt(cell -> normalizeSpan(cell.getColSpan())).sum();
+    }
+
+    private int normalizeSpan(Integer span) {
+        return span == null || span < 1 ? 1 : span;
     }
 
     private void cleanupTempDir(Path tempDir) {

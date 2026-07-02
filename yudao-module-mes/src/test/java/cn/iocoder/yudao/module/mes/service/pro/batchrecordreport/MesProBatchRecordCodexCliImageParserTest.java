@@ -123,6 +123,61 @@ class MesProBatchRecordCodexCliImageParserTest {
     }
 
     @Test
+    void parse_trimsImageRecognizedTrailingPhantomColumnsOnRightEdge() throws Exception {
+        MesProBatchRecordCodexCliImageParser.CodexImageResponse response =
+                new MesProBatchRecordCodexCliImageParser.CodexImageResponse();
+        response.setConfidence(0.95D);
+        response.setIssues(List.of());
+
+        MesProBatchRecordCodexCliImageParser.CodexTable table =
+                new MesProBatchRecordCodexCliImageParser.CodexTable();
+        table.setTitle("精洗工序生产记录");
+        table.setTemplateName("精洗工序生产记录");
+        table.setProductName("");
+        table.setRows(List.of(
+                imageRow(imageCell("精洗工序生产记录", 1, 24)),
+                imageRow(
+                        imageCell("生产前检查记录", 2, 1),
+                        imageCell("检查要求", 1, 10),
+                        imageCell("结果", 1, 3),
+                        imageCell("操作人/日期", 1, 3),
+                        imageCell("复核人/日期", 1, 3),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1)),
+                imageRow(
+                        imageCell("工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具。", 1, 10),
+                        imageCell("□符合要求\n□不符合要求", 1, 3),
+                        imageCell("", 1, 3),
+                        imageCell("", 1, 3),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1)),
+                imageRow(
+                        imageCell("备注：检查结果符合要求后进行以下生产操作", 1, 20),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1),
+                        imageCell("", 1, 1))
+        ));
+        response.setTables(List.of(table));
+
+        List<MesProBatchRecordParsedTable> tables =
+                toParsedTables(new MesProBatchRecordCodexCliImageParser(), response);
+
+        MesProBatchRecordParsedTable parsedTable = tables.get(0);
+        assertEquals(20, parsedTable.getColumnCount());
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(0)));
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(1)));
+        assertEquals(5, parsedTable.getRows().get(1).size());
+        assertEquals("复核人/日期", parsedTable.getRows().get(1).get(4).getText());
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(2)));
+        assertEquals(20, sumColSpan(parsedTable.getRows().get(3)));
+    }
+
+    @Test
     void buildCommand_doesNotAppendWorkingDirectoryFlagWhenConfigBlank() throws Exception {
         MesProBatchRecordCodexCliImageParser parser = new MesProBatchRecordCodexCliImageParser();
         setField(parser, "codexModel", "");
@@ -167,6 +222,37 @@ class MesProBatchRecordCodexCliImageParserTest {
         var field = target.getClass().getDeclaredField(fieldName);
         field.setAccessible(true);
         field.set(target, value);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<MesProBatchRecordParsedTable> toParsedTables(
+            MesProBatchRecordCodexCliImageParser parser,
+            MesProBatchRecordCodexCliImageParser.CodexImageResponse response) throws Exception {
+        var method = MesProBatchRecordCodexCliImageParser.class.getDeclaredMethod(
+                "toParsedTables", MesProBatchRecordCodexCliImageParser.CodexImageResponse.class);
+        method.setAccessible(true);
+        return (List<MesProBatchRecordParsedTable>) method.invoke(parser, response);
+    }
+
+    private static MesProBatchRecordCodexCliImageParser.CodexRow imageRow(
+            MesProBatchRecordCodexCliImageParser.CodexCell... cells) {
+        MesProBatchRecordCodexCliImageParser.CodexRow row = new MesProBatchRecordCodexCliImageParser.CodexRow();
+        row.setCells(List.of(cells));
+        return row;
+    }
+
+    private static MesProBatchRecordCodexCliImageParser.CodexCell imageCell(String text, int rowSpan, int colSpan) {
+        MesProBatchRecordCodexCliImageParser.CodexCell cell = new MesProBatchRecordCodexCliImageParser.CodexCell();
+        cell.setText(text);
+        cell.setRowSpan(rowSpan);
+        cell.setColSpan(colSpan);
+        return cell;
+    }
+
+    private static int sumColSpan(List<MesProBatchRecordParsedCell> row) {
+        return row.stream()
+                .mapToInt(cell -> cell.getColSpan() < 1 ? 1 : cell.getColSpan())
+                .sum();
     }
 
     @SuppressWarnings("unchecked")
