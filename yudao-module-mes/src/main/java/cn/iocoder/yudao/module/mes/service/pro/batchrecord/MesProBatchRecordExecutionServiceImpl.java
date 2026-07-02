@@ -1785,15 +1785,29 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             respVO.setCurrentAssigneeNames(List.of());
             return;
         }
-        if (StrUtil.isBlank(detail.getProcessName())) {
+        String currentNodeName = resolveTrackingCurrentNodeName(detail, lastSignature);
+        if (StrUtil.isBlank(currentNodeName)) {
             throw new IllegalStateException("eDHR 追踪最后操作缺少工序名称: executionId=" + execution.getId());
         }
         if (StrUtil.isBlank(lastSignature.getActorName())) {
             throw new IllegalStateException("eDHR 追踪最后操作缺少处理人: executionId=" + execution.getId()
                     + ", signatureId=" + lastSignature.getId());
         }
-        respVO.setCurrentNodeName(detail.getProcessName());
+        respVO.setCurrentNodeName(currentNodeName);
         respVO.setCurrentAssigneeNames(List.of(lastSignature.getActorName()));
+    }
+
+    private String resolveTrackingCurrentNodeName(MesProBatchRecordExecutionRespVO detail,
+                                                  MesProBatchRecordExecutionSignatureDO lastSignature) {
+        String processName = StrUtil.trim(detail.getProcessName());
+        if (StrUtil.isNotBlank(processName)) {
+            return processName;
+        }
+        String bpmTaskName = StrUtil.trim(lastSignature.getBpmTaskName());
+        if (StrUtil.isNotBlank(bpmTaskName)) {
+            return bpmTaskName;
+        }
+        return resolveSignatureMeaning(lastSignature.getActionType());
     }
 
     private String resolveLastEventReason(MesProBatchRecordExecutionSignatureDO signature) {

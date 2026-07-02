@@ -1729,6 +1729,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setPermissionScopeId(task.getPermissionScopeId())
                 .setRouteBindingId(task.getRouteBindingId())
                 .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
+                .setAvailable(resolvedGate.available())
+                .setGateMessage(resolvedGate.message())
                 .setExecutionId(task.getExecutionId())
                 .setStatus(task.getStatus())
                 .setRequiredFlag(task.getRequiredFlag())

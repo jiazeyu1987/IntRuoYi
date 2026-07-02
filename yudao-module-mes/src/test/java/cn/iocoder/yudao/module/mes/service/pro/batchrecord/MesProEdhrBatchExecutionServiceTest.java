@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchDossierItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
@@ -50,6 +51,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchDoss
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
@@ -131,6 +133,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchTaskMapper;
+    @Resource
+    private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Resource
@@ -819,6 +823,54 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openTask_usesRecordTablePermissionScopeWhenRouteBindingScopeMissing() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String reportId = insertReport("RPT-RECORD-SCOPE", "记录表权限");
+        Long recordScopeId = randomLongId();
+        permissionScopeMapper.insert(new MesProEdhrPermissionScopeDO()
+                .setId(recordScopeId)
+                .setScopeName("记录表权限-" + reportId)
+                .setObjectType("RECORD_TABLE")
+                .setObjectId(reportId)
+                .setStatus("ENABLED")
+                .setVersion(1));
+        insertBatchUseConfig(
+                fixture.routeId(), routeProcess.getId(), "SEQUENTIAL", reportId,
+                "ROUTE_FORM", "DEFAULT", null,
+                "2222222222222222222222222222222222222222222222222222222222222222");
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-RECORD-SCOPE")
+                .setRouteId(fixture.routeId()));
+        skipAllSpecialNodes(created);
+        EdhrBatchExecutionTaskRespVO routeTask = routeTasks(batchExecutionService.get(created.getId())).get(0);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), routeProcess.getProcessId(), 83001L);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9301L)
+                        .setStatus(0)
+                        .setPermissionScopeId(recordScopeId));
+
+        EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(created.getId())
+                .setTaskId(routeTask.getId()));
+
+        assertEquals(recordScopeId, opened.getPermissionScopeId());
+        ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
+                ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
+        verify(singleExecutionService).openOrCreateByContext(reqCaptor.capture());
+        assertEquals(recordScopeId, reqCaptor.getValue().getPermissionScopeId());
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "BATCH_EXECUTION_TASK".equals(command.getObjectType())
+                        && String.valueOf(routeTask.getId()).equals(command.getObjectId())
+                        && "FILL".equals(command.getAbility())
+                        && recordScopeId.equals(command.getScopeId())
+                        && "mes:pro-edhr-batch-execution:update".equals(command.getPermissionCode())));
+    }
+
+    @Test
     void openTask_enforcesSequentialReportsAndNextProcessGate() {
         Fixture fixture = insertRouteFixture(false, false);
         List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(fixture.routeId());
@@ -835,7 +887,11 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setBatchCode("BATCH-GATE")
                 .setRouteId(fixture.routeId()));
         skipAllSpecialNodes(batch);
-        List<EdhrBatchExecutionTaskRespVO> tasks = routeTasks(batch);
+        EdhrBatchExecutionRespVO refreshedBatch = batchExecutionService.get(batch.getId());
+        List<EdhrBatchExecutionTaskRespVO> tasks = routeTasks(refreshedBatch);
+        assertEquals(Boolean.TRUE, tasks.get(0).getAvailable());
+        assertEquals(Boolean.FALSE, tasks.get(1).getAvailable());
+        assertEquals("前一张批记录未审批通过", tasks.get(1).getGateMessage());
         insertProductionTask(fixture.workOrderId(), fixture.routeId(), firstProcess.getProcessId(), 81001L);
         insertProductionTask(fixture.workOrderId(), fixture.routeId(), secondProcess.getProcessId(), 81002L);
         when(singleExecutionService.openOrCreateByContext(any()))

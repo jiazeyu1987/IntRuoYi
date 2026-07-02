@@ -1973,6 +1973,43 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void trackingAndSignatureQuery_archiveSignatureUsesEventNodeWhenRouteProcessMetadataMissing() {
+        MesProBatchRecordExecutionDO execution = insertExecution(3,
+                "BRE-TRACK-ARCHIVE-LEGACY-001", "BATCH-TRACK-ARCHIVE-LEGACY");
+        MesWmBatchDO batch = insertBatchForExecution(execution);
+        routeProcessMapper.deleteById(execution.getRouteProcessId());
+        LocalDateTime archivedAt = LocalDateTime.of(2026, 5, 26, 12, 0);
+        signatureMapper.insert(MesProBatchRecordExecutionSignatureDO.builder()
+                .executionId(execution.getId())
+                .actorId(88L)
+                .actorName("归档人")
+                .actionType("ARCHIVE_SEAL")
+                .signatureMode("PASSWORD")
+                .passwordVerified(Boolean.TRUE)
+                .comment("归档封存")
+                .signedAt(archivedAt)
+                .build());
+
+        MesProBatchRecordExecutionTrackingPageReqVO trackingReqVO = new MesProBatchRecordExecutionTrackingPageReqVO();
+        trackingReqVO.setPageNo(1);
+        trackingReqVO.setPageSize(10);
+        trackingReqVO.setExecutionCode("BRE-TRACK-ARCHIVE-LEGACY-001");
+        PageResult<MesProBatchRecordExecutionTrackingRespVO> trackingPage =
+                executionService.getTrackingPage(trackingReqVO);
+
+        assertEquals(1L, trackingPage.getTotal());
+        MesProBatchRecordExecutionTrackingRespVO row = trackingPage.getList().get(0);
+        assertEquals(execution.getId(), row.getExecutionId());
+        assertEquals(batch.getId(), row.getBatchId());
+        assertNull(row.getProcessName());
+        assertEquals("归档封存", row.getCurrentNodeName());
+        assertEquals(List.of("归档人"), row.getCurrentAssigneeNames());
+        assertEquals("ARCHIVE_SEAL", row.getLastEventType());
+        assertEquals("归档封存", row.getLastEventReason());
+        assertEquals(archivedAt, row.getLastEventAt());
+    }
+
+    @Test
     void executionAggregate_contractRequiresRouteProcessAndDefaultReportContext() {
         requireGetter(MesProBatchRecordExecutionDO.class, "getRouteProcessId");
         requireGetter(MesProBatchRecordExecutionDO.class, "getTaskId");
