@@ -178,6 +178,8 @@ public interface ErrorCodeConstants {
             "DCC product catalog header is invalid in sheet {}: {}");
     ErrorCode DCC_PRODUCT_CATALOG_READ_FAILED = new ErrorCode(1_080_000_146,
             "DCC product catalog workbook read failed: {}");
+    ErrorCode DCC_PRODUCT_CATALOG_ROW_KEY_INVALID = new ErrorCode(1_080_000_148,
+            "DCC product catalog row key is invalid: {}");
     ErrorCode FILE_CATEGORY_LIFECYCLE_STAGE_INVALID = new ErrorCode(1_080_000_147,
             "Controlled file category lifecycle stage is invalid: {}");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");

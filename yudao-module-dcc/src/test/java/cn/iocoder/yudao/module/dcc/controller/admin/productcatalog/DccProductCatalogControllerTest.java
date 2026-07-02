@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogPageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO;
 import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogService;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.lang.annotation.Annotation;
@@ -30,6 +33,8 @@ import static org.mockito.Mockito.when;
 class DccProductCatalogControllerTest extends BaseMockitoUnitTest {
 
     private static final String PAGE_PATH = "/dcc/product-catalog/page";
+    private static final String REGISTRATION_EXPIRY_COMPARE_PATH =
+            "/dcc/product-catalog/registration-expiry/compare";
 
     @InjectMocks
     private DccProductCatalogController controller;
@@ -60,6 +65,36 @@ class DccProductCatalogControllerTest extends BaseMockitoUnitTest {
         assertEquals(1L, result.getData().getTotal());
         assertEquals("导管鞘组（大腔鞘）", result.getData().getList().get(0).getProduct());
         verify(productCatalogService).getProductCatalogPage(reqVO);
+    }
+
+    @Test
+    void compareRegistrationExpiryShouldRequireProjectCodeQueryPermissionAndDelegate() throws Exception {
+        Method method = findMappedMethod(PostMapping.class, REGISTRATION_EXPIRY_COMPARE_PATH);
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize, "Missing @PreAuthorize on registration expiry compare endpoint");
+        assertTrue(preAuthorize.value().contains("dcc:project-code:query"));
+        assertCommonResultListType(method, DccProductCatalogRegistrationExpiryCompareRespVO.class);
+
+        DccProductCatalogRegistrationExpiryCompareReqVO reqVO =
+                new DccProductCatalogRegistrationExpiryCompareReqVO();
+        reqVO.setRows(List.of(new DccProductCatalogRegistrationExpiryCompareReqVO.RowKey("子公司产品", 2)));
+
+        DccProductCatalogRegistrationExpiryCompareRespVO row =
+                new DccProductCatalogRegistrationExpiryCompareRespVO();
+        row.setDataSource("子公司产品");
+        row.setOriginalRowNo(2);
+        row.setStatus("MATCH");
+        row.setLocalExpiryDate("2029-08-19");
+        row.setRemoteExpiryDate("2029-08-19");
+        when(productCatalogService.compareRegistrationExpiry(reqVO)).thenReturn(List.of(row));
+
+        CommonResult<List<DccProductCatalogRegistrationExpiryCompareRespVO>> result =
+                controller.compareRegistrationExpiry(reqVO);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        assertEquals(1, result.getData().size());
+        assertEquals("MATCH", result.getData().get(0).getStatus());
+        verify(productCatalogService).compareRegistrationExpiry(reqVO);
     }
 
     private Method findMappedMethod(Class<? extends Annotation> mappingAnnotationType, String expectedFullPath) {
@@ -104,6 +139,17 @@ class DccProductCatalogControllerTest extends BaseMockitoUnitTest {
         ParameterizedType pageResultParameterizedType = (ParameterizedType) pageResultType;
         assertEquals(PageResult.class, pageResultParameterizedType.getRawType());
         assertEquals(expectedRowType, pageResultParameterizedType.getActualTypeArguments()[0]);
+    }
+
+    private void assertCommonResultListType(Method method, Class<?> expectedRowType) {
+        assertEquals(CommonResult.class, method.getReturnType());
+        Type commonResultType = method.getGenericReturnType();
+        assertTrue(commonResultType instanceof ParameterizedType);
+        Type listType = ((ParameterizedType) commonResultType).getActualTypeArguments()[0];
+        assertTrue(listType instanceof ParameterizedType);
+        ParameterizedType listParameterizedType = (ParameterizedType) listType;
+        assertEquals(List.class, listParameterizedType.getRawType());
+        assertEquals(expectedRowType, listParameterizedType.getActualTypeArguments()[0]);
     }
 
     private String normalizePath(String path) {
