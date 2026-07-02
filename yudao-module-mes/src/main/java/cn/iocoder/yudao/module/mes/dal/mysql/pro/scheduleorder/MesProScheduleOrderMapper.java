@@ -53,6 +53,15 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .ne(MesProScheduleOrderDO::getStatus, MesProScheduleOrderStatusEnum.CANCELED.getStatus()));
     }
 
+    default List<MesProScheduleOrderDO> selectListByWorkOrderIds(Collection<Long> workOrderIds) {
+        if (workOrderIds == null || workOrderIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProScheduleOrderDO>()
+                .in(MesProScheduleOrderDO::getWorkOrderId, workOrderIds)
+                .orderByDesc(MesProScheduleOrderDO::getId));
+    }
+
     @Select("SELECT MAX(code) FROM mes_pro_schedule_order "
             + "WHERE deleted = b'0' AND code LIKE CONCAT(#{prefix}, '%')")
     String selectMaxCodeByPrefix(String prefix);

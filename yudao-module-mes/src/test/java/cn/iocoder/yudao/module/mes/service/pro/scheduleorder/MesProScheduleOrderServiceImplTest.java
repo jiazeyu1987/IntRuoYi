@@ -194,12 +194,12 @@ class MesProScheduleOrderServiceImplTest {
 
         when(workOrderMapper.selectPage(any(MesProWorkOrderPageReqVO.class))).thenAnswer(invocation -> {
             MesProWorkOrderPageReqVO workOrderPageReqVO = invocation.getArgument(0);
-            if (PageParam.PAGE_SIZE_NONE.equals(workOrderPageReqVO.getPageSize())) {
+            if (workOrderPageReqVO.getPageSize() > reqVO.getPageSize()) {
                 return new PageResult<>(List.of(alreadyAdmitted, missingRoute, readyToAdmit), 3L);
             }
             return new PageResult<>(List.of(alreadyAdmitted, missingRoute), 3L);
         });
-        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any()))
+        when(scheduleOrderMapper.selectListByWorkOrderIds(any()))
                 .thenReturn(List.of(MesProScheduleOrderDO.builder().id(900L).workOrderId(100L).build()));
         when(routeProductMapper.selectByItemId(21L)).thenReturn(null);
         when(routeProductMapper.selectByItemId(22L))
@@ -251,12 +251,12 @@ class MesProScheduleOrderServiceImplTest {
 
         when(workOrderMapper.selectPage(any(MesProWorkOrderPageReqVO.class))).thenAnswer(invocation -> {
             MesProWorkOrderPageReqVO workOrderPageReqVO = invocation.getArgument(0);
-            if (PageParam.PAGE_SIZE_NONE.equals(workOrderPageReqVO.getPageSize())) {
+            if (workOrderPageReqVO.getPageSize() > reqVO.getPageSize()) {
                 return new PageResult<>(List.of(alreadyAdmittedOne, alreadyAdmittedTwo, frozenBlocked), 3L);
             }
             return new PageResult<>(List.of(alreadyAdmittedOne, alreadyAdmittedTwo), 3L);
         });
-        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any()))
+        when(scheduleOrderMapper.selectListByWorkOrderIds(any()))
                 .thenReturn(List.of(
                         MesProScheduleOrderDO.builder().id(910L).workOrderId(110L).build(),
                         MesProScheduleOrderDO.builder().id(911L).workOrderId(111L).build()
@@ -700,7 +700,7 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setRemark("first schedule order");
 
         when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(100L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L))).thenReturn(List.of());
         when(scheduleOrderMapper.selectMaxCodeByPrefix(anyString())).thenReturn(null);
         when(routeProductMapper.selectByItemId(20L)).thenReturn(routeProduct);
         when(routeMapper.selectById(30L)).thenReturn(route);
@@ -817,6 +817,7 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
         stubSimpleSchedulableWorkOrder(100L, "MO-100", 20L, 30L, 300L, 40L, 700L, 800L, "B010", "首道工序");
         stubSimpleSchedulableWorkOrder(101L, "MO-101", 21L, 31L, 301L, 41L, 701L, 801L, "B011", "二道工序");
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L, 101L))).thenReturn(List.of());
         doAnswer(invocation -> {
             MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
             scheduleOrder.setId(scheduleOrder.getWorkOrderId() + 800L);
@@ -855,23 +856,38 @@ class MesProScheduleOrderServiceImplTest {
         MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
         reqVO.setWorkOrderIds(List.of(100L, 101L));
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
-        stubSimpleSchedulableWorkOrder(100L, "MO-100", 20L, 30L, 300L, 40L, 700L, 800L, "B010", "首道工序");
-        MesProWorkOrderDO duplicateWorkOrder = workOrder(101L, "MO-101", 21L);
-        when(workOrderMapper.selectById(101L)).thenReturn(duplicateWorkOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(101L))
-                .thenReturn(MesProScheduleOrderDO.builder().id(901L).workOrderId(101L).build());
-        doAnswer(invocation -> {
-            MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
-            scheduleOrder.setId(900L);
-            return 1;
-        }).when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L, 101L)))
+                .thenReturn(List.of(MesProScheduleOrderDO.builder().id(901L).workOrderId(101L).build()));
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> scheduleOrderService.createFromWorkOrders(reqVO));
 
         assertEquals(PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE.getCode(), exception.getCode());
-        verify(scheduleOrderMapper, times(1)).insert(any(MesProScheduleOrderDO.class));
-        verify(scheduleOrderProcessMapper, times(1)).insert(any(MesProScheduleOrderProcessDO.class));
+        verify(workOrderMapper, never()).selectById(any());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+        verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
+    }
+
+    @Test
+    void createFromWorkOrders_shouldFailFastWhenAnySelectedWorkOrderHasNonDeletedScheduleOrder() {
+        MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
+        reqVO.setWorkOrderIds(List.of(100L, 101L));
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
+        MesProScheduleOrderDO finishedButNotDeleted = MesProScheduleOrderDO.builder()
+                .id(901L)
+                .workOrderId(101L)
+                .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                .build();
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L, 101L)))
+                .thenReturn(List.of(finishedButNotDeleted));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.createFromWorkOrders(reqVO));
+
+        assertEquals(PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE.getCode(), exception.getCode());
+        verify(workOrderMapper, never()).selectById(any());
+        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+        verify(scheduleOrderProcessMapper, never()).insert(any(MesProScheduleOrderProcessDO.class));
     }
 
     private MesProFeedbackDO feedback(Long id, Long scheduleOrderId, Long scheduleOrderProcessId, Long processId,
@@ -900,7 +916,7 @@ class MesProScheduleOrderServiceImplTest {
                 .build();
         MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder().id(900L).workOrderId(100L).build();
         when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(100L)).thenReturn(existing);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L))).thenReturn(List.of(existing));
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> scheduleOrderService.createFromWorkOrder(reqVO));
@@ -967,7 +983,7 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
 
         when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(100L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L))).thenReturn(List.of());
         when(scheduleOrderMapper.selectMaxCodeByPrefix(anyString())).thenReturn(null);
         when(routeProductMapper.selectByItemId(20L)).thenReturn(routeProduct);
         when(routeMapper.selectById(30L)).thenReturn(route);
@@ -1063,7 +1079,7 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 6));
 
         when(workOrderMapper.selectById(106L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(106L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(106L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(26L)).thenReturn(routeProduct);
         when(routeMapper.selectById(36L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(36L)).thenReturn(List.of(routeProcess));
@@ -1091,7 +1107,7 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 7));
 
         when(workOrderMapper.selectById(107L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(107L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(107L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(27L)).thenReturn(routeProduct);
         when(routeMapper.selectById(37L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(37L)).thenReturn(List.of(routeProcess));
@@ -1122,7 +1138,7 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 8));
 
         when(workOrderMapper.selectById(108L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(108L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(108L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(28L)).thenReturn(routeProduct);
         when(routeMapper.selectById(38L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(38L)).thenReturn(List.of(routeProcess));
@@ -1167,7 +1183,7 @@ class MesProScheduleOrderServiceImplTest {
         MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder().id(709L).routeId(39L).versionNo("V1").active(Boolean.TRUE).build();
 
         when(workOrderMapper.selectById(109L)).thenReturn(workOrder);
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(109L)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(109L))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(29L)).thenReturn(routeProduct);
         when(routeMapper.selectById(39L)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(39L)).thenReturn(List.of(routeProcess));
@@ -1243,7 +1259,7 @@ class MesProScheduleOrderServiceImplTest {
                 .active(Boolean.TRUE)
                 .build();
         when(workOrderMapper.selectById(workOrderId)).thenReturn(workOrder(workOrderId, workOrderCode, productId));
-        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrderId)).thenReturn(null);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(workOrderId))).thenReturn(List.of());
         when(routeProductMapper.selectByItemId(productId)).thenReturn(routeProduct);
         when(routeMapper.selectById(routeId)).thenReturn(route);
         when(routeProcessMapper.selectListByRouteId(routeId)).thenReturn(List.of(routeProcess));

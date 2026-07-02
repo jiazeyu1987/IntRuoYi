@@ -215,7 +215,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             throw exception(PRO_WORK_ORDER_NOT_EXISTS);
         }
         validateWorkOrderSchedulable(workOrder);
-        if (scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrder.getId()) != null) {
+        if (CollUtil.isNotEmpty(scheduleOrderMapper.selectListByWorkOrderIds(List.of(workOrder.getId())))) {
             throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE);
         }
 
@@ -269,6 +269,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (CollUtil.isEmpty(workOrderIds)) {
             throw exception(PRO_SCHEDULE_ORDER_BATCH_REQUIRED);
         }
+        failFastWhenAnyWorkOrderAlreadyAdmitted(workOrderIds);
         List<Long> scheduleOrderIds = new ArrayList<>();
         for (Long workOrderId : workOrderIds) {
             MesProScheduleOrderCreateFromWorkOrderReqVO singleReqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
@@ -525,15 +526,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
         MesProWorkOrderPageReqVO workOrderPageReqVO = buildWorkOrderPageReqVO(pageReqVO);
         boolean computedFilter = hasComputedAdmissionFilter(pageReqVO);
-        if (computedFilter) {
-            workOrderPageReqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
-        }
         if (StrUtil.isNotBlank(pageReqVO.getProductCode())) {
             MesMdItemDO item = itemMapper.selectByCode(pageReqVO.getProductCode());
             if (item == null) {
                 return emptyAdmissionDiffResult();
             }
             workOrderPageReqVO.setProductId(item.getId());
+        }
+        if (computedFilter) {
+            return getAdmissionDiffWithComputedFilter(pageReqVO, workOrderPageReqVO);
         }
 
         PageResult<MesProWorkOrderDO> workOrderPage = workOrderMapper.selectPage(workOrderPageReqVO);
@@ -543,7 +544,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         List<Long> workOrderIds = workOrders.stream().map(MesProWorkOrderDO::getId).toList();
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrderMapper
-                .selectEffectiveListByWorkOrderIds(workOrderIds)
+                .selectListByWorkOrderIds(workOrderIds)
                 .stream()
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
@@ -559,6 +560,58 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         result.setList(pageRows);
         result.setTotal(computedFilter ? (long) rows.size() : workOrderPage.getTotal());
         result.setSummary(buildAdmissionDiffSummary(computedFilter ? rows : pageRows));
+        return result;
+    }
+
+    private MesProScheduleOrderAdmissionDiffPageRespVO getAdmissionDiffWithComputedFilter(
+            MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO, MesProWorkOrderPageReqVO workOrderPageReqVO) {
+        int pageNo = Math.max(Objects.requireNonNullElse(pageReqVO.getPageNo(), 1), 1);
+        int pageSize = Objects.requireNonNullElse(pageReqVO.getPageSize(), 10);
+        int targetOffset = PageParam.PAGE_SIZE_NONE.equals(pageReqVO.getPageSize()) ? 0 : (pageNo - 1) * pageSize;
+        int targetLimit = PageParam.PAGE_SIZE_NONE.equals(pageReqVO.getPageSize()) ? Integer.MAX_VALUE : pageSize;
+        int scanPageNo = 1;
+        int scanPageSize = Math.max(pageSize, 50);
+        long matchedTotal = 0L;
+        List<MesProScheduleOrderAdmissionDiffRespVO> pageRows = new ArrayList<>();
+        MesProScheduleOrderAdmissionDiffSummaryRespVO summary = new MesProScheduleOrderAdmissionDiffSummaryRespVO();
+        Map<Long, AdmissionRouteCheck> routeCheckCache = new HashMap<>();
+
+        while (true) {
+            workOrderPageReqVO.setPageNo(scanPageNo);
+            workOrderPageReqVO.setPageSize(scanPageSize);
+            PageResult<MesProWorkOrderDO> workOrderPage = workOrderMapper.selectPage(workOrderPageReqVO);
+            List<MesProWorkOrderDO> workOrders = workOrderPage.getList();
+            if (CollUtil.isEmpty(workOrders)) {
+                break;
+            }
+            List<Long> workOrderIds = workOrders.stream().map(MesProWorkOrderDO::getId).toList();
+            Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrderMapper
+                    .selectListByWorkOrderIds(workOrderIds)
+                    .stream()
+                    .collect(Collectors.toMap(MesProScheduleOrderDO::getWorkOrderId, item -> item,
+                            (left, right) -> left, LinkedHashMap::new));
+            for (MesProWorkOrderDO workOrder : workOrders) {
+                MesProScheduleOrderAdmissionDiffRespVO row = buildAdmissionDiffRow(workOrder,
+                        scheduleOrderMap.get(workOrder.getId()), routeCheckCache);
+                if (!matchesAdmissionDiffFilter(row, pageReqVO)) {
+                    continue;
+                }
+                appendAdmissionSummary(summary, row);
+                if (matchedTotal >= targetOffset && pageRows.size() < targetLimit) {
+                    pageRows.add(row);
+                }
+                matchedTotal += 1;
+            }
+            if (workOrderPage.getTotal() <= (long) scanPageNo * scanPageSize) {
+                break;
+            }
+            scanPageNo += 1;
+        }
+
+        MesProScheduleOrderAdmissionDiffPageRespVO result = new MesProScheduleOrderAdmissionDiffPageRespVO();
+        result.setList(pageRows);
+        result.setTotal(matchedTotal);
+        result.setSummary(summary);
         return result;
     }
 
@@ -701,7 +754,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private MesProScheduleOrderAdmissionDiffRespVO buildAdmissionDiffRow(MesProWorkOrderDO workOrder,
-                                                                         MesProScheduleOrderDO scheduleOrder) {
+                                                                          MesProScheduleOrderDO scheduleOrder) {
+        return buildAdmissionDiffRow(workOrder, scheduleOrder, null);
+    }
+
+    private MesProScheduleOrderAdmissionDiffRespVO buildAdmissionDiffRow(MesProWorkOrderDO workOrder,
+                                                                         MesProScheduleOrderDO scheduleOrder,
+                                                                         Map<Long, AdmissionRouteCheck> routeCheckCache) {
         MesProScheduleOrderAdmissionDiffRespVO row = new MesProScheduleOrderAdmissionDiffRespVO();
         row.setWorkOrderId(workOrder.getId());
         row.setWorkOrderCode(workOrder.getCode());
@@ -727,7 +786,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     "生产工单已在排产工单池中", "排产员", null);
             return row;
         }
-        AdmissionRouteCheck routeCheck = checkWorkOrderRoute(workOrder);
+        AdmissionRouteCheck routeCheck = resolveAdmissionRouteCheck(workOrder, routeCheckCache);
         if (!routeCheck.routeReady()) {
             if (routeCheck.warnOnly()) {
                 applyAdmissionWarning(row, routeCheck.reasonCode(), routeCheck.message(),
@@ -746,6 +805,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         row.setOwnerRole("排产员");
         row.setSelectable(Boolean.TRUE);
         return row;
+    }
+
+    private AdmissionRouteCheck resolveAdmissionRouteCheck(MesProWorkOrderDO workOrder,
+                                                           Map<Long, AdmissionRouteCheck> routeCheckCache) {
+        if (routeCheckCache == null || workOrder.getProductId() == null) {
+            return checkWorkOrderRoute(workOrder);
+        }
+        return routeCheckCache.computeIfAbsent(workOrder.getProductId(),
+                ignored -> checkWorkOrderRoute(workOrder));
     }
 
     private AdmissionRouteCheck checkWorkOrderRoute(MesProWorkOrderDO workOrder) {
@@ -869,17 +937,22 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             List<MesProScheduleOrderAdmissionDiffRespVO> rows) {
         MesProScheduleOrderAdmissionDiffSummaryRespVO summary = new MesProScheduleOrderAdmissionDiffSummaryRespVO();
         for (MesProScheduleOrderAdmissionDiffRespVO row : rows) {
-            if (PREFLIGHT_WARN.equals(row.getSeverity())) {
-                summary.setWarnCount(summary.getWarnCount() + 1);
-            } else if (ADMISSION_READY.equals(row.getAdmissionStatus())) {
-                summary.setReadyCount(summary.getReadyCount() + 1);
-            } else if (ADMISSION_ALREADY.equals(row.getAdmissionStatus())) {
-                summary.setAlreadyAdmittedCount(summary.getAlreadyAdmittedCount() + 1);
-            } else if (PREFLIGHT_BLOCKED.equals(row.getSeverity())) {
-                summary.setBlockedCount(summary.getBlockedCount() + 1);
-            }
+            appendAdmissionSummary(summary, row);
         }
         return summary;
+    }
+
+    private void appendAdmissionSummary(MesProScheduleOrderAdmissionDiffSummaryRespVO summary,
+                                        MesProScheduleOrderAdmissionDiffRespVO row) {
+        if (PREFLIGHT_WARN.equals(row.getSeverity())) {
+            summary.setWarnCount(summary.getWarnCount() + 1);
+        } else if (ADMISSION_READY.equals(row.getAdmissionStatus())) {
+            summary.setReadyCount(summary.getReadyCount() + 1);
+        } else if (ADMISSION_ALREADY.equals(row.getAdmissionStatus())) {
+            summary.setAlreadyAdmittedCount(summary.getAlreadyAdmittedCount() + 1);
+        } else if (PREFLIGHT_BLOCKED.equals(row.getSeverity())) {
+            summary.setBlockedCount(summary.getBlockedCount() + 1);
+        }
     }
 
     private void appendPreflightIssues(MesProScheduleOrderDO scheduleOrder,
@@ -1534,6 +1607,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     progressPercent));
         }
         return result;
+    }
+
+    private void failFastWhenAnyWorkOrderAlreadyAdmitted(List<Long> workOrderIds) {
+        List<MesProScheduleOrderDO> existingScheduleOrders = scheduleOrderMapper.selectListByWorkOrderIds(workOrderIds);
+        if (CollUtil.isEmpty(existingScheduleOrders)) {
+            return;
+        }
+        throw exception(PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE);
     }
 
     private Map<Long, BigDecimal> sumFeedbackByScheduleOrderProcessId(List<MesProFeedbackDO> feedbackList,
