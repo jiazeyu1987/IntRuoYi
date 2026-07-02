@@ -18,3 +18,5 @@
 - IMPLEMENTATION: JSON builder now honors fixed source column widths, skips overflow visual blank cells, avoids right-side phantom blank columns, preserves source-backed row heights, and only expands low-column complete process pages when needed for visual page height.
 - CLEANUP: removed temporary debug tests `MesProBatchRecordDebugProbeTest` and `MesProBatchRecordHeightDebugProbeTest`; no debug probe remains in the test tree.
 - BLOCKER: frontend Playwright E2E not executed in this local parser phase because current worktree FE/BE runtime is not started or registered. Per worktree gate, cannot use default main-workspace ports as evidence.
+
+- VERIFY: independent-verification-gate -> wrote verification-report.md; backend parser/JSON structural fidelity PASS, frontend E2E remains NOT VERIFIED because worktree runtime ownership is not established.
