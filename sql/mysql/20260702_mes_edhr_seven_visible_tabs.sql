@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260624_unified_approval_phase5_retire_legacy_menus,20260624_unified_electronic_signature_menu; type=menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260624_unified_approval_phase5_retire_legacy_menus,20260624_unified_electronic_signature_menu,20260630_approval_center_role_visibility; type=menu; riskLevel=medium
 SET NAMES utf8mb4;
 
 DROP PROCEDURE IF EXISTS ensure_mes_edhr_seven_visible_tabs;
@@ -13,7 +13,7 @@ BEGIN
       AND NOT JSON_VALID(`menu_ids`)
   ) THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR seven visible tabs';
+      SET MESSAGE_TEXT = 'Invalid system_tenant_package.menu_ids JSON; cannot merge eDHR visible tabs';
   END IF;
 
   IF NOT EXISTS (
@@ -23,7 +23,17 @@ BEGIN
       AND `deleted` = b'0'
   ) THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Missing eDHR batch processing parent menu 900220; cannot apply seven visible tabs';
+      SET MESSAGE_TEXT = 'Missing eDHR batch processing parent menu 900220; cannot apply visible tabs';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM `system_menu`
+    WHERE `id` = 1200
+      AND `deleted` = b'0'
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Missing approval center menu 1200; cannot fuse eDHR approval entry';
   END IF;
 
   IF NOT EXISTS (
@@ -36,8 +46,8 @@ BEGIN
       SET MESSAGE_TEXT = 'Missing unified electronic signature batch-signature menu 900412; cannot unify eDHR signature tab';
   END IF;
 
-  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_seven_visible_tabs`;
-  CREATE TEMPORARY TABLE `tmp_mes_edhr_seven_visible_tabs` (
+  DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_visible_tabs`;
+  CREATE TEMPORARY TABLE `tmp_mes_edhr_visible_tabs` (
     `id` bigint NOT NULL PRIMARY KEY,
     `name` varchar(64) NOT NULL,
     `permission` varchar(128) NOT NULL,
@@ -49,7 +59,7 @@ BEGIN
     `remark` varchar(255) NOT NULL
   );
 
-  INSERT INTO `tmp_mes_edhr_seven_visible_tabs`
+  INSERT INTO `tmp_mes_edhr_visible_tabs`
   SELECT 900002 AS `id`, '模板与配置' AS `name`, 'mes:pro-batch-record-template:query' AS `permission`, 0 AS `sort`,
          '/mes/pro/batch-record-template' AS `path`, 'ep:document-copy' AS `icon`,
          'mes/pro/batchrecordtemplate/index' AS `component`, 'MesProBatchRecordTemplate' AS `component_name`,
@@ -60,34 +70,24 @@ BEGIN
          'mes/pro/edhr-batch/BatchExecutionListPage' AS `component`, 'MesProEdhrBatchExecutionListPage' AS `component_name`,
          'eDHR 批次打开、执行、关闭、归档和历史入口' AS `remark`
   UNION ALL
-  SELECT 900024 AS `id`, '审批模块' AS `name`, 'mes:pro-batch-record-execution:approve' AS `permission`, 2 AS `sort`,
-         '/mes/pro/feedback/edhr-approval' AS `path`, 'ep:stamp' AS `icon`,
-         'mes/pro/edhr/ApprovalPage' AS `component`, 'MesProFeedbackEdhrApproval' AS `component_name`,
-         'ApprovalPage redirects to /approval-center; eDHR 审批列表统一到审批中心，详情路由保留' AS `remark`
-  UNION ALL
-  SELECT 900420 AS `id`, '电子签名模块' AS `name`, 'mes:pro-batch-record-execution:signature-query' AS `permission`, 3 AS `sort`,
-         '/signature-governance/batch-signatures' AS `path`, 'ep:edit-pen' AS `icon`,
-         'signature-governance/index' AS `component`, 'SignatureGovernanceBatchSignatures' AS `component_name`,
-         'eDHR 签名记录、签名密码校验和签名时间证据统一到电子签名模块' AS `remark`
-  UNION ALL
-  SELECT 900025 AS `id`, '审计与追溯' AS `name`, 'mes:pro-batch-record-execution:track' AS `permission`, 4 AS `sort`,
+  SELECT 900025 AS `id`, '审计与追溯' AS `name`, 'mes:pro-batch-record-execution:track' AS `permission`, 2 AS `sort`,
          '/mes/pro/feedback/edhr-tracking' AS `path`, 'ep:position' AS `icon`,
          'mes/pro/edhr/TrackingPage' AS `component`, 'MesProFeedbackEdhrTracking' AS `component_name`,
          '执行追踪、字段审计链、主数据追溯和操作审计从详情入口承接' AS `remark`
   UNION ALL
-  SELECT 900235 AS `id`, '变更与异常' AS `name`, 'mes:pro-edhr-change:query' AS `permission`, 5 AS `sort`,
+  SELECT 900235 AS `id`, '变更与异常' AS `name`, 'mes:pro-edhr-change:query' AS `permission`, 3 AS `sort`,
          '/mes/pro/feedback/edhr-change' AS `path`, 'ep:document' AS `icon`,
          'mes/pro/edhr/RecordChangePage' AS `component`, 'MesProFeedbackEdhrRecordChange' AS `component_name`,
          '重开、作废、补录、返工和异常处理统一入口' AS `remark`
   UNION ALL
-  SELECT 900260 AS `id`, '放行与归档' AS `name`, 'mes:pro-edhr-release:query' AS `permission`, 6 AS `sort`,
+  SELECT 900260 AS `id`, '放行与归档' AS `name`, 'mes:pro-edhr-release:query' AS `permission`, 4 AS `sort`,
          '/mes/pro/feedback/edhr-release' AS `path`, 'ep:finished' AS `icon`,
          'mes/pro/edhr-release/ReleasePage' AS `component`, 'MesProEdhrReleasePage' AS `component_name`,
          '放行预检、提交放行、批准/驳回、最终归档和下载' AS `remark`;
 
-  IF (SELECT COUNT(*) FROM `tmp_mes_edhr_seven_visible_tabs`) <> 7 THEN
+  IF (SELECT COUNT(*) FROM `tmp_mes_edhr_visible_tabs`) <> 5 THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'eDHR batch processing visible tab contract must declare exactly seven tabs';
+      SET MESSAGE_TEXT = 'eDHR batch processing visible tab contract must declare exactly five tabs';
   END IF;
 
   INSERT INTO `system_menu` (
@@ -98,7 +98,7 @@ BEGIN
   SELECT `id`, `name`, `permission`, 2, `sort`, 900220, `path`, `icon`,
          `component`, `component_name`, 0, b'1', b'1', b'1',
          'edhr-seven-visible-tabs', NOW(), 'edhr-seven-visible-tabs', NOW(), b'0'
-  FROM `tmp_mes_edhr_seven_visible_tabs`
+  FROM `tmp_mes_edhr_visible_tabs`
   ON DUPLICATE KEY UPDATE
     `name` = VALUES(`name`),
     `permission` = VALUES(`permission`),
@@ -124,7 +124,8 @@ BEGIN
   );
 
   INSERT INTO `tmp_mes_edhr_hidden_retained_tabs`
-  SELECT 900026 AS `id`, 'eDHR签名记录统一到电子签名模块，原功能保留但隐藏' AS `reason`
+  SELECT 900024 AS `id`, 'eDHR审批统一到审批中心一级页签，详情路由保留但菜单隐藏' AS `reason`
+  UNION ALL SELECT 900026 AS `id`, 'eDHR签名记录统一到电子签名一级页签下的批记录签名记录，原功能保留但隐藏' AS `reason`
   UNION ALL SELECT 900230 AS `id`, 'eDHR工作任务保留为批次详情和待办承接能力' AS `reason`
   UNION ALL SELECT 900241 AS `id`, 'eDHR操作审计保留为详情页审计入口' AS `reason`
   UNION ALL SELECT 900243 AS `id`, 'eDHR对象权限保留为后台权限评估入口' AS `reason`
@@ -150,7 +151,7 @@ BEGIN
       `menu`.`update_time` = NOW();
 
   UPDATE `system_menu` AS `menu`
-  JOIN `tmp_mes_edhr_seven_visible_tabs` AS `visible_tab`
+  JOIN `tmp_mes_edhr_visible_tabs` AS `visible_tab`
     ON `menu`.`id` = `visible_tab`.`id`
   SET `menu`.`name` = `visible_tab`.`name`,
       `menu`.`permission` = `visible_tab`.`permission`,
@@ -172,15 +173,30 @@ BEGIN
 
   UPDATE `system_menu`
   SET `type` = 3,
-      `parent_id` = 900420,
+      `parent_id` = 900412,
       `path` = '',
       `component` = '',
       `component_name` = '',
-      `visible` = b'1',
+      `visible` = b'0',
       `deleted` = b'0',
       `updater` = 'edhr-seven-visible-tabs',
       `update_time` = NOW()
   WHERE `id` = 900026;
+
+  UPDATE `system_menu`
+  SET `name` = 'eDHR审批',
+      `type` = 2,
+      `sort` = 99,
+      `parent_id` = 1200,
+      `path` = '/mes/pro/feedback/edhr-approval',
+      `icon` = 'ep:stamp',
+      `component` = 'mes/pro/edhr/ApprovalPage',
+      `component_name` = 'MesProFeedbackEdhrApproval',
+      `visible` = b'0',
+      `deleted` = b'0',
+      `updater` = 'edhr-seven-visible-tabs',
+      `update_time` = NOW()
+  WHERE `id` = 900024;
 
   -- 多余 eDHR 功能保留但隐藏：只隐藏菜单可见性，不删除 system_menu、权限、路由、页面或 API。
   UPDATE `system_menu` AS `menu`
@@ -190,7 +206,7 @@ BEGIN
       `menu`.`update_time` = NOW()
   WHERE `menu`.`parent_id` = 900220
     AND `menu`.`type` = 2
-    AND `menu`.`id` NOT IN (SELECT `id` FROM `tmp_mes_edhr_seven_visible_tabs`);
+    AND `menu`.`id` NOT IN (SELECT `id` FROM `tmp_mes_edhr_visible_tabs`);
 
   DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_target_packages`;
   CREATE TEMPORARY TABLE `tmp_mes_edhr_target_packages` AS
@@ -217,24 +233,6 @@ BEGIN
       `package`.`update_time` = NOW()
   WHERE JSON_VALID(`package`.`menu_ids`)
     AND NOT JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900033' AS JSON), '$');
-
-  UPDATE `system_tenant_package` AS `package`
-  JOIN `tmp_mes_edhr_target_packages` AS `target`
-    ON `target`.`package_id` = `package`.`id`
-  SET `package`.`menu_ids` = CAST(JSON_ARRAY_APPEND(CAST(`package`.`menu_ids` AS JSON), '$', 900024) AS CHAR),
-      `package`.`updater` = 'edhr-seven-visible-tabs',
-      `package`.`update_time` = NOW()
-  WHERE JSON_VALID(`package`.`menu_ids`)
-    AND NOT JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900024' AS JSON), '$');
-
-  UPDATE `system_tenant_package` AS `package`
-  JOIN `tmp_mes_edhr_target_packages` AS `target`
-    ON `target`.`package_id` = `package`.`id`
-  SET `package`.`menu_ids` = CAST(JSON_ARRAY_APPEND(CAST(`package`.`menu_ids` AS JSON), '$', 900420) AS CHAR),
-      `package`.`updater` = 'edhr-seven-visible-tabs',
-      `package`.`update_time` = NOW()
-  WHERE JSON_VALID(`package`.`menu_ids`)
-    AND NOT JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900420' AS JSON), '$');
 
   UPDATE `system_tenant_package` AS `package`
   JOIN `tmp_mes_edhr_target_packages` AS `target`
@@ -267,7 +265,7 @@ BEGIN
   SELECT DISTINCT `role_menu`.`role_id`, `visible_tab`.`id`,
          'edhr-seven-visible-tabs', NOW(), 'edhr-seven-visible-tabs', NOW()
   FROM `system_role_menu` AS `role_menu`
-  JOIN `tmp_mes_edhr_seven_visible_tabs` AS `visible_tab`
+  JOIN `tmp_mes_edhr_visible_tabs` AS `visible_tab`
   LEFT JOIN `system_role_menu` AS `existing`
     ON `existing`.`role_id` = `role_menu`.`role_id`
    AND `existing`.`menu_id` = `visible_tab`.`id`
