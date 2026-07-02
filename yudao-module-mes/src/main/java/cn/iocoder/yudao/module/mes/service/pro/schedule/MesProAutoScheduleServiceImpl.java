@@ -216,7 +216,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         validateCalendarContextToken(reqVO, computation);
         validateApplyPreflight(reqVO);
         if (hasBlockingIssues(computation.issues)) {
-            throwBlockingIssue(reqVO.getCapacityMode(), computation.issues);
+            throwBlockingIssue(computation, reqVO.getCapacityMode(), computation.issues);
         }
         validateLatestStartZeroTask(computation);
         workOrderMapper.selectListByIdsForUpdate(reqVO.getWorkOrderIds());
@@ -626,7 +626,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .map(id -> describeBlockedScheduleOrder(id, requestedMap.get(id)))
                 .toList();
         if (CollUtil.isNotEmpty(blockedOrders)) {
-            throw new IllegalStateException("排产范围包含不可自动排产、已冻结或不存在的排产工单：" + String.join("；", blockedOrders));
+            throw exception(PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE, String.join("；", blockedOrders));
         }
     }
 
@@ -2607,11 +2607,16 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return issues.stream().anyMatch(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity));
     }
 
-    private void throwBlockingIssue(String capacityMode, List<ScheduleIssueDraft> issues) {
+    private void throwBlockingIssue(ScheduleComputation computation, String capacityMode, List<ScheduleIssueDraft> issues) {
         ScheduleIssueDraft first = issues.stream()
                 .filter(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.severity))
                 .findFirst()
                 .orElseThrow(() -> exception(PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT));
+        String scheduleOrderLabel = resolveIssueScheduleOrderLabel(computation, first);
+        String reason = resolveBlockingIssueReason(capacityMode, first);
+        if (StrUtil.isNotBlank(scheduleOrderLabel) && StrUtil.isNotBlank(reason)) {
+            throw exception(PRO_AUTO_SCHEDULE_ORDER_BLOCKED, scheduleOrderLabel, reason);
+        }
         throw switch (first.issueType) {
             case ISSUE_TYPE_ROUTE -> exception(PRO_AUTO_SCHEDULE_ROUTE_REQUIRED);
             case ISSUE_TYPE_ROUTE_PROCESS -> exception(PRO_AUTO_SCHEDULE_ROUTE_PROCESS_REQUIRED);
@@ -2625,6 +2630,40 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                     ? exception(PRO_AUTO_SCHEDULE_ACTUAL_CAPACITY_REQUIRED)
                     : exception(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED);
             default -> exception(PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT);
+        };
+    }
+
+    private String resolveIssueScheduleOrderLabel(ScheduleComputation computation, ScheduleIssueDraft issue) {
+        if (computation == null || issue == null || issue.workOrderId == null) {
+            return null;
+        }
+        MesProScheduleOrderDO scheduleOrder = findScheduleOrderByWorkOrderId(computation, issue.workOrderId);
+        if (scheduleOrder == null) {
+            return null;
+        }
+        return StrUtil.blankToDefault(scheduleOrder.getCode(), "ID=" + scheduleOrder.getId());
+    }
+
+    private String resolveBlockingIssueReason(String capacityMode, ScheduleIssueDraft issue) {
+        if (issue == null) {
+            return null;
+        }
+        if (StrUtil.isNotBlank(issue.message)) {
+            return issue.message;
+        }
+        return switch (issue.issueType) {
+            case ISSUE_TYPE_ROUTE -> PRO_AUTO_SCHEDULE_ROUTE_REQUIRED.getMsg();
+            case ISSUE_TYPE_ROUTE_PROCESS -> PRO_AUTO_SCHEDULE_ROUTE_PROCESS_REQUIRED.getMsg();
+            case ISSUE_TYPE_WORKSTATION -> PRO_AUTO_SCHEDULE_WORKSTATION_REQUIRED.getMsg();
+            case ISSUE_TYPE_LINE -> PRO_AUTO_SCHEDULE_PRODUCTION_LINE_REQUIRED.getMsg();
+            case ISSUE_TYPE_CALENDAR -> PRO_AUTO_SCHEDULE_CALENDAR_REQUIRED.getMsg();
+            case ISSUE_TYPE_MATERIAL_DEMAND -> PRO_AUTO_SCHEDULE_PRODUCTION_MATERIAL_REQUIRED.getMsg();
+            case ISSUE_TYPE_MATERIAL -> PRO_AUTO_SCHEDULE_MATERIAL_SHORTAGE_BLOCKED.getMsg();
+            case ISSUE_TYPE_ACTIVE_TASK -> PRO_AUTO_SCHEDULE_ACTIVE_TASK_REQUIRED.getMsg();
+            case ISSUE_TYPE_CAPACITY -> CAPACITY_MODE_ACTUAL.equals(normalizeCapacityMode(capacityMode))
+                    ? PRO_AUTO_SCHEDULE_ACTUAL_CAPACITY_REQUIRED.getMsg()
+                    : PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED.getMsg();
+            default -> PRO_AUTO_SCHEDULE_PROTECTED_TASK_CONFLICT.getMsg();
         };
     }
 

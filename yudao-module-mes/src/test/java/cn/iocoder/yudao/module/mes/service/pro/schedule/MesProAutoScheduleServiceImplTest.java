@@ -80,6 +80,7 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ORDER_BLOCKED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_PRODUCTION_MATERIAL_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE;
 import static org.junit.jupiter.api.Assertions.*;
@@ -1073,7 +1074,9 @@ class MesProAutoScheduleServiceImplTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(applyReq));
 
-        assertEquals(PRO_AUTO_SCHEDULE_PRODUCTION_MATERIAL_REQUIRED.getCode(), ex.getCode());
+        assertEquals(PRO_AUTO_SCHEDULE_ORDER_BLOCKED.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("SCH-001"));
+        assertTrue(ex.getMessage().contains("工单缺少生产用料清单"));
         assertTrue(storedTasks.isEmpty());
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
         verify(scheduleIssueMapper, never()).insertBatch(any());

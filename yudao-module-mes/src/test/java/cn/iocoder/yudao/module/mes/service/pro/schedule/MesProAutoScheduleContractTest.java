@@ -52,6 +52,7 @@ import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -68,6 +69,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ORDER_BLOCKED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_SCOPE_EMPTY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -143,6 +146,8 @@ class MesProAutoScheduleContractTest {
     private MesProFeedbackMapper feedbackMapper;
     @Mock
     private MesProBatchRecordExecutionMapper batchRecordExecutionMapper;
+    @Mock
+    private MesKingdeeProductionMaterialListSyncService productionMaterialListSyncService;
 
     private MesProWorkOrderDO workOrder;
     private MesProScheduleOrderDO scheduleOrder;
@@ -269,11 +274,100 @@ class MesProAutoScheduleContractTest {
         MesProAutoSchedulePreviewReqVO reqVO = buildReq();
         reqVO.setWorkOrderIds(null);
         reqVO.setScheduleOrderIds(List.of(501L, 502L));
-        IllegalStateException exception = assertThrows(IllegalStateException.class,
+        ServiceException exception = assertThrows(ServiceException.class,
                 () -> autoScheduleService.preview(reqVO));
 
+        assertEquals(PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("ID=502"));
         assertTrue(exception.getMessage().contains("不存在或已删除"));
+    }
+
+    @Test
+    void preview_shouldReturnServiceExceptionWithScheduleOrderCodeWhenRequestedOrderIsNotSchedulable() {
+        MesProScheduleOrderDO frozenOrder = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .code("SCH-ERR-502")
+                .workOrderId(2L)
+                .productId(100L)
+                .quantity(BigDecimal.ONE)
+                .promiseDate(LocalDate.of(2026, 5, 21))
+                .priorityNo(30)
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.READY.getStatus())
+                .autoSchedulable(Boolean.TRUE)
+                .frozen(Boolean.TRUE)
+                .build();
+        when(scheduleOrderMapper.selectByIds(List.of(501L, 502L))).thenReturn(List.of(scheduleOrder, frozenOrder));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L, 502L))).thenReturn(List.of(scheduleOrder));
+
+        MesProAutoSchedulePreviewReqVO reqVO = buildReq();
+        reqVO.setScheduleOrderIds(List.of(501L, 502L));
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> autoScheduleService.preview(reqVO));
+
+        assertEquals(PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("SCH-ERR-502"));
+        assertTrue(exception.getMessage().contains("已冻结"));
+    }
+
+    @Test
+    void apply_shouldReturnServiceExceptionWithScheduleOrderCodeWhenBlockingIssueExists() {
+        scheduleOrder.setCode("SCH-APPLY-501");
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
+                .id(30L)
+                .name("WS-1")
+                .processId(300L)
+                .productionLineId(40L)
+                .status(0)
+                .build();
+        MesMdProductionLineDO productionLine = MesMdProductionLineDO.builder()
+                .id(40L)
+                .name("LINE-1")
+                .calendarPlanId(50L)
+                .status(0)
+                .workshopId(60L)
+                .build();
+        MesCalPlanDO plan = MesCalPlanDO.builder()
+                .id(50L)
+                .startDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .endDate(LocalDateTime.of(2026, 5, 20, 0, 0))
+                .build();
+        MesCalPlanShiftDO shift = MesCalPlanShiftDO.builder()
+                .id(11L)
+                .planId(50L)
+                .name("DAY")
+                .startTime("08:00")
+                .endTime("16:00")
+                .build();
+        MesProCapacityPlanDO capacityPlan = MesProCapacityPlanDO.builder()
+                .id(70L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .shiftId(11L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(scheduleOrderMapper.selectByIds(List.of(501L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(scheduleOrderProcess));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(scheduleCalendarService.getRules()).thenReturn(buildCalendarRules());
+
+        MesProAutoSchedulePreviewReqVO reqVO = buildReq();
+        reqVO.setScheduleOrderIds(List.of(501L));
+        reqVO.setReason("手动排产发布");
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> autoScheduleService.apply(reqVO));
+
+        assertEquals(PRO_AUTO_SCHEDULE_ORDER_BLOCKED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("SCH-APPLY-501"));
+        assertTrue(exception.getMessage().contains("工单缺少生产用料清单"));
     }
 
     private MesProAutoSchedulePreviewReqVO buildReq() {

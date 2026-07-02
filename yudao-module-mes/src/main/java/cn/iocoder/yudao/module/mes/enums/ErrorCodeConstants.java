@@ -176,6 +176,8 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_AUTO_SCHEDULE_PREFLIGHT_BLOCKED = new ErrorCode(1_040_250_015, "排产前检查未通过：{}");
     ErrorCode PRO_AUTO_SCHEDULE_LATEST_START_ZERO_TASK_BLOCKED = new ErrorCode(1_040_250_016, "最晚开工约束导致未生成任何任务，禁止发布：{}");
     ErrorCode PRO_AUTO_SCHEDULE_ACTIVE_TASK_REQUIRED = new ErrorCode(1_040_250_017, "排产工序仍有剩余报工量，但未生成活动任务，不能发布重排");
+    ErrorCode PRO_AUTO_SCHEDULE_ORDER_NOT_SCHEDULABLE = new ErrorCode(1_040_250_018, "排产范围包含不可自动排产、已冻结或不存在的排产工单：{}");
+    ErrorCode PRO_AUTO_SCHEDULE_ORDER_BLOCKED = new ErrorCode(1_040_250_019, "排产工单{}排产失败：{}");
 
     // ========== MES 排程日历（1-040-260-000） ==========
     ErrorCode PRO_SCHEDULE_CALENDAR_INVALID_MONTH = new ErrorCode(1_040_260_000, "排程日历月份格式无效");
