@@ -131,6 +131,22 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createCategory_withoutClientSource_persistsLocalSource() {
+        DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
+        reqVO.setCode("LOCAL-NO-SOURCE");
+        reqVO.setName("Local No Source");
+        reqVO.setActive(Boolean.TRUE);
+        reqVO.setSort(1);
+        reqVO.setLifecycleStage("INPUT");
+
+        Long categoryId = categoryAdminService.createCategory(reqVO);
+
+        DccFileCategoryDO category = categoryMapper.selectById(categoryId);
+        assertEquals("LOCAL", category.getSource());
+        assertEquals("INPUT", category.getLifecycleStage());
+    }
+
+    @Test
     void createCategory_missingLifecycleStage_failFast() {
         DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
         reqVO.setCode("LOCAL-NO-STAGE");

@@ -17,3 +17,13 @@ GREEN: `python -X utf8 -m pytest script/tests/test_dcc_sql_scripts.py script/tes
 GREEN: `python -X utf8 script/release/run-release-migration-policy-gate.py --sql-root sql/mysql` -> PASS。
 
 GREEN: `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest,DccBaseSchemaTest,DccFileCategoryAdminServiceImplTest,DccCategoryApprovalMatrixAdminServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，76 tests。
+
+RED: `mvn -pl yudao-module-dcc "-Dtest=DccFileCategoryAdminServiceImplTest#createCategory_withoutClientSource_persistsLocalSource" "-DskipITs" test` -> FAIL，前端新增类别不传内部 `source` 时，后端插入 `dcc_file_category` 触发 `NULL not allowed for column "source"`。
+
+GREEN: `mvn -pl yudao-module-dcc "-Dtest=DccFileCategoryAdminServiceImplTest#createCategory_withoutClientSource_persistsLocalSource" "-DskipITs" test` -> PASS，新增类别服务端补齐本地来源 `LOCAL`，阶段 `INPUT` 正常落库。
+
+GREEN: `mvn -pl yudao-module-dcc "-Dtest=DccFileCategoryAdminServiceImplTest,DccFileCategoryMapperTest,DccAdminFullConfigPackageServiceTest,DccBaseSchemaTest#mysqlSchemaShouldSupportDccCategoryLifecycleStage" "-DskipITs" test` -> PASS，29 tests。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_dcc_category_lifecycle_stage_sql.py -q` -> PASS，2 passed。
+
+BLOCKER: `powershell -NoProfile -ExecutionPolicy Bypass -File script/deploy/restart-ruoyi-local-component.ps1 -Component backend` -> FAIL，重启脚本默认 `-DskipTests` 仍编译无关 MES 测试源码，当前 MES 测试缺失若干类导致打包失败；已改用 `mvn -pl yudao-server -am -Dmaven.test.skip=true package` 构建生产 jar，再以 `-SkipBuild` 启动本地后端完成本任务 E2E。

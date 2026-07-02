@@ -51,6 +51,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
 
     private static final String INTAUTH_SOURCE_PREFIX = "INTAUTH:";
     private static final String INTAUTH_CODE_PREFIX = "INTAUTH-";
+    private static final String LOCAL_SOURCE = "LOCAL";
 
     @Resource
     private DccFileCategoryMapper categoryMapper;
@@ -81,6 +82,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     @Transactional(rollbackFor = Exception.class)
     public Long createCategory(DccFileCategorySaveReqVO reqVO) {
         DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
+        applyLocalSourceDefault(category);
         normalizeAndValidateLifecycleStage(category);
         applyRequirementDefaults(category);
         categoryMapper.insert(category);
@@ -350,6 +352,12 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         }
         if (category.getTrainingRequired() == null) {
             category.setTrainingRequired(Boolean.TRUE);
+        }
+    }
+
+    private void applyLocalSourceDefault(DccFileCategoryDO category) {
+        if (!StringUtils.hasText(category.getSource())) {
+            category.setSource(LOCAL_SOURCE);
         }
     }
 

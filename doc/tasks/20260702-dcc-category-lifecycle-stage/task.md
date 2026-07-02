@@ -43,10 +43,10 @@
 
 ## Current Blockers
 
-- 暂无。
+- 全量本地后端重启脚本默认打包被无关 MES 测试源码编译失败阻塞；本任务已使用 maven.test.skip=true 生产打包并通过真实 E2E。
 
 ## Final Verification Result
 
-- `python -X utf8 -m pytest script/tests/test_dcc_sql_scripts.py script/tests/test_dcc_category_lifecycle_stage_sql.py -q` -> `PASS`，8 个用例通过。
-- `python -X utf8 script/release/run-release-migration-policy-gate.py --sql-root sql/mysql` -> `PASS`。
-- `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest,DccBaseSchemaTest,DccFileCategoryAdminServiceImplTest,DccCategoryApprovalMatrixAdminServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> `PASS`，76 个用例通过。
+- `mvn -pl yudao-module-dcc "-Dtest=DccFileCategoryAdminServiceImplTest,DccFileCategoryMapperTest,DccAdminFullConfigPackageServiceTest,DccBaseSchemaTest#mysqlSchemaShouldSupportDccCategoryLifecycleStage" "-DskipITs" test` -> `PASS`，29 个用例通过。
+- `python -X utf8 -m pytest script/tests/test_dcc_category_lifecycle_stage_sql.py -q` -> `PASS`，2 个用例通过。
+- `mvn -pl yudao-server -am -Dmaven.test.skip=true package` + `restart-ruoyi-local-component.ps1 -Component backend -SkipBuild` -> `PASS`，本地后端已启动最新生产包用于真实 E2E。
