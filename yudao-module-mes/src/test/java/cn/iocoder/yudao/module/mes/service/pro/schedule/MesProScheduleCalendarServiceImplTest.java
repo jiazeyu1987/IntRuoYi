@@ -55,8 +55,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.annotation.Lazy;
 
 import java.math.BigDecimal;
+import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -362,6 +364,12 @@ class MesProScheduleCalendarServiceImplTest {
         verify(planShiftMapper).updateEndTimeById(801L, "18:30");
         verify(capacityPlanMapper).updateCapacityMinutesByLineAndShiftFromDate(
                 600L, 801L, LocalDate.now().atStartOfDay(), 630);
+    }
+
+    @Test
+    void circularReferenceProneCollaborators_shouldUseLazyInjection() throws NoSuchFieldException {
+        assertLazyInjected("workOrderService");
+        assertLazyInjected("routeService");
     }
 
     @Test
@@ -1769,6 +1777,11 @@ class MesProScheduleCalendarServiceImplTest {
         when(ruleMapper.selectByTenantId(1L)).thenReturn(rule);
         when(simulationMapper.selectByTenantId(1L)).thenReturn(simulation);
         when(holidayService.getHolidayList(any(), any())).thenReturn(Collections.emptyList());
+    }
+
+    private void assertLazyInjected(String fieldName) throws NoSuchFieldException {
+        Field field = MesProScheduleCalendarServiceImpl.class.getDeclaredField(fieldName);
+        assertNotNull(field.getAnnotation(Lazy.class), fieldName + " must use @Lazy injection");
     }
 
     private void stubCapacityGenerationRule() {

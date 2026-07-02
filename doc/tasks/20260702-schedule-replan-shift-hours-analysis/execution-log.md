@@ -41,3 +41,15 @@ BDD: 工作台班时变更应影响手动重排计划完成日期 -> Given 排�
 
 - VERIFICATION: 目标 Maven 单测 -> PASS，工作台保存班时会联动排程日历刷新；10.50 小时被同步为一班 `08:00-18:30` 和 630 分钟产能计划。
 - LIMITATION: 未执行真实 E2E、数据库写入或服务器操作；本次验证范围为本地后端单元回归。
+
+
+## E2E Verification Attempt
+
+- GREEN: experience-preflight -> PASS，本轮用户明确要求进行 E2E 验证；范围限定为本机 http://localhost:8081 前端与 48081 后端，使用测试租户 aoteman 真实登录路径；不访问测试服/正式服，不直接 SQL 写业务表。
+- RED: login-preflight-default-browser -> FAIL，官方登录预检脚本启动 Playwright 默认 headless shell 失败，错误为 Invalid file descriptor to ICU data received，属于本机浏览器运行前置失败，非业务登录失败。
+- BLOCKER: targeted-test-after-lazy-workorder -> FAIL，当前工作区存在本任务无关的 `MesProBatchRecordReportJsonBuilderTest#countNumericKeys` 测试编译脏改，导致 Maven testCompile 阶段失败；本轮 E2E 为恢复本地运行态，先执行主代码编译与运行包构建，不把该无关测试失败静默视为通过。
+- GREEN: backend-local-runtime -> PASS，`mvn.cmd -pl yudao-module-mes -Dmaven.test.skip=true compile` 主代码编译通过；因无关测试源码脏改阻塞 testCompile，运行包使用 `mvn.cmd -pl yudao-server -am -Dmaven.test.skip=true package` 构建后通过本地脚本 `-SkipBuild` 启动，`http://localhost:48081/actuator/health` 返回 200。
+- GREEN: login-preflight-system-chrome -> PASS，使用系统 Chrome `C:\Program Files\Google\Chrome\Application\chrome.exe` 真实登录测试租户 `测试租户/aoteman` 并进入 `/mes/pro/scheduler-workbench`。
+- GREEN: e2e-shift-hours-replan -> PASS，Playwright 真实页面路径完成：登录测试租户 -> 排产工作台修改班时 `7.5 -> 9.5` 并保存 -> 排产工单页按工单编码筛选并勾选 `SMART-SCHED-20260630-RERUN5-MO` -> 手动重排预览 -> 应用重排 -> 接口复核 `plannedEndTime` 从 `1783562460000` 变为 `1783571280000`，预览生成任务 24 个，阻断问题 0 个；脚本 finally 已恢复班时到本轮开始值 `7.5`。
+- RED: git-commit-without-java-test -> FAIL，提交门禁拒绝后端生产代码补充提交，原因是本次 `MesProScheduleCalendarServiceImpl` 启动循环依赖修复缺少同步变更的 Java 测试。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleCalendarServiceImplTest#circularReferenceProneCollaborators_shouldUseLazyInjection" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，Tests run: 1, Failures: 0, Errors: 0, Skipped: 0，锁定 `workOrderService` 与 `routeService` 保持 `@Lazy` 注入，避免本地运行包启动时再次触发循环依赖。

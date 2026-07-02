@@ -59,6 +59,7 @@ import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import jakarta.annotation.Resource;
 import lombok.Builder;
 import lombok.Getter;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -105,6 +106,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     @Resource
     private MesProScheduleIssueMapper scheduleIssueMapper;
     @Resource
+    @Lazy
     private MesProWorkOrderService workOrderService;
     @Resource
     private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
@@ -121,6 +123,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     @Resource
     private MesProProcessService processService;
     @Resource
+    @Lazy
     private MesProRouteService routeService;
     @Resource
     private MesMdItemService itemService;
