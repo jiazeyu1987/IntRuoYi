@@ -124,6 +124,7 @@ public class MesProBatchRecordReportJsonBuilder {
             }
         }
         Map<Integer, Integer> renderedColumnWidthMap = resolveRenderedColumnWidths(columnWidthMap, parsedTable, effectiveColumnCount);
+        int renderedColumnCount = resolveRenderedColumnCount(renderedColumnWidthMap, effectiveColumnCount);
         int dataRectWidth = resolveRenderedTableWidth(renderedColumnWidthMap, effectiveColumnCount);
         FillFormLayoutSpec fillFormLayoutSpec = resolveFillFormLayoutSpec(placedCells, renderedColumnWidthMap);
         area.put("width", dataRectWidth);
@@ -187,7 +188,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 }
                 cellsObject.put(String.valueOf(cell.columnIndex()), cellObject);
             }
-            fillBlankCells(parsedTable, rowIndex, effectiveColumnCount, occupiedColumnsByRow, cellsObject, styles, styleIndexes,
+            fillBlankCells(parsedTable, rowIndex, renderedColumnCount, occupiedColumnsByRow, cellsObject, styles, styleIndexes,
                     reportCode, sectionRow, renderedColumnWidthMap, fillFormLayoutSpec.compact(), rowType);
             applyDefaultSignatureMarkers(cellsObject);
             rowObject.put("cells", cellsObject);
@@ -217,13 +218,13 @@ public class MesProBatchRecordReportJsonBuilder {
         root.put("rows", rowsObject);
 
         JSONObject colsObject = new JSONObject(true);
-        for (int columnIndex = 0; columnIndex < effectiveColumnCount; columnIndex++) {
+        for (int columnIndex = 0; columnIndex < renderedColumnCount; columnIndex++) {
             JSONObject colObject = new JSONObject(true);
             colObject.put("width",
                     renderedColumnWidthMap.getOrDefault(columnIndex, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX));
             colsObject.put(String.valueOf(columnIndex), colObject);
         }
-        colsObject.put("len", effectiveColumnCount);
+        colsObject.put("len", renderedColumnCount);
         root.put("cols", colsObject);
 
         JSONObject rpBar = new JSONObject(true);
@@ -458,6 +459,13 @@ public class MesProBatchRecordReportJsonBuilder {
             return sumWidths(renderedColumnWidths);
         }
         return MesProBatchRecordReportShapeRules.resolveTargetRenderWidth(Math.max(columnCount, 1));
+    }
+
+    private int resolveRenderedColumnCount(Map<Integer, Integer> renderedColumnWidths, int fallbackColumnCount) {
+        if (renderedColumnWidths.isEmpty()) {
+            return Math.max(fallbackColumnCount, 1);
+        }
+        return renderedColumnWidths.keySet().stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
     }
 
     private FillFormLayoutSpec resolveFillFormLayoutSpec(List<PlacedCell> placedCells,

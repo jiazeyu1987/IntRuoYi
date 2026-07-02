@@ -185,6 +185,47 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
+    void build_shouldNotExposeInferredColumnsBeyondFixedColumnWidths() {
+        List<Integer> columnWidths = new ArrayList<>();
+        for (int index = 0; index < 28; index++) {
+            columnWidths.add(index < 27 ? 52 : 73);
+        }
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(3)
+                .tableTitle("精洗工序生产记录")
+                .rowCount(2)
+                .columnCount(28)
+                .columnWidths(columnWidths)
+                .rows(List.of(
+                        List.of(
+                                MesProBatchRecordParsedCell.builder()
+                                        .text("跨行侧栏")
+                                        .rowSpan(2)
+                                        .colSpan(13)
+                                        .widthPx(676)
+                                        .build(),
+                                MesProBatchRecordParsedCell.builder()
+                                        .text("精洗工序生产记录")
+                                        .colSpan(15)
+                                        .widthPx(801)
+                                        .build()),
+                        row("操作日期", "物料编码", "物料名称", "批号", "清洗次数", "清洗介质", "清洗功率",
+                                "清洗温度", "清洗时间", "生产数量/pcs", "自检合格数量/pcs", "不合格数量/pcs",
+                                "操作人", "复核人", "备注", "", "", "", "", "", "", "", "", "", "", "", "", "")
+                ))
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        JSONObject cols = root.getJSONObject("cols");
+        assertEquals(28, cols.getIntValue("len"));
+        assertEquals(28, countNumericKeys(cols));
+        assertEquals(1477, root.getIntValue("dataRectWidth"));
+        assertEquals(1477, root.getJSONObject("area").getIntValue("width"));
+        assertFalse(cols.containsKey("28"), "inferred columns beyond fixed source widths must not be exposed");
+    }
+
+    @Test
     void build_shouldRenderMetadataLabelValuePairsAsGroupedMergesAfterCalibration() {
         MesProBatchRecordParsedTable source = MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(6)
@@ -2585,6 +2626,16 @@ class MesProBatchRecordReportJsonBuilderTest {
             builder.append(text);
         }
         return builder.toString();
+    }
+
+    private static int countNumericKeys(JSONObject object) {
+        int count = 0;
+        for (String key : object.keySet()) {
+            if (key.chars().allMatch(Character::isDigit)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static boolean mergeRangesSpanRow(JSONArray ranges, int rowIndex) {
