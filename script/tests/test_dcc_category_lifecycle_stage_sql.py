@@ -38,6 +38,14 @@ def test_runtime_repair_backfills_all_confirmed_category_stage_groups_and_blocks
         "DCC_FVM_DHF_030",
         "DCC_FVM_DMR_%",
         "DCC_OTHER_TEMPLATE_%",
+        "QMSFC-0001",
+        "QMSFC-0011",
+        "QMSFC-0012",
+        "QMSFC-0025",
+        "QMSFC-0036",
+        "QMSFC-0048",
+        "CODEX_DCC_LOCAL\\_%",
+        "CODEX_E2E\\_%",
     ]:
         assert token in repair
 

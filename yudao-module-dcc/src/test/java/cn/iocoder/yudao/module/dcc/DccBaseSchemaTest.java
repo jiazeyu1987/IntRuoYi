@@ -600,6 +600,20 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlRuntimeRepairSchemaShouldBackfillLegacyQmsfcAndE2eCategoryStages() throws Exception {
+        Path projectDir = findProjectDir();
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+
+        String repairSchema = Files.readString(repairSchemaFile);
+
+        for (String categoryCode : List.of("QMSFC-0001", "QMSFC-0011", "QMSFC-0012", "QMSFC-0025",
+                "QMSFC-0036", "QMSFC-0048", "CODEX_DCC_LOCAL\\_%", "CODEX_E2E\\_%")) {
+            assertTrue(repairSchema.contains(categoryCode),
+                    "DCC runtime repair schema must backfill legacy category lifecycle stage for " + categoryCode);
+        }
+    }
+
+    @Test
     void mysqlSchemaShouldSupportLocalFolderResumableChunkUpload() throws Exception {
         Path projectDir = findProjectDir();
         Path migrationFile = projectDir.resolve("sql/mysql/20260615_dcc_local_folder_chunk_upload.sql");

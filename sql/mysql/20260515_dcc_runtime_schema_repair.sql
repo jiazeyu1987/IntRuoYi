@@ -64,6 +64,21 @@ SET `lifecycle_stage` = CASE
     OR UPPER(`code`) IN ('DCC_FVM_DHF_030', 'DCC_FVM_DHF_031', 'DCC_FVM_DHF_032',
                          'DCC_FVM_DHF_033', 'DCC_FVM_DHF_034', 'DCC_FVM_DHF_035')
     OR UPPER(`code`) LIKE 'DCC_OTHER_TEMPLATE\_%' THEN 'TRANSFER'
+  WHEN UPPER(`code`) IN ('QMSFC-0028', 'QMSFC-0029', 'QMSFC-0034') THEN 'PLAN'
+  WHEN UPPER(`code`) IN ('QMSFC-0001', 'QMSFC-0002', 'QMSFC-0003', 'QMSFC-0004',
+                         'QMSFC-0005', 'QMSFC-0006', 'QMSFC-0007', 'QMSFC-0008',
+                         'QMSFC-0009', 'QMSFC-0010', 'QMSFC-0011', 'QMSFC-0012',
+                         'QMSFC-0013', 'QMSFC-0014', 'QMSFC-0015', 'QMSFC-0016',
+                         'QMSFC-0017', 'QMSFC-0018', 'QMSFC-0019', 'QMSFC-0020',
+                         'QMSFC-0021', 'QMSFC-0022', 'QMSFC-0023', 'QMSFC-0024',
+                         'QMSFC-0025', 'QMSFC-0026', 'QMSFC-0027', 'QMSFC-0030',
+                         'QMSFC-0031', 'QMSFC-0032', 'QMSFC-0033') THEN 'INPUT'
+  WHEN UPPER(`code`) IN ('QMSFC-0035', 'QMSFC-0036', 'QMSFC-0037', 'QMSFC-0038') THEN 'VERIFICATION'
+  WHEN UPPER(`code`) IN ('QMSFC-0040', 'QMSFC-0041', 'QMSFC-0042', 'QMSFC-0043',
+                         'QMSFC-0044', 'QMSFC-0045', 'QMSFC-0046') THEN 'VALIDATION'
+  WHEN UPPER(`code`) IN ('QMSFC-0039', 'QMSFC-0047', 'QMSFC-0048')
+    OR UPPER(`code`) LIKE 'CODEX_DCC_LOCAL\_%'
+    OR UPPER(`code`) LIKE 'CODEX_E2E\_%' THEN 'TRANSFER'
   ELSE `lifecycle_stage`
 END
 WHERE `deleted` = 0
