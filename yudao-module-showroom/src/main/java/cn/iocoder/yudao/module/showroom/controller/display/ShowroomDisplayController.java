@@ -2,11 +2,16 @@ package cn.iocoder.yudao.module.showroom.controller.display;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
+import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
+import cn.iocoder.yudao.module.showroom.release.ShowroomPublicReleaseScopeResolver;
 import jakarta.annotation.security.PermitAll;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -21,10 +26,16 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class ShowroomDisplayController {
 
     private final ShowroomApiRuntime runtime;
+    private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
+    private final ShowroomPublicReleaseScopeResolver scopeResolver;
 
     @Autowired
-    public ShowroomDisplayController(ShowroomApiRuntime runtime) {
+    public ShowroomDisplayController(ShowroomApiRuntime runtime,
+                                     ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
+                                     ShowroomPublicReleaseScopeResolver scopeResolver) {
         this.runtime = runtime;
+        this.legacyWebsiteConfigProjector = legacyWebsiteConfigProjector;
+        this.scopeResolver = scopeResolver;
     }
 
     @GetMapping("/home")
@@ -47,8 +58,19 @@ public class ShowroomDisplayController {
 
     @GetMapping("/website-config")
     @PermitAll
-    public CommonResult<WebsiteConfigPayload> getWebsiteConfig() {
-        return success(runtime.displayWebsiteConfig());
+    public CommonResult<WebsiteConfigPayload> getWebsiteConfig(@RequestParam("siteKey") String siteKey,
+                                                               @RequestParam("stage") String stage) {
+        var scope = scopeResolver.resolve(siteKey, stage);
+        return scopeResolver.executeInTenant(scope, () -> legacyWebsiteConfigProjector.projectCurrentPayload(scope));
+    }
+
+    @GetMapping("/website-config/response")
+    @PermitAll
+    public ResponseEntity<String> getWebsiteConfigResponse(@RequestParam("siteKey") String siteKey,
+                                                           @RequestParam("stage") String stage,
+                                                           @RequestHeader HttpHeaders headers) {
+        var scope = scopeResolver.resolve(siteKey, stage);
+        return scopeResolver.executeInTenant(scope, () -> legacyWebsiteConfigProjector.getCurrentResponse(scope, headers));
     }
 
     public record CompanySummary(Long id, String displayName, String description) {

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
+import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageService;
 import cn.iocoder.yudao.module.showroom.asset.ShowroomPreviewAssetTargetType;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomAwardRevision;
@@ -75,6 +76,8 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     private ShowroomAdminController adminController;
     @Resource
     private ShowroomLegacyWebsiteConfigProjector legacyProjector;
+    @Resource
+    private ShowroomDisplayController displayController;
 
     @MockBean
     private ShowroomWorkflowFacade workflowFacade;
@@ -110,6 +113,8 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
     private YudaoAiProperties yudaoAiProperties;
     @MockBean
     private ConfigService configService;
+    @MockBean
+    private ShowroomHallConfigPackageService hallConfigPackageService;
     @MockBean
     private ShowroomPublicReleaseReadbackVerifier publicReleaseReadbackVerifier;
 
@@ -147,6 +152,10 @@ class ShowroomReleaseAdminPublishIntegrationTest extends AbstractShowroomRelease
             assertEquals(0, websiteConfig.getCode());
             assertEquals("盈泰医疗", websiteConfig.getData().company().name());
             assertEquals(1, websiteConfig.getData().showrooms().size());
+
+            var displayWebsiteConfig = displayController.getWebsiteConfig(DEFAULT_SITE_KEY, DEFAULT_STAGE);
+            assertEquals(0, displayWebsiteConfig.getCode());
+            assertTrue(displayWebsiteConfig.getData().company().homeImageUrl().startsWith("/showroom/sites/"));
         }
     }
 

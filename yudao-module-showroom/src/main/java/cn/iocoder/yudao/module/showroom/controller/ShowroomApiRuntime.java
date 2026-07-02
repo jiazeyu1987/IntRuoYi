@@ -81,7 +81,6 @@ import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationTargetType;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomNarrationVersion;
 import cn.iocoder.yudao.module.showroom.narration.ShowroomPersistentNarrationService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleaseAutoPublishService;
-import cn.iocoder.yudao.module.showroom.release.ShowroomLegacyWebsiteConfigProjector;
 import cn.iocoder.yudao.module.showroom.release.ShowroomPublicReleaseReadbackVerifier;
 import cn.iocoder.yudao.module.showroom.release.ShowroomReleasePublisherService;
 import cn.iocoder.yudao.module.showroom.release.ShowroomVersionBundleService;
@@ -332,7 +331,6 @@ public class ShowroomApiRuntime {
     private final ShowroomChangeRequestMapper changeRequestMapper;
     private final ShowroomAssignmentService assignmentService;
     private final ShowroomVersionBundleService versionBundleService;
-    private final ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
     private final ShowroomReleasePublisherService releasePublisherService;
     private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
     private final ShowroomPublicReleaseReadbackVerifier publicReleaseReadbackVerifier;
@@ -362,16 +360,23 @@ public class ShowroomApiRuntime {
                               AiTtsAliyunNlsCredentialService aliyunNlsCredentialService,
                               YudaoAiProperties yudaoAiProperties,
                               ShowroomProductRevisionRelationMapper productRevisionRelationMapper,
+                              ObjectProvider<ShowroomProductTranslatePublishBatchTaskMapper> translatePublishBatchTaskMapperProvider,
+                              ObjectProvider<ShowroomProductTranslatePublishBatchTaskItemMapper> translatePublishBatchTaskItemMapperProvider,
                               ShowroomChangeRequestMapper changeRequestMapper,
                               ShowroomAssignmentService assignmentService,
-                              ShowroomVersionBundleService versionBundleService) {
+                              ShowroomVersionBundleService versionBundleService,
+                              ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider,
+                              ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider,
+                              ObjectProvider<ShowroomPublicReleaseReadbackVerifier> publicReleaseReadbackVerifierProvider) {
         this(contentService, commentService, productCoverBatchTaskService, productCoverImageService,
                 awardCoverImageServiceProvider == null ? null : awardCoverImageServiceProvider.getIfAvailable(),
                 imagePromptVersionService,
                 narrationService, narrationCodexService, narrationTranslationService, productNarrationCodexService,
                 previewAssetService, previewAssetVersionMapper, fileMapper, fileService, keywordMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
-                changeRequestMapper, assignmentService, versionBundleService);
+                translatePublishBatchTaskMapperProvider, translatePublishBatchTaskItemMapperProvider,
+                changeRequestMapper, assignmentService, versionBundleService,
+                releasePublisherServiceProvider, releaseAutoPublishServiceProvider, publicReleaseReadbackVerifierProvider);
     }
 
     public ShowroomApiRuntime(ShowroomPersistentContentService contentService,
@@ -482,7 +487,6 @@ public class ShowroomApiRuntime {
                                ShowroomChangeRequestMapper changeRequestMapper,
                               ShowroomAssignmentService assignmentService,
                               ShowroomVersionBundleService versionBundleService,
-                              ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector,
                               ObjectProvider<ShowroomReleasePublisherService> releasePublisherServiceProvider,
                               ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider,
                               ObjectProvider<ShowroomPublicReleaseReadbackVerifier> publicReleaseReadbackVerifierProvider) {
@@ -512,7 +516,6 @@ public class ShowroomApiRuntime {
         this.changeRequestMapper = changeRequestMapper;
         this.assignmentService = assignmentService;
         this.versionBundleService = versionBundleService;
-        this.legacyWebsiteConfigProjector = legacyWebsiteConfigProjector;
         this.releasePublisherService = releasePublisherServiceProvider == null ? null
                 : releasePublisherServiceProvider.getIfAvailable();
         this.releaseAutoPublishService = releaseAutoPublishServiceProvider == null ? null
@@ -550,7 +553,7 @@ public class ShowroomApiRuntime {
                 previewAssetService, previewAssetVersionMapper, fileMapper, fileService, keywordMapper, configService,
                 aliyunNlsCredentialService, yudaoAiProperties, productRevisionRelationMapper,
                 null, null, changeRequestMapper, assignmentService, versionBundleService,
-                null, null, null, null);
+                null, null, null);
     }
 
     public ShowroomCompanyRevision saveCompanyDraft(ShowroomAdminController.CompanyDraftReqVO req) {
@@ -2515,10 +2518,6 @@ public class ShowroomApiRuntime {
                 .toList();
         return new ShowroomDisplayController.HomePayload(companySummary(company), hallEntries,
                 narrationSummary(TARGET_COMPANY, company.companyId()));
-    }
-
-    public ShowroomDisplayController.WebsiteConfigPayload displayWebsiteConfig() {
-        return legacyWebsiteConfigProjector.projectCurrentPayload().getCheckedData();
     }
 
     public ShowroomDisplayController.HallPayload displayHall(Long hallId) {

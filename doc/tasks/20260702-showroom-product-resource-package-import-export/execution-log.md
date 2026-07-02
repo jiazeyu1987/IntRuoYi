@@ -16,3 +16,11 @@ GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-mod
 - GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest#importProductResourcePackageShouldAllowProductWithoutNarrationAssets" test -> PASS
 - GREEN: mvn -f D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\pom.xml -pl yudao-module-showroom "-Dtest=ShowroomProductExcelImportExportIntegrationTest" test -> PASS
 - GREEN: API zip import existing exported package -> PASS, failureCount=0 and awardFailureCount=0.- GREEN: API zip import existing exported package on rebuilt current runtime -> PASS, failureCount=0 and awardFailureCount=0.
+
+- BDD: ???????????? -> Given ??????????????????? / When ???? current??????????????? Website ?????? / Then ???????????MinIO ?? URL????? URL??????? URL ???????
+- RED: `/showroom/display/website-config` -> FAIL??? `code=500` ????????? `ShowroomApiRuntime.displayWebsiteConfig` ? `legacyWebsiteConfigProjector` ? null?
+- GREEN: ??????????? -> PASS????? `/admin-api/infra/file/28/get/20260521/...jpg` ?? `image/jpeg` ???? `ffd8ffe0 JFIF`??????? `/showroom/sites/yingtai-showroom/stages/TEST/assets/company-home-image/...` ?? `image/jpeg`?
+- GREEN: ?????? -> PASS?MinIO ?? `http://127.0.0.1:9000/yudao/20260521/...jpg` ?? 403 AccessDenied???????????????????????
+- GREEN: `mvn.cmd -pl yudao-module-showroom -am "-Dtest=ShowroomReleaseAdminPublishIntegrationTest#publishReleaseEndpointShouldSwitchCurrentPointerAndExposeReadableContracts,ShowroomLegacyWebsiteConfigProjectionApiTest,ShowroomLegacyWebsiteConfigConditionalRequestTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS?3 tests?
+- GREEN: `mvn.cmd -pl yudao-server -am "-Dmaven.test.skip=true" package` -> PASS???? `yudao-server-exec.jar`?
+- GREEN: ????? `/showroom/display/website-config?siteKey=yingtai-showroom&stage=TEST` ? `/showroom/display/website-config/response?siteKey=yingtai-showroom&stage=TEST` -> PASS??? `code=0`??? `homeImageUrl` ? `/showroom/sites/.../assets/...`??????? `image/jpeg`?
