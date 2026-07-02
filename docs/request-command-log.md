@@ -1,5 +1,18 @@
 # Request Command Log
 
+## 2026-07-02 任务：20260702-edhr-jingxi-table-structure
+
+### 用户需求
+
+- `/goal 在worktree edhr_table_jingxi里实现 eDHR 批记录识别链路修复：以真实 DOC 的“精洗工序生产记录”为 ground truth，识别输出单元格数量、排布、rowSpan/colSpan、行列位置、列宽/行高比例和视觉结构必须完全一致；不得针对单表硬编码。`
+
+### 已执行命令
+
+- `python -X utf8 ...` -> PASS，读取 `docs/powershell-memory.md`、worktree/bug/doc 技能说明并确认主工作区前后端状态。
+- `git worktree add -b codex/edhr_table_jingxi ...` -> PASS，创建后端与前端成对 worktree。
+- `rg -n "MesProBatchRecordReportJsonBuilder|MesProBatchRecordDocParser|RouteARecognizer|精洗工序|fillBlankCells|columnWidth|gridSpan|vMerge" ...` -> PASS，定位批记录 Word 表格解析、校准、JSON 构建和既有回归测试入口。
+- `apply_patch` -> 新建当前任务 `task.md`、`execution-log.md` 并记录本任务命令。
+
 ## 2026-07-01 任务：20260701-fix-mes-scheduler-role-scope-prod-missing
 
 ### 用户需求
@@ -37,3 +50,16 @@
 - `git add -- doc/tasks/20260701-edhr-phase6-module-dedup/task.md doc/tasks/20260701-edhr-phase6-module-dedup/execution-log.md`
 - `git commit -m '任务: 记录eDHR后端去重结论'` -> FAIL，缺少 `TDD_TASK_DIR`。
 - `$env:TDD_TASK_DIR='D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_phase\ruoyi-vue-pro\doc\tasks\20260701-edhr-phase6-module-dedup'; git commit -m '任务: 记录eDHR后端去重结论'` -> PASS，提交 `cda9574ef7`。
+
+## 2026-07-03 任务：20260702-edhr-jingxi-table-structure
+
+### 用户需求
+
+- 继续在 `edhr_table_jingxi` worktree 中修复真实 DOC `RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc` 的 eDHR 表格识别；要求 `精洗工序生产记录` 与 Word 原表在单元格数量、排布、rowSpan/colSpan、列宽/行高比例上完全一致，不允许右侧多空列或局部错位，不允许单表硬编码。
+
+### 已执行命令
+
+- `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordJingxiTableStructureVerificationTest,MesProBatchRecordReportJsonBuilderTest' test` -> FAIL，真实 DOC 锚点已通过，但 JSON 回归暴露源行高、宽表横向预算、检测页过压缩问题。
+- `apply_patch` -> 修复 Word 视觉列宽继承、source grid 保真、JSON 固定列宽、溢出空白格跳过、源行高节奏和低列数工艺页高度规则。
+- `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordJingxiTableStructureVerificationTest,MesProBatchRecordReportJsonBuilderTest#build_shouldPreferSourceRowHeightsForFixedRouteANonPagedProcessRows+build_routeAT13_shouldUseLandscapeA4ForFixedWideTemplate+build_shouldNotOverCompressFixedRouteADetectionPageIntoLargeBottomWhitespace+build_shouldFollowSourceHeightForLiveLikeMediumProcessPages+build_shouldPreferSourceRowHeightsForDenseRowsWithVisualBlanksAndShortWrappedCells' test` -> PASS，6 tests, 0 failures。
+- `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordJingxiTableStructureVerificationTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordCodexCliImageParserTest' test` -> PASS，81 tests, 0 failures。

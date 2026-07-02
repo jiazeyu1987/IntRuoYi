@@ -23,5 +23,7 @@ public class MesProBatchRecordParsedTable {
 
     private List<Integer> columnWidths;
 
+    private Boolean preserveSourceGrid;
+
     private List<List<MesProBatchRecordParsedCell>> rows;
 }

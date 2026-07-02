@@ -1,0 +1,542 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
+import org.apache.poi.hwpf.HWPFDocument;
+import org.apache.poi.hwpf.usermodel.Range;
+import org.apache.poi.hwpf.usermodel.Table;
+import org.apache.poi.hwpf.usermodel.TableCell;
+import org.apache.poi.hwpf.usermodel.TableIterator;
+import org.apache.poi.hwpf.usermodel.TableRow;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.lang.reflect.Constructor;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class MesProBatchRecordJingxiTableStructureVerificationTest {
+
+    private static final Path REAL_DOC = Path.of(
+            "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc");
+    private static final String TABLE_TITLE = "精洗工序生产记录";
+    private static final String REPORT_CODE = "EBR_JINGXI_VERIFY";
+
+    private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
+    private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
+    private final MesProBatchRecordReportJsonBuilder builder = new MesProBatchRecordReportJsonBuilder();
+
+    @Test
+    void routeAJson_shouldMatchOriginalJingxiWordTableStructure() throws Exception {
+        assertTrue(Files.exists(REAL_DOC), "required real DOC is missing: " + REAL_DOC);
+        byte[] bytes = Files.readAllBytes(REAL_DOC);
+
+        WordTableShape expected = extractWordTableShape(bytes, TABLE_TITLE);
+        MesProBatchRecordParsedTable parsed = new MesProBatchRecordRouteARecognizer(parser)
+                .recognize(REAL_DOC, bytes, REAL_DOC.getFileName().toString())
+                .stream()
+                .filter(table -> TABLE_TITLE.equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("recognized table not found: " + TABLE_TITLE));
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+        JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        JsonTableShape actual = extractJsonTableShape(actualJson).segmentFrom(TABLE_TITLE, expected.rowCount());
+
+        List<String> diffs = diff(expected, actual);
+
+        assertTrue(diffs.isEmpty(), () -> "精洗工序生产记录 structure mismatch:\n"
+                + String.join("\n", diffs)
+                + "\nexpected=" + expected.describe()
+                + "\nactual=" + actual.describe());
+    }
+
+    private static WordTableShape extractWordTableShape(byte[] bytes, String title) throws Exception {
+        try (HWPFDocument document = new HWPFDocument(new ByteArrayInputStream(bytes))) {
+            Range range = document.getRange();
+            Constructor<TableIterator> constructor = TableIterator.class.getDeclaredConstructor(Range.class, int.class);
+            constructor.setAccessible(true);
+            TableIterator iterator = constructor.newInstance(range, 1);
+            while (iterator.hasNext()) {
+                Table table = iterator.next();
+                if (!tableText(table).contains(title)) {
+                    continue;
+                }
+                return toWordTableShape(table, title);
+            }
+        }
+        throw new AssertionError("source Word table not found: " + title);
+    }
+
+    private static WordTableShape toWordTableShape(Table table, String title) {
+        List<List<ShapeCell>> rows = new ArrayList<>();
+        List<Integer> rowHeights = new ArrayList<>();
+        List<List<ColumnSpanWidth>> rowColumnWidths = new ArrayList<>();
+        int segmentStart = findSegmentStart(table, title);
+        int segmentEnd = findNextProcessSegmentStart(table, segmentStart + 1);
+        int columnCount = resolveVisualColumnCount(table, segmentStart, segmentEnd);
+        List<Integer> visualColumnWidths = resolveVisualColumnWidths(table, segmentStart, segmentEnd, columnCount);
+        int totalVisualWidth = visualColumnWidths.stream().mapToInt(Integer::intValue).sum();
+        int[] occupiedUntilRowByColumn = new int[columnCount];
+        for (int columnIndex = 0; columnIndex < occupiedUntilRowByColumn.length; columnIndex++) {
+            occupiedUntilRowByColumn[columnIndex] = -1;
+        }
+        for (int sourceRowIndex = segmentStart; sourceRowIndex < segmentEnd; sourceRowIndex++) {
+            int rowIndex = sourceRowIndex - segmentStart;
+            TableRow row = table.getRow(sourceRowIndex);
+            List<ShapeCell> shapeRow = new ArrayList<>();
+            List<ColumnSpanWidth> widths = new ArrayList<>();
+            int rowHeight = toPixels(row.getRowHeight(), 36);
+            int columnIndex = 0;
+            for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
+                TableCell cell = row.getCell(cellIndex);
+                if (isMergedFollower(cell)) {
+                    continue;
+                }
+                while (columnIndex < columnCount && occupiedUntilRowByColumn[columnIndex] >= rowIndex) {
+                    columnIndex++;
+                }
+                int colSpan = resolveVisualColSpan(cell, visualColumnWidths, columnIndex, totalVisualWidth);
+                int rowSpan = Math.min(resolveRowSpan(table, sourceRowIndex, cellIndex), segmentEnd - sourceRowIndex);
+                int width = toWidthUnits(cell.getWidth());
+                shapeRow.add(new ShapeCell(rowIndex, columnIndex, rowSpan, colSpan, normalizeCellText(cell.text())));
+                widths.add(new ColumnSpanWidth(columnIndex, colSpan, width));
+                if (rowSpan > 1) {
+                    for (int offset = 0; offset < colSpan && columnIndex + offset < occupiedUntilRowByColumn.length; offset++) {
+                        occupiedUntilRowByColumn[columnIndex + offset] = rowIndex + rowSpan - 1;
+                    }
+                }
+                columnIndex += colSpan;
+            }
+            rows.add(shapeRow);
+            rowHeights.add(rowHeight);
+            rowColumnWidths.add(widths);
+        }
+        int tableWidth = visualColumnWidths.stream().mapToInt(Integer::intValue).sum();
+        List<Integer> columnWidths = normalizeWidthVector(visualColumnWidths);
+        return new WordTableShape(rows.size(), columnCount, tableWidth, columnWidths, rowHeights, rows);
+    }
+
+    private static int resolveVisualColumnCount(Table table, int segmentStart, int segmentEnd) {
+        int columnCount = 0;
+        for (int sourceRowIndex = segmentStart; sourceRowIndex < segmentEnd; sourceRowIndex++) {
+            TableRow row = table.getRow(sourceRowIndex);
+            columnCount = Math.max(columnCount, row.numCells());
+        }
+        return columnCount;
+    }
+
+    private static List<Integer> resolveVisualColumnWidths(Table table, int segmentStart, int segmentEnd, int columnCount) {
+        TableRow baseRow = table.getRow(resolveDensestVisualRowIndex(table, segmentStart, segmentEnd));
+        List<Integer> widths = new ArrayList<>();
+        for (int cellIndex = 0; cellIndex < baseRow.numCells() && widths.size() < columnCount; cellIndex++) {
+            widths.add(toWidthUnits(baseRow.getCell(cellIndex).getWidth()));
+        }
+        while (widths.size() < columnCount) {
+            widths.add(120);
+        }
+        return widths;
+    }
+
+    private static int resolveDensestVisualRowIndex(Table table, int segmentStart, int segmentEnd) {
+        int bestRowIndex = segmentStart;
+        int bestCellCount = -1;
+        for (int sourceRowIndex = segmentStart; sourceRowIndex < segmentEnd; sourceRowIndex++) {
+            TableRow row = table.getRow(sourceRowIndex);
+            if (row.numCells() > bestCellCount) {
+                bestCellCount = row.numCells();
+                bestRowIndex = sourceRowIndex;
+            }
+        }
+        return bestRowIndex;
+    }
+
+    private static int resolveVisualColSpan(TableCell cell, List<Integer> visualColumnWidths,
+                                            int startColumnIndex, int totalVisualWidth) {
+        int width = toWidthUnits(cell.getWidth());
+        if (startColumnIndex >= visualColumnWidths.size()) {
+            return 1;
+        }
+        if (width >= Math.max(1, totalVisualWidth * 0.92f)) {
+            return visualColumnWidths.size() - startColumnIndex;
+        }
+        int accumulated = 0;
+        int span = 0;
+        for (int columnIndex = startColumnIndex; columnIndex < visualColumnWidths.size(); columnIndex++) {
+            accumulated += visualColumnWidths.get(columnIndex);
+            span++;
+            if (accumulated >= width * 0.85f) {
+                break;
+            }
+        }
+        return Math.max(1, Math.min(span, visualColumnWidths.size() - startColumnIndex));
+    }
+
+    private static int findSegmentStart(Table table, String title) {
+        for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
+            if (rowText(table.getRow(rowIndex)).contains(title)) {
+                return rowIndex;
+            }
+        }
+        throw new AssertionError("source Word segment not found: " + title);
+    }
+
+    private static int findNextProcessSegmentStart(Table table, int startRowIndex) {
+        for (int rowIndex = startRowIndex; rowIndex < table.numRows(); rowIndex++) {
+            String text = rowText(table.getRow(rowIndex)).replace("\n", "");
+            if (text.contains("工序生产记录")) {
+                return rowIndex;
+            }
+        }
+        return table.numRows();
+    }
+
+    private static JsonTableShape extractJsonTableShape(JSONObject root) {
+        int columnCount = root.getJSONObject("cols").getIntValue("len");
+        List<Integer> columnWidths = new ArrayList<>();
+        for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+            columnWidths.add(root.getJSONObject("cols")
+                    .getJSONObject(String.valueOf(columnIndex))
+                    .getIntValue("width"));
+        }
+        JSONObject rowsObject = root.getJSONObject("rows");
+        List<String> rowKeys = rowsObject.keySet().stream()
+                .filter(key -> key.chars().allMatch(Character::isDigit))
+                .sorted(Comparator.comparingInt(Integer::parseInt))
+                .toList();
+        List<Integer> rowHeights = new ArrayList<>();
+        List<List<ShapeCell>> rows = new ArrayList<>();
+        for (String rowKey : rowKeys) {
+            int rowIndex = Integer.parseInt(rowKey);
+            JSONObject rowObject = rowsObject.getJSONObject(rowKey);
+            rowHeights.add(rowObject.getIntValue("height"));
+            JSONObject cellsObject = rowObject.getJSONObject("cells");
+            List<String> cellKeys = cellsObject.keySet().stream()
+                    .filter(key -> key.chars().allMatch(Character::isDigit))
+                    .sorted(Comparator.comparingInt(Integer::parseInt))
+                    .toList();
+            List<ShapeCell> row = new ArrayList<>();
+            for (String cellKey : cellKeys) {
+                int columnIndex = Integer.parseInt(cellKey);
+                JSONObject cellObject = cellsObject.getJSONObject(cellKey);
+                int rowSpan = 1;
+                int colSpan = 1;
+                if (cellObject.getJSONArray("merge") != null) {
+                    rowSpan = cellObject.getJSONArray("merge").getIntValue(0) + 1;
+                    colSpan = cellObject.getJSONArray("merge").getIntValue(1) + 1;
+                }
+                row.add(new ShapeCell(rowIndex, columnIndex, rowSpan, colSpan,
+                        normalizeCellText(cellObject.getString("text"))));
+            }
+            rows.add(row);
+        }
+        int tableWidth = columnWidths.stream().mapToInt(Integer::intValue).sum();
+        return new JsonTableShape(rows.size(), columnCount, tableWidth, columnWidths, rowHeights, rows);
+    }
+
+    private static List<String> diff(WordTableShape expected, JsonTableShape actual) {
+        List<String> diffs = new ArrayList<>();
+        if (expected.rowCount() != actual.rowCount()) {
+            diffs.add("rowCount expected=" + expected.rowCount() + ", actual=" + actual.rowCount());
+        }
+        if (expected.columnCount() != actual.columnCount()) {
+            diffs.add("columnCount expected=" + expected.columnCount() + ", actual=" + actual.columnCount());
+        }
+        if (!isSameWidthRatio(expected.columnWidths(), actual.columnWidths())) {
+            diffs.add("columnWidths expected=" + expected.columnWidths() + ", actual=" + actual.columnWidths());
+        }
+        if (!isSameScalarRatio(expected.tableWidth(), actual.tableWidth())) {
+            diffs.add("tableWidth expected=" + expected.tableWidth() + ", actual=" + actual.tableWidth());
+        }
+        if (!isSameHeightRatio(expected.rowHeights(), actual.rowHeights())) {
+            diffs.add("rowHeights expected=" + expected.rowHeights() + ", actual=" + actual.rowHeights());
+        }
+        List<String> overflowCells = findOverflowCells(actual);
+        if (!overflowCells.isEmpty()) {
+            diffs.add("cells exceed declared cols.len: " + overflowCells);
+        }
+        int comparableRows = Math.min(expected.rows().size(), actual.rows().size());
+        for (int rowIndex = 0; rowIndex < comparableRows; rowIndex++) {
+            List<ShapeCell> expectedRow = expected.rows().get(rowIndex);
+            List<ShapeCell> actualRow = actual.rows().get(rowIndex);
+            if (expectedRow.size() != actualRow.size()) {
+                diffs.add("row " + rowIndex + " cellCount expected=" + expectedRow.size()
+                        + ", actual=" + actualRow.size()
+                        + ", expectedCells=" + compactCells(expectedRow)
+                        + ", actualCells=" + compactCells(actualRow));
+                continue;
+            }
+            for (int cellIndex = 0; cellIndex < expectedRow.size(); cellIndex++) {
+                ShapeCell expectedCell = expectedRow.get(cellIndex);
+                ShapeCell actualCell = actualRow.get(cellIndex);
+                if (expectedCell.columnIndex() != actualCell.columnIndex()
+                        || expectedCell.rowSpan() != actualCell.rowSpan()
+                        || expectedCell.colSpan() != actualCell.colSpan()) {
+                    diffs.add("row " + rowIndex + " cell " + cellIndex
+                            + " expected=" + expectedCell.compact()
+                            + ", actual=" + actualCell.compact());
+                }
+            }
+        }
+        if (hasRightSidePhantomBlankColumn(actual)) {
+            diffs.add("right-side phantom blank column detected at column " + (actual.columnCount() - 1));
+        }
+        return diffs;
+    }
+
+    private static List<String> findOverflowCells(JsonTableShape actual) {
+        List<String> overflow = new ArrayList<>();
+        for (List<ShapeCell> row : actual.rows()) {
+            for (ShapeCell cell : row) {
+                if (cell.columnIndex() + cell.colSpan() > actual.columnCount()) {
+                    overflow.add("r" + cell.rowIndex() + "c" + cell.columnIndex()
+                            + "[cs=" + cell.colSpan() + ", cols.len=" + actual.columnCount()
+                            + ", text=" + cell.text().replace("\n", "/") + "]");
+                }
+            }
+        }
+        return overflow;
+    }
+
+    private static boolean hasRightSidePhantomBlankColumn(JsonTableShape actual) {
+        if (actual.columnCount() <= 0) {
+            return false;
+        }
+        int lastColumn = actual.columnCount() - 1;
+        int touchedRows = 0;
+        int blankRows = 0;
+        for (List<ShapeCell> row : actual.rows()) {
+            for (ShapeCell cell : row) {
+                if (cell.columnIndex() <= lastColumn && cell.columnIndex() + cell.colSpan() > lastColumn) {
+                    touchedRows++;
+                    if (cell.text().isBlank()) {
+                        blankRows++;
+                    }
+                    break;
+                }
+            }
+        }
+        return touchedRows >= Math.max(4, actual.rowCount() / 4) && blankRows == touchedRows;
+    }
+
+    private static List<Integer> resolveColumnWidths(int columnCount, List<List<ColumnSpanWidth>> rows) {
+        int[] widths = new int[columnCount];
+        for (List<ColumnSpanWidth> row : rows) {
+            for (ColumnSpanWidth spanWidth : row) {
+                int perColumnWidth = Math.max(1, Math.round(spanWidth.widthPx() / (float) Math.max(1, spanWidth.colSpan())));
+                for (int offset = 0; offset < spanWidth.colSpan() && spanWidth.columnIndex() + offset < widths.length; offset++) {
+                    widths[spanWidth.columnIndex() + offset] = Math.max(
+                            widths[spanWidth.columnIndex() + offset], perColumnWidth);
+                }
+            }
+        }
+        List<Integer> resolved = new ArrayList<>();
+        for (int width : widths) {
+            resolved.add(width);
+        }
+        return resolved;
+    }
+
+    private static List<Integer> normalizeWidthVector(List<Integer> widths) {
+        int total = widths.stream().mapToInt(Integer::intValue).sum();
+        if (total <= 0) {
+            return widths;
+        }
+        List<Integer> normalized = new ArrayList<>();
+        for (Integer width : widths) {
+            normalized.add(Math.round(width * 10000.0f / total));
+        }
+        return normalized;
+    }
+
+    private static boolean isSameWidthRatio(List<Integer> expected, List<Integer> actual) {
+        if (expected.size() != actual.size()) {
+            return false;
+        }
+        List<Integer> normalizedExpected = normalizeWidthVector(expected);
+        List<Integer> normalizedActual = normalizeWidthVector(actual);
+        for (int index = 0; index < normalizedExpected.size(); index++) {
+            if (Math.abs(normalizedExpected.get(index) - normalizedActual.get(index)) > 120) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSameScalarRatio(int expected, int actual) {
+        if (expected <= 0 || actual <= 0) {
+            return expected == actual;
+        }
+        float ratio = actual / (float) expected;
+        return ratio >= 0.85f && ratio <= 1.25f;
+    }
+
+    private static boolean isSameHeightRatio(List<Integer> expected, List<Integer> actual) {
+        if (expected.size() != actual.size()) {
+            return false;
+        }
+        for (int rowIndex = 0; rowIndex < expected.size(); rowIndex++) {
+            int expectedHeight = expected.get(rowIndex);
+            int actualHeight = actual.get(rowIndex);
+            if (!isSameScalarRatio(expectedHeight, actualHeight)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String compactCells(List<ShapeCell> cells) {
+        return cells.stream().map(ShapeCell::compact).toList().toString();
+    }
+
+    private static String tableText(Table table) {
+        StringBuilder builder = new StringBuilder();
+        for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
+            builder.append(rowText(table.getRow(rowIndex)));
+        }
+        return builder.toString();
+    }
+
+    private static String rowText(TableRow row) {
+        StringBuilder builder = new StringBuilder();
+        for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
+            builder.append(normalizeCellText(row.getCell(cellIndex).text()));
+        }
+        return builder.toString();
+    }
+
+    private static boolean isMergedFollower(TableCell cell) {
+        return (cell.isMerged() && !cell.isFirstMerged())
+                || (cell.isVerticallyMerged() && !cell.isFirstVerticallyMerged());
+    }
+
+    private static int resolveColSpan(TableRow row, int startCellIndex) {
+        TableCell cell = row.getCell(startCellIndex);
+        if (!cell.isFirstMerged()) {
+            return 1;
+        }
+        int span = 1;
+        for (int index = startCellIndex + 1; index < row.numCells(); index++) {
+            TableCell nextCell = row.getCell(index);
+            if (nextCell.isMerged() && !nextCell.isFirstMerged()) {
+                span++;
+                continue;
+            }
+            break;
+        }
+        return span;
+    }
+
+    private static int resolveRowSpan(Table table, int rowIndex, int cellIndex) {
+        TableCell cell = table.getRow(rowIndex).getCell(cellIndex);
+        if (!cell.isFirstVerticallyMerged()) {
+            return 1;
+        }
+        int span = 1;
+        for (int nextRowIndex = rowIndex + 1; nextRowIndex < table.numRows(); nextRowIndex++) {
+            TableRow nextRow = table.getRow(nextRowIndex);
+            if (cellIndex >= nextRow.numCells()) {
+                break;
+            }
+            TableCell nextCell = nextRow.getCell(cellIndex);
+            if (nextCell.isVerticallyMerged() && !nextCell.isFirstVerticallyMerged()) {
+                span++;
+                continue;
+            }
+            break;
+        }
+        return span;
+    }
+
+    private static int toPixels(int twips, int defaultValue) {
+        if (twips <= 0) {
+            return defaultValue;
+        }
+        return Math.max(defaultValue, Math.round(twips / 15.0f));
+    }
+
+    private static int toWidthUnits(int twips) {
+        if (twips <= 0) {
+            return 1;
+        }
+        return Math.max(1, Math.round(twips / 15.0f));
+    }
+
+    private static String normalizeCellText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text
+                .replace('\u0007', ' ')
+                .replace('\u0008', ' ')
+                .replace('\r', '\n')
+                .replace('\u0000', ' ')
+                .replaceAll("[\\n]{3,}", "\n\n")
+                .trim();
+    }
+
+    private record ColumnSpanWidth(int columnIndex, int colSpan, int widthPx) {
+    }
+
+    private record ShapeCell(int rowIndex, int columnIndex, int rowSpan, int colSpan, String text) {
+
+        private String compact() {
+            return "r" + rowIndex + "c" + columnIndex + "[rs=" + rowSpan + ",cs=" + colSpan
+                    + ",text=" + (text == null || text.isBlank() ? "" : text.replace("\n", "/")) + "]";
+        }
+    }
+
+    private record WordTableShape(int rowCount, int columnCount, int tableWidth, List<Integer> columnWidths,
+                                  List<Integer> rowHeights, List<List<ShapeCell>> rows) {
+
+        private String describe() {
+            return "rows=" + rowCount + ", cols=" + columnCount + ", tableWidth=" + tableWidth
+                    + ", widths=" + columnWidths
+                    + ", rowCellCounts=" + rows.stream().map(List::size).toList()
+                    + ", rowHeights=" + rowHeights;
+        }
+    }
+
+    private record JsonTableShape(int rowCount, int columnCount, int tableWidth, List<Integer> columnWidths,
+                                  List<Integer> rowHeights, List<List<ShapeCell>> rows) {
+
+        private JsonTableShape segmentFrom(String title, int expectedRowCount) {
+            int startIndex = -1;
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                if (rows.get(rowIndex).stream().anyMatch(cell -> cell.text() != null && cell.text().contains(title))) {
+                    startIndex = rowIndex;
+                    break;
+                }
+            }
+            if (startIndex < 0) {
+                throw new AssertionError("actual JSON segment not found: " + title);
+            }
+            int endIndex = Math.min(rows.size(), startIndex + expectedRowCount);
+            List<List<ShapeCell>> segmentRows = new ArrayList<>();
+            List<Integer> segmentRowHeights = new ArrayList<>();
+            for (int rowIndex = startIndex; rowIndex < endIndex; rowIndex++) {
+                int targetRowIndex = rowIndex - startIndex;
+                List<ShapeCell> segmentRow = new ArrayList<>();
+                for (ShapeCell cell : rows.get(rowIndex)) {
+                    int clippedRowSpan = Math.min(cell.rowSpan(), endIndex - rowIndex);
+                    segmentRow.add(new ShapeCell(targetRowIndex, cell.columnIndex(), clippedRowSpan,
+                            cell.colSpan(), cell.text()));
+                }
+                segmentRows.add(segmentRow);
+                segmentRowHeights.add(rowHeights.get(rowIndex));
+            }
+            return new JsonTableShape(segmentRows.size(), columnCount, tableWidth, columnWidths, segmentRowHeights, segmentRows);
+        }
+
+        private String describe() {
+            return "rows=" + rowCount + ", cols=" + columnCount + ", tableWidth=" + tableWidth
+                    + ", widths=" + columnWidths
+                    + ", rowCellCounts=" + rows.stream().map(List::size).toList()
+                    + ", rowHeights=" + rowHeights;
+        }
+    }
+}
