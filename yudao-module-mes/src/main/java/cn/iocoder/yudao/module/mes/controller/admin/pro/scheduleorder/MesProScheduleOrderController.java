@@ -27,11 +27,13 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -56,6 +58,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Comparator;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -80,6 +83,8 @@ public class MesProScheduleOrderController {
     private MesProRouteService routeService;
     @Resource
     private MesProProcessService processService;
+    @Resource
+    private MesProWorkOrderService workOrderService;
     @Resource
     private AdminUserApi adminUserApi;
 
@@ -308,6 +313,14 @@ public class MesProScheduleOrderController {
         }
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(convertSet(list, MesProScheduleOrderDO::getProductId));
         Map<Long, MesProRouteDO> routeMap = routeService.getRouteMap(convertSet(list, MesProScheduleOrderDO::getRouteId));
+        Set<Long> missingWorkOrderCodeIds = list.stream()
+                .filter(item -> item.getWorkOrderId() != null)
+                .filter(item -> item.getErpWorkOrderCode() == null || item.getErpWorkOrderCode().isBlank())
+                .map(MesProScheduleOrderDO::getWorkOrderId)
+                .collect(Collectors.toSet());
+        Map<Long, MesProWorkOrderDO> workOrderMap = CollUtil.isEmpty(missingWorkOrderCodeIds)
+                ? Collections.emptyMap()
+                : workOrderService.getWorkOrderMap(missingWorkOrderCodeIds);
         List<MesProScheduleOrderProcessDO> allProcesses = scheduleOrderService
                 .getScheduleOrderProcessListByScheduleOrderIds(convertSet(list, MesProScheduleOrderDO::getId))
                 .stream().toList();
@@ -330,6 +343,11 @@ public class MesProScheduleOrderController {
             if (route != null) {
                 vo.setRouteCode(route.getCode());
                 vo.setRouteName(route.getName());
+            }
+            MesProWorkOrderDO workOrder = workOrderMap.get(vo.getWorkOrderId());
+            if ((vo.getErpWorkOrderCode() == null || vo.getErpWorkOrderCode().isBlank())
+                    && workOrder != null) {
+                vo.setErpWorkOrderCode(workOrder.getCode());
             }
             applyProcessProgress(vo, processMap.getOrDefault(vo.getId(), Collections.emptyList()),
                     progressMetricsByOrderId.getOrDefault(vo.getId(), Collections.emptyMap()), processDefinitionMap);

@@ -1,5 +1,21 @@
 # Request Command Log
 
+## 2026-07-02 任务：20260702-schedule-order-workorder-code-display
+
+### 用户需求
+
+- `排产工单列表里,工单编号不显示`
+
+### 已执行命令
+
+- `mvn -pl yudao-module-mes -Dtest=MesProScheduleOrderControllerTest#getScheduleOrderPage_backfillsWorkOrderCodeFromLinkedWorkOrderWhenScheduleCodeMissing test` -> RED FAIL，复现历史排产记录 `erpWorkOrderCode` 为空时响应未补齐工单编码。
+- `mvn -pl yudao-module-mes -Dtest=MesProScheduleOrderControllerTest#getScheduleOrderPage_backfillsWorkOrderCodeFromLinkedWorkOrderWhenScheduleCodeMissing test` -> GREEN PASS，1 个后端目标回归测试通过。
+- `node tests/e2e/mes-schedule-order-workorder-link-static.spec.js` -> PASS。
+- `node tests/e2e/mes-schedule-order-freeze-visibility-static.spec.js` -> PASS。
+- `node tests/e2e/mes-pro-schedule-order-pool-static.spec.js` -> PASS。
+- `python C:\Users\BJB110\.codex\skills\bug-regression-fix-loop\scripts\validate_bug_regression.py --evidence doc/tasks/20260702-schedule-order-workorder-code-display/bug-regression-evidence.md` -> PASS。
+- `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260702-schedule-order-workorder-code-display --mode preview` -> PASS，预览无阻塞，未执行删除。
+
 ## 2026-07-01 任务：20260701-fix-mes-scheduler-role-scope-prod-missing
 
 ### 用户需求
