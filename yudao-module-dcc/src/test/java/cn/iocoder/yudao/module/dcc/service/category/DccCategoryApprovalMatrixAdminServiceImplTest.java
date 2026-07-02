@@ -392,10 +392,12 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 .findFirst()
                 .orElseThrow();
         assertTrue(Boolean.TRUE.equals(configuredRow.getConfigured()));
+        assertEquals(configured.getLifecycleStage(), configuredRow.getLifecycleStage());
         assertEquals(2, configuredRow.getRules().stream().filter(rule -> "SIGNOFF".equals(rule.getStageType())).count());
         assertEquals(2, configuredRow.getRules().stream().filter(rule -> "APPROVAL".equals(rule.getStageType())).count());
         assertEquals(1, configuredRow.getRouteVersionNo());
         assertFalse(Boolean.TRUE.equals(unconfiguredRow.getConfigured()));
+        assertEquals(unconfigured.getLifecycleStage(), unconfiguredRow.getLifecycleStage());
         assertEquals(List.of(), unconfiguredRow.getRules());
     }
 
@@ -821,6 +823,7 @@ class DccCategoryApprovalMatrixAdminServiceImplTest extends BaseDbUnitTest {
                 .id(randomLongId())
                 .code(code)
                 .name(name)
+                .lifecycleStage("PLAN")
                 .active(Boolean.TRUE)
                 .sort(1)
                 .source("LOCAL")

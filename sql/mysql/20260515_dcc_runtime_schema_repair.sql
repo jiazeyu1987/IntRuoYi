@@ -33,14 +33,62 @@ CALL ensure_dcc_column(
 );
 CALL ensure_dcc_column(
   'dcc_file_category',
+  'lifecycle_stage',
+  'ALTER TABLE `dcc_file_category` ADD COLUMN `lifecycle_stage` varchar(32) DEFAULT NULL COMMENT ''Lifecycle stage: PLAN/INPUT/OUTPUT/VERIFICATION/VALIDATION/TRANSFER'' AFTER `description`'
+);
+CALL ensure_dcc_column(
+  'dcc_file_category',
   'distribution_required',
-  'ALTER TABLE `dcc_file_category` ADD COLUMN `distribution_required` tinyint NOT NULL DEFAULT 0 AFTER `description`'
+  'ALTER TABLE `dcc_file_category` ADD COLUMN `distribution_required` tinyint NOT NULL DEFAULT 0 AFTER `lifecycle_stage`'
 );
 CALL ensure_dcc_column(
   'dcc_file_category',
   'training_required',
   'ALTER TABLE `dcc_file_category` ADD COLUMN `training_required` tinyint NOT NULL DEFAULT 0 AFTER `distribution_required`'
 );
+
+UPDATE `dcc_file_category`
+SET `lifecycle_stage` = CASE
+  WHEN UPPER(`code`) IN ('DCC_FVM_DHF_004', 'DCC_FVM_DHF_005', 'DCC_FVM_DHF_010') THEN 'PLAN'
+  WHEN UPPER(`code`) IN ('DCC_FVM_DHF_001', 'DCC_FVM_DHF_002', 'DCC_FVM_DHF_003',
+                         'DCC_FVM_DHF_006', 'DCC_FVM_DHF_007', 'DCC_FVM_DHF_008',
+                         'DCC_FVM_DHF_009') THEN 'INPUT'
+  WHEN UPPER(`code`) LIKE 'DCC_FVM_DMR\_%' OR UPPER(`code`) = 'DCC_FVM_DHF_011' THEN 'OUTPUT'
+  WHEN UPPER(`code`) IN ('DCC_FVM_DHF_012', 'DCC_FVM_DHF_013', 'DCC_FVM_DHF_014',
+                         'DCC_FVM_DHF_015', 'DCC_FVM_DHF_016') THEN 'VERIFICATION'
+  WHEN UPPER(`code`) IN ('DCC_FVM_DHF_017', 'DCC_FVM_DHF_018', 'DCC_FVM_DHF_020',
+                         'DCC_FVM_DHF_021', 'DCC_FVM_DHF_022', 'DCC_FVM_DHF_023',
+                         'DCC_FVM_DHF_024', 'DCC_FVM_DHF_025', 'DCC_FVM_DHF_026',
+                         'DCC_FVM_DHF_027', 'DCC_FVM_DHF_028', 'DCC_FVM_DHF_029') THEN 'VALIDATION'
+  WHEN UPPER(`code`) = 'DCC_FVM_DHF_019'
+    OR UPPER(`code`) IN ('DCC_FVM_DHF_030', 'DCC_FVM_DHF_031', 'DCC_FVM_DHF_032',
+                         'DCC_FVM_DHF_033', 'DCC_FVM_DHF_034', 'DCC_FVM_DHF_035')
+    OR UPPER(`code`) LIKE 'DCC_OTHER_TEMPLATE\_%' THEN 'TRANSFER'
+  ELSE `lifecycle_stage`
+END
+WHERE `deleted` = 0
+  AND (`lifecycle_stage` IS NULL OR `lifecycle_stage` = '');
+
+DROP PROCEDURE IF EXISTS ensure_dcc_category_lifecycle_stage_backfilled;
+DELIMITER $$
+CREATE PROCEDURE ensure_dcc_category_lifecycle_stage_backfilled()
+BEGIN
+  IF EXISTS (
+      SELECT 1
+      FROM `dcc_file_category`
+      WHERE `deleted` = 0
+        AND (`lifecycle_stage` IS NULL OR `lifecycle_stage` = '')
+  ) THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'DCC category lifecycle_stage backfill incomplete';
+  END IF;
+END$$
+DELIMITER ;
+CALL ensure_dcc_category_lifecycle_stage_backfilled();
+DROP PROCEDURE IF EXISTS ensure_dcc_category_lifecycle_stage_backfilled;
+
+-- Lifecycle backfill contract includes DCC_FVM_DMR_% and DCC_OTHER_TEMPLATE_% patterns; unmatched categories fail fast above.
+ALTER TABLE `dcc_file_category` MODIFY COLUMN `lifecycle_stage` varchar(32) NOT NULL COMMENT 'Lifecycle stage: PLAN/INPUT/OUTPUT/VERIFICATION/VALIDATION/TRANSFER';
 
 CREATE TABLE IF NOT EXISTS `dcc_file_category_permission_rule` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -331,6 +379,31 @@ CALL ensure_dcc_column(
   'finalization_error',
   'ALTER TABLE `dcc_controlled_file` ADD COLUMN `finalization_error` varchar(500) DEFAULT NULL AFTER `reject_reason`'
 );
+CALL ensure_dcc_column(
+  'dcc_controlled_file',
+  'file_type_level1',
+  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `file_type_level1` varchar(64) DEFAULT NULL COMMENT ''File type level 1: QMS or technical document'' AFTER `project_code_recognized_time`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file',
+  'file_type_level2',
+  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `file_type_level2` varchar(128) DEFAULT NULL COMMENT ''File type level 2: DCC category for technical documents'' AFTER `file_type_level1`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file',
+  'file_type_level3',
+  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `file_type_level3` varchar(128) DEFAULT NULL COMMENT ''Reserved file type level 3'' AFTER `file_type_level2`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file',
+  'file_type_level4',
+  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `file_type_level4` varchar(128) DEFAULT NULL COMMENT ''Reserved file type level 4'' AFTER `file_type_level3`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file',
+  'file_type_level5',
+  'ALTER TABLE `dcc_controlled_file` ADD COLUMN `file_type_level5` varchar(128) DEFAULT NULL COMMENT ''Reserved file type level 5'' AFTER `file_type_level4`'
+);
 
 UPDATE `dcc_controlled_file`
 SET `master_id` = COALESCE(NULLIF(`master_id`, 0), `id`),
@@ -513,6 +586,85 @@ CALL ensure_dcc_column(
 UPDATE `dcc_controlled_file_distribution`
 SET `distribution_medium` = 'PUBLIC_FOLDER'
 WHERE COALESCE(`distribution_medium`, '') = '';
+
+CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `controlled_file_id` bigint NOT NULL,
+  `recognition_scope` varchar(32) NOT NULL,
+  `recognition_method` varchar(32) NOT NULL,
+  `recognition_version` varchar(64) NOT NULL,
+  `status` varchar(32) NOT NULL,
+  `batch_task_id` bigint DEFAULT NULL,
+  `matched_project_code_id` bigint DEFAULT NULL,
+  `recognized_product_code` varchar(128) DEFAULT NULL,
+  `recognized_product_name` varchar(255) DEFAULT NULL,
+  `match_type` varchar(32) DEFAULT NULL,
+  `match_text` varchar(255) DEFAULT NULL,
+  `failure_message` varchar(500) DEFAULT NULL,
+  `file_type_level1` varchar(64) DEFAULT NULL,
+  `file_type_level2` varchar(128) DEFAULT NULL,
+  `file_type_level3` varchar(128) DEFAULT NULL,
+  `file_type_level4` varchar(128) DEFAULT NULL,
+  `file_type_level5` varchar(128) DEFAULT NULL,
+  `recognized_by` bigint DEFAULT NULL,
+  `recognized_time` datetime DEFAULT NULL,
+  `source_file_id` bigint DEFAULT NULL,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_file_recognition_record_biz` (`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file recognition record';
+
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'batch_task_id',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `batch_task_id` bigint DEFAULT NULL AFTER `status`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'file_type_level1',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `file_type_level1` varchar(64) DEFAULT NULL COMMENT ''File type level 1: QMS or technical document'' AFTER `failure_message`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'file_type_level2',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `file_type_level2` varchar(128) DEFAULT NULL COMMENT ''File type level 2: DCC category for technical documents'' AFTER `file_type_level1`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'file_type_level3',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `file_type_level3` varchar(128) DEFAULT NULL COMMENT ''Reserved file type level 3'' AFTER `file_type_level2`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'file_type_level4',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `file_type_level4` varchar(128) DEFAULT NULL COMMENT ''Reserved file type level 4'' AFTER `file_type_level3`'
+);
+CALL ensure_dcc_column(
+  'dcc_controlled_file_recognition_record',
+  'file_type_level5',
+  'ALTER TABLE `dcc_controlled_file_recognition_record` ADD COLUMN `file_type_level5` varchar(128) DEFAULT NULL COMMENT ''Reserved file type level 5'' AFTER `file_type_level4`'
+);
+
+SET @dcc_controlled_file_type_level_index_missing = (
+  SELECT COUNT(*) = 0
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'dcc_controlled_file'
+    AND INDEX_NAME = 'idx_dcc_controlled_file_type_level'
+);
+SET @dcc_controlled_file_type_level_index_sql = IF(
+  @dcc_controlled_file_type_level_index_missing,
+  'CREATE INDEX `idx_dcc_controlled_file_type_level` ON `dcc_controlled_file` (`tenant_id`, `file_type_level1`, `file_type_level2`)',
+  'SELECT 1'
+);
+PREPARE stmt FROM @dcc_controlled_file_type_level_index_sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_distribution_recipient` (
   `id` bigint NOT NULL AUTO_INCREMENT,

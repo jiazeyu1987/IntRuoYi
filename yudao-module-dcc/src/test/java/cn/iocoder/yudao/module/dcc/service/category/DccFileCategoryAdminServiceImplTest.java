@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.dcc.service.category;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccCategoryDirectoryBindingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDistributionRuleDO;
@@ -38,9 +39,11 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_CHILD_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_REFERENCED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_LIFECYCLE_STAGE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_CONFIG_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -87,7 +90,7 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     @Test
     void importCategoriesFromIntAuth_createsMissingLocalCategory() {
         when(intAuthFileCategoryClient.listFileCategories()).thenReturn(List.of(
-                new DccIntAuthFileCategoryClient.IntAuthFileCategory(11L, "QA", true, true)
+                new DccIntAuthFileCategoryClient.IntAuthFileCategory(11L, "设计转移方案/报告", true, true)
         ));
 
         DccFileCategoryImportResult result = categoryAdminService.importCategoriesFromIntAuth();
@@ -100,7 +103,8 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, categories.size());
         assertEquals("INTAUTH-11", categories.get(0).getCode());
         assertEquals("INTAUTH:11", categories.get(0).getSource());
-        assertEquals("QA", categories.get(0).getName());
+        assertEquals("设计转移方案/报告", categories.get(0).getName());
+        assertEquals("TRANSFER", categories.get(0).getLifecycleStage());
         assertTrue(Boolean.TRUE.equals(categories.get(0).getActive()));
         assertTrue(Boolean.TRUE.equals(categories.get(0).getDistributionRequired()));
         assertTrue(Boolean.TRUE.equals(categories.get(0).getTrainingRequired()));
@@ -116,17 +120,50 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         reqVO.setSource("LOCAL");
         reqVO.setRemark("seed");
         reqVO.setDescription("seed");
+        reqVO.setLifecycleStage("PLAN");
 
         Long categoryId = categoryAdminService.createCategory(reqVO);
 
         DccFileCategoryDO category = categoryMapper.selectById(categoryId);
         assertTrue(Boolean.TRUE.equals(category.getDistributionRequired()));
         assertTrue(Boolean.TRUE.equals(category.getTrainingRequired()));
+        assertEquals("PLAN", category.getLifecycleStage());
+    }
+
+    @Test
+    void createCategory_missingLifecycleStage_failFast() {
+        DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
+        reqVO.setCode("LOCAL-NO-STAGE");
+        reqVO.setName("Local Missing Stage");
+        reqVO.setActive(Boolean.TRUE);
+        reqVO.setSort(1);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> categoryAdminService.createCategory(reqVO));
+        assertEquals(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("LOCAL-NO-STAGE"));
+    }
+
+    @Test
+    void updateCategory_invalidLifecycleStage_failFast() {
+        DccFileCategoryDO category = createCategory("LOCAL-STAGE", "Stage", "LOCAL", true, 1);
+        DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
+        reqVO.setId(category.getId());
+        reqVO.setCode(category.getCode());
+        reqVO.setName(category.getName());
+        reqVO.setActive(Boolean.TRUE);
+        reqVO.setSort(2);
+        reqVO.setLifecycleStage("UNKNOWN");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> categoryAdminService.updateCategory(reqVO));
+        assertEquals(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("UNKNOWN"));
     }
 
     @Test
     void importCategoriesFromIntAuth_reusesSameNameLocalCategoryAndPreservesBinding() {
-        DccFileCategoryDO localCategory = createCategory("LOCAL-SOP", "SOP", "LOCAL", true, 5);
+        DccFileCategoryDO localCategory = createCategory("DCC_FVM_DHF_004", "项目立项书", "LOCAL", true, 5);
         bindingMapper.insert(DccCategoryDirectoryBindingDO.builder()
                 .id(randomLongId())
                 .categoryId(localCategory.getId())
@@ -135,14 +172,14 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
                 .build());
 
         when(intAuthFileCategoryClient.listFileCategories()).thenReturn(List.of(
-                new DccIntAuthFileCategoryClient.IntAuthFileCategory(11L, "SOP", false, true)
+                new DccIntAuthFileCategoryClient.IntAuthFileCategory(11L, "项目立项书", false, true)
         ));
 
         DccFileCategoryImportResult result = categoryAdminService.importCategoriesFromIntAuth();
 
         assertEquals(1, result.getAdoptedCount());
         DccFileCategoryDO category = categoryMapper.selectById(localCategory.getId());
-        assertEquals("LOCAL-SOP", category.getCode());
+        assertEquals("DCC_FVM_DHF_004", category.getCode());
         assertEquals("INTAUTH:11", category.getSource());
         assertEquals(1, bindingMapper.selectList(DccCategoryDirectoryBindingDO::getCategoryId, localCategory.getId()).size());
     }
@@ -152,14 +189,15 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
         DccFileCategoryDO importedCategory = createCategory("INTAUTH-11", "Old Name", "INTAUTH:11", false, 3);
 
         when(intAuthFileCategoryClient.listFileCategories()).thenReturn(List.of(
-                new DccIntAuthFileCategoryClient.IntAuthFileCategory(11L, "New Name", true, true)
+                new DccIntAuthFileCategoryClient.IntAuthFileCategory(11L, "风险管理报告", true, true)
         ));
 
         DccFileCategoryImportResult result = categoryAdminService.importCategoriesFromIntAuth();
 
         assertEquals(1, result.getUpdatedCount());
         DccFileCategoryDO category = categoryMapper.selectById(importedCategory.getId());
-        assertEquals("New Name", category.getName());
+        assertEquals("风险管理报告", category.getName());
+        assertEquals("OUTPUT", category.getLifecycleStage());
         assertTrue(Boolean.TRUE.equals(category.getActive()));
     }
 
@@ -311,6 +349,7 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
                 .source(source)
                 .remark("seed")
                 .description(code + "-DESC")
+                .lifecycleStage("PLAN")
                 .distributionRequired(Boolean.FALSE)
                 .trainingRequired(Boolean.FALSE)
                 .build();

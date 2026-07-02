@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `source` VARCHAR(32) NOT NULL,
   `remark` VARCHAR(255) NULL,
   `description` VARCHAR(255) NULL,
+  `lifecycle_stage` VARCHAR(32) NOT NULL,
   `distribution_required` TINYINT NOT NULL DEFAULT 0,
   `training_required` TINYINT NOT NULL DEFAULT 0,
   `tenant_id` BIGINT NOT NULL DEFAULT 0,
@@ -284,6 +285,11 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `project_code_recognition_text` VARCHAR(255) NULL,
   `project_code_recognized_by` BIGINT NULL,
   `project_code_recognized_time` DATETIME NULL,
+  `file_type_level1` VARCHAR(64) NULL,
+  `file_type_level2` VARCHAR(128) NULL,
+  `file_type_level3` VARCHAR(128) NULL,
+  `file_type_level4` VARCHAR(128) NULL,
+  `file_type_level5` VARCHAR(128) NULL,
   `need_training` BIT NOT NULL DEFAULT 0,
   `process_type` VARCHAR(32) NOT NULL DEFAULT 'CONTROLLED_FILE',
   `version_no` VARCHAR(64) NOT NULL,
@@ -312,7 +318,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `updater` VARCHAR(64) NULL,
   `deleted` TINYINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  KEY `idx_dcc_controlled_file_project_code` (`tenant_id`, `dcc_project_code_id`)
+  KEY `idx_dcc_controlled_file_project_code` (`tenant_id`, `dcc_project_code_id`),
+  KEY `idx_dcc_controlled_file_type_level` (`tenant_id`, `file_type_level1`, `file_type_level2`)
 );
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (
@@ -1138,6 +1145,11 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `match_type` varchar(32) DEFAULT NULL,
   `match_text` varchar(255) DEFAULT NULL,
   `failure_message` varchar(512) DEFAULT NULL,
+  `file_type_level1` varchar(64) DEFAULT NULL,
+  `file_type_level2` varchar(128) DEFAULT NULL,
+  `file_type_level3` varchar(128) DEFAULT NULL,
+  `file_type_level4` varchar(128) DEFAULT NULL,
+  `file_type_level5` varchar(128) DEFAULT NULL,
   `batch_task_id` bigint DEFAULT NULL,
   `recognized_by` bigint DEFAULT NULL,
   `recognized_time` datetime DEFAULT NULL,

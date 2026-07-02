@@ -7,6 +7,8 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognit
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
@@ -57,6 +59,8 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     private DccProjectCodeMapper projectCodeMapper;
     @Mock
     private DccFileDirectoryMapper directoryMapper;
+    @Mock
+    private DccFileCategoryMapper categoryMapper;
     @Mock
     private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
     @Mock
@@ -392,6 +396,97 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProjectCode_fileNameRuleTakesPriorityOverDirectoryRuleAndSkipsCodex() throws Exception {
+        DccProjectCodeDO fileNameProject = projectCode(117L, "一次性使用指引导管", "CEGCT");
+        DccProjectCodeDO directoryProject = projectCode(118L, "支撑导管", "SC");
+        mockReadableFile(fileInDirectory(1003L),
+                sourceFile("一次性使用指引导管（三类）CEGCT 输入清单.pdf"),
+                null,
+                List.of(fileNameProject, directoryProject));
+        mockTechnicalDirectoryPath();
+        when(categoryMapper.selectList()).thenReturn(List.of(category(300L, "DCC_INPUT", "输入阶段")));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(117L, respVO.getDccProjectCodeId());
+        assertEquals("CEGCT", respVO.getProjectCode());
+        assertEquals("PROJECT_CODE", respVO.getMatchType());
+        assertEquals("CEGCT", respVO.getMatchText());
+        assertEquals("FILE_NAME_SHORTCUT", respVO.getRecognitionMethod());
+        verify(fileService, never()).getFileContent(any(), any());
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals("输入阶段", updated.getFileTypeLevel2());
+        assertNull(updated.getFileTypeLevel3());
+        assertNull(updated.getFileTypeLevel4());
+        assertNull(updated.getFileTypeLevel5());
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("FILE_NAME_SHORTCUT", record.getRecognitionMethod());
+        assertEquals("技术文档", record.getFileTypeLevel1());
+        assertEquals("输入阶段", record.getFileTypeLevel2());
+        assertNull(record.getFileTypeLevel3());
+        assertNull(record.getFileTypeLevel4());
+        assertNull(record.getFileTypeLevel5());
+    }
+
+    @Test
+    void recognizeProjectCode_directoryAliasRuleMatchesNormalizedProjectNameAndSkipsCodex() throws Exception {
+        DccProjectCodeDO project = projectCode(117L, "一次性使用指引导管", "CEGCT");
+        mockReadableFile(fileInDirectory(1003L), sourceFile("设计输入表.pdf"), null, List.of(project));
+        mockTechnicalDirectoryPath();
+        when(categoryMapper.selectList()).thenReturn(List.of(category(300L, "DCC_INPUT", "输入阶段")));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(117L, respVO.getDccProjectCodeId());
+        assertEquals("一次性使用指引导管", respVO.getProjectName());
+        assertEquals("CEGCT", respVO.getProjectCode());
+        assertEquals("PROJECT_NAME", respVO.getMatchType());
+        assertEquals("一次性使用指引导管（三类）", respVO.getMatchText());
+        assertEquals("DIRECTORY_RULE", respVO.getRecognitionMethod());
+        verify(fileService, never()).getFileContent(any(), any());
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals("输入阶段", updated.getFileTypeLevel2());
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("DIRECTORY_RULE", record.getRecognitionMethod());
+        assertEquals("一次性使用指引导管（三类）", record.getMatchText());
+        assertEquals("技术文档", record.getFileTypeLevel1());
+        assertEquals("输入阶段", record.getFileTypeLevel2());
+    }
+
+    @Test
+    void recognizeProjectCode_qmsDirectorySetsOnlyFirstFileTypeLevel() throws Exception {
+        DccProjectCodeDO project = projectCode(117L, "质量手册", "QMS-001");
+        mockReadableFile(fileInDirectory(2002L), sourceFile("质量手册 QMS-001.pdf"), null, List.of(project));
+        when(directoryMapper.selectById(2002L)).thenReturn(directory(2002L, 2001L, "管理制度"));
+        when(directoryMapper.selectById(2001L)).thenReturn(directory(2001L, null, "1.QMS documents"));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        recognitionService.recognizeProjectCode(99L, 900L);
+
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals("QMS文档", updated.getFileTypeLevel1());
+        assertNull(updated.getFileTypeLevel2());
+        assertNull(updated.getFileTypeLevel3());
+        assertNull(updated.getFileTypeLevel4());
+        assertNull(updated.getFileTypeLevel5());
+    }
+
+    @Test
     void recognizeProjectCode_allowsOverwriteExistingAssociationWithoutProductMasterChange() throws Exception {
         DccProjectCodeDO candidate = projectCode(702L, "新项目", "CODE-NEW");
         DccControlledFileDO file = fileWithSource();
@@ -616,5 +711,20 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
                 .parentId(parentId)
                 .name(name)
                 .build();
+    }
+
+    private DccFileCategoryDO category(Long id, String code, String name) {
+        return DccFileCategoryDO.builder()
+                .id(id)
+                .code(code)
+                .name(name)
+                .active(Boolean.TRUE)
+                .build();
+    }
+
+    private void mockTechnicalDirectoryPath() {
+        when(directoryMapper.selectById(1003L)).thenReturn(directory(1003L, 1002L, "2输入阶段"));
+        when(directoryMapper.selectById(1002L)).thenReturn(directory(1002L, 1001L, "81 一次性使用指引导管（三类） CEGCT"));
+        when(directoryMapper.selectById(1001L)).thenReturn(directory(1001L, null, "2.DHF"));
     }
 }

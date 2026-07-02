@@ -1128,6 +1128,11 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setProjectCodeRecognitionText(file.getProjectCodeRecognitionText());
         respVO.setProjectCodeRecognizedBy(file.getProjectCodeRecognizedBy());
         respVO.setProjectCodeRecognizedTime(file.getProjectCodeRecognizedTime());
+        respVO.setFileTypeLevel1(file.getFileTypeLevel1());
+        respVO.setFileTypeLevel2(file.getFileTypeLevel2());
+        respVO.setFileTypeLevel3(file.getFileTypeLevel3());
+        respVO.setFileTypeLevel4(file.getFileTypeLevel4());
+        respVO.setFileTypeLevel5(file.getFileTypeLevel5());
         respVO.setNeedTraining(file.getNeedTraining());
         respVO.setProcessType(file.getProcessType());
         respVO.setVersionNo(file.getVersionNo());
@@ -1203,6 +1208,16 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setFileNumber(file.getFileNumber());
         respVO.setProductCode(file.getProductCode());
         respVO.setProductName(file.getProductName());
+        respVO.setDccProjectCodeId(file.getDccProjectCodeId());
+        respVO.setProjectCodeRecognitionType(file.getProjectCodeRecognitionType());
+        respVO.setProjectCodeRecognitionText(file.getProjectCodeRecognitionText());
+        respVO.setProjectCodeRecognizedBy(file.getProjectCodeRecognizedBy());
+        respVO.setProjectCodeRecognizedTime(file.getProjectCodeRecognizedTime());
+        respVO.setFileTypeLevel1(file.getFileTypeLevel1());
+        respVO.setFileTypeLevel2(file.getFileTypeLevel2());
+        respVO.setFileTypeLevel3(file.getFileTypeLevel3());
+        respVO.setFileTypeLevel4(file.getFileTypeLevel4());
+        respVO.setFileTypeLevel5(file.getFileTypeLevel5());
         respVO.setNeedTraining(file.getNeedTraining());
         respVO.setProcessType(file.getProcessType());
         respVO.setVersionNo(file.getVersionNo());

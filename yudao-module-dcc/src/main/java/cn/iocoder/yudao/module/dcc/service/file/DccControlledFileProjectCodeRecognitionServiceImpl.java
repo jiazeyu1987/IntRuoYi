@@ -4,12 +4,14 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ArrayUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
@@ -50,6 +52,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private static final int MIN_FILE_NAME_SHORTCUT_PROJECT_CODE_LENGTH = 4;
     static final String RECOGNITION_SCOPE_BASIC_INFO = "BASIC_INFO";
     static final String RECOGNITION_METHOD_FILE_NAME_SHORTCUT = "FILE_NAME_SHORTCUT";
+    static final String RECOGNITION_METHOD_FILE_NAME_RULE = "FILE_NAME_RULE";
+    static final String RECOGNITION_METHOD_DIRECTORY_RULE = "DIRECTORY_RULE";
     static final String RECOGNITION_METHOD_CODEX_CLI_CONTENT = "CODEX_CLI_CONTENT";
     static final String RECOGNITION_STATUS_SUCCESS = "SUCCESS";
     static final String RECOGNITION_STATUS_FAILED = "FAILED";
@@ -62,6 +66,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private DccProjectCodeMapper projectCodeMapper;
     @Resource
     private DccFileDirectoryMapper directoryMapper;
+    @Resource
+    private DccFileCategoryMapper categoryMapper;
     @Resource
     private FileService fileService;
     @Resource
@@ -102,9 +108,21 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_NO_CANDIDATE);
             }
             recognitionVersion = requireRecognitionVersion();
-            String sourceEvidenceContext = buildSourceFileContext(controlledFile.getDirectoryId(), sourceFile.getName());
+            DirectoryContext directoryContext = buildDirectoryContext(controlledFile.getDirectoryId());
+            FileTypeLevels fileTypeLevels = resolveFileTypeLevels(directoryContext);
+            String sourceEvidenceContext = buildSourceFileContext(directoryContext, sourceFile.getName());
             DccProjectCodeRecognitionResult recognitionResult =
-                    recognizeProjectCodeFromSourceFileName(sourceEvidenceContext, candidates);
+                    recognizeProjectCodeFromRule(sourceFile.getName(), candidates);
+            if (recognitionResult != null) {
+                recognitionMethod = recognitionResult.matchType() == DccProjectCodeRecognitionMatchType.PROJECT_CODE
+                        ? RECOGNITION_METHOD_FILE_NAME_SHORTCUT : RECOGNITION_METHOD_FILE_NAME_RULE;
+            }
+            if (recognitionResult == null) {
+                recognitionResult = recognizeProjectCodeFromDirectoryRule(directoryContext.path(), candidates);
+                if (recognitionResult != null) {
+                    recognitionMethod = RECOGNITION_METHOD_DIRECTORY_RULE;
+                }
+            }
             if (recognitionResult == null) {
                 recognitionMethod = RECOGNITION_METHOD_CODEX_CLI_CONTENT;
                 byte[] sourceContent = readSourceContent(sourceFile);
@@ -149,6 +167,11 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .projectCodeRecognitionText(matchText)
                     .projectCodeRecognizedBy(userId)
                     .projectCodeRecognizedTime(recognizedTime)
+                    .fileTypeLevel1(fileTypeLevels.level1())
+                    .fileTypeLevel2(fileTypeLevels.level2())
+                    .fileTypeLevel3(fileTypeLevels.level3())
+                    .fileTypeLevel4(fileTypeLevels.level4())
+                    .fileTypeLevel5(fileTypeLevels.level5())
                     .build());
             if (updatedRows != 1) {
                 throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
@@ -167,6 +190,11 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .recognizedProductName(projectName)
                     .matchType(matchType)
                     .matchText(matchText)
+                    .fileTypeLevel1(fileTypeLevels.level1())
+                    .fileTypeLevel2(fileTypeLevels.level2())
+                    .fileTypeLevel3(fileTypeLevels.level3())
+                    .fileTypeLevel4(fileTypeLevels.level4())
+                    .fileTypeLevel5(fileTypeLevels.level5())
                     .recognizedBy(userId)
                     .recognizedTime(recognizedTime)
                     .sourceFileId(sourceFile.getId())
@@ -279,16 +307,38 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 + StrUtil.nullToEmpty(StrUtil.trim(candidate.getProjectName()));
     }
 
-    private DccProjectCodeRecognitionResult recognizeProjectCodeFromSourceFileName(String sourceFileName,
-                                                                                   List<DccProjectCodeDO> candidates) {
-        String normalizedSourceFileName = StrUtil.trimToNull(sourceFileName);
-        if (normalizedSourceFileName == null) {
+    private DccProjectCodeRecognitionResult recognizeProjectCodeFromRule(String sourceText,
+                                                                         List<DccProjectCodeDO> candidates) {
+        String normalizedSourceText = StrUtil.trimToNull(sourceText);
+        if (normalizedSourceText == null) {
             return null;
         }
-        // Only high-confidence whole-code matches may bypass content inspection.
+        DccProjectCodeRecognitionResult codeResult = recognizeProjectCodeFromCodeRule(normalizedSourceText, candidates);
+        if (codeResult != null) {
+            return codeResult;
+        }
+        return recognizeProjectCodeFromNameRule(normalizedSourceText, candidates);
+    }
+
+    private DccProjectCodeRecognitionResult recognizeProjectCodeFromDirectoryRule(String sourceText,
+                                                                                  List<DccProjectCodeDO> candidates) {
+        String normalizedSourceText = StrUtil.trimToNull(sourceText);
+        if (normalizedSourceText == null) {
+            return null;
+        }
+        DccProjectCodeRecognitionResult nameResult = recognizeProjectCodeFromNameRule(normalizedSourceText, candidates);
+        if (nameResult != null) {
+            return nameResult;
+        }
+        return recognizeProjectCodeFromCodeRule(normalizedSourceText, candidates);
+    }
+
+    private DccProjectCodeRecognitionResult recognizeProjectCodeFromCodeRule(String sourceText,
+                                                                             List<DccProjectCodeDO> candidates) {
         List<DccProjectCodeDO> matchedCandidates = candidates.stream()
+                .filter(item -> StrUtil.isNotBlank(item.getProjectCode()))
                 .filter(item -> isHighConfidenceProjectCodeShortcut(item.getProjectCode()))
-                .filter(item -> containsWholeProjectCode(normalizedSourceFileName, item.getProjectCode()))
+                .filter(item -> containsWholeProjectCode(sourceText, item.getProjectCode()))
                 .toList();
         if (CollUtil.isEmpty(matchedCandidates)) {
             return null;
@@ -313,18 +363,95 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 StrUtil.trim(matchedCandidate.getProjectCode()));
     }
 
-    private String buildSourceFileContext(Long directoryId, String sourceFileName) {
+    private DccProjectCodeRecognitionResult recognizeProjectCodeFromNameRule(String sourceText,
+                                                                             List<DccProjectCodeDO> candidates) {
+        String normalizedSource = normalizeProjectNameAlias(sourceText);
+        if (normalizedSource == null) {
+            return null;
+        }
+        List<ProjectNameRuleMatch> matchedCandidates = candidates.stream()
+                .map(candidate -> buildProjectNameRuleMatch(candidate, normalizedSource, sourceText))
+                .filter(Objects::nonNull)
+                .toList();
+        if (CollUtil.isEmpty(matchedCandidates)) {
+            return null;
+        }
+        int longestNameLength = matchedCandidates.stream()
+                .map(match -> match.normalizedProjectName().length())
+                .max(Integer::compareTo)
+                .orElse(0);
+        List<ProjectNameRuleMatch> longestMatches = matchedCandidates.stream()
+                .filter(match -> match.normalizedProjectName().length() == longestNameLength)
+                .toList();
+        if (longestMatches.size() != 1) {
+            return null;
+        }
+        ProjectNameRuleMatch match = longestMatches.get(0);
+        return new DccProjectCodeRecognitionResult(
+                match.projectCode().getId(),
+                DccProjectCodeRecognitionMatchType.PROJECT_NAME,
+                match.matchText());
+    }
+
+    private ProjectNameRuleMatch buildProjectNameRuleMatch(DccProjectCodeDO candidate,
+                                                           String normalizedSource,
+                                                           String sourceText) {
+        String normalizedProjectName = normalizeProjectNameAlias(candidate.getProjectName());
+        if (normalizedProjectName == null || !normalizedSource.contains(normalizedProjectName)) {
+            return null;
+        }
+        return new ProjectNameRuleMatch(candidate, normalizedProjectName,
+                resolveMatchedProjectNameText(sourceText, candidate));
+    }
+
+    private String resolveMatchedProjectNameText(String sourceText, DccProjectCodeDO candidate) {
+        String projectName = StrUtil.trimToNull(candidate.getProjectName());
+        String category = StrUtil.trimToNull(candidate.getCategory());
+        if (projectName != null && category != null) {
+            String withCategory = projectName + "（" + category + "）";
+            if (sourceText.contains(withCategory)) {
+                return withCategory;
+            }
+        }
+        if (projectName != null) {
+            String sourceMatchedName = resolveSourceMatchedProjectName(sourceText, projectName);
+            if (sourceMatchedName != null) {
+                return sourceMatchedName;
+            }
+        }
+        if (projectName != null && sourceText.contains(projectName)) {
+            return projectName;
+        }
+        return projectName;
+    }
+
+    private String resolveSourceMatchedProjectName(String sourceText, String projectName) {
+        int startIndex = sourceText.indexOf(projectName);
+        if (startIndex < 0) {
+            return null;
+        }
+        int nextIndex = startIndex + projectName.length();
+        if (nextIndex < sourceText.length() && sourceText.charAt(nextIndex) == '（') {
+            int endIndex = sourceText.indexOf('）', nextIndex);
+            if (endIndex > nextIndex) {
+                return sourceText.substring(startIndex, endIndex + 1);
+            }
+        }
+        return projectName;
+    }
+
+    private String buildSourceFileContext(DirectoryContext directoryContext, String sourceFileName) {
         String normalizedFileName = StrUtil.blankToDefault(StrUtil.trim(sourceFileName), "source-file");
-        String directoryPath = buildDirectoryPathSnapshot(directoryId);
+        String directoryPath = directoryContext.path();
         if (directoryPath == null) {
             return normalizedFileName;
         }
         return directoryPath + "/" + normalizedFileName;
     }
 
-    private String buildDirectoryPathSnapshot(Long directoryId) {
+    private DirectoryContext buildDirectoryContext(Long directoryId) {
         if (directoryId == null) {
-            return null;
+            return new DirectoryContext(null, List.of());
         }
         List<String> segments = new ArrayList<>();
         Long currentId = directoryId;
@@ -339,7 +466,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             }
             currentId = current.getParentId();
         }
-        return CollUtil.isEmpty(segments) ? null : String.join("/", segments);
+        return new DirectoryContext(CollUtil.isEmpty(segments) ? null : String.join("/", segments), segments);
     }
 
     private boolean isHighConfidenceProjectCodeShortcut(String projectCode) {
@@ -413,7 +540,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                                                       List<DccProjectCodeDO> candidates) {
         String projectName = StrUtil.trimToNull(matched.getProjectName());
         String matchText = StrUtil.trimToNull(result.matchText());
-        if (projectName == null || !Objects.equals(projectName, matchText)) {
+        if (projectName == null || !Objects.equals(normalizeProjectNameAlias(projectName),
+                normalizeProjectNameAlias(matchText))) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
         }
         long sameNameCount = candidates.stream()
@@ -483,5 +611,73 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     "source file content read failed: "
                             + StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()));
         }
+    }
+
+    private FileTypeLevels resolveFileTypeLevels(DirectoryContext directoryContext) {
+        if (directoryContext.segments().stream().anyMatch(this::isQmsRootDirectory)) {
+            return new FileTypeLevels("QMS文档", null, null, null, null);
+        }
+        if (directoryContext.segments().stream().anyMatch(this::isTechnicalRootDirectory)) {
+            return new FileTypeLevels("技术文档", resolveTechnicalFileTypeLevel2(directoryContext), null, null, null);
+        }
+        return new FileTypeLevels(null, null, null, null, null);
+    }
+
+    private boolean isQmsRootDirectory(String segment) {
+        String normalized = normalizeAscii(segment);
+        return normalized != null && normalized.contains("QMSDOCUMENTS");
+    }
+
+    private boolean isTechnicalRootDirectory(String segment) {
+        String normalized = normalizeAscii(segment);
+        return normalized != null && (normalized.contains("DMR") || normalized.contains("DHF"));
+    }
+
+    private String resolveTechnicalFileTypeLevel2(DirectoryContext directoryContext) {
+        List<DccFileCategoryDO> categories = categoryMapper.selectList();
+        if (CollUtil.isEmpty(categories)) {
+            return null;
+        }
+        String directoryPath = StrUtil.nullToEmpty(directoryContext.path());
+        return categories.stream()
+                .filter(category -> Boolean.TRUE.equals(category.getActive()))
+                .map(DccFileCategoryDO::getName)
+                .map(StrUtil::trimToNull)
+                .filter(Objects::nonNull)
+                .filter(directoryPath::contains)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String normalizeProjectNameAlias(String value) {
+        String normalized = StrUtil.trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        normalized = normalized
+                .replace("（", "(")
+                .replace("）", ")")
+                .replace(" ", "")
+                .replace("\u3000", "");
+        normalized = normalized.replaceAll("\\([^)]*类\\)", "");
+        normalized = normalized.replaceAll("^[0-9]+", "");
+        return StrUtil.trimToNull(normalized);
+    }
+
+    private String normalizeAscii(String value) {
+        String normalized = StrUtil.trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        return normalized.replace(" ", "").replace(".", "").toUpperCase();
+    }
+
+    private record DirectoryContext(String path, List<String> segments) {
+    }
+
+    private record ProjectNameRuleMatch(DccProjectCodeDO projectCode, String normalizedProjectName, String matchText) {
+    }
+
+    private record FileTypeLevels(String level1, String level2, String level3, String level4, String level5) {
     }
 }

@@ -290,6 +290,7 @@ public class DccAdminFullConfigPackageServiceImpl implements DccAdminFullConfigP
         item.setSource(category.getSource());
         item.setRemark(category.getRemark());
         item.setDescription(category.getDescription());
+        item.setLifecycleStage(category.getLifecycleStage());
         item.setDistributionRequired(category.getDistributionRequired());
         item.setTrainingRequired(category.getTrainingRequired());
         if (binding != null) {
@@ -588,6 +589,7 @@ public class DccAdminFullConfigPackageServiceImpl implements DccAdminFullConfigP
             categoryReq.setSource(item.getSource());
             categoryReq.setRemark(item.getRemark());
             categoryReq.setDescription(item.getDescription());
+            categoryReq.setLifecycleStage(item.getLifecycleStage());
             categoryReq.setDistributionRequired(item.getDistributionRequired());
             categoryReq.setTrainingRequired(item.getTrainingRequired());
             Long categoryId;
@@ -872,7 +874,8 @@ public class DccAdminFullConfigPackageServiceImpl implements DccAdminFullConfigP
     }
 
     private void validateCategoryItem(CategoryItem item) {
-        if (item == null || !StringUtils.hasText(item.getCode()) || !StringUtils.hasText(item.getName())) {
+        if (item == null || !StringUtils.hasText(item.getCode()) || !StringUtils.hasText(item.getName())
+                || !StringUtils.hasText(item.getLifecycleStage())) {
             throw new IllegalArgumentException("DCC admin full config package category is invalid");
         }
         if (item.getPermissionRules() == null || item.getDistributionRules() == null || item.getTrainingRules() == null) {
@@ -1534,6 +1537,7 @@ public class DccAdminFullConfigPackageServiceImpl implements DccAdminFullConfigP
         private String source;
         private String remark;
         private String description;
+        private String lifecycleStage;
         private Boolean distributionRequired;
         private Boolean trainingRequired;
         private DirectoryBindingItem directoryBinding;

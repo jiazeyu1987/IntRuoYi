@@ -16,12 +16,14 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
             INSERT INTO dcc_controlled_file_recognition_record (
                 tenant_id, controlled_file_id, recognition_scope, recognition_method, recognition_version,
                 status, batch_task_id, matched_project_code_id, recognized_product_code, recognized_product_name,
-                match_type, match_text, failure_message, recognized_by, recognized_time, source_file_id,
+                match_type, match_text, failure_message, file_type_level1, file_type_level2, file_type_level3,
+                file_type_level4, file_type_level5, recognized_by, recognized_time, source_file_id,
                 creator, updater, deleted
             ) VALUES (
                 #{tenantId}, #{controlledFileId}, #{recognitionScope}, #{recognitionMethod}, #{recognitionVersion},
                 #{status}, #{batchTaskId}, #{matchedProjectCodeId}, #{recognizedProductCode}, #{recognizedProductName},
-                #{matchType}, #{matchText}, #{failureMessage}, #{recognizedBy}, #{recognizedTime}, #{sourceFileId},
+                #{matchType}, #{matchText}, #{failureMessage}, #{fileTypeLevel1}, #{fileTypeLevel2}, #{fileTypeLevel3},
+                #{fileTypeLevel4}, #{fileTypeLevel5}, #{recognizedBy}, #{recognizedTime}, #{sourceFileId},
                 '', '', 0
             )
             ON DUPLICATE KEY UPDATE
@@ -33,6 +35,11 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
                 match_type = VALUES(match_type),
                 match_text = VALUES(match_text),
                 failure_message = VALUES(failure_message),
+                file_type_level1 = VALUES(file_type_level1),
+                file_type_level2 = VALUES(file_type_level2),
+                file_type_level3 = VALUES(file_type_level3),
+                file_type_level4 = VALUES(file_type_level4),
+                file_type_level5 = VALUES(file_type_level5),
                 recognized_by = VALUES(recognized_by),
                 recognized_time = VALUES(recognized_time),
                 source_file_id = VALUES(source_file_id),

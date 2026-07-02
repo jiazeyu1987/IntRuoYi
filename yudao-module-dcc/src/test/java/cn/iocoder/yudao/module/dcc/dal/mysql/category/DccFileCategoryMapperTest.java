@@ -37,6 +37,7 @@ class DccFileCategoryMapperTest extends BaseDbUnitTest {
         category.setSource("LOCAL");
         category.setRemark("seed");
         setField(category, "description", "Controlled work instruction");
+        setField(category, "lifecycleStage", "PLAN");
         setField(category, "distributionRequired", Boolean.TRUE);
         setField(category, "trainingRequired", Boolean.TRUE);
 
@@ -45,6 +46,7 @@ class DccFileCategoryMapperTest extends BaseDbUnitTest {
         DccFileCategoryDO dbCategory = categoryMapper.selectById(category.getId());
         assertNotNull(dbCategory);
         assertPojoEquals(category, dbCategory, "createTime", "updateTime", "creator", "updater", "deleted");
+        assertTrue("PLAN".equals(readField(dbCategory, "lifecycleStage")));
         assertTrue(Boolean.TRUE.equals(readField(dbCategory, "distributionRequired")));
         assertTrue(Boolean.TRUE.equals(readField(dbCategory, "trainingRequired")));
     }
@@ -66,6 +68,7 @@ class DccFileCategoryMapperTest extends BaseDbUnitTest {
         category.setSource("LOCAL");
         category.setRemark("rules");
         setField(category, "description", "Controlled form");
+        setField(category, "lifecycleStage", "OUTPUT");
         setField(category, "distributionRequired", Boolean.TRUE);
         setField(category, "trainingRequired", Boolean.TRUE);
         categoryMapper.insert(category);

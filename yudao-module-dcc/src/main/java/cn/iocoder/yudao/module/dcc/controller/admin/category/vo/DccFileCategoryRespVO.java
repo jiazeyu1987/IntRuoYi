@@ -17,6 +17,7 @@ public class DccFileCategoryRespVO {
     private String source;
     private String remark;
     private String description;
+    private String lifecycleStage;
     private Boolean distributionRequired;
     private Boolean trainingRequired;
     private List<Long> signoffPositionIds;

@@ -36,7 +36,10 @@ INSERT INTO `system_role_menu`
 (`role_id`, `menu_id`, `creator`, `updater`, `tenant_id`)
 SELECT src.`role_id`, 6819, src.`creator`, src.`updater`, src.`tenant_id`
 FROM `system_role_menu` src
-WHERE src.`menu_id` = 6803
+JOIN `system_menu` source_menu
+  ON source_menu.`path` = 'controlled-file/categories'
+ AND source_menu.`deleted` = b'0'
+WHERE src.`menu_id` = source_menu.`id`
   AND src.`deleted` = b'0'
   AND NOT EXISTS (
       SELECT 1

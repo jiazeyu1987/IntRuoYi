@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS `dcc_file_category` (
   `source` varchar(32) NOT NULL,
   `remark` varchar(255) DEFAULT NULL,
   `description` varchar(255) DEFAULT NULL,
+  `lifecycle_stage` varchar(32) NOT NULL COMMENT 'Lifecycle stage: PLAN/INPUT/OUTPUT/VERIFICATION/VALIDATION/TRANSFER',
   `distribution_required` tinyint NOT NULL DEFAULT 0,
   `training_required` tinyint NOT NULL DEFAULT 0,
   `tenant_id` bigint NOT NULL DEFAULT 0,
@@ -255,6 +256,11 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   `project_code_recognition_text` varchar(255) DEFAULT NULL,
   `project_code_recognized_by` bigint DEFAULT NULL,
   `project_code_recognized_time` datetime DEFAULT NULL,
+  `file_type_level1` varchar(64) DEFAULT NULL,
+  `file_type_level2` varchar(128) DEFAULT NULL,
+  `file_type_level3` varchar(128) DEFAULT NULL,
+  `file_type_level4` varchar(128) DEFAULT NULL,
+  `file_type_level5` varchar(128) DEFAULT NULL,
   `need_training` bit(1) NOT NULL DEFAULT b'0',
   `process_type` varchar(32) NOT NULL DEFAULT 'CONTROLLED_FILE',
   `version_no` varchar(64) NOT NULL,
@@ -287,7 +293,8 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file` (
   KEY `idx_dcc_controlled_file_category` (`category_id`),
   KEY `idx_dcc_controlled_file_directory` (`directory_id`),
   KEY `idx_dcc_controlled_file_status` (`status`),
-  KEY `idx_dcc_controlled_file_project_code` (`tenant_id`, `dcc_project_code_id`)
+  KEY `idx_dcc_controlled_file_project_code` (`tenant_id`, `dcc_project_code_id`),
+  KEY `idx_dcc_controlled_file_type_level` (`tenant_id`, `file_type_level1`, `file_type_level2`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file revision';
 
 CREATE TABLE IF NOT EXISTS `dcc_controlled_file_route_snapshot` (

@@ -50,6 +50,16 @@ public class DccControlledFileRecognitionRecordDO extends BaseDO {
 
     private String failureMessage;
 
+    private String fileTypeLevel1;
+
+    private String fileTypeLevel2;
+
+    private String fileTypeLevel3;
+
+    private String fileTypeLevel4;
+
+    private String fileTypeLevel5;
+
     private Long recognizedBy;
 
     private LocalDateTime recognizedTime;

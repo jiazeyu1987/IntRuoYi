@@ -242,6 +242,7 @@ class DccAdminFullConfigPackageServiceTest extends BaseDbUnitTest {
                     .source(reqVO.getSource())
                     .remark(reqVO.getRemark())
                     .description(reqVO.getDescription())
+                    .lifecycleStage(reqVO.getLifecycleStage())
                     .distributionRequired(reqVO.getDistributionRequired())
                     .trainingRequired(reqVO.getTrainingRequired())
                     .build();
@@ -259,6 +260,7 @@ class DccAdminFullConfigPackageServiceTest extends BaseDbUnitTest {
             category.setSource(reqVO.getSource());
             category.setRemark(reqVO.getRemark());
             category.setDescription(reqVO.getDescription());
+            category.setLifecycleStage(reqVO.getLifecycleStage());
             category.setDistributionRequired(reqVO.getDistributionRequired());
             category.setTrainingRequired(reqVO.getTrainingRequired());
             categoryMapper.updateById(category);
@@ -846,6 +848,7 @@ class DccAdminFullConfigPackageServiceTest extends BaseDbUnitTest {
                       "source":"LOCAL",
                       "remark":"empty",
                       "description":"empty",
+                      "lifecycleStage":"INPUT",
                       "distributionRequired":true,
                       "trainingRequired":true,
                       "permissionRules":[],
@@ -1081,6 +1084,7 @@ class DccAdminFullConfigPackageServiceTest extends BaseDbUnitTest {
                 .sort(1)
                 .source("LOCAL")
                 .description("seed")
+                .lifecycleStage("PLAN")
                 .distributionRequired(Boolean.TRUE)
                 .trainingRequired(Boolean.TRUE)
                 .build();
@@ -1173,6 +1177,7 @@ class DccAdminFullConfigPackageServiceTest extends BaseDbUnitTest {
                       "source":"LOCAL",
                       "remark":"seed",
                       "description":"desc",
+                      "lifecycleStage":"PLAN",
                       "distributionRequired":true,
                       "trainingRequired":true,
                       "directoryBinding":{

@@ -23,9 +23,11 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
@@ -38,6 +40,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_CHILD_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DELETE_REFERENCED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_LIFECYCLE_STAGE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.INTAUTH_FILE_CATEGORY_SYNC_AMBIGUOUS;
@@ -78,6 +81,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     @Transactional(rollbackFor = Exception.class)
     public Long createCategory(DccFileCategorySaveReqVO reqVO) {
         DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
+        normalizeAndValidateLifecycleStage(category);
         applyRequirementDefaults(category);
         categoryMapper.insert(category);
         return category.getId();
@@ -87,7 +91,9 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
     @Transactional(rollbackFor = Exception.class)
     public void updateCategory(DccFileCategorySaveReqVO reqVO) {
         validateCategoryExists(reqVO.getId());
-        categoryMapper.updateById(BeanUtils.toBean(reqVO, DccFileCategoryDO.class));
+        DccFileCategoryDO category = BeanUtils.toBean(reqVO, DccFileCategoryDO.class);
+        normalizeAndValidateLifecycleStage(category);
+        categoryMapper.updateById(category);
     }
 
     @Override
@@ -232,6 +238,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
                 .name(intAuthCategory.name())
                 .active(intAuthCategory.active())
                 .source(buildIntAuthSource(intAuthCategory.id()))
+                .lifecycleStage(resolveLifecycleStageForCategory(existingCategory.getCode(), intAuthCategory.name()))
                 .build());
     }
 
@@ -242,6 +249,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
                 .name(intAuthCategory.name())
                 .active(intAuthCategory.active())
                 .source(buildIntAuthSource(intAuthCategory.id()))
+                .lifecycleStage(resolveLifecycleStageForCategory(existingCategory.getCode(), intAuthCategory.name()))
                 .build());
     }
 
@@ -256,10 +264,84 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
                 .source(buildIntAuthSource(intAuthCategory.id()))
                 .remark("Imported from IntAuth")
                 .description(null)
+                .lifecycleStage(resolveLifecycleStageForCategory(code, intAuthCategory.name()))
                 .distributionRequired(Boolean.TRUE)
                 .trainingRequired(Boolean.TRUE)
                 .build();
         categoryMapper.insert(category);
+    }
+
+    private void normalizeAndValidateLifecycleStage(DccFileCategoryDO category) {
+        String stage = category.getLifecycleStage();
+        if (!StringUtils.hasText(stage)) {
+            throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, category.getCode());
+        }
+        String normalizedStage = stage.trim().toUpperCase();
+        if (!DccFileCategoryLifecycleStageEnum.isValid(normalizedStage)) {
+            throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, stage);
+        }
+        category.setLifecycleStage(normalizedStage);
+    }
+
+    public static String resolveLifecycleStageForCategory(String code, String name) {
+        if (!StringUtils.hasText(code)) {
+            throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, name);
+        }
+        String categoryCode = code.trim().toUpperCase();
+        String categoryName = StringUtils.hasText(name) ? name.trim() : "";
+        if (Set.of("DCC_FVM_DHF_004", "DCC_FVM_DHF_005", "DCC_FVM_DHF_010").contains(categoryCode)) {
+            return DccFileCategoryLifecycleStageEnum.PLAN.getCode();
+        }
+        if (Set.of("DCC_FVM_DHF_001", "DCC_FVM_DHF_002", "DCC_FVM_DHF_003", "DCC_FVM_DHF_006",
+                "DCC_FVM_DHF_007", "DCC_FVM_DHF_008", "DCC_FVM_DHF_009").contains(categoryCode)) {
+            return DccFileCategoryLifecycleStageEnum.INPUT.getCode();
+        }
+        if (categoryCode.matches("DCC_FVM_DMR_\\d{3}") || "DCC_FVM_DHF_011".equals(categoryCode)) {
+            return DccFileCategoryLifecycleStageEnum.OUTPUT.getCode();
+        }
+        if (Set.of("DCC_FVM_DHF_012", "DCC_FVM_DHF_013", "DCC_FVM_DHF_014", "DCC_FVM_DHF_015",
+                "DCC_FVM_DHF_016").contains(categoryCode)) {
+            return DccFileCategoryLifecycleStageEnum.VERIFICATION.getCode();
+        }
+        if (Set.of("DCC_FVM_DHF_017", "DCC_FVM_DHF_018", "DCC_FVM_DHF_020", "DCC_FVM_DHF_021",
+                "DCC_FVM_DHF_022", "DCC_FVM_DHF_023", "DCC_FVM_DHF_024", "DCC_FVM_DHF_025",
+                "DCC_FVM_DHF_026", "DCC_FVM_DHF_027", "DCC_FVM_DHF_028", "DCC_FVM_DHF_029")
+                .contains(categoryCode)) {
+            return DccFileCategoryLifecycleStageEnum.VALIDATION.getCode();
+        }
+        if ("DCC_FVM_DHF_019".equals(categoryCode) || categoryCode.matches("DCC_FVM_DHF_03[0-5]")
+                || categoryCode.startsWith("DCC_OTHER_TEMPLATE_")) {
+            return DccFileCategoryLifecycleStageEnum.TRANSFER.getCode();
+        }
+        if (Set.of("项目立项书", "项目策划书", "风险管理计划").contains(categoryName)) {
+            return DccFileCategoryLifecycleStageEnum.PLAN.getCode();
+        }
+        if (Set.of("市场调研报告", "技术调研报告", "临床注册路径分析", "专利检索与分析报告",
+                "同类产品测试方案、报告", "不良事件调研报告", "法规、标准清单").contains(categoryName)) {
+            return DccFileCategoryLifecycleStageEnum.INPUT.getCode();
+        }
+        if (Set.of("风险管理报告", "产品技术要求", "生产用设备清单", "检验用设备清单", "BOM表",
+                "产品说明书", "成品图纸", "零配件图纸", "包装设计", "标签、合格证", "物资采购清单",
+                "采购技术要求", "工艺流程图", "工序卡/作业指导书", "项目间通用工序卡/作业指导书",
+                "来料检验规程", "过程检验规程", "成品检验规程", "检验记录表单", "生产记录表单",
+                "标准测试方法", "设备采购技术要求", "生产/检验用工装模具采购技术要求及设计图纸",
+                "生产/检验用工装模具维护保养规范", "生产/检验用工装模具维护保养记录表").contains(categoryName)) {
+            return DccFileCategoryLifecycleStageEnum.OUTPUT.getCode();
+        }
+        if (Set.of("验证主计划", "设计验证方案", "设计验证报告", "通用验证方案", "通用验证报告").contains(categoryName)) {
+            return DccFileCategoryLifecycleStageEnum.VERIFICATION.getCode();
+        }
+        if (Set.of("运输包装验证方案/报告", "货架寿命验证方案/报告", "性能评价方案和报告", "产品过程确认主计划",
+                "设备安装确认（IQ）方案", "设备安装确认（IQ）报告", "过程运行确认（OQ）方案",
+                "过程运行确认（OQ）报告", "过程性能确认（PQ）方案", "过程性能确认（PQ）报告",
+                "过程确认总结报告", "灭菌确认方案/报告").contains(categoryName)) {
+            return DccFileCategoryLifecycleStageEnum.VALIDATION.getCode();
+        }
+        if (Set.of("设计转移方案/报告", "首次注册资料汇编", "延续注册资料汇编", "变更注册资料汇编",
+                "首次备案资料汇编", "变更备案资料汇编", "生产许可/备案资料汇编").contains(categoryName)) {
+            return DccFileCategoryLifecycleStageEnum.TRANSFER.getCode();
+        }
+        throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, code + "/" + name);
     }
 
     private void applyRequirementDefaults(DccFileCategoryDO category) {

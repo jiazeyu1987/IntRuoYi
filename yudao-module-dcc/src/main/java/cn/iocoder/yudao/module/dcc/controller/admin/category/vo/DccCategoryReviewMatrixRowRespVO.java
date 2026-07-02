@@ -13,6 +13,7 @@ public class DccCategoryReviewMatrixRowRespVO {
     private Long categoryId;
     private String code;
     private String name;
+    private String lifecycleStage;
     private Boolean active;
     private Boolean configured;
     private Integer routeVersionNo;

@@ -27,6 +27,10 @@ public class DccFileCategorySaveReqVO {
     private String source;
     private String remark;
     private String description;
+
+    @NotBlank(message = "类别阶段不能为空")
+    private String lifecycleStage;
+
     private Boolean distributionRequired;
     private Boolean trainingRequired;
 }

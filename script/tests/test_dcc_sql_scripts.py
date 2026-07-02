@@ -4,6 +4,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE_SCHEMA = ROOT / "sql" / "mysql" / "20260513_dcc_base_schema.sql"
+REPAIR_SCHEMA = ROOT / "sql" / "mysql" / "20260515_dcc_runtime_schema_repair.sql"
 MIGRATION = ROOT / "sql" / "mysql" / "20260618_dcc_project_code_recognition_link.sql"
 TEST_SCHEMA = ROOT / "yudao-module-dcc" / "src" / "test" / "resources" / "sql" / "create_tables.sql"
 
@@ -16,6 +17,7 @@ PROJECT_CODE_LINK_COLUMNS = [
 ]
 LEDGER_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recognition_record.sql"
 CLAIM_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recognition_claim.sql"
+FILE_TYPE_LEVEL_MIGRATION = ROOT / "sql" / "mysql" / "20260702_dcc_recognition_file_type_levels.sql"
 LEDGER_TABLE_COLUMNS = [
     "controlled_file_id",
     "recognition_scope",
@@ -40,6 +42,13 @@ CLAIM_TABLE_COLUMNS = [
     "claim_task_id",
     "claimed_at",
     "tenant_id",
+]
+FILE_TYPE_LEVEL_COLUMNS = [
+    "file_type_level1",
+    "file_type_level2",
+    "file_type_level3",
+    "file_type_level4",
+    "file_type_level5",
 ]
 
 
@@ -80,6 +89,37 @@ def test_dcc_base_and_test_schema_cover_project_code_recognition_columns():
         for column in PROJECT_CODE_LINK_COLUMNS:
             assert re.search(rf"`{column}`\s+", schema, re.I), f"missing {column}"
         assert "idx_dcc_controlled_file_project_code" in schema
+
+
+def test_dcc_file_type_levels_are_in_all_runtime_schema_paths():
+    migration = read(FILE_TYPE_LEVEL_MIGRATION)
+    repair_schema = read(REPAIR_SCHEMA)
+    base_schema = read(BASE_SCHEMA)
+    test_schema = read(TEST_SCHEMA)
+
+    assert_non_destructive(migration)
+    for column in FILE_TYPE_LEVEL_COLUMNS:
+        for table in ["dcc_controlled_file", "dcc_controlled_file_recognition_record"]:
+            assert re.search(
+                rf"ensure_dcc_recognition_file_type_column\s*\(\s*'{table}'\s*,\s*'{column}'",
+                migration,
+                re.I | re.S,
+            ), f"missing idempotent migration patch for {table}.{column}"
+        assert re.search(rf"`{column}`\s+", base_schema, re.I), f"base schema missing {column}"
+        assert re.search(rf"`{column}`\s+", test_schema, re.I), f"test schema missing {column}"
+        assert re.search(
+            rf"ensure_dcc_column\s*\(\s*'dcc_controlled_file'\s*,\s*'{column}'",
+            repair_schema,
+            re.I | re.S,
+        ), f"runtime repair schema missing dcc_controlled_file.{column}"
+        assert re.search(
+            rf"ensure_dcc_column\s*\(\s*'dcc_controlled_file_recognition_record'\s*,\s*'{column}'",
+            repair_schema,
+            re.I | re.S,
+        ), f"runtime repair schema missing dcc_controlled_file_recognition_record.{column}"
+    assert "idx_dcc_controlled_file_type_level" in migration
+    assert "idx_dcc_controlled_file_type_level" in base_schema
+    assert "idx_dcc_controlled_file_type_level" in test_schema
 
 
 def test_dcc_recognition_ledger_migration_is_idempotent_and_non_destructive():

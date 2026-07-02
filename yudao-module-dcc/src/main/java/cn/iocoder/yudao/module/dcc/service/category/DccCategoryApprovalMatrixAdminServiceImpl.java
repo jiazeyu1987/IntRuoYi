@@ -237,6 +237,7 @@ public class DccCategoryApprovalMatrixAdminServiceImpl implements DccCategoryApp
         row.setCategoryId(category.getId());
         row.setCode(category.getCode());
         row.setName(category.getName());
+        row.setLifecycleStage(category.getLifecycleStage());
         row.setActive(category.getActive());
         row.setConfigured(route != null);
         row.setRules(List.of());

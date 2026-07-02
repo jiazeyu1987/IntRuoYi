@@ -281,6 +281,13 @@ class DccBaseSchemaTest {
                 "DCC runtime repair schema must patch legacy runtime columns through the helper");
         assertTrue(schema.contains("'dcc_file_category'"),
                 "DCC runtime repair schema must patch legacy dcc_file_category columns");
+        assertTrue(schema.contains("'lifecycle_stage'"),
+                "DCC runtime repair schema must patch DCC category lifecycle stage");
+        assertTrue(schema.contains("DCC_FVM_DHF_001") && schema.contains("DCC_FVM_DMR_%")
+                        && schema.contains("DCC_OTHER_TEMPLATE_%"),
+                "DCC runtime repair schema must explicitly backfill known DHF, DMR, and OTHER category stages");
+        assertTrue(schema.contains("SIGNAL SQLSTATE '45000'") && schema.contains("lifecycle_stage"),
+                "DCC runtime repair schema must fail fast when category stage mapping is incomplete");
         assertTrue(schema.contains("'description'"),
                 "DCC runtime repair schema must add the category description column");
         assertTrue(schema.contains("'dcc_controlled_file'"),
@@ -544,6 +551,52 @@ class DccBaseSchemaTest {
         assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
                 List.of("controlled_file_id", "recognition_scope", "recognition_version",
                         "status", "batch_task_id"));
+    }
+
+    @Test
+    void mysqlSchemaShouldSupportDccRecognitionFileTypeLevels() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260702_dcc_recognition_file_type_levels.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC recognition file type level migration must exist");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "DCC recognition file type levels");
+        assertSchemaHasColumns(migrationSchema, "dcc_controlled_file",
+                List.of("file_type_level1", "file_type_level2", "file_type_level3",
+                        "file_type_level4", "file_type_level5"));
+        assertSchemaHasColumns(migrationSchema, "dcc_controlled_file_recognition_record",
+                List.of("file_type_level1", "file_type_level2", "file_type_level3",
+                        "file_type_level4", "file_type_level5"));
+
+        String testSchema = Files.readString(testSchemaFile);
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file",
+                List.of("file_type_level1", "file_type_level2", "file_type_level3",
+                        "file_type_level4", "file_type_level5"));
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
+                List.of("file_type_level1", "file_type_level2", "file_type_level3",
+                        "file_type_level4", "file_type_level5"));
+    }
+
+    @Test
+    void mysqlSchemaShouldSupportDccCategoryLifecycleStage() throws Exception {
+        Path projectDir = findProjectDir();
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path repairSchemaFile = projectDir.resolve("sql/mysql/20260515_dcc_runtime_schema_repair.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        String baseSchema = Files.readString(baseSchemaFile);
+        String repairSchema = Files.readString(repairSchemaFile);
+        String testSchema = Files.readString(testSchemaFile);
+
+        assertSchemaHasColumns(baseSchema, "dcc_file_category", List.of("lifecycle_stage"));
+        assertSchemaHasColumns(repairSchema, "dcc_file_category", List.of("lifecycle_stage"));
+        assertSchemaHasColumns(testSchema, "dcc_file_category", List.of("lifecycle_stage"));
+        for (String stage : List.of("PLAN", "INPUT", "OUTPUT", "VERIFICATION", "VALIDATION", "TRANSFER")) {
+            assertTrue(baseSchema.contains(stage), "DCC base schema must document lifecycle stage " + stage);
+            assertTrue(repairSchema.contains(stage), "DCC runtime repair schema must backfill lifecycle stage " + stage);
+        }
     }
 
     @Test

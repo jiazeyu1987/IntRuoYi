@@ -25,6 +25,11 @@ public class DccControlledFileRecognitionRecordExportExcelVO {
     private String matchType;
     private String matchText;
     private String failureMessage;
+    private String fileTypeLevel1;
+    private String fileTypeLevel2;
+    private String fileTypeLevel3;
+    private String fileTypeLevel4;
+    private String fileTypeLevel5;
     private String recognitionVersion;
     private Long batchTaskId;
     private Long recognizedBy;
@@ -43,6 +48,11 @@ public class DccControlledFileRecognitionRecordExportExcelVO {
                 .matchType(record.getMatchType())
                 .matchText(record.getMatchText())
                 .failureMessage(record.getFailureMessage())
+                .fileTypeLevel1(record.getFileTypeLevel1())
+                .fileTypeLevel2(record.getFileTypeLevel2())
+                .fileTypeLevel3(record.getFileTypeLevel3())
+                .fileTypeLevel4(record.getFileTypeLevel4())
+                .fileTypeLevel5(record.getFileTypeLevel5())
                 .recognitionVersion(record.getRecognitionVersion())
                 .batchTaskId(record.getBatchTaskId())
                 .recognizedBy(record.getRecognizedBy())
