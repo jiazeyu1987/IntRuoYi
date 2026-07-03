@@ -2261,12 +2261,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (targetQuantity == null) {
             return null;
         }
-        boolean wholeUnitQuantity = targetQuantity.stripTrailingZeros().scale() <= 0;
-        int scale = wholeUnitQuantity ? 0 : 4;
-        RoundingMode roundingMode = wholeUnitQuantity ? RoundingMode.HALF_UP : RoundingMode.HALF_UP;
         return targetQuantity
                 .multiply(BigDecimal.valueOf(segmentMinutes))
-                .divide(BigDecimal.valueOf(requiredMinutes), scale, roundingMode);
+                .divide(BigDecimal.valueOf(requiredMinutes), 0, RoundingMode.HALF_UP);
     }
 
     private List<PlannedTask> allocateInfiniteProcessPlans(LocalDateTime availableFrom, int requiredMinutes, List<ShiftWindow> windows,
@@ -2301,7 +2298,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         plan.workstationId = pool.primaryWorkstationId;
         plan.lineId = lineId;
         plan.lineName = lineName;
-        plan.quantity = quantity == null ? workOrder.getQuantity() : quantity;
+        plan.quantity = normalizeTaskQuantity(quantity == null ? workOrder.getQuantity() : quantity);
         plan.startTime = startTime;
         plan.endTime = endTime;
         plan.durationBlocks = Math.max(1, (int) Math.ceil(plannedDurationMinutes / 480D));
@@ -2793,9 +2790,19 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private BigDecimal normalizeScheduledQuantity(BigDecimal scheduledQuantity, BigDecimal fallbackQuantity) {
         if (scheduledQuantity != null && scheduledQuantity.compareTo(BigDecimal.ZERO) > 0) {
-            return scheduledQuantity;
+            return normalizeTaskQuantity(scheduledQuantity);
         }
-        return fallbackQuantity;
+        return normalizeTaskQuantity(fallbackQuantity);
+    }
+
+    private BigDecimal normalizeTaskQuantity(BigDecimal quantity) {
+        if (quantity == null) {
+            return null;
+        }
+        if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return quantity.setScale(0, RoundingMode.UP);
     }
 
     private PreviewStep findFirstStep(List<PreviewStep> steps, Long processId) {

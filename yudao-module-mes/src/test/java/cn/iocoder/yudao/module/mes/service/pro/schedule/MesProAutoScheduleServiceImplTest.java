@@ -1477,6 +1477,30 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void preview_shouldRoundFractionalRemainingProcessQuantityToWholeUnits() {
+        workOrder.setQuantity(new BigDecimal("0.5"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("0.500000"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any()))
+                .thenReturn(buildProductionMaterialListRows(BigDecimal.ONE));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        var generatedTask = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(0, BigDecimal.ONE.compareTo(generatedTask.getQuantity()));
+        assertTrue(generatedTask.getQuantity().stripTrailingZeros().scale() <= 0);
+    }
+
+    @Test
     void preview_shouldBlockWhenWorkerDrivenProcessHasNoConfiguredWorkers() {
         workOrder.setQuantity(new BigDecimal("99"));
         workstation.setSingleStandardHourlyCapacity(new BigDecimal("30"));
@@ -1744,7 +1768,7 @@ class MesProAutoScheduleServiceImplTest {
                 .filter(task -> task.getId().contains("_preview_"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals(0, new BigDecimal("0.5000").compareTo(generatedStep.getQuantity()));
+        assertEquals(0, BigDecimal.ONE.compareTo(generatedStep.getQuantity()));
     }
 
     @Test
@@ -1805,7 +1829,7 @@ class MesProAutoScheduleServiceImplTest {
 
         ArgumentCaptor<MesProTaskDO> taskCaptor = ArgumentCaptor.forClass(MesProTaskDO.class);
         verify(taskMapper).insert(taskCaptor.capture());
-        assertEquals(0, new BigDecimal("0.5000").compareTo(taskCaptor.getValue().getQuantity()));
+        assertEquals(0, BigDecimal.ONE.compareTo(taskCaptor.getValue().getQuantity()));
         assertEquals(MesProTaskStatusEnum.PREPARE.getStatus(), taskCaptor.getValue().getStatus());
 
         ArgumentCaptor<MesProTaskScheduleExtDO> extCaptor = ArgumentCaptor.forClass(MesProTaskScheduleExtDO.class);
