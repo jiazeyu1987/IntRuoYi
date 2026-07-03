@@ -10,6 +10,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemImportExcelVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemImportRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesKingdeeItemCodeSyncReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesKingdeeItemSyncRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.MesMdItemRespVO;
@@ -117,12 +118,25 @@ public class MesMdItemController {
     @PreAuthorize("@ss.hasPermission('mes:md-item:create')")
     public CommonResult<MesKingdeeItemSyncRespVO> syncKingdeeItems() {
         MesKingdeeItemSyncResult result = kingdeeItemSyncService.syncItems();
+        return success(buildKingdeeItemSyncRespVO(result));
+    }
+
+    @PostMapping("/sync-kingdee-by-codes")
+    @Operation(summary = "按编码同步金蝶物料产品")
+    @PreAuthorize("@ss.hasPermission('mes:md-item:create')")
+    public CommonResult<MesKingdeeItemSyncRespVO> syncKingdeeItemsByCodes(
+            @Valid @RequestBody MesKingdeeItemCodeSyncReqVO reqVO) {
+        MesKingdeeItemSyncResult result = kingdeeItemSyncService.syncItemsByProductCodes(reqVO.getItemCodes());
+        return success(buildKingdeeItemSyncRespVO(result));
+    }
+
+    private MesKingdeeItemSyncRespVO buildKingdeeItemSyncRespVO(MesKingdeeItemSyncResult result) {
         MesKingdeeItemSyncRespVO respVO = new MesKingdeeItemSyncRespVO();
         respVO.setCreatedCount(result.getCreatedCount());
         respVO.setUpdatedCount(result.getUpdatedCount());
         respVO.setDisabledCount(result.getDisabledCount());
         respVO.setSkippedCount(result.getSkippedCount());
-        return success(respVO);
+        return respVO;
     }
 
     @GetMapping("/export-excel")

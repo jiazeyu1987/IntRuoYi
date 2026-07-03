@@ -25,7 +25,10 @@ public interface ErpProductUnitMapper extends BaseMapperX<ErpProductUnitDO> {
     }
 
     default ErpProductUnitDO selectByName(String name) {
-        return selectOne(ErpProductUnitDO::getName, name);
+        return selectOne(new LambdaQueryWrapperX<ErpProductUnitDO>()
+                .eq(ErpProductUnitDO::getName, name)
+                .orderByAsc(ErpProductUnitDO::getId)
+                .last("LIMIT 1"));
     }
 
     default List<ErpProductUnitDO> selectListByStatus(Integer status) {

@@ -209,6 +209,38 @@ class ErpKingdeeMaterialClientImplTest {
         server.verify();
     }
 
+    @Test
+    void fetchMaterialsByNumbers_queriesOnlyTargetMaterial() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeMaterialClientImpl client = new ErpKingdeeMaterialClientImpl(restTemplate);
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com", 500);
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
+                .andExpect(content().string(containsString("BD_MATERIAL")))
+                .andExpect(content().string(containsString("FNumber+in+%28%27A002.09.002.230396%27%29")))
+                .andExpect(content().string(containsString("%22Limit%22%3A1")))
+                .andRespond(withSuccess("""
+                        [["A002.09.002.230396","外标签 (INT)","造影导管4F 通用","CHLB10_SYS","包装物","张","A","C","2025-11-14T16:05:20.16"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeMaterial> materials = client.fetchMaterialsByNumbers(properties,
+                List.of("A002.09.002.230396"));
+
+        assertEquals(1, materials.size());
+        assertEquals("A002.09.002.230396", materials.get(0).getMaterialNumber());
+        assertEquals("外标签 (INT)", materials.get(0).getMaterialName());
+        assertEquals("包装物", materials.get(0).getCategoryName());
+        server.verify();
+    }
+
     private static ErpKingdeeProperties buildProperties(String baseUrl, int queryLimit) {
         ErpKingdeeProperties properties = new ErpKingdeeProperties();
         properties.setBaseUrl(baseUrl);

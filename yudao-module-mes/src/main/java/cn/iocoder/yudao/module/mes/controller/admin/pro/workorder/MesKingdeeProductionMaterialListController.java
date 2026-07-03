@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeSer
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListGroupRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListOrderSyncReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListSyncRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesKingdeeProductionMaterialListQueryService;
@@ -25,6 +26,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -91,6 +93,16 @@ public class MesKingdeeProductionMaterialListController {
             return ErpKingdeeSyncRunResult.success(windowEnd, result.getCreatedCount(), result.getUpdatedCount(), 0, 0);
         });
         return success(BeanUtils.toBean(resultReference.get(), MesKingdeeProductionMaterialListSyncRespVO.class));
+    }
+
+    @PostMapping("/sync-kingdee-by-production-order-nos")
+    @Operation(summary = "按生产订单号同步 ERP 生产用料清单")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')")
+    public CommonResult<MesKingdeeProductionMaterialListSyncRespVO> syncKingdeeProductionMaterialListByOrderNos(
+            @Valid @RequestBody MesKingdeeProductionMaterialListOrderSyncReqVO reqVO) {
+        MesKingdeeProductionMaterialListSyncResult result =
+                productionMaterialListSyncService.syncByProductionOrderNos(reqVO.getProductionOrderNos());
+        return success(BeanUtils.toBean(result, MesKingdeeProductionMaterialListSyncRespVO.class));
     }
 
 }

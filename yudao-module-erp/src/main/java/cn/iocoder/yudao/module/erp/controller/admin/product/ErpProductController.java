@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpKingdeeProductSyncRespVO;
+import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpKingdeeProductCodeSyncReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductPageReqVO;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ErpProductRespVO;
 import cn.iocoder.yudao.module.erp.controller.admin.product.vo.product.ProductSaveReqVO;
@@ -117,6 +118,19 @@ public class ErpProductController {
     @PreAuthorize("@ss.hasPermission('erp:product:create')")
     public CommonResult<ErpKingdeeProductSyncRespVO> syncKingdeeProducts() {
         ErpKingdeeProductSyncResult result = kingdeeProductSyncService.syncProducts();
+        return success(buildKingdeeProductSyncRespVO(result));
+    }
+
+    @PostMapping("/sync-kingdee-by-codes")
+    @Operation(summary = "按编码同步金蝶产品")
+    @PreAuthorize("@ss.hasPermission('erp:product:create')")
+    public CommonResult<ErpKingdeeProductSyncRespVO> syncKingdeeProductsByCodes(
+            @Valid @RequestBody ErpKingdeeProductCodeSyncReqVO reqVO) {
+        ErpKingdeeProductSyncResult result = kingdeeProductSyncService.syncProductsByNumbers(reqVO.getProductCodes());
+        return success(buildKingdeeProductSyncRespVO(result));
+    }
+
+    private ErpKingdeeProductSyncRespVO buildKingdeeProductSyncRespVO(ErpKingdeeProductSyncResult result) {
         ErpKingdeeProductSyncRespVO respVO = new ErpKingdeeProductSyncRespVO();
         respVO.setCreatedCount(result.getCreatedCount());
         respVO.setUpdatedCount(result.getUpdatedCount());
@@ -124,7 +138,7 @@ public class ErpProductController {
         respVO.setCreatedProductCodes(result.getCreatedProductCodes());
         respVO.setUpdatedProductCodes(result.getUpdatedProductCodes());
         respVO.setSkippedProductCodes(result.getSkippedProductCodes());
-        return success(respVO);
+        return respVO;
     }
 
 }

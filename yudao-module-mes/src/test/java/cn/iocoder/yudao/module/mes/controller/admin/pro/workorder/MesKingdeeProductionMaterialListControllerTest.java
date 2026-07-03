@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncContext;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListOrderSyncReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListSyncRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesKingdeeProductionMaterialListQueryService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -84,6 +86,36 @@ class MesKingdeeProductionMaterialListControllerTest {
         Method method = MesKingdeeProductionMaterialListController.class
                 .getDeclaredMethod("syncKingdeeProductionMaterialList");
         assertArrayEquals(new String[]{"/sync-kingdee"}, method.getAnnotation(PostMapping.class).value());
+        assertEquals("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')",
+                method.getAnnotation(PreAuthorize.class).value());
+    }
+
+    @Test
+    void syncKingdeeProductionMaterialListByOrderNos_shouldCallTargetedSyncService() {
+        MesKingdeeProductionMaterialListSyncResult syncResult = new MesKingdeeProductionMaterialListSyncResult();
+        syncResult.addUpdated(4491L);
+        when(productionMaterialListSyncService.syncByProductionOrderNos(List.of("SMART-SCHED-20260630-RERUN9-MO")))
+                .thenReturn(syncResult);
+        MesKingdeeProductionMaterialListOrderSyncReqVO reqVO = new MesKingdeeProductionMaterialListOrderSyncReqVO();
+        reqVO.setProductionOrderNos(List.of("SMART-SCHED-20260630-RERUN9-MO"));
+
+        CommonResult<MesKingdeeProductionMaterialListSyncRespVO> response =
+                controller.syncKingdeeProductionMaterialListByOrderNos(reqVO);
+
+        assertEquals(0, response.getCode());
+        assertNotNull(response.getData());
+        assertEquals(Collections.singletonList(4491L), response.getData().getUpdatedIds());
+        verify(productionMaterialListSyncService)
+                .syncByProductionOrderNos(List.of("SMART-SCHED-20260630-RERUN9-MO"));
+    }
+
+    @Test
+    void contractMappings_exposeTargetedProductionMaterialListSyncEndpoint() throws Exception {
+        Method method = MesKingdeeProductionMaterialListController.class
+                .getDeclaredMethod("syncKingdeeProductionMaterialListByOrderNos",
+                        MesKingdeeProductionMaterialListOrderSyncReqVO.class);
+        assertArrayEquals(new String[]{"/sync-kingdee-by-production-order-nos"},
+                method.getAnnotation(PostMapping.class).value());
         assertEquals("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')",
                 method.getAnnotation(PreAuthorize.class).value());
     }

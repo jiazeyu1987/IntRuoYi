@@ -149,6 +149,32 @@ class ErpKingdeeProductSyncServiceImplTest {
         assertEquals("MAT-NEW", createCaptor.getValue().iterator().next().getBarCode());
     }
 
+    @Test
+    void syncProductsByNumbers_fetchesOnlyRequestedMaterialsAndCreatesProduct() {
+        ErpKingdeeMaterial material = buildMaterial("A002.09.002.230396", "外标签 (INT)",
+                "造影导管4F 通用", "CHLB10_SYS", "包装物", "张", "A");
+        when(materialClient.fetchMaterialsByNumbers(kingdeeProperties, List.of("A002.09.002.230396")))
+                .thenReturn(List.of(material));
+        when(productMapper.selectListByBarCodes(any(Collection.class))).thenReturn(List.of());
+        when(productCategoryMapper.selectByCode("CHLB10_SYS")).thenReturn(new ErpProductCategoryDO().setId(40L));
+        when(productUnitMapper.selectByName("张")).thenReturn(new ErpProductUnitDO().setId(50L));
+        when(productMapper.insertBatch(any(Collection.class), eq(1000))).thenReturn(true);
+
+        ErpKingdeeProductSyncResult result = syncService.syncProductsByNumbers(List.of("A002.09.002.230396"));
+
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(0, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
+        verify(materialClient).fetchMaterialsByNumbers(kingdeeProperties, List.of("A002.09.002.230396"));
+        ArgumentCaptor<Collection<ErpProductDO>> createCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(productMapper).insertBatch(createCaptor.capture(), eq(1000));
+        ErpProductDO createdProduct = createCaptor.getValue().iterator().next();
+        assertEquals("A002.09.002.230396", createdProduct.getBarCode());
+        assertEquals("外标签 (INT)", createdProduct.getName());
+        assertEquals(40L, createdProduct.getCategoryId());
+        assertEquals(50L, createdProduct.getUnitId());
+    }
+
     private static ErpKingdeeMaterial buildMaterial(String materialNumber,
                                                     String materialName,
                                                     String specification,

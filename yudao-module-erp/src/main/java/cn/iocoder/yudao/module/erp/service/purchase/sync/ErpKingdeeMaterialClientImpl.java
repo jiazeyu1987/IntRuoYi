@@ -20,7 +20,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -103,6 +105,29 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         return materials;
     }
 
+    @Override
+    public List<ErpKingdeeMaterial> fetchMaterialsByNumbers(ErpKingdeeProperties properties,
+                                                            Collection<String> materialNumbers) {
+        properties.validateProductSyncConfig();
+        LinkedHashSet<String> normalizedNumbers = materialNumbers.stream()
+                .map(StrUtil::trimToEmpty)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (normalizedNumbers.isEmpty()) {
+            return List.of();
+        }
+        String cookieHeader = login(properties);
+        JsonNode rows = executeMaterialNumbersBillQuery(properties, cookieHeader, normalizedNumbers);
+        if (!rows.isArray()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL by numbers response is not an array");
+        }
+        List<ErpKingdeeMaterial> materials = new ArrayList<>();
+        for (JsonNode row : rows) {
+            materials.add(buildIncrementalMaterial(row));
+        }
+        return materials;
+    }
+
     private String login(ErpKingdeeProperties properties) {
         Map<String, String> form = new LinkedHashMap<>();
         form.put("acctID", properties.getAcctId());
@@ -170,6 +195,31 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                 new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
                 String.class);
         JsonNode responseJson = parseJson(response.getBody(), "BD_MATERIAL incremental ExecuteBillQuery response");
+        throwIfKingdeeErrorResponse(responseJson);
+        return responseJson;
+    }
+
+    private JsonNode executeMaterialNumbersBillQuery(ErpKingdeeProperties properties,
+                                                     String cookieHeader,
+                                                     Collection<String> materialNumbers) {
+        String numberFilter = materialNumbers.stream()
+                .map(number -> "'" + number.replace("'", "''") + "'")
+                .collect(Collectors.joining(","));
+        Map<String, Object> query = new LinkedHashMap<>();
+        query.put("FormId", ErpKingdeeMaterial.FORM_ID);
+        query.put("FieldKeys", INCREMENTAL_FIELD_KEYS);
+        query.put("FilterString", "FNumber in (" + numberFilter + ")");
+        query.put("OrderString", "FNumber ASC");
+        query.put("StartRow", 0);
+        query.put("Limit", materialNumbers.size());
+
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(query));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                String.class);
+        JsonNode responseJson = parseJson(response.getBody(), "BD_MATERIAL by numbers ExecuteBillQuery response");
         throwIfKingdeeErrorResponse(responseJson);
         return responseJson;
     }

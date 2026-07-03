@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +56,15 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
         kingdeeProperties.validateProductSyncConfig();
         List<ErpKingdeeMaterial> materials =
                 materialClient.fetchMaterialsModifiedBetween(kingdeeProperties, windowStart, windowEnd);
+        return syncMaterials(materials);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ErpKingdeeProductSyncResult syncProductsByNumbers(Collection<String> materialNumbers) {
+        ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
+        kingdeeProperties.validateProductSyncConfig();
+        List<ErpKingdeeMaterial> materials = materialClient.fetchMaterialsByNumbers(kingdeeProperties, materialNumbers);
         return syncMaterials(materials);
     }
 
