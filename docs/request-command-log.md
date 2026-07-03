@@ -105,3 +105,16 @@
 - `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest#recognizeProjectCode_confirmedFileNameAliasWinsBeforeStandardRulesAndCodex,DccBaseSchemaTest#mysqlSchemaShouldSupportDccProjectCodeAliasMappingRecognition" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> GREEN PASS，2 tests, 0 failures。
 - `python -X utf8 -m pytest script/tests/test_dcc_sql_scripts.py -q` -> GREEN PASS，7 passed。
 - `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileMetadataImportExportServiceTest#recognitionRecordExport_containsSharedLedgerRows" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> GREEN PASS，1 test, 0 failures。
+
+### 用户需求
+
+- `做一次真实数据的E2E验证`
+
+### 已执行命令
+
+- `restart-ruoyi-local-component.ps1 -Component backend` -> 首次构建成功，MySQL 容器启动窗口期未就绪；随后 `-SkipBuild` 启动后端成功，`48081/actuator/health` 返回 `UP`。
+- `restart-ruoyi-local-component.ps1 -Component frontend` -> PASS，前端 `8081` HTTP 200。
+- `login-preflight.mjs --base-url http://localhost:8081 --tenant 测试租户 --username aoteman --password 111111 --target-path /index` -> PASS。
+- `mysql < sql/mysql/20260703_dcc_project_code_alias_mapping.sql` -> PASS，补齐本地测试库别名表和账本追溯列。
+- `mysql < sql/mysql/20260526_dcc_electronic_signature_hardening.sql` -> PASS，补齐本地测试库详情页依赖的 DCC 签名快照 schema。
+- Playwright 真实打开 `/dcc/controlled-file/detail/2054545668044051057` 并点击“识别基础信息” -> PASS，识别接口返回 `FILE_NAME_ALIAS`，数据库和识别账本落库成功。
