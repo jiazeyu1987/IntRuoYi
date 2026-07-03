@@ -8,14 +8,12 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
-import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAliasMappingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
-import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMappingMapper;
@@ -64,8 +62,6 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
 
     @Resource
     private DccControlledFileMapper controlledFileMapper;
-    @Resource
-    private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Resource
     private DccProjectCodeMapper projectCodeMapper;
     @Resource
@@ -166,21 +162,10 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             String projectName = normalizeRequiredProjectName(matchedProjectCode);
             String projectCode = StrUtil.nullToEmpty(matchedProjectCode.getProjectCode());
             LocalDateTime recognizedTime = LocalDateTime.now();
-            Long masterId = controlledFile.getMasterId();
 
-            int masterUpdatedRows = controlledFileMasterMapper.updateById(DccControlledFileMasterDO.builder()
-                    .id(masterId)
-                    .fileName(projectName)
-                    .build());
-            if (masterUpdatedRows != 1) {
-                throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
-                        "database master update affected " + masterUpdatedRows + " rows");
-            }
             int updatedRows = controlledFileMapper.updateById(DccControlledFileDO.builder()
                     .id(controlledFile.getId())
                     .dccProjectCodeId(matchedProjectCode.getId())
-                    .fileName(projectName)
-                    .title(projectName)
                     .productName(projectName)
                     .productCode(projectCode)
                     .projectCodeRecognitionType(matchType)
