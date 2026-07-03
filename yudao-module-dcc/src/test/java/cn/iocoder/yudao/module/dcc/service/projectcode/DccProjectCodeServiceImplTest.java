@@ -225,6 +225,40 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void pageShouldIncludeAssociatedFileCountAndSortByCount() {
+        DccProjectCodeDO emptyProjectCode = insertProjectCode("1", "项目A", "CODE-A");
+        DccProjectCodeDO oneFileProjectCode = insertProjectCode("2", "项目B", "CODE-B");
+        DccProjectCodeDO twoFileProjectCode = insertProjectCode("3", "项目C", "CODE-C");
+        insertControlledFile(oneFileProjectCode.getId(), "B-001");
+        insertControlledFile(twoFileProjectCode.getId(), "C-001");
+        insertControlledFile(twoFileProjectCode.getId(), "C-002");
+
+        DccProjectCodePageReqVO ascReqVO = new DccProjectCodePageReqVO();
+        ascReqVO.setPageNo(1);
+        ascReqVO.setPageSize(20);
+        ascReqVO.setFileCountSort("asc");
+
+        PageResult<DccProjectCodeDO> ascPageResult = projectCodeService.getProjectCodePage(ascReqVO);
+
+        assertEquals(List.of(emptyProjectCode.getId(), oneFileProjectCode.getId(), twoFileProjectCode.getId()),
+                ascPageResult.getList().stream().map(DccProjectCodeDO::getId).toList());
+        assertEquals(List.of(0L, 1L, 2L),
+                ascPageResult.getList().stream().map(DccProjectCodeDO::getAssociatedFileCount).toList());
+
+        DccProjectCodePageReqVO descReqVO = new DccProjectCodePageReqVO();
+        descReqVO.setPageNo(1);
+        descReqVO.setPageSize(20);
+        descReqVO.setFileCountSort("desc");
+
+        PageResult<DccProjectCodeDO> descPageResult = projectCodeService.getProjectCodePage(descReqVO);
+
+        assertEquals(List.of(twoFileProjectCode.getId(), oneFileProjectCode.getId(), emptyProjectCode.getId()),
+                descPageResult.getList().stream().map(DccProjectCodeDO::getId).toList());
+        assertEquals(List.of(2L, 1L, 0L),
+                descPageResult.getList().stream().map(DccProjectCodeDO::getAssociatedFileCount).toList());
+    }
+
+    @Test
     void previewAndConfirmShouldPreserveDisplayValuesAllowDuplicateCodeAndDisableMissingRows() throws Exception {
         DccProjectCodeDO legacy = DccProjectCodeDO.builder()
                 .docControlNo("旧文控")
@@ -436,6 +470,37 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
 
         assertNotNull(importBatchMapper.selectById(preview.getBatchId()));
         assertEquals(1, importRowMapper.selectListByBatchId(preview.getBatchId()).size());
+    }
+
+    private DccProjectCodeDO insertProjectCode(String docControlNo, String projectName, String projectCode) {
+        DccProjectCodeDO projectCodeDO = DccProjectCodeDO.builder()
+                .docControlNo(docControlNo)
+                .projectName(projectName)
+                .projectCode(projectCode)
+                .status(DccProjectCodeStatusConstants.ENABLE)
+                .build();
+        projectCodeMapper.insert(projectCodeDO);
+        return projectCodeDO;
+    }
+
+    private void insertControlledFile(Long dccProjectCodeId, String fileNumber) {
+        controlledFileMapper.insert(DccControlledFileDO.builder()
+                .masterId(1L)
+                .categoryId(1L)
+                .directoryId(1L)
+                .sourceFileId(1L)
+                .originalFileId(1L)
+                .fileName(fileNumber + ".pdf")
+                .title(fileNumber)
+                .fileNumber(fileNumber)
+                .dccProjectCodeId(dccProjectCodeId)
+                .needTraining(false)
+                .processType("CONTROLLED_FILE")
+                .versionNo("A1")
+                .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                .submitterId(1L)
+                .requesterId(1L)
+                .build());
     }
 
     private static List<String> readExcelHeaders(Class<?> type) {

@@ -97,6 +97,44 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                         .eq(DccControlledFileDO::getStampedFileId, fileId)));
     }
 
+    @Select("""
+            <script>
+            SELECT dcc_project_code_id AS projectCodeId,
+                   COUNT(*) AS fileCount
+            FROM dcc_controlled_file
+            WHERE deleted = 0
+              AND dcc_project_code_id IS NOT NULL
+              AND dcc_project_code_id IN
+              <foreach collection="projectCodeIds" item="projectCodeId" open="(" separator="," close=")">
+                  #{projectCodeId}
+              </foreach>
+            GROUP BY dcc_project_code_id
+            </script>
+            """)
+    List<ProjectCodeFileCount> selectAssociatedFileCountsByProjectCodeIds(
+            @Param("projectCodeIds") Collection<Long> projectCodeIds);
+
+    class ProjectCodeFileCount {
+        private Long projectCodeId;
+        private Long fileCount;
+
+        public Long getProjectCodeId() {
+            return projectCodeId;
+        }
+
+        public void setProjectCodeId(Long projectCodeId) {
+            this.projectCodeId = projectCodeId;
+        }
+
+        public Long getFileCount() {
+            return fileCount;
+        }
+
+        public void setFileCount(Long fileCount) {
+            this.fileCount = fileCount;
+        }
+    }
+
     private LambdaQueryWrapperX<DccControlledFileDO> buildWorkflowQuery(DccControlledFilePageReqVO reqVO) {
         LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
                 .eqIfPresent(DccControlledFileDO::getCategoryId, reqVO.getCategoryId())

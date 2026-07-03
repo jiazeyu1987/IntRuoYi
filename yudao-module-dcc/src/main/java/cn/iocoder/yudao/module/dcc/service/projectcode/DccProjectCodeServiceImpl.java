@@ -156,7 +156,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         queryReqVO.setPriority(reqVO.getPriority());
         queryReqVO.setStatus(reqVO.getStatus());
         List<DccProjectCodeDO> records = new ArrayList<>(projectCodeMapper.selectPage(queryReqVO).getList());
-        records.sort(projectCodeDisplayOrder());
+        populateAssociatedFileCounts(records);
+        records.sort(projectCodeDisplayOrder(reqVO));
         return records;
     }
 
@@ -170,12 +171,40 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         return new PageResult<>(new ArrayList<>(sortedList.subList(fromIndex, toIndex)), total);
     }
 
-    private Comparator<DccProjectCodeDO> projectCodeDisplayOrder() {
-        return Comparator
+    private void populateAssociatedFileCounts(List<DccProjectCodeDO> records) {
+        Set<Long> projectCodeIds = records.stream()
+                .map(DccProjectCodeDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, Long> fileCountByProjectCodeId = projectCodeIds.isEmpty()
+                ? Map.of()
+                : controlledFileMapper.selectAssociatedFileCountsByProjectCodeIds(projectCodeIds).stream()
+                        .collect(Collectors.toMap(
+                                DccControlledFileMapper.ProjectCodeFileCount::getProjectCodeId,
+                                DccControlledFileMapper.ProjectCodeFileCount::getFileCount));
+        records.forEach(record -> record.setAssociatedFileCount(
+                fileCountByProjectCodeId.getOrDefault(record.getId(), 0L)));
+    }
+
+    private Comparator<DccProjectCodeDO> projectCodeDisplayOrder(DccProjectCodePageReqVO reqVO) {
+        Comparator<DccProjectCodeDO> defaultOrder = Comparator
                 .comparing((DccProjectCodeDO item) -> isNonNumericDocControlNo(item.getDocControlNo()))
                 .thenComparing(this::numericDocControlNoValue, Comparator.nullsLast(BigInteger::compareTo))
                 .thenComparing(item -> StrUtil.nullToEmpty(StrUtil.trim(item.getDocControlNo())))
                 .thenComparing(DccProjectCodeDO::getId, Comparator.nullsLast(Long::compareTo));
+        String fileCountSort = StrUtil.trimToEmpty(reqVO.getFileCountSort());
+        if ("asc".equalsIgnoreCase(fileCountSort)) {
+            return Comparator
+                    .comparing(DccProjectCodeDO::getAssociatedFileCount, Comparator.nullsFirst(Long::compareTo))
+                    .thenComparing(defaultOrder);
+        }
+        if ("desc".equalsIgnoreCase(fileCountSort)) {
+            return Comparator
+                    .comparing(DccProjectCodeDO::getAssociatedFileCount, Comparator.nullsFirst(Long::compareTo))
+                    .reversed()
+                    .thenComparing(defaultOrder);
+        }
+        return defaultOrder;
     }
 
     private boolean isNonNumericDocControlNo(String docControlNo) {

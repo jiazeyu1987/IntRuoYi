@@ -29,4 +29,7 @@ public class DccProjectCodePageReqVO extends PageParam {
 
     @Schema(description = "状态")
     private String status;
+
+    @Schema(description = "关联文件数排序，asc 或 desc")
+    private String fileCountSort;
 }

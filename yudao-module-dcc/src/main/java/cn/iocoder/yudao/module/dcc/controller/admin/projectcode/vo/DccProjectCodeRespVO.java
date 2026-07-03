@@ -20,6 +20,7 @@ public class DccProjectCodeRespVO {
     private String storageLocation;
     private String priority;
     private String status;
+    private Long associatedFileCount;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode;
 
 import cn.iocoder.yudao.framework.tenant.core.db.TenantBaseDO;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.AllArgsConstructor;
@@ -32,4 +33,6 @@ public class DccProjectCodeDO extends TenantBaseDO {
     private String priority;
     private String status;
     private Long lastImportBatchId;
+    @TableField(exist = false)
+    private Long associatedFileCount;
 }
