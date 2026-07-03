@@ -232,11 +232,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             throw exception(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED);
         }
 
-        validateScheduleAdmissionRequirements(route, routeProcesses);
+        validateScheduleAdmissionRequirements(route, routeProcesses, workOrder.getProductId());
         Map<Long, MesProProcessDO> processMap = toProcessMap(routeProcesses);
         ResourceSnapshotContext resourceContext = buildResourceSnapshotContext(routeProcesses);
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
-        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
+        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap =
+                buildScheduleConfigMap(activeRouteVersion, workOrder.getProductId());
         Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
         String routeVersion = activeRouteVersion == null ? nextRouteVersion(route.getCode()) : activeRouteVersion.getVersionNo();
         MesProScheduleOrderDO scheduleOrder = buildScheduleOrder(reqVO, workOrder, route, routeProcesses,
@@ -851,7 +852,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         routeAction(workOrder.getProductId(), route.getId(), "维护智能排产用途"));
             }
         }
-        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
+        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap =
+                buildScheduleConfigMap(activeRouteVersion, workOrder.getProductId());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigMap.get(routeProcess.getId());
             if (scheduleConfig == null) {
@@ -1991,11 +1993,13 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return JsonUtils.toJsonString(payload);
     }
 
-    private Map<Long, MesProRouteScheduleConfigDO> buildScheduleConfigMap(MesProRouteVersionDO activeRouteVersion) {
+    private Map<Long, MesProRouteScheduleConfigDO> buildScheduleConfigMap(MesProRouteVersionDO activeRouteVersion,
+                                                                          Long itemId) {
         if (activeRouteVersion == null) {
             return Collections.emptyMap();
         }
         return routeScheduleConfigMapper.selectListByRouteVersionId(activeRouteVersion.getId()).stream()
+                .filter(item -> ObjUtil.equal(item.getItemId(), itemId))
                 .collect(Collectors.toMap(MesProRouteScheduleConfigDO::getRouteProcessId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
     }
@@ -2157,13 +2161,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return shiftHours;
     }
 
-    private void validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
+    private void validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses,
+                                                       Long itemId) {
         Map<Long, MesProRouteUseProcessConfigDO> scheduleRouteUseConfigMap = resolveScheduleRouteUseConfigMap(route.getId());
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             resolveScheduleProcessEnabled(routeProcess, scheduleRouteUseConfigMap.get(routeProcess.getId()));
         }
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
-        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion);
+        Map<Long, MesProRouteScheduleConfigDO> scheduleConfigMap = buildScheduleConfigMap(activeRouteVersion, itemId);
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             if (!scheduleConfigMap.containsKey(routeProcess.getId())) {
                 throw exception(PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED, routeProcess.getProcessId());

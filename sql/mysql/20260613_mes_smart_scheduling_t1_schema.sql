@@ -290,6 +290,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_version` (
 CREATE TABLE IF NOT EXISTS `mes_pro_route_schedule_config` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
   `route_version_id` bigint NOT NULL COMMENT '路线版本ID',
+  `item_id` bigint NOT NULL COMMENT '产品物料ID',
   `route_process_id` bigint NOT NULL COMMENT '路线工序ID',
   `capacity_mode` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '产能模式',
   `hourly_capacity` decimal(18,6) NULL DEFAULT NULL COMMENT '每小时产能',
@@ -307,8 +308,41 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_schedule_config` (
   `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
   `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uk_mes_pro_route_schedule_config_process` (`tenant_id` ASC, `route_version_id` ASC, `route_process_id` ASC, `deleted` ASC) USING BTREE
+  UNIQUE INDEX `uk_mes_pro_route_schedule_config_item_process` (`tenant_id` ASC, `route_version_id` ASC, `item_id` ASC, `route_process_id` ASC, `deleted` ASC) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 路线排产侧配置';
+
+SET @sql := (
+  SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE `mes_pro_route_schedule_config` ADD COLUMN `item_id` bigint NULL COMMENT ''产品物料ID'' AFTER `route_version_id`',
+    'SELECT 1')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND COLUMN_NAME = 'item_id'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql := (
+  SELECT IF(COUNT(*) > 0,
+    'ALTER TABLE `mes_pro_route_schedule_config` DROP INDEX `uk_mes_pro_route_schedule_config_process`',
+    'SELECT 1')
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND INDEX_NAME = 'uk_mes_pro_route_schedule_config_process'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @sql := (
+  SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE `mes_pro_route_schedule_config` ADD UNIQUE INDEX `uk_mes_pro_route_schedule_config_item_process` (`tenant_id`, `route_version_id`, `item_id`, `route_process_id`, `deleted`) USING BTREE',
+    'SELECT 1')
+  FROM information_schema.STATISTICS
+  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND INDEX_NAME = 'uk_mes_pro_route_schedule_config_item_process'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS `mes_pro_schedule_order_daily_compare` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',

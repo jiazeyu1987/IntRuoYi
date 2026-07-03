@@ -15,12 +15,22 @@ public interface MesProRouteScheduleConfigMapper extends BaseMapperX<MesProRoute
     default List<MesProRouteScheduleConfigDO> selectListByRouteVersionId(Long routeVersionId) {
         return selectList(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
                 .eq(MesProRouteScheduleConfigDO::getRouteVersionId, routeVersionId)
+                .orderByAsc(MesProRouteScheduleConfigDO::getItemId)
                 .orderByAsc(MesProRouteScheduleConfigDO::getRouteProcessId));
     }
 
     default MesProRouteScheduleConfigDO selectByRouteVersionIdAndRouteProcessId(Long routeVersionId, Long routeProcessId) {
         return selectOne(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
                 .eq(MesProRouteScheduleConfigDO::getRouteVersionId, routeVersionId)
+                .eq(MesProRouteScheduleConfigDO::getRouteProcessId, routeProcessId));
+    }
+
+    default MesProRouteScheduleConfigDO selectByRouteVersionIdAndItemIdAndRouteProcessId(Long routeVersionId,
+                                                                                         Long itemId,
+                                                                                         Long routeProcessId) {
+        return selectOne(new LambdaQueryWrapperX<MesProRouteScheduleConfigDO>()
+                .eq(MesProRouteScheduleConfigDO::getRouteVersionId, routeVersionId)
+                .eq(MesProRouteScheduleConfigDO::getItemId, itemId)
                 .eq(MesProRouteScheduleConfigDO::getRouteProcessId, routeProcessId));
     }
 

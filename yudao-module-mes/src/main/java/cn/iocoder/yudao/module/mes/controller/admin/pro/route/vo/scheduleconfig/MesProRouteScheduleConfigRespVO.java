@@ -15,6 +15,18 @@ public class MesProRouteScheduleConfigRespVO {
     @Schema(description = "路线版本编号")
     private Long routeVersionId;
 
+    @Schema(description = "产品物料编号")
+    private Long itemId;
+
+    @Schema(description = "产品编码")
+    private String itemCode;
+
+    @Schema(description = "产品名称")
+    private String itemName;
+
+    @Schema(description = "产品规格")
+    private String itemSpecification;
+
     @Schema(description = "路线工序编号")
     private Long routeProcessId;
 

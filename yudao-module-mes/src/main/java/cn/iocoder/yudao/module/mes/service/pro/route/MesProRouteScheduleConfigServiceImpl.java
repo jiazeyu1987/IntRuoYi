@@ -5,12 +5,16 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteScheduleConfigSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
@@ -41,6 +45,10 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesMdItemMapper itemMapper;
+    @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
     private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
@@ -54,14 +62,20 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (routeVersion == null || routeProcess == null || !routeVersion.getRouteId().equals(routeProcess.getRouteId())) {
             throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
         }
+        MesProRouteProductDO routeProduct = routeProductMapper
+                .selectByRouteIdAndItemId(routeVersion.getRouteId(), reqVO.getItemId());
+        if (routeProduct == null) {
+            throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
+        }
         validateCapacity(reqVO);
 
         MesProRouteScheduleConfigDO config = BeanUtils.toBean(reqVO, MesProRouteScheduleConfigDO.class);
         // Ignore caller-provided ids so create/update semantics are decided only by the
-        // current tenant's routeVersionId + routeProcessId mapping.
+        // current tenant's routeVersionId + itemId + routeProcessId mapping.
         config.setId(null);
         MesProRouteScheduleConfigDO existing = routeScheduleConfigMapper
-                .selectByRouteVersionIdAndRouteProcessId(reqVO.getRouteVersionId(), reqVO.getRouteProcessId());
+                .selectByRouteVersionIdAndItemIdAndRouteProcessId(reqVO.getRouteVersionId(),
+                        reqVO.getItemId(), reqVO.getRouteProcessId());
         normalizeConfig(config, existing);
         if (existing == null) {
             routeScheduleConfigMapper.insert(config);
@@ -88,8 +102,15 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             throw exception(PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED);
         }
         List<MesProRouteScheduleConfigDO> configs = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
+        Map<Long, MesMdItemDO> itemMap = loadRouteItemMap(routeVersion.getRouteId());
         Map<Long, BigDecimal> shiftHoursMap = loadShiftHoursMap(routeVersion.getRouteId());
         return BeanUtils.toBean(configs, MesProRouteScheduleConfigRespVO.class, vo -> {
+            MesMdItemDO item = itemMap.get(vo.getItemId());
+            if (item != null) {
+                vo.setItemCode(item.getCode());
+                vo.setItemName(item.getName());
+                vo.setItemSpecification(item.getSpecification());
+            }
             BigDecimal shiftHours = shiftHoursMap.get(vo.getRouteProcessId());
             shiftHours = resolveShiftHours(shiftHours);
             vo.setShiftHours(shiftHours);
@@ -98,6 +119,26 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                 vo.setStandardShiftCapacity(vo.getHourlyCapacity().multiply(shiftHours));
             }
         });
+    }
+
+    private Map<Long, MesMdItemDO> loadRouteItemMap(Long routeId) {
+        List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByRouteId(routeId);
+        if (routeProducts == null || routeProducts.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> itemIds = routeProducts.stream()
+                .map(MesProRouteProductDO::getItemId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (itemIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, MesMdItemDO> result = new LinkedHashMap<>();
+        for (MesMdItemDO item : itemMapper.selectListByIds(itemIds)) {
+            result.put(item.getId(), item);
+        }
+        return result;
     }
 
     private void validateCapacity(MesProRouteScheduleConfigSaveReqVO reqVO) {

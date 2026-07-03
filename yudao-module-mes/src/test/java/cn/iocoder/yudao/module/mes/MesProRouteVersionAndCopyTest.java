@@ -145,6 +145,7 @@ class MesProRouteVersionAndCopyTest {
         MesProRouteScheduleConfigDO sourceConfig = MesProRouteScheduleConfigDO.builder()
                 .id(500L)
                 .routeVersionId(400L)
+                .itemId(9001L)
                 .routeProcessId(200L)
                 .capacityMode("FINITE_HOURLY")
                 .hourlyCapacity(new BigDecimal("12"))
@@ -182,6 +183,7 @@ class MesProRouteVersionAndCopyTest {
         MesProRouteScheduleConfigDO copiedConfig = configCaptor.getValue();
         assertNotEquals(500L, copiedConfig.getId());
         assertEquals(401L, copiedConfig.getRouteVersionId());
+        assertEquals(9001L, copiedConfig.getItemId());
         assertEquals(201L, copiedConfig.getRouteProcessId());
         assertEquals(500L, copiedConfig.getCopiedFromConfigId());
         assertEquals("FINITE_HOURLY", copiedConfig.getCapacityMode());

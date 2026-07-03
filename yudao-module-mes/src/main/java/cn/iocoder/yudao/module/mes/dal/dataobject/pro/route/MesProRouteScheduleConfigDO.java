@@ -31,6 +31,8 @@ public class MesProRouteScheduleConfigDO extends BaseDO {
 
     private Long routeVersionId;
 
+    private Long itemId;
+
     private Long routeProcessId;
 
     private String capacityMode;
