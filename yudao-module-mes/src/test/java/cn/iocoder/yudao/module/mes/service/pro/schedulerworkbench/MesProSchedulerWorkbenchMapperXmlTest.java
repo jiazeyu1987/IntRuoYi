@@ -43,17 +43,22 @@ class MesProSchedulerWorkbenchMapperXmlTest {
     }
 
     @Test
-    void selectReportedDeviationQuantity_shouldAggregateFeedbackPerTaskBeforeSubtractingPlan() throws IOException {
+    void selectCurrentScheduleReportedQuantity_shouldUseActualReportedQuantityNotProgressFraction() throws IOException {
         String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);
-        String sql = selectSql(mapperXml, "selectReportedDeviationQuantity");
+        String sql = selectSql(mapperXml, "selectCurrentScheduleReportedQuantity");
 
-        assertTrue(sql.contains("feedback_by_task"), "报工偏差必须先按任务聚合报工，避免一任务多报工重复扣计划量");
-        assertTrue(sql.contains("GROUP BY task_id"), "报工聚合必须按 task_id 分组");
-        assertTrue(sql.contains("IFNULL(feedback_by_task.feedback_quantity, 0)"),
-                "偏差计算必须使用聚合后的报工数量");
-        assertTrue(sql.contains("SUM(task.quantity)"), "计划量只能按任务行扣减一次");
-        assertFalse(sql.contains("SUM(feedback.feedback_quantity), 0) - IFNULL(SUM(task.quantity), 0)"),
-                "不得在任务和报工 join 后直接相减");
+        assertTrue(sql.contains("MAX(sop.reported_quantity)"),
+                "当前排产实际报工数量必须优先使用工序快照真实报工数量，不能使用进度折算值");
+        assertTrue(sql.contains("MAX(feedback_by_order.feedback_quantity)"),
+                "当前排产实际报工数量必须能回看真实报工单数量");
+        assertTrue(sql.contains("GREATEST("),
+                "同一排产工单多工序时必须取订单层实际完成量，避免把每道工序重复相加");
+        assertTrue(sql.contains("GROUP BY so.id"),
+                "当前排产实际报工数量必须先按排产工单归集，再汇总工作台总数");
+        assertFalse(sql.contains("completed_quantity"),
+                "completed_quantity 是进度折算值，不能作为用户直觉里的实际报工数量");
+        assertFalse(sql.contains("progress_percent"),
+                "进度百分比不能参与报工偏差数量计算");
     }
 
     private static String selectSql(String mapperXml, String selectId) {

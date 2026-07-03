@@ -59,13 +59,30 @@
     </select>
 
     <select id="selectCurrentScheduleReportedQuantity" resultType="java.math.BigDecimal">
-        SELECT IFNULL(SUM(COALESCE(completed_quantity, 0)), 0)
-        FROM mes_pro_schedule_order
-        WHERE deleted = 0
-          AND status IN (
-              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
-              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
-          )
+        SELECT IFNULL(SUM(order_reported.reported_quantity), 0)
+        FROM (
+            SELECT so.id,
+                   GREATEST(
+                       IFNULL(MAX(sop.reported_quantity), 0),
+                       IFNULL(MAX(feedback_by_order.feedback_quantity), 0)
+                   ) AS reported_quantity
+            FROM mes_pro_schedule_order so
+            LEFT JOIN mes_pro_schedule_order_process sop ON sop.schedule_order_id = so.id
+                 AND sop.deleted = 0
+                 AND sop.enabled = b'1'
+            LEFT JOIN (
+                SELECT schedule_order_id, MAX(feedback_quantity) AS feedback_quantity
+                FROM mes_pro_feedback
+                WHERE deleted = 0
+                GROUP BY schedule_order_id
+            ) feedback_by_order ON feedback_by_order.schedule_order_id = so.id
+            WHERE so.deleted = 0
+              AND so.status IN (
+                  ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
+                  ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
+              )
+            GROUP BY so.id
+        ) order_reported
     </select>
 
     <select id="selectReportedDeviationDetails" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$ReportedDeviationDetail">
