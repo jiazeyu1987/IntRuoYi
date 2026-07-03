@@ -899,7 +899,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
         Set<Long> processWorkstationIds = computation.workstationMap.keySet();
         List<MesProTaskDO> candidateLineTasks = taskMapper.selectListByWorkstationIds(processWorkstationIds);
+        Set<Long> activeLineWorkOrderIds = resolveActiveLineWorkOrderIds(candidateLineTasks);
         for (MesProTaskDO task : candidateLineTasks) {
+            if (!activeLineWorkOrderIds.contains(task.getWorkOrderId())) {
+                continue;
+            }
             if (task.getEndTime() == null || !task.getEndTime().isAfter(computation.requestStartTime)) {
                 continue;
             }
@@ -913,6 +917,23 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             computation.lineProcessAvailableFrom.merge(lineProcessKey(workstation.getProductionLineId(), task.getProcessId()), task.getEndTime(),
                     (oldVal, newVal) -> oldVal.isAfter(newVal) ? oldVal : newVal);
         }
+    }
+
+    private Set<Long> resolveActiveLineWorkOrderIds(List<MesProTaskDO> candidateLineTasks) {
+        if (CollUtil.isEmpty(candidateLineTasks)) {
+            return Collections.emptySet();
+        }
+        Set<Long> workOrderIds = candidateLineTasks.stream()
+                .map(MesProTaskDO::getWorkOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (CollUtil.isEmpty(workOrderIds)) {
+            return Collections.emptySet();
+        }
+        return scheduleOrderMapper.selectEffectiveListByWorkOrderIds(workOrderIds).stream()
+                .map(MesProScheduleOrderDO::getWorkOrderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private void preserveTask(ScheduleComputation computation, String workOrderProcessKey, MesProTaskDO task) {

@@ -39,6 +39,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionM
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.EdhrScheduleCompletionCreateCommand;
@@ -973,6 +974,54 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals("IN_PROGRESS", preview.getProtectedTasks().get(0).getProtectionReason());
         assertEquals(1, preview.getSummary().getPreservedTaskCount());
         assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+    }
+
+    @Test
+    void replanPreview_shouldIgnoreFinishedScheduleOrderTasksWhenReservingLineProcessCapacity() {
+        MesProTaskDO hiddenFinishedOrderTask = MesProTaskDO.builder()
+                .id(36L)
+                .code("PT-HIDDEN-FINISHED")
+                .workOrderId(2L)
+                .workstationId(30L)
+                .routeId(20L)
+                .processId(300L)
+                .itemId(100L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 14, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 14, 12, 0))
+                .status(0)
+                .build();
+        MesProScheduleOrderDO finishedScheduleOrder = MesProScheduleOrderDO.builder()
+                .id(502L)
+                .workOrderId(2L)
+                .code("SCH-FINISHED")
+                .erpWorkOrderCode("WO-FINISHED")
+                .productId(100L)
+                .routeId(20L)
+                .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(taskMapper.selectListByWorkstationIds(any())).thenReturn(List.of(hiddenFinishedOrderTask));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder));
+        lenient().when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(2L))).thenReturn(List.of(finishedScheduleOrder));
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        Object generatedTask = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0),
+                readRequiredField(generatedTask, "startDate", LocalDateTime.class));
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0),
+                readRequiredField(generatedTask, "endDate", LocalDateTime.class));
     }
 
     @Test
