@@ -745,7 +745,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         Set<Long> itemIds = new LinkedHashSet<>();
-        computation.materialDemandByWorkOrderId = buildProductionMaterialDemandMap(computation);
+        computation.materialDemandByWorkOrderId = buildProductionMaterialDemandMap(computation, false);
         computation.materialDemandByWorkOrderId.values().forEach(demandByItemId -> itemIds.addAll(demandByItemId.keySet()));
         if (!itemIds.isEmpty()) {
             computation.itemMap.putAll(itemService.getItemMap(itemIds));
@@ -1562,7 +1562,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private void hydrateMissingProductionMaterialLists(ScheduleComputation computation) {
         List<String> missingOrderNos = computation.workOrders.stream()
                 .filter(workOrder -> computation.routeProcessesByWorkOrderId.containsKey(workOrder.getId()))
-                .filter(workOrder -> !computation.workOrderIdsWithProductionMaterialList.contains(workOrder.getId()))
+                .filter(workOrder -> !computation.workOrderIdsWithProductionMaterialList.contains(workOrder.getId())
+                        || computation.workOrderIdsWithUnmappedProductionMaterialList.contains(workOrder.getId()))
                 .map(MesProWorkOrderDO::getCode)
                 .filter(StrUtil::isNotBlank)
                 .distinct()
@@ -1572,10 +1573,29 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         productionMaterialListSyncService.syncByProductionOrderNos(missingOrderNos);
         computation.workOrderIdsWithProductionMaterialList.clear();
-        computation.materialDemandByWorkOrderId = buildProductionMaterialDemandMap(computation);
+        computation.workOrderIdsWithUnmappedProductionMaterialList.clear();
+        computation.materialDemandByWorkOrderId = buildProductionMaterialDemandMap(computation, true);
+        refreshMaterialDemandMasterData(computation);
     }
 
-    private Map<Long, Map<Long, BigDecimal>> buildProductionMaterialDemandMap(ScheduleComputation computation) {
+    private void refreshMaterialDemandMasterData(ScheduleComputation computation) {
+        Set<Long> itemIds = computation.materialDemandByWorkOrderId.values().stream()
+                .flatMap(demandByItemId -> demandByItemId.keySet().stream())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (itemIds.isEmpty()) {
+            computation.availableStockByItemId = Collections.emptyMap();
+            return;
+        }
+        computation.itemMap.putAll(itemService.getItemMap(itemIds));
+        List<MesWmMaterialStockDO> stockList = materialStockMapper.selectListByItemIds(itemIds);
+        computation.availableStockByItemId = stockList.stream()
+                .collect(Collectors.groupingBy(MesWmMaterialStockDO::getItemId,
+                        LinkedHashMap::new,
+                        Collectors.reducing(BigDecimal.ZERO, MesWmMaterialStockDO::getQuantity, BigDecimal::add)));
+    }
+
+    private Map<Long, Map<Long, BigDecimal>> buildProductionMaterialDemandMap(ScheduleComputation computation,
+                                                                               boolean recordBlockingIssues) {
         List<MesKingdeeProductionMaterialListDO> rows = productionMaterialListMapper.selectListByWorkOrderIds(computation.workOrderMap.keySet());
         Map<Long, List<MesKingdeeProductionMaterialListDO>> rowsByWorkOrderId = rows.stream()
                 .filter(row -> row.getWorkOrderId() != null)
@@ -1596,8 +1616,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             Map<Long, BigDecimal> demandByItemId = new LinkedHashMap<>();
             for (MesKingdeeProductionMaterialListDO row : workOrderRows) {
                 if (row.getChildMaterialId() == null) {
-                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
-                            "生产用料清单子项未映射本地物料"));
+                    computation.workOrderIdsWithUnmappedProductionMaterialList.add(workOrder.getId());
+                    if (recordBlockingIssues) {
+                        computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_MATERIAL_DEMAND, workOrder.getId(), null, null, null,
+                                buildProductionMaterialChildMappingMessage(row)));
+                    }
                     continue;
                 }
                 if (row.getRequiredQuantity() == null) {
@@ -1610,6 +1633,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             demandByWorkOrderId.put(workOrder.getId(), demandByItemId);
         }
         return demandByWorkOrderId;
+    }
+
+    private String buildProductionMaterialChildMappingMessage(MesKingdeeProductionMaterialListDO row) {
+        String code = StrUtil.blankToDefault(row.getChildMaterialCode(), "未填写编码");
+        String name = StrUtil.blankToDefault(row.getChildMaterialName(), "未填写名称");
+        return "生产用料清单子项未映射本地物料：" + code + " / " + name;
     }
 
     private MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem buildProcessAnalysis(MesProRouteProcessDO routeProcess,
@@ -2866,6 +2895,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = new LinkedHashMap<>();
         private Set<Long> workOrderIdsWithProductionMaterialList = new LinkedHashSet<>();
+        private Set<Long> workOrderIdsWithUnmappedProductionMaterialList = new LinkedHashSet<>();
         private Map<Long, MesMdItemDO> itemMap = new LinkedHashMap<>();
         private Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO> processMap = new LinkedHashMap<>();
         private Map<Long, List<MesMdWorkstationDO>> workstationsByProcessId = new LinkedHashMap<>();

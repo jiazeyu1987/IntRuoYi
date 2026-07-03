@@ -1112,6 +1112,77 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void apply_shouldResyncProductionMaterialListWhenChildMaterialMappingMissing() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        MesKingdeeProductionMaterialListDO unmappedRow = buildProductionMaterialListRow(1L, null, BigDecimal.ONE)
+                .setChildMaterialCode("A002.09.002.230396")
+                .setChildMaterialName("外标签 (INT)");
+        MesKingdeeProductionMaterialListDO remappedRow = buildProductionMaterialListRow(1L, 200L, BigDecimal.ONE)
+                .setChildMaterialCode("A002.09.002.230396")
+                .setChildMaterialName("外标签 (INT)");
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any()))
+                .thenReturn(List.of(unmappedRow))
+                .thenReturn(List.of(remappedRow));
+        when(materialStockMapper.selectListByItemIds(argThat(itemIds -> itemIds != null && itemIds.contains(200L))))
+                .thenReturn(List.of(stock));
+        when(materialStockMapper.selectListByItemIds(argThat(itemIds -> itemIds == null || !itemIds.contains(200L))))
+                .thenReturn(Collections.emptyList());
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(productionMaterialListSyncService.syncByProductionOrderNos(argThat(orderNos ->
+                orderNos != null && orderNos.size() == 1 && orderNos.contains("WO-001"))))
+                .thenReturn(new MesKingdeeProductionMaterialListSyncResult());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        var response = autoScheduleService.apply(applyReq);
+
+        assertTrue(response.getApplied());
+        verify(productionMaterialListSyncService, atLeastOnce()).syncByProductionOrderNos(argThat(orderNos ->
+                orderNos != null && orderNos.size() == 1 && orderNos.contains("WO-001")));
+        verify(taskMapper).insert(any(MesProTaskDO.class));
+    }
+
+    @Test
+    void apply_shouldBlockWithChildMaterialCodeWhenProductionMaterialChildMappingMissing() {
+        List<MesProTaskDO> storedTasks = new ArrayList<>();
+        MesKingdeeProductionMaterialListDO unmappedRow = buildProductionMaterialListRow(1L, null, BigDecimal.ONE)
+                .setChildMaterialCode("A002.09.002.230396")
+                .setChildMaterialName("外标签 (INT)");
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any()))
+                .thenReturn(List.of(unmappedRow))
+                .thenReturn(List.of(unmappedRow));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(Collections.emptyList());
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenAnswer(invocation -> new ArrayList<>(storedTasks));
+        when(productionMaterialListSyncService.syncByProductionOrderNos(argThat(orderNos ->
+                orderNos != null && orderNos.size() == 1 && orderNos.contains("WO-001"))))
+                .thenReturn(new MesKingdeeProductionMaterialListSyncResult());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+        MesProAutoSchedulePreviewReqVO applyReq = buildReq();
+        writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> autoScheduleService.apply(applyReq));
+
+        assertEquals(PRO_AUTO_SCHEDULE_ORDER_BLOCKED.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("SCH-001"));
+        assertTrue(ex.getMessage().contains("A002.09.002.230396"));
+        assertTrue(ex.getMessage().contains("外标签 (INT)"));
+        verify(taskMapper, never()).insert(any(MesProTaskDO.class));
+    }
+
+    @Test
     void preview_shouldKeepWholeRouteOnSingleLineAndExposeWorkOrderAnalysis() {
         workOrder.setQuantity(new BigDecimal("99"));
         routeProcess = MesProRouteProcessDO.builder()
