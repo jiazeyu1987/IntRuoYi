@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.integration;
 
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
 import cn.iocoder.yudao.module.ai.framework.ai.core.model.AiModelFactory;
@@ -22,6 +23,7 @@ import cn.iocoder.yudao.module.showroom.controller.ShowroomApiRuntime;
 import cn.iocoder.yudao.module.showroom.controller.admin.ShowroomAdminController;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverBatchTaskService;
 import cn.iocoder.yudao.module.showroom.cover.ShowroomProductCoverImageService;
+import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageService;
 import cn.iocoder.yudao.module.showroom.dal.mysql.asset.ShowroomPreviewAssetVersionMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionRelationMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.workflow.ShowroomChangeRequestMapper;
@@ -116,6 +118,9 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
     private ShowroomImagePromptVersionService imagePromptVersionService;
     @MockBean
     private ShowroomVersionBundleService versionBundleService;
+
+    @MockBean
+    private ShowroomHallConfigPackageService hallConfigPackageService;
     @MockBean
     private ShowroomProductCoverBatchTaskService productCoverBatchTaskService;
     @MockBean
@@ -415,6 +420,18 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
                         .getCheckedData());
 
         assertTrue(exception.getMessage().contains("SHOWROOM_TRANSLATION_FAILED"));
+    }
+
+    @Test
+    void getProductNarrationShouldReturnBusinessErrorWhenNarrationMissing() {
+        var liveRevision = publishBaselineProduct();
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                        .getCheckedData());
+
+        assertEquals(400, exception.getCode());
+        assertTrue(exception.getMessage().contains("SHOWROOM_TARGET_NOT_FOUND: narration not found"));
     }
 
     @Test

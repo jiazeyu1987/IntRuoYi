@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.showroom.controller;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants;
+import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.ai.framework.ai.config.YudaoAiProperties;
@@ -2426,7 +2428,8 @@ public class ShowroomApiRuntime {
         ShowroomNarrationVersion version = narrationService.latest(new ShowroomNarrationKey(
                         ShowroomNarrationTargetType.valueOf(targetType), targetId,
                         ShowroomNarrationAudienceType.valueOf(audienceType), ShowroomNarrationLanguage.valueOf(language)))
-                .orElseThrow(() -> new IllegalStateException("SHOWROOM_TARGET_NOT_FOUND: narration not found"));
+                .orElseThrow(() -> ServiceExceptionUtil.exception0(GlobalErrorCodeConstants.BAD_REQUEST.getCode(),
+                        "SHOWROOM_TARGET_NOT_FOUND: narration not found"));
         return toNarrationVersionResp(version);
     }
 
