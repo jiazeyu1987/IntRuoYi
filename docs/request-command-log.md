@@ -79,3 +79,29 @@
 - `apply_patch` -> 修复 Word 视觉列宽继承、source grid 保真、JSON 固定列宽、溢出空白格跳过、源行高节奏和低列数工艺页高度规则。
 - `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordJingxiTableStructureVerificationTest,MesProBatchRecordReportJsonBuilderTest#build_shouldPreferSourceRowHeightsForFixedRouteANonPagedProcessRows+build_routeAT13_shouldUseLandscapeA4ForFixedWideTemplate+build_shouldNotOverCompressFixedRouteADetectionPageIntoLargeBottomWhitespace+build_shouldFollowSourceHeightForLiveLikeMediumProcessPages+build_shouldPreferSourceRowHeightsForDenseRowsWithVisualBlanksAndShortWrappedCells' test` -> PASS，6 tests, 0 failures。
 - `mvn -pl yudao-module-mes '-Dtest=MesProBatchRecordJingxiTableStructureVerificationTest,MesProBatchRecordReportJsonBuilderTest,MesProBatchRecordCodexCliImageParserTest' test` -> PASS，81 tests, 0 failures。
+## 2026-07-03 任务：20260703-dcc-project-alias-mapping
+
+### 用户需求
+
+- 继续推进 DCC 产品名称/基础信息识别方案，补齐“先建立项目别名/目录映射表，再用映射表识别”的机制。
+
+### 已执行命令
+
+- `Get-Content -Encoding utf8 D:\ProjectPackage\Int\IntRuoyi\docs\powershell-memory.md`
+- `Get-Content -Encoding utf8 C:\Users\BJB110\.codex\skills\backend-api-delivery\SKILL.md`
+- `Get-Content -Encoding utf8 C:\Users\BJB110\.codex\skills\database-schema-delivery\SKILL.md`
+- `Get-Content -Encoding utf8 C:\Users\BJB110\.codex\skills\frontend-feature-delivery\SKILL.md`
+- `Get-Content -Encoding utf8 D:\ProjectPackage\Int\IntRuoyi\docs\experience-index.md`
+- `Get-Content -Encoding utf8 C:\Users\BJB110\.codex\skills\backend-api-delivery\references\backend-contract.md`
+- `Get-Content -Encoding utf8 C:\Users\BJB110\.codex\skills\database-schema-delivery\references\database-contract.md`
+- `Get-Content -Encoding utf8 C:\Users\BJB110\.codex\skills\frontend-feature-delivery\references\frontend-contract.md`
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro status --short`
+- `git -C D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3 status --short`
+- `Get-Content -Encoding utf8 D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260702-dcc-project-alias-directory-recognition\task.md`
+- `rg -n "alias|别名|mapping|映射|..." DCC 相关源码与任务文档`
+- `apply_patch` -> 创建任务文档、后端证据、数据库证据，并记录 BDD 场景。
+- `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest#recognizeProjectCode_confirmedFileNameAliasWinsBeforeStandardRulesAndCodex" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> RED FAIL，缺少持久化别名映射 DO/Mapper。
+- `apply_patch` -> 新增 `dcc_project_code_alias_mapping` DO/Mapper、识别链路、账本追溯字段、SQL migration/schema、导出列和回归测试。
+- `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest#recognizeProjectCode_confirmedFileNameAliasWinsBeforeStandardRulesAndCodex,DccBaseSchemaTest#mysqlSchemaShouldSupportDccProjectCodeAliasMappingRecognition" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> GREEN PASS，2 tests, 0 failures。
+- `python -X utf8 -m pytest script/tests/test_dcc_sql_scripts.py -q` -> GREEN PASS，7 passed。
+- `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileMetadataImportExportServiceTest#recognitionRecordExport_containsSharedLedgerRows" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> GREEN PASS，1 test, 0 failures。

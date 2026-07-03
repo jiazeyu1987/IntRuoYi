@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAliasMappingDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -15,6 +16,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionCl
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMappingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
@@ -57,6 +59,8 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Mock
     private DccProjectCodeMapper projectCodeMapper;
+    @Mock
+    private DccProjectCodeAliasMappingMapper projectCodeAliasMappingMapper;
     @Mock
     private DccFileDirectoryMapper directoryMapper;
     @Mock
@@ -183,6 +187,45 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertEquals("project-code-v1", record.getRecognitionVersion());
         assertEquals("SUCCESS", record.getStatus());
         assertEquals("PROJECT_CODE", record.getMatchType());
+    }
+
+    @Test
+    void recognizeProjectCode_confirmedFileNameAliasWinsBeforeStandardRulesAndCodex() throws Exception {
+        DccProjectCodeDO project = projectCode(117L, "一次性使用指引导管", "CEGCT");
+        DccProjectCodeDO standardRuleProject = projectCode(118L, "注册检验资料", "RGJY");
+        mockReadableFile(fileInDirectory(1003L),
+                sourceFile("一次性使用指引导管三类 注册检验资料.pdf"),
+                null,
+                List.of(project, standardRuleProject));
+        mockTechnicalDirectoryPath();
+        when(projectCodeAliasMappingMapper.selectConfirmedActiveList()).thenReturn(List.of(
+                aliasMapping(901L, 117L, "一次性使用指引导管三类", "DIRECTORY", "CONFIRMED", true)));
+        when(categoryMapper.selectList()).thenReturn(List.of(category(300L, "DCC_INPUT", "输入阶段")));
+        when(controlledFileMasterMapper.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(117L, respVO.getDccProjectCodeId());
+        assertEquals("一次性使用指引导管", respVO.getProjectName());
+        assertEquals("CEGCT", respVO.getProjectCode());
+        assertEquals("PROJECT_NAME", respVO.getMatchType());
+        assertEquals("一次性使用指引导管三类", respVO.getMatchText());
+        assertEquals("FILE_NAME_ALIAS", respVO.getRecognitionMethod());
+        assertEquals(901L, respVO.getMatchedProjectAliasId());
+        assertEquals("一次性使用指引导管三类", respVO.getMatchedProjectAliasText());
+        assertEquals("DIRECTORY", respVO.getMatchedProjectAliasSource());
+        verify(fileService, never()).getFileContent(any(), any());
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("FILE_NAME_ALIAS", record.getRecognitionMethod());
+        assertEquals(901L, record.getMatchedProjectAliasId());
+        assertEquals("一次性使用指引导管三类", record.getMatchedProjectAliasText());
+        assertEquals("DIRECTORY", record.getMatchedProjectAliasSource());
+        assertEquals("PROJECT_NAME", record.getMatchType());
+        assertEquals("一次性使用指引导管三类", record.getMatchText());
     }
 
     @Test
@@ -702,6 +745,19 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
                 .projectName(projectName)
                 .projectCode(projectCode)
                 .status(DccProjectCodeStatusConstants.ENABLE)
+                .build();
+    }
+
+    private DccProjectCodeAliasMappingDO aliasMapping(Long id, Long projectCodeId, String aliasText,
+                                                      String aliasSource, String status, Boolean active) {
+        return DccProjectCodeAliasMappingDO.builder()
+                .id(id)
+                .projectCodeId(projectCodeId)
+                .aliasText(aliasText)
+                .normalizedAliasText(aliasText)
+                .aliasSource(aliasSource)
+                .status(status)
+                .active(active)
                 .build();
     }
 

@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognit
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMasterDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAliasMappingDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
@@ -17,6 +18,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionClaimMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMappingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -52,7 +54,9 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private static final int MIN_FILE_NAME_SHORTCUT_PROJECT_CODE_LENGTH = 4;
     static final String RECOGNITION_SCOPE_BASIC_INFO = "BASIC_INFO";
     static final String RECOGNITION_METHOD_FILE_NAME_SHORTCUT = "FILE_NAME_SHORTCUT";
+    static final String RECOGNITION_METHOD_FILE_NAME_ALIAS = "FILE_NAME_ALIAS";
     static final String RECOGNITION_METHOD_FILE_NAME_RULE = "FILE_NAME_RULE";
+    static final String RECOGNITION_METHOD_DIRECTORY_ALIAS = "DIRECTORY_ALIAS";
     static final String RECOGNITION_METHOD_DIRECTORY_RULE = "DIRECTORY_RULE";
     static final String RECOGNITION_METHOD_CODEX_CLI_CONTENT = "CODEX_CLI_CONTENT";
     static final String RECOGNITION_STATUS_SUCCESS = "SUCCESS";
@@ -64,6 +68,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private DccControlledFileMasterMapper controlledFileMasterMapper;
     @Resource
     private DccProjectCodeMapper projectCodeMapper;
+    @Resource
+    private DccProjectCodeAliasMappingMapper projectCodeAliasMappingMapper;
     @Resource
     private DccFileDirectoryMapper directoryMapper;
     @Resource
@@ -111,11 +117,25 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             DirectoryContext directoryContext = buildDirectoryContext(controlledFile.getDirectoryId());
             FileTypeLevels fileTypeLevels = resolveFileTypeLevels(directoryContext);
             String sourceEvidenceContext = buildSourceFileContext(directoryContext, sourceFile.getName());
+            List<DccProjectCodeAliasMappingDO> aliasMappings = normalizeAliasMappings(
+                    projectCodeAliasMappingMapper.selectConfirmedActiveList(), candidates);
             DccProjectCodeRecognitionResult recognitionResult =
-                    recognizeProjectCodeFromRule(sourceFile.getName(), candidates);
+                    recognizeProjectCodeFromAlias(sourceFile.getName(), aliasMappings);
             if (recognitionResult != null) {
+                recognitionMethod = RECOGNITION_METHOD_FILE_NAME_ALIAS;
+            }
+            if (recognitionResult == null) {
+                recognitionResult = recognizeProjectCodeFromRule(sourceFile.getName(), candidates);
+            }
+            if (recognitionResult != null && !recognitionResult.hasAliasEvidence()) {
                 recognitionMethod = recognitionResult.matchType() == DccProjectCodeRecognitionMatchType.PROJECT_CODE
                         ? RECOGNITION_METHOD_FILE_NAME_SHORTCUT : RECOGNITION_METHOD_FILE_NAME_RULE;
+            }
+            if (recognitionResult == null) {
+                recognitionResult = recognizeProjectCodeFromAlias(directoryContext.path(), aliasMappings);
+                if (recognitionResult != null) {
+                    recognitionMethod = RECOGNITION_METHOD_DIRECTORY_ALIAS;
+                }
             }
             if (recognitionResult == null) {
                 recognitionResult = recognizeProjectCodeFromDirectoryRule(directoryContext.path(), candidates);
@@ -186,6 +206,9 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .status(RECOGNITION_STATUS_SUCCESS)
                     .batchTaskId(claimTaskId)
                     .matchedProjectCodeId(matchedProjectCode.getId())
+                    .matchedProjectAliasId(recognitionResult.matchedProjectAliasId())
+                    .matchedProjectAliasText(recognitionResult.matchedProjectAliasText())
+                    .matchedProjectAliasSource(recognitionResult.matchedProjectAliasSource())
                     .recognizedProductCode(projectCode)
                     .recognizedProductName(projectName)
                     .matchType(matchType)
@@ -210,6 +233,9 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             respVO.setMatchText(matchText);
             respVO.setRecognitionMethod(recognitionMethod);
             respVO.setRecognitionVersion(recognitionVersion);
+            respVO.setMatchedProjectAliasId(recognitionResult.matchedProjectAliasId());
+            respVO.setMatchedProjectAliasText(recognitionResult.matchedProjectAliasText());
+            respVO.setMatchedProjectAliasSource(recognitionResult.matchedProjectAliasSource());
             return respVO;
         } catch (RuntimeException ex) {
             if (controlledFile != null && sourceFile != null && recognitionVersion != null) {
@@ -301,6 +327,21 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         return new ArrayList<>(uniqueCandidates.values());
     }
 
+    private List<DccProjectCodeAliasMappingDO> normalizeAliasMappings(List<DccProjectCodeAliasMappingDO> mappings,
+                                                                      List<DccProjectCodeDO> candidates) {
+        if (CollUtil.isEmpty(mappings)) {
+            return List.of();
+        }
+        Map<Long, DccProjectCodeDO> candidateById = candidates.stream()
+                .collect(Collectors.toMap(DccProjectCodeDO::getId, Function.identity(), (left, right) -> left));
+        return mappings.stream()
+                .filter(Objects::nonNull)
+                .filter(mapping -> mapping.getId() != null && mapping.getProjectCodeId() != null)
+                .filter(mapping -> candidateById.containsKey(mapping.getProjectCodeId()))
+                .filter(mapping -> normalizeAliasText(mapping) != null)
+                .toList();
+    }
+
     private String buildCandidateDedupKey(DccProjectCodeDO candidate) {
         return StrUtil.nullToEmpty(StrUtil.trim(candidate.getProjectCode()))
                 + "\u0001"
@@ -318,6 +359,54 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             return codeResult;
         }
         return recognizeProjectCodeFromNameRule(normalizedSourceText, candidates);
+    }
+
+    private DccProjectCodeRecognitionResult recognizeProjectCodeFromAlias(
+            String sourceText, List<DccProjectCodeAliasMappingDO> aliasMappings) {
+        String normalizedSource = normalizeProjectNameAlias(sourceText);
+        if (normalizedSource == null || CollUtil.isEmpty(aliasMappings)) {
+            return null;
+        }
+        List<ProjectAliasRuleMatch> matchedAliases = aliasMappings.stream()
+                .map(mapping -> buildProjectAliasRuleMatch(mapping, normalizedSource))
+                .filter(Objects::nonNull)
+                .toList();
+        if (CollUtil.isEmpty(matchedAliases)) {
+            return null;
+        }
+        int longestAliasLength = matchedAliases.stream()
+                .map(match -> match.normalizedAliasText().length())
+                .max(Integer::compareTo)
+                .orElse(0);
+        List<ProjectAliasRuleMatch> longestMatches = matchedAliases.stream()
+                .filter(match -> match.normalizedAliasText().length() == longestAliasLength)
+                .toList();
+        if (longestMatches.stream().map(match -> match.mapping().getProjectCodeId()).distinct().count() != 1) {
+            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS,
+                    "projectAlias=" + longestMatches.get(0).mapping().getAliasText());
+        }
+        DccProjectCodeAliasMappingDO matchedMapping = longestMatches.get(0).mapping();
+        return new DccProjectCodeRecognitionResult(
+                matchedMapping.getProjectCodeId(),
+                DccProjectCodeRecognitionMatchType.PROJECT_NAME,
+                StrUtil.trim(matchedMapping.getAliasText()),
+                matchedMapping.getId(),
+                StrUtil.trim(matchedMapping.getAliasText()),
+                StrUtil.trim(matchedMapping.getAliasSource()));
+    }
+
+    private ProjectAliasRuleMatch buildProjectAliasRuleMatch(DccProjectCodeAliasMappingDO mapping,
+                                                             String normalizedSource) {
+        String normalizedAlias = normalizeAliasText(mapping);
+        if (normalizedAlias == null || !normalizedSource.contains(normalizedAlias)) {
+            return null;
+        }
+        return new ProjectAliasRuleMatch(mapping, normalizedAlias);
+    }
+
+    private String normalizeAliasText(DccProjectCodeAliasMappingDO mapping) {
+        String stored = normalizeProjectNameAlias(mapping.getNormalizedAliasText());
+        return stored != null ? stored : normalizeProjectNameAlias(mapping.getAliasText());
     }
 
     private DccProjectCodeRecognitionResult recognizeProjectCodeFromDirectoryRule(String sourceText,
@@ -540,16 +629,18 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                                                       List<DccProjectCodeDO> candidates) {
         String projectName = StrUtil.trimToNull(matched.getProjectName());
         String matchText = StrUtil.trimToNull(result.matchText());
-        if (projectName == null || !Objects.equals(normalizeProjectNameAlias(projectName),
-                normalizeProjectNameAlias(matchText))) {
+        if (!result.hasAliasEvidence() && (projectName == null || !Objects.equals(normalizeProjectNameAlias(projectName),
+                normalizeProjectNameAlias(matchText)))) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
         }
-        long sameNameCount = candidates.stream()
-                .filter(item -> Objects.equals(item.getProjectName(), projectName))
-                .count();
-        if (sameNameCount != 1) {
-            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS,
-                    "projectName=" + projectName);
+        if (!result.hasAliasEvidence()) {
+            long sameNameCount = candidates.stream()
+                    .filter(item -> Objects.equals(item.getProjectName(), projectName))
+                    .count();
+            if (sameNameCount != 1) {
+                throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS,
+                        "projectName=" + projectName);
+            }
         }
         return matched;
     }
@@ -676,6 +767,9 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     }
 
     private record ProjectNameRuleMatch(DccProjectCodeDO projectCode, String normalizedProjectName, String matchText) {
+    }
+
+    private record ProjectAliasRuleMatch(DccProjectCodeAliasMappingDO mapping, String normalizedAliasText) {
     }
 
     private record FileTypeLevels(String level1, String level2, String level3, String level4, String level5) {

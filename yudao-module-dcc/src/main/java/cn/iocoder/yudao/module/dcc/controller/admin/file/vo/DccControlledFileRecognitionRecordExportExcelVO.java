@@ -22,6 +22,9 @@ public class DccControlledFileRecognitionRecordExportExcelVO {
     private String status;
     private String productName;
     private String productCode;
+    private Long matchedProjectAliasId;
+    private String matchedProjectAliasText;
+    private String matchedProjectAliasSource;
     private String matchType;
     private String matchText;
     private String failureMessage;
@@ -45,6 +48,9 @@ public class DccControlledFileRecognitionRecordExportExcelVO {
                 .status(record.getStatus())
                 .productName(StrUtil.trim(record.getRecognizedProductName()))
                 .productCode(StrUtil.trim(record.getRecognizedProductCode()))
+                .matchedProjectAliasId(record.getMatchedProjectAliasId())
+                .matchedProjectAliasText(record.getMatchedProjectAliasText())
+                .matchedProjectAliasSource(record.getMatchedProjectAliasSource())
                 .matchType(record.getMatchType())
                 .matchText(record.getMatchText())
                 .failureMessage(record.getFailureMessage())

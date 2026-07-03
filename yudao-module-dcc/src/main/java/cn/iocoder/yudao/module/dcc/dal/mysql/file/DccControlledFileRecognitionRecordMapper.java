@@ -15,13 +15,15 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
     @Insert("""
             INSERT INTO dcc_controlled_file_recognition_record (
                 tenant_id, controlled_file_id, recognition_scope, recognition_method, recognition_version,
-                status, batch_task_id, matched_project_code_id, recognized_product_code, recognized_product_name,
+                status, batch_task_id, matched_project_code_id, matched_project_alias_id,
+                matched_project_alias_text, matched_project_alias_source, recognized_product_code, recognized_product_name,
                 match_type, match_text, failure_message, file_type_level1, file_type_level2, file_type_level3,
                 file_type_level4, file_type_level5, recognized_by, recognized_time, source_file_id,
                 creator, updater, deleted
             ) VALUES (
                 #{tenantId}, #{controlledFileId}, #{recognitionScope}, #{recognitionMethod}, #{recognitionVersion},
-                #{status}, #{batchTaskId}, #{matchedProjectCodeId}, #{recognizedProductCode}, #{recognizedProductName},
+                #{status}, #{batchTaskId}, #{matchedProjectCodeId}, #{matchedProjectAliasId},
+                #{matchedProjectAliasText}, #{matchedProjectAliasSource}, #{recognizedProductCode}, #{recognizedProductName},
                 #{matchType}, #{matchText}, #{failureMessage}, #{fileTypeLevel1}, #{fileTypeLevel2}, #{fileTypeLevel3},
                 #{fileTypeLevel4}, #{fileTypeLevel5}, #{recognizedBy}, #{recognizedTime}, #{sourceFileId},
                 '', '', 0
@@ -30,6 +32,9 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
                 status = VALUES(status),
                 batch_task_id = VALUES(batch_task_id),
                 matched_project_code_id = VALUES(matched_project_code_id),
+                matched_project_alias_id = VALUES(matched_project_alias_id),
+                matched_project_alias_text = VALUES(matched_project_alias_text),
+                matched_project_alias_source = VALUES(matched_project_alias_source),
                 recognized_product_code = VALUES(recognized_product_code),
                 recognized_product_name = VALUES(recognized_product_name),
                 match_type = VALUES(match_type),

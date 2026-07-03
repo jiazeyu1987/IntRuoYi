@@ -87,6 +87,11 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
                         .status("SUCCESS")
                         .recognizedProductName("离心泵")
                         .recognizedProductCode("PRD20260604001")
+                        .matchedProjectAliasId(901L)
+                        .matchedProjectAliasText("离心泵别名")
+                        .matchedProjectAliasSource("DIRECTORY")
+                        .matchType("PROJECT_NAME")
+                        .matchText("离心泵别名")
                         .recognitionVersion("project-code-v1")
                         .batchTaskId(300L)
                         .recognizedBy(99L)
@@ -107,13 +112,19 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
             DataFormatter formatter = new DataFormatter();
             assertEquals("目录路径", formatter.formatCellValue(sheet.getRow(0).getCell(0)));
             assertEquals("识别状态", formatter.formatCellValue(sheet.getRow(0).getCell(3)));
-            assertEquals("批量任务ID", formatter.formatCellValue(sheet.getRow(0).getCell(10)));
+            assertEquals("命中别名ID", formatter.formatCellValue(sheet.getRow(0).getCell(6)));
+            assertEquals("命中别名文本", formatter.formatCellValue(sheet.getRow(0).getCell(7)));
+            assertEquals("命中别名来源", formatter.formatCellValue(sheet.getRow(0).getCell(8)));
+            assertEquals("批量任务ID", formatter.formatCellValue(sheet.getRow(0).getCell(18)));
             assertEquals("父目录/子目录", formatter.formatCellValue(sheet.getRow(1).getCell(0)));
             assertEquals("SUCCESS", formatter.formatCellValue(sheet.getRow(1).getCell(3)));
             assertEquals("离心泵", formatter.formatCellValue(sheet.getRow(1).getCell(4)));
-            assertEquals("300", formatter.formatCellValue(sheet.getRow(1).getCell(10)));
+            assertEquals("901", formatter.formatCellValue(sheet.getRow(1).getCell(6)));
+            assertEquals("离心泵别名", formatter.formatCellValue(sheet.getRow(1).getCell(7)));
+            assertEquals("DIRECTORY", formatter.formatCellValue(sheet.getRow(1).getCell(8)));
+            assertEquals("300", formatter.formatCellValue(sheet.getRow(1).getCell(18)));
             assertEquals("FAILED", formatter.formatCellValue(sheet.getRow(2).getCell(3)));
-            assertEquals("no match", formatter.formatCellValue(sheet.getRow(2).getCell(8)));
+            assertEquals("no match", formatter.formatCellValue(sheet.getRow(2).getCell(11)));
         }
     }
 

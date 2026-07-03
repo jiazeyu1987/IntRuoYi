@@ -1084,6 +1084,24 @@ CREATE TABLE IF NOT EXISTS `dcc_project_code` (
   CONSTRAINT `uk_dcc_project_code_tenant_project` UNIQUE (`tenant_id`, `project_name`, `project_code`)
 );
 
+CREATE TABLE IF NOT EXISTS `dcc_project_code_alias_mapping` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `project_code_id` BIGINT NOT NULL,
+  `alias_text` VARCHAR(255) NOT NULL,
+  `normalized_alias_text` VARCHAR(255) NOT NULL,
+  `alias_source` VARCHAR(32) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `active` BIT NOT NULL DEFAULT 1,
+  `tenant_id` BIGINT NOT NULL DEFAULT 0,
+  `create_time` DATETIME NULL,
+  `update_time` DATETIME NULL,
+  `creator` VARCHAR(64) NULL,
+  `updater` VARCHAR(64) NULL,
+  `deleted` TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `uk_dcc_project_alias_tenant_text` UNIQUE (`tenant_id`, `normalized_alias_text`, `alias_source`, `project_code_id`)
+);
+
 CREATE TABLE IF NOT EXISTS `dcc_project_code_import_batch` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `status` VARCHAR(32) NOT NULL,
@@ -1171,6 +1189,9 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_recognition_record` (
   `recognition_version` varchar(64) NOT NULL,
   `status` varchar(16) NOT NULL,
   `matched_project_code_id` bigint DEFAULT NULL,
+  `matched_project_alias_id` bigint DEFAULT NULL,
+  `matched_project_alias_text` varchar(255) DEFAULT NULL,
+  `matched_project_alias_source` varchar(32) DEFAULT NULL,
   `recognized_product_code` varchar(255) DEFAULT NULL,
   `recognized_product_name` varchar(255) DEFAULT NULL,
   `match_type` varchar(32) DEFAULT NULL,

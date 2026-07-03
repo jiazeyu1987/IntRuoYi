@@ -40,6 +40,12 @@ public class DccControlledFileRecognitionRecordDO extends BaseDO {
 
     private Long matchedProjectCodeId;
 
+    private Long matchedProjectAliasId;
+
+    private String matchedProjectAliasText;
+
+    private String matchedProjectAliasSource;
+
     private String recognizedProductCode;
 
     private String recognizedProductName;

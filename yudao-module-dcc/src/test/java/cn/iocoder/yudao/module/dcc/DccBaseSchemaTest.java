@@ -184,6 +184,10 @@ class DccBaseSchemaTest {
                 "doc_control_no", "project_name", "project_code", "category",
                 "commissioned_production", "project_leader", "project_engineer",
                 "storage_location", "priority", "status", "last_import_batch_id"));
+        assertNotNull(findCreateBlock(schema, "dcc_project_code_alias_mapping"),
+                "DCC schema must create the project-code alias mapping table");
+        assertSchemaHasColumns(schema, "dcc_project_code_alias_mapping", List.of(
+                "project_code_id", "alias_text", "normalized_alias_text", "alias_source", "status", "active"));
         assertUniqueKeyColumns(schema, "dcc_project_code", "uk_dcc_project_code_tenant_project",
                 List.of("tenant_id", "project_name", "project_code"), "runtime");
 
@@ -583,6 +587,31 @@ class DccBaseSchemaTest {
         assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
                 List.of("file_type_level1", "file_type_level2", "file_type_level3",
                         "file_type_level4", "file_type_level5"));
+    }
+
+    @Test
+    void mysqlSchemaShouldSupportDccProjectCodeAliasMappingRecognition() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260703_dcc_project_code_alias_mapping.sql");
+        Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
+        Path testSchemaFile = projectDir.resolve("yudao-module-dcc/src/test/resources/sql/create_tables.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC project alias mapping migration must exist");
+
+        String migrationSchema = Files.readString(migrationFile);
+        String baseSchema = Files.readString(baseSchemaFile);
+        String testSchema = Files.readString(testSchemaFile);
+
+        assertSchemaIsNonDestructive(migrationSchema, "DCC project alias mapping");
+        for (String schema : List.of(migrationSchema, baseSchema, testSchema)) {
+            assertSchemaHasColumns(schema, "dcc_project_code_alias_mapping",
+                    List.of("project_code_id", "alias_text", "normalized_alias_text",
+                            "alias_source", "status", "active"));
+        }
+        assertSchemaHasColumns(migrationSchema, "dcc_controlled_file_recognition_record",
+                List.of("matched_project_alias_id", "matched_project_alias_text", "matched_project_alias_source"));
+        assertSchemaHasColumns(testSchema, "dcc_controlled_file_recognition_record",
+                List.of("matched_project_alias_id", "matched_project_alias_text", "matched_project_alias_source"));
     }
 
     @Test

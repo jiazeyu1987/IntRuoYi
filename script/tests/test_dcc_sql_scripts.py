@@ -18,6 +18,7 @@ PROJECT_CODE_LINK_COLUMNS = [
 LEDGER_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recognition_record.sql"
 CLAIM_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recognition_claim.sql"
 FILE_TYPE_LEVEL_MIGRATION = ROOT / "sql" / "mysql" / "20260702_dcc_recognition_file_type_levels.sql"
+ALIAS_MAPPING_MIGRATION = ROOT / "sql" / "mysql" / "20260703_dcc_project_code_alias_mapping.sql"
 LEDGER_TABLE_COLUMNS = [
     "controlled_file_id",
     "recognition_scope",
@@ -25,6 +26,9 @@ LEDGER_TABLE_COLUMNS = [
     "recognition_version",
     "status",
     "matched_project_code_id",
+    "matched_project_alias_id",
+    "matched_project_alias_text",
+    "matched_project_alias_source",
     "recognized_product_code",
     "recognized_product_name",
     "match_type",
@@ -49,6 +53,15 @@ FILE_TYPE_LEVEL_COLUMNS = [
     "file_type_level3",
     "file_type_level4",
     "file_type_level5",
+]
+ALIAS_MAPPING_COLUMNS = [
+    "project_code_id",
+    "alias_text",
+    "normalized_alias_text",
+    "alias_source",
+    "status",
+    "active",
+    "tenant_id",
 ]
 
 
@@ -132,6 +145,23 @@ def test_dcc_recognition_ledger_migration_is_idempotent_and_non_destructive():
         assert re.search(rf"`{column}`\s+", sql, re.I), f"missing ledger column {column}"
     assert "uk_dcc_file_recognition_record_biz" in sql
     assert "`controlled_file_id`, `recognition_scope`, `recognition_method`, `recognition_version`" in sql
+
+
+def test_dcc_project_alias_mapping_migration_is_idempotent_and_tracked_in_schemas():
+    assert ALIAS_MAPPING_MIGRATION.exists(), "project alias mapping migration must exist"
+    migration = read(ALIAS_MAPPING_MIGRATION)
+    base_schema = read(BASE_SCHEMA)
+    test_schema = read(TEST_SCHEMA)
+
+    assert_non_destructive(migration)
+    assert "CREATE TABLE IF NOT EXISTS `dcc_project_code_alias_mapping`" in migration
+    assert "ensure_dcc_alias_record_column" in migration
+    for column in ALIAS_MAPPING_COLUMNS:
+        for schema in [migration, base_schema, test_schema]:
+            assert re.search(rf"`{column}`\s+", schema, re.I), f"missing alias mapping column {column}"
+    for column in ["matched_project_alias_id", "matched_project_alias_text", "matched_project_alias_source"]:
+        assert re.search(rf"`{column}`\s+", migration, re.I), f"missing migration ledger alias column {column}"
+        assert re.search(rf"`{column}`\s+", test_schema, re.I), f"missing test ledger alias column {column}"
 
 
 def test_dcc_test_schema_and_batch_task_schema_cover_recognition_version_contract():

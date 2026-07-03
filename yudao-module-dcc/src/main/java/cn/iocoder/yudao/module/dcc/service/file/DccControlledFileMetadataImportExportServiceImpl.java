@@ -41,8 +41,9 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
 
     private static final List<String> EXPECTED_HEADERS = List.of("受控文件ID", "文件名称", "文件编号");
     private static final List<String> RECOGNITION_RECORD_EXPORT_HEADERS = List.of(
-            "目录路径", "文件名称", "受控文件ID", "识别状态", "产品名称", "产品编码", "匹配方式",
-            "匹配文本", "失败原因", "文件类型1", "文件类型2", "文件类型3", "文件类型4", "文件类型5",
+            "目录路径", "文件名称", "受控文件ID", "识别状态", "产品名称", "产品编码",
+            "命中别名ID", "命中别名文本", "命中别名来源", "匹配方式", "匹配文本", "失败原因",
+            "文件类型1", "文件类型2", "文件类型3", "文件类型4", "文件类型5",
             "识别版本", "批量任务ID", "识别人", "识别时间");
     private static final String ACTION_UPDATE = "UPDATE";
     private static final String ACTION_UNCHANGED = "UNCHANGED";
@@ -354,18 +355,22 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
                 row.createCell(3).setCellValue(StrUtil.nullToEmpty(item.getStatus()));
                 row.createCell(4).setCellValue(StrUtil.nullToEmpty(item.getProductName()));
                 row.createCell(5).setCellValue(StrUtil.nullToEmpty(item.getProductCode()));
-                row.createCell(6).setCellValue(StrUtil.nullToEmpty(item.getMatchType()));
-                row.createCell(7).setCellValue(StrUtil.nullToEmpty(item.getMatchText()));
-                row.createCell(8).setCellValue(StrUtil.nullToEmpty(item.getFailureMessage()));
-                row.createCell(9).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel1()));
-                row.createCell(10).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel2()));
-                row.createCell(11).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel3()));
-                row.createCell(12).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel4()));
-                row.createCell(13).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel5()));
-                row.createCell(14).setCellValue(StrUtil.nullToEmpty(item.getRecognitionVersion()));
-                row.createCell(15).setCellValue(item.getBatchTaskId() == null ? "" : String.valueOf(item.getBatchTaskId()));
-                row.createCell(16).setCellValue(item.getRecognizedBy() == null ? "" : String.valueOf(item.getRecognizedBy()));
-                row.createCell(17).setCellValue(item.getRecognizedTime() == null ? "" : String.valueOf(item.getRecognizedTime()));
+                row.createCell(6).setCellValue(item.getMatchedProjectAliasId() == null ? ""
+                        : String.valueOf(item.getMatchedProjectAliasId()));
+                row.createCell(7).setCellValue(StrUtil.nullToEmpty(item.getMatchedProjectAliasText()));
+                row.createCell(8).setCellValue(StrUtil.nullToEmpty(item.getMatchedProjectAliasSource()));
+                row.createCell(9).setCellValue(StrUtil.nullToEmpty(item.getMatchType()));
+                row.createCell(10).setCellValue(StrUtil.nullToEmpty(item.getMatchText()));
+                row.createCell(11).setCellValue(StrUtil.nullToEmpty(item.getFailureMessage()));
+                row.createCell(12).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel1()));
+                row.createCell(13).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel2()));
+                row.createCell(14).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel3()));
+                row.createCell(15).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel4()));
+                row.createCell(16).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel5()));
+                row.createCell(17).setCellValue(StrUtil.nullToEmpty(item.getRecognitionVersion()));
+                row.createCell(18).setCellValue(item.getBatchTaskId() == null ? "" : String.valueOf(item.getBatchTaskId()));
+                row.createCell(19).setCellValue(item.getRecognizedBy() == null ? "" : String.valueOf(item.getRecognizedBy()));
+                row.createCell(20).setCellValue(item.getRecognizedTime() == null ? "" : String.valueOf(item.getRecognizedTime()));
             }
             workbook.write(outputStream);
             return outputStream.toByteArray();

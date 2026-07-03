@@ -880,6 +880,26 @@ CREATE TABLE IF NOT EXISTS `dcc_project_code` (
   KEY `idx_dcc_project_code_priority` (`tenant_id`, `priority`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC project code basic data';
 
+CREATE TABLE IF NOT EXISTS `dcc_project_code_alias_mapping` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `project_code_id` bigint NOT NULL,
+  `alias_text` varchar(255) NOT NULL,
+  `normalized_alias_text` varchar(255) NOT NULL,
+  `alias_source` varchar(32) NOT NULL,
+  `status` varchar(32) NOT NULL,
+  `active` bit(1) NOT NULL DEFAULT b'1',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_project_alias_tenant_text` (`tenant_id`, `normalized_alias_text`, `alias_source`, `project_code_id`),
+  KEY `idx_dcc_project_alias_status` (`tenant_id`, `status`, `active`),
+  KEY `idx_dcc_project_alias_project` (`tenant_id`, `project_code_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC project code confirmed alias and directory mapping';
+
 CREATE TABLE IF NOT EXISTS `dcc_project_code_import_batch` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `status` varchar(32) NOT NULL,
