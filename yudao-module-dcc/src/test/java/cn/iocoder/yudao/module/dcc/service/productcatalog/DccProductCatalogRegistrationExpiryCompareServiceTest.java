@@ -43,6 +43,33 @@ class DccProductCatalogRegistrationExpiryCompareServiceTest extends BaseMockitoU
     }
 
     @Test
+    void compareRegistrationExpiryShouldReturnMatchForNmpaHyphenDateWhenLocalUsesDots() {
+        String nmpaUrl = "https://www.nmpa.gov.cn/datasearch/search-info.html"
+                + "?nmpa=aWQ9MTdlYjFiMGM5OTg3OGQ2YjUyZTU4NTc1Y2JhNTlkNmYmaXRlbUlkPWZmODA4MDgxODNjYWQ3NTAwMTgzY2I2NmZlNjkwMjg1";
+        when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
+                .thenReturn(List.of(row("子公司产品", 88, "2027.9.8", nmpaUrl)));
+        when(externalPageClient.fetch(nmpaUrl))
+                .thenReturn("""
+                        <html>
+                          <body>
+                            <table>
+                              <tr><td>产品名称</td><td>心脏瓣膜球囊扩张导管</td></tr>
+                              <tr><td>有效期</td><td>2027-09-08</td></tr>
+                            </table>
+                          </body>
+                        </html>
+                        """);
+
+        List<DccProductCatalogRegistrationExpiryCompareRespVO> result =
+                service.compareRegistrationExpiry(req("子公司产品", 88));
+
+        assertEquals(1, result.size());
+        assertEquals("MATCH", result.get(0).getStatus());
+        assertEquals("2027-09-08", result.get(0).getLocalExpiryDate());
+        assertEquals("2027-09-08", result.get(0).getRemoteExpiryDate());
+    }
+
+    @Test
     void compareRegistrationExpiryShouldReturnMismatchWhenDatesDiffer() {
         when(workbookParser.parse(DccProductCatalogServiceImpl.PRODUCT_CATALOG_WORKBOOK_PATH))
                 .thenReturn(List.of(row("子公司产品", 2, "2029/8/19", "https://example.com/nmpa-mismatch")));
