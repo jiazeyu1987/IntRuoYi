@@ -23,7 +23,8 @@ import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -82,15 +83,15 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     private DccControlledFileRecognitionClaimMapper recognitionClaimMapper;
     @Resource
     private DccProjectCodeRecognitionProperties recognitionProperties;
+    @Resource
+    private PlatformTransactionManager transactionManager;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public DccControlledFileProjectCodeRecognitionRespVO recognizeProjectCode(Long userId, Long id) {
         return recognizeProjectCode(userId, id, null);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public DccControlledFileProjectCodeRecognitionRespVO recognizeProjectCode(Long userId, Long id, Long claimTaskId) {
         validateDocControlRole(userId);
         DccControlledFileDO controlledFile = null;
@@ -163,7 +164,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             String projectCode = StrUtil.nullToEmpty(matchedProjectCode.getProjectCode());
             LocalDateTime recognizedTime = LocalDateTime.now();
 
-            int updatedRows = controlledFileMapper.updateById(DccControlledFileDO.builder()
+            DccControlledFileDO fileUpdate = DccControlledFileDO.builder()
                     .id(controlledFile.getId())
                     .dccProjectCodeId(matchedProjectCode.getId())
                     .productName(projectName)
@@ -177,12 +178,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .fileTypeLevel3(fileTypeLevels.level3())
                     .fileTypeLevel4(fileTypeLevels.level4())
                     .fileTypeLevel5(fileTypeLevels.level5())
-                    .build());
-            if (updatedRows != 1) {
-                throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
-                        "database update affected " + updatedRows + " rows");
-            }
-            upsertRecognitionRecord(DccControlledFileRecognitionRecordDO.builder()
+                    .build();
+            DccControlledFileRecognitionRecordDO recognitionRecord = DccControlledFileRecognitionRecordDO.builder()
                     .tenantId(controlledFile.getTenantId())
                     .controlledFileId(controlledFile.getId())
                     .recognitionScope(RECOGNITION_SCOPE_BASIC_INFO)
@@ -206,7 +203,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     .recognizedBy(userId)
                     .recognizedTime(recognizedTime)
                     .sourceFileId(sourceFile.getId())
-                    .build());
+                    .build();
+            persistSuccessfulRecognition(fileUpdate, recognitionRecord);
 
             DccControlledFileProjectCodeRecognitionRespVO respVO =
                     new DccControlledFileProjectCodeRecognitionRespVO();
@@ -224,7 +222,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             return respVO;
         } catch (RuntimeException ex) {
             if (controlledFile != null && sourceFile != null && recognitionVersion != null) {
-                upsertRecognitionRecord(DccControlledFileRecognitionRecordDO.builder()
+                persistFailedRecognitionRecord(DccControlledFileRecognitionRecordDO.builder()
                         .tenantId(controlledFile.getTenantId())
                         .controlledFileId(controlledFile.getId())
                         .recognitionScope(RECOGNITION_SCOPE_BASIC_INFO)
@@ -279,6 +277,26 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
 
     private void upsertRecognitionRecord(DccControlledFileRecognitionRecordDO record) {
         recognitionRecordMapper.upsert(record);
+    }
+
+    private void persistSuccessfulRecognition(DccControlledFileDO fileUpdate,
+                                              DccControlledFileRecognitionRecordDO recognitionRecord) {
+        tx().executeWithoutResult(status -> {
+            int updatedRows = controlledFileMapper.updateById(fileUpdate);
+            if (updatedRows != 1) {
+                throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
+                        "database update affected " + updatedRows + " rows");
+            }
+            upsertRecognitionRecord(recognitionRecord);
+        });
+    }
+
+    private void persistFailedRecognitionRecord(DccControlledFileRecognitionRecordDO recognitionRecord) {
+        tx().executeWithoutResult(status -> upsertRecognitionRecord(recognitionRecord));
+    }
+
+    private TransactionTemplate tx() {
+        return new TransactionTemplate(transactionManager);
     }
 
     private String resolveFailureMessage(Throwable throwable) {

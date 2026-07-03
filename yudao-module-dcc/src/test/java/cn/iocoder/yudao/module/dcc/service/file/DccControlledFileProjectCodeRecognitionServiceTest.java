@@ -26,8 +26,11 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
@@ -44,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -77,9 +81,38 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     private DccProjectCodeRecognitionCodexCliClient codexCliClient;
     @Mock
     private DccProjectCodeRecognitionProperties recognitionProperties;
+    @Mock
+    private PlatformTransactionManager transactionManager;
 
     @InjectMocks
     private DccControlledFileProjectCodeRecognitionServiceImpl recognitionService;
+
+    @Test
+    void recognizeProjectCodeStartsWriteTransactionOnlyAfterCodexReturns() throws Exception {
+        byte[] sourceContent = new byte[] {1, 2, 3, 4};
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(fileWithSource(), sourceContent, List.of(candidate));
+        AtomicInteger sequence = new AtomicInteger();
+        AtomicInteger codexSequence = new AtomicInteger();
+        AtomicInteger transactionSequence = new AtomicInteger();
+        when(transactionManager.getTransaction(any())).thenAnswer(invocation -> {
+            transactionSequence.compareAndSet(0, sequence.incrementAndGet());
+            return new SimpleTransactionStatus();
+        });
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class))).thenAnswer(invocation -> {
+            codexSequence.set(sequence.incrementAndGet());
+            return new DccProjectCodeRecognitionResult(700L,
+                    DccProjectCodeRecognitionMatchType.PROJECT_CODE, "CODE-A");
+        });
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+        when(recognitionRecordMapper.upsert(any(DccControlledFileRecognitionRecordDO.class))).thenReturn(1);
+
+        recognitionService.recognizeProjectCode(99L, 900L, 310L);
+
+        assertTrue(codexSequence.get() > 0, "Codex recognition should be executed");
+        assertTrue(transactionSequence.get() > codexSequence.get(),
+                "The database write transaction must start after the slow Codex call returns");
+    }
 
     @Test
     void recognizeProjectCode_uniqueProjectNamePersistsProjectCodeSnapshotAndKeepsProductMaster() throws Exception {
@@ -674,6 +707,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(true);
         lenient().when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         lenient().when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     }
 
     private DccControlledFileDO captureUpdatedFile() {
