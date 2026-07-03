@@ -1432,6 +1432,51 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void preview_shouldAllocateWholeUnitQuantitiesWhenFiniteProcessSpansMultipleWindows() {
+        workOrder.setQuantity(new BigDecimal("233"));
+        routeProcess.setPrepareTime(0);
+        routeProcess.setWaitTime(0);
+        MesProCapacityPlanDO nextDayCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(71L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                .shiftId(11L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(any()))
+                .thenReturn(buildProductionMaterialListRows(new BigDecimal("233")));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan, nextDayCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, new BigDecimal("25"))));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        var generatedTasks = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .sorted(Comparator.comparing(task -> task.getStartDate()))
+                .toList();
+        assertEquals(2, generatedTasks.size());
+        assertEquals(0, new BigDecimal("200").compareTo(generatedTasks.get(0).getQuantity()));
+        assertEquals(0, new BigDecimal("33").compareTo(generatedTasks.get(1).getQuantity()));
+        assertEquals(0, generatedTasks.stream()
+                .map(task -> task.getQuantity().stripTrailingZeros().scale())
+                .filter(scale -> scale > 0)
+                .count());
+        BigDecimal totalQuantity = generatedTasks.stream()
+                .map(task -> task.getQuantity())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(0, new BigDecimal("233").compareTo(totalQuantity));
+    }
+
+    @Test
     void preview_shouldBlockWhenWorkerDrivenProcessHasNoConfiguredWorkers() {
         workOrder.setQuantity(new BigDecimal("99"));
         workstation.setSingleStandardHourlyCapacity(new BigDecimal("30"));

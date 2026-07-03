@@ -2232,9 +2232,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 continue;
             }
             LocalDateTime segmentEnd = segmentStart.plusMinutes(segmentMinutes);
-            BigDecimal segmentQuantity = targetQuantity
-                    .multiply(BigDecimal.valueOf(segmentMinutes))
-                    .divide(BigDecimal.valueOf(requiredMinutes), 4, RoundingMode.HALF_UP);
+            BigDecimal segmentQuantity = allocateSegmentQuantity(targetQuantity, segmentMinutes, requiredMinutes);
             plans.add(buildPlannedTask(workOrder, routeProduct, routeProcess, pool, lineId, lineName,
                     segmentStart, segmentEnd, segmentMinutes, segmentQuantity));
             remainingMinutes -= segmentMinutes;
@@ -2257,6 +2255,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             plans.get(i).segmentIndex = i + 1;
         }
         return plans;
+    }
+
+    private BigDecimal allocateSegmentQuantity(BigDecimal targetQuantity, int segmentMinutes, int requiredMinutes) {
+        if (targetQuantity == null) {
+            return null;
+        }
+        boolean wholeUnitQuantity = targetQuantity.stripTrailingZeros().scale() <= 0;
+        int scale = wholeUnitQuantity ? 0 : 4;
+        RoundingMode roundingMode = wholeUnitQuantity ? RoundingMode.HALF_UP : RoundingMode.HALF_UP;
+        return targetQuantity
+                .multiply(BigDecimal.valueOf(segmentMinutes))
+                .divide(BigDecimal.valueOf(requiredMinutes), scale, roundingMode);
     }
 
     private List<PlannedTask> allocateInfiniteProcessPlans(LocalDateTime availableFrom, int requiredMinutes, List<ShiftWindow> windows,
