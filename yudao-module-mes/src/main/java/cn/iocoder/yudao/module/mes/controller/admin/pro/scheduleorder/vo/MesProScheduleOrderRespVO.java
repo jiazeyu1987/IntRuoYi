@@ -26,6 +26,12 @@ public class MesProScheduleOrderRespVO {
     @Schema(description = "ERP 工单编码", example = "881MO090880")
     private String erpWorkOrderCode;
 
+    @Schema(description = "生产用料清单数量", example = "2")
+    private Integer productionMaterialListCount;
+
+    @Schema(description = "生产用料清单摘要", example = "PPBOM-001、PPBOM-002")
+    private String productionMaterialListSummary;
+
     @Schema(description = "产品编号", example = "200")
     private Long productId;
 

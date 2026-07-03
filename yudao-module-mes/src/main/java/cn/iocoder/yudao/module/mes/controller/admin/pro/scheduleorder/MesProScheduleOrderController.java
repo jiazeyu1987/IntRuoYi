@@ -27,7 +27,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
@@ -55,6 +57,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Comparator;
@@ -85,6 +89,8 @@ public class MesProScheduleOrderController {
     private MesProProcessService processService;
     @Resource
     private MesProWorkOrderService workOrderService;
+    @Resource
+    private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Resource
     private AdminUserApi adminUserApi;
 
@@ -313,6 +319,7 @@ public class MesProScheduleOrderController {
         }
         Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(convertSet(list, MesProScheduleOrderDO::getProductId));
         Map<Long, MesProRouteDO> routeMap = routeService.getRouteMap(convertSet(list, MesProScheduleOrderDO::getRouteId));
+        Map<Long, List<MesKingdeeProductionMaterialListDO>> materialListMap = buildMaterialListMapByWorkOrderId(list);
         Set<Long> missingWorkOrderCodeIds = list.stream()
                 .filter(item -> item.getWorkOrderId() != null)
                 .filter(item -> item.getErpWorkOrderCode() == null || item.getErpWorkOrderCode().isBlank())
@@ -333,25 +340,53 @@ public class MesProScheduleOrderController {
         Map<Long, MesProProcessDO> processDefinitionMap = processService.getProcessMap(
                 convertSet(allProcesses, MesProScheduleOrderProcessDO::getProcessId));
         return BeanUtils.toBean(list, MesProScheduleOrderRespVO.class, vo -> {
-            MesMdItemDO item = itemMap.get(vo.getProductId());
+            MesMdItemDO item = vo.getProductId() == null ? null : itemMap.get(vo.getProductId());
             if (item != null) {
                 vo.setProductCode(item.getCode());
                 vo.setProductName(item.getName());
                 vo.setProductSpecification(item.getSpecification());
             }
-            MesProRouteDO route = routeMap.get(vo.getRouteId());
+            MesProRouteDO route = vo.getRouteId() == null ? null : routeMap.get(vo.getRouteId());
             if (route != null) {
                 vo.setRouteCode(route.getCode());
                 vo.setRouteName(route.getName());
             }
-            MesProWorkOrderDO workOrder = workOrderMap.get(vo.getWorkOrderId());
+            MesProWorkOrderDO workOrder = vo.getWorkOrderId() == null ? null : workOrderMap.get(vo.getWorkOrderId());
             if ((vo.getErpWorkOrderCode() == null || vo.getErpWorkOrderCode().isBlank())
                     && workOrder != null) {
                 vo.setErpWorkOrderCode(workOrder.getCode());
             }
+            applyProductionMaterialListSummary(vo, materialListMap.get(vo.getWorkOrderId()));
             applyProcessProgress(vo, processMap.getOrDefault(vo.getId(), Collections.emptyList()),
                     progressMetricsByOrderId.getOrDefault(vo.getId(), Collections.emptyMap()), processDefinitionMap);
         });
+    }
+
+    private Map<Long, List<MesKingdeeProductionMaterialListDO>> buildMaterialListMapByWorkOrderId(
+            List<MesProScheduleOrderDO> list) {
+        Set<Long> workOrderIds = convertSet(list, MesProScheduleOrderDO::getWorkOrderId);
+        if (CollUtil.isEmpty(workOrderIds)) {
+            return Collections.emptyMap();
+        }
+        return productionMaterialListMapper.selectListByWorkOrderIds(workOrderIds).stream()
+                .filter(item -> item.getWorkOrderId() != null)
+                .collect(Collectors.groupingBy(MesKingdeeProductionMaterialListDO::getWorkOrderId,
+                        LinkedHashMap::new, Collectors.toList()));
+    }
+
+    private void applyProductionMaterialListSummary(MesProScheduleOrderRespVO vo,
+            List<MesKingdeeProductionMaterialListDO> materialRows) {
+        if (CollUtil.isEmpty(materialRows)) {
+            vo.setProductionMaterialListCount(0);
+            vo.setProductionMaterialListSummary(null);
+            return;
+        }
+        LinkedHashSet<String> billNos = materialRows.stream()
+                .map(MesKingdeeProductionMaterialListDO::getSourceBillNo)
+                .filter(billNo -> billNo != null && !billNo.isBlank())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        vo.setProductionMaterialListCount(billNos.size());
+        vo.setProductionMaterialListSummary(billNos.isEmpty() ? null : String.join("、", billNos));
     }
 
     private void enrichAdmissionDiffProducts(List<MesProScheduleOrderAdmissionDiffRespVO> rows) {

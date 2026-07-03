@@ -22,7 +22,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
@@ -64,6 +66,8 @@ class MesProScheduleOrderControllerTest {
     private MesProProcessService processService;
     @Mock
     private MesProWorkOrderService workOrderService;
+    @Mock
+    private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
     @Mock
     private AdminUserApi adminUserApi;
 
@@ -131,6 +135,50 @@ class MesProScheduleOrderControllerTest {
         MesProScheduleOrderRespVO vo = response.getData().getList().get(0);
         assertEquals("MO-LEGACY-001", vo.getErpWorkOrderCode());
         verify(workOrderService).getWorkOrderMap(Set.of(20L));
+    }
+
+    @Test
+    void getScheduleOrderPage_returnsProductionMaterialListSummaryByWorkOrderId() {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(10L)
+                .code("SCH-WO-001-20260703-0001")
+                .workOrderId(20L)
+                .erpWorkOrderCode("WO-001")
+                .productId(30L)
+                .quantity(new BigDecimal("10.000000"))
+                .promiseDate(LocalDate.of(2026, 7, 3))
+                .build();
+
+        when(scheduleOrderService.getScheduleOrderPage(any()))
+                .thenReturn(new PageResult<>(List.of(scheduleOrder), 1L));
+        when(itemService.getItemMap(Set.of(30L)))
+                .thenReturn(Map.of(30L, MesMdItemDO.builder()
+                        .id(30L)
+                        .code("ITEM-001")
+                        .name("产品")
+                        .specification("S1")
+                        .build()));
+        when(routeService.getRouteMap(Set.of())).thenReturn(Map.of());
+        when(productionMaterialListMapper.selectListByWorkOrderIds(Set.of(20L))).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(20L).sourceBillNo("PPBOM-001").build(),
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(20L).sourceBillNo("PPBOM-002").build(),
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(20L).sourceBillNo("PPBOM-002").build()));
+        when(scheduleOrderService.getScheduleOrderProcessListByScheduleOrderIds(Set.of(10L)))
+                .thenReturn(List.of());
+        when(scheduleOrderService.calculateProcessAverageProgressSummary(new BigDecimal("10.000000"), List.of()))
+                .thenReturn(new MesProScheduleOrderService.ProgressSummary(
+                        new BigDecimal("10.000000"),
+                        BigDecimal.ZERO.setScale(6),
+                        new BigDecimal("10.000000"),
+                        BigDecimal.ZERO.setScale(6)));
+        when(processService.getProcessMap(Set.of())).thenReturn(Map.of());
+
+        CommonResult<PageResult<MesProScheduleOrderRespVO>> response =
+                controller.getScheduleOrderPage(new MesProScheduleOrderPageReqVO());
+
+        MesProScheduleOrderRespVO vo = response.getData().getList().get(0);
+        assertEquals(2, vo.getProductionMaterialListCount());
+        assertEquals("PPBOM-001、PPBOM-002", vo.getProductionMaterialListSummary());
     }
 
     @Test

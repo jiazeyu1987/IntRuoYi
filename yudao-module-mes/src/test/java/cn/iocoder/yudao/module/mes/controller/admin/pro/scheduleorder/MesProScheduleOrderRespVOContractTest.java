@@ -49,6 +49,14 @@ class MesProScheduleOrderRespVOContractTest {
     }
 
     @Test
+    void scheduleOrderResponse_shouldExposeProductionMaterialListFields() throws NoSuchFieldException {
+        assertEquals(Integer.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("productionMaterialListCount").getType());
+        assertEquals(String.class,
+                MesProScheduleOrderRespVO.class.getDeclaredField("productionMaterialListSummary").getType());
+    }
+
+    @Test
     void scheduleOrderProcessResponse_shouldExposeFeedbackHistoryFields() throws NoSuchFieldException {
         assertEquals(Integer.class, MesProScheduleOrderProcessRespVO.class.getDeclaredField("feedbackCount").getType());
         assertEquals(LocalDateTime.class,
