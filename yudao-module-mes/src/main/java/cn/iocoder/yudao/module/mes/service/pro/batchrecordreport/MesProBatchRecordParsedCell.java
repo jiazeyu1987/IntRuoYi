@@ -19,6 +19,12 @@ public class MesProBatchRecordParsedCell {
     @Builder.Default
     private int colSpan = 1;
 
+    private Integer columnIndex;
+
+    private Integer logicalColumnIndex;
+
+    private Integer logicalColSpan;
+
     @Builder.Default
     private boolean bold = false;
 

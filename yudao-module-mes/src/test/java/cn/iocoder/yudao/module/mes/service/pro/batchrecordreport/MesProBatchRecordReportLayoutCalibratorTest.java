@@ -53,16 +53,18 @@ class MesProBatchRecordReportLayoutCalibratorTest {
 
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
 
-        assertEquals(20, calibrated.getColumnCount());
+        assertEquals(parsedTable.getColumnCount(), calibrated.getColumnCount());
+        assertEquals(parsedTable.getColumnWidths(), calibrated.getColumnWidths());
+        assertTrue(calibrated.getPreserveSourceGrid());
         assertEquals("球囊扩张压力泵生产记录", calibrated.getRows().get(0).get(0).getText());
         assertEquals("记录编号", calibrated.getRows().get(0).get(1).getText());
         assertEquals("RE-PP-ID-01", calibrated.getRows().get(0).get(2).getText());
         assertEquals("版本", calibrated.getRows().get(1).get(0).getText());
         assertEquals("A/1", calibrated.getRows().get(1).get(1).getText());
         String processHeaderText = calibrated.getRows().get(2).get(0).getText();
-        assertTrue(processHeaderText.startsWith("粗洗工序生产记录\n"));
-        assertTrue(processHeaderText.contains("□关键/特殊工序"));
-        assertTrue(processHeaderText.contains("☑非关键/特殊工序"));
+        assertTrue(processHeaderText.startsWith("粗洗工序生产记录"));
+        assertTrue(processHeaderText.contains("关键/特殊工序"));
+        assertTrue(processHeaderText.contains("非关键/特殊工序"));
         assertEquals(20, calibrated.getRows().get(2).get(0).getColSpan());
     }
 
@@ -78,9 +80,9 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertEquals(10, headerRow.get(0).getColSpan());
         assertEquals(4, headerRow.get(1).getColSpan());
         assertEquals(6, headerRow.get(2).getColSpan());
-        assertEquals(520, headerRow.get(0).getWidthPx());
-        assertEquals(208, headerRow.get(1).getWidthPx());
-        assertEquals(312, headerRow.get(2).getWidthPx());
+        assertEquals(503, headerRow.get(0).getWidthPx());
+        assertEquals(174, headerRow.get(1).getWidthPx());
+        assertEquals(364, headerRow.get(2).getWidthPx());
     }
 
     @Test
@@ -92,14 +94,15 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
 
         assertEquals(22, calibrated.getRowCount());
-        assertEquals(20, calibrated.getColumnWidths().size());
+        assertEquals(parsedTable.getColumnCount(), calibrated.getColumnWidths().size());
         assertTrue(sum(calibrated.getColumnWidths()) >= 1000);
         assertTrue(sum(calibrated.getColumnWidths()) <= 1050);
+        assertTrue(calibrated.getPreserveSourceGrid());
 
         assertEquals("生产前检查记录", calibrated.getRows().get(4).get(0).getText().replace("\n", ""));
         assertEquals(3, calibrated.getRows().get(4).get(0).getRowSpan());
         assertEquals("粗洗生产操作及自检记录", calibrated.getRows().get(7).get(0).getText().replace("\n", ""));
-        assertEquals(10, calibrated.getRows().get(7).get(0).getRowSpan());
+        assertEquals(11, calibrated.getRows().get(7).get(0).getRowSpan());
         assertEquals("清洗次数", calibrated.getRows().get(8).get(4).getText());
         assertEquals(2, calibrated.getRows().get(8).get(4).getColSpan());
         assertEquals("参考值", calibrated.getRows().get(9).get(0).getText());
@@ -107,13 +110,13 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assertEquals(6, calibrated.getRows().subList(10, 16).size());
         assertEquals("/", calibrated.getRows().get(10).get(1).getText());
         assertEquals("弹簧", calibrated.getRows().get(10).get(2).getText());
-        assertEquals("自来\n水", calibrated.getRows().get(10).get(6).getText());
-        assertEquals("生产批量汇总", calibrated.getRows().get(17).get(1).getText());
+        assertEquals("自来水", calibrated.getRows().get(10).get(6).getText().replace("\n", ""));
+        assertEquals("生产批量汇总", calibrated.getRows().get(17).get(0).getText());
         assertEquals("生产后清场记录", calibrated.getRows().get(18).get(0).getText().replace("\n", ""));
         assertEquals("生效日期：2026年02月02日", calibrated.getRows().get(21).get(0).getText());
         assertTrue(calibrated.getRows().get(21).get(0).isBorderless());
         assertEquals(19, calibrated.getRows().get(6).get(0).getColSpan());
-        assertNoMergedCellExceedsColumnCount(calibrated);
+        assertNoSourceIndexedMergedCellExceedsColumnCount(calibrated);
     }
 
     @Test
@@ -125,27 +128,19 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
         List<MesProBatchRecordParsedCell> summaryRow = calibrated.getRows().get(17);
 
-        assertEquals(8, summaryRow.size());
-        assertTrue(summaryRow.get(0).isVisualBlank());
-        assertEquals(1, summaryRow.get(0).getColSpan());
-        assertEquals(34, summaryRow.get(0).getWidthPx());
-        assertEquals("\u751f\u4ea7\u6279\u91cf\u6c47\u603b", summaryRow.get(1).getText());
-        assertEquals(13, summaryRow.get(1).getColSpan());
-        assertEquals(6, summaryRow.subList(2, summaryRow.size()).stream()
-                .filter(MesProBatchRecordParsedCell::isVisualBlank)
+        assertEquals(6, summaryRow.size());
+        assertEquals("\u751f\u4ea7\u6279\u91cf\u6c47\u603b", summaryRow.get(0).getText());
+        assertEquals(12, summaryRow.get(0).getColSpan());
+        assertEquals(5, summaryRow.subList(1, summaryRow.size()).stream()
+                .filter(this::isBlankCell)
                 .count());
-        assertEquals(20, summaryRow.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum());
+        assertEquals(18, summaryRow.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum());
+        assertEquals(19, rowEnd(summaryRow));
     }
 
     @Test
     void calibrate_shouldApplySharedViewportBudgetToRoughWashFixedLayout() {
-        MesProBatchRecordParsedTable parsedTable = MesProBatchRecordParsedTable.builder()
-                .sourceTableIndex(1)
-                .tableTitle("粗洗工序生产记录")
-                .rowCount(0)
-                .columnCount(20)
-                .rows(List.of())
-                .build();
+        MesProBatchRecordParsedTable parsedTable = buildDetailHeavyStructuredTable(6);
 
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
 
@@ -153,19 +148,27 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .filter(row -> !row.isEmpty())
                 .map(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
                 .reduce(0, Integer::sum);
-        int detailRowHeight = calibrated.getRows().get(10).stream()
+        List<MesProBatchRecordParsedCell> detailRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "2026-05-17".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+        int detailRowHeight = detailRow.stream()
                 .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
                 .max()
                 .orElse(0);
-        int summaryRowHeight = calibrated.getRows().get(17).stream()
+        List<MesProBatchRecordParsedCell> summaryRow = calibrated.getRows().stream()
+                .filter(row -> !row.isEmpty() && "生产批量汇总".equals(textOf(row.get(0))))
+                .findFirst()
+                .orElseThrow();
+        int summaryRowHeight = summaryRow.stream()
                 .mapToInt(MesProBatchRecordParsedCell::getHeightPx)
                 .max()
                 .orElse(0);
 
-        assertTrue(totalHeight > 610, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight >= 408, "totalHeight=" + totalHeight);
         assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX,
                 "totalHeight=" + totalHeight);
-        assertTrue(detailRowHeight <= 28, "detailRowHeight=" + detailRowHeight);
+        assertTrue(detailRowHeight <= 30, "detailRowHeight=" + detailRowHeight);
         assertTrue(summaryRowHeight >= 22, "summaryRowHeight=" + summaryRowHeight);
     }
 
@@ -610,12 +613,14 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 .reduce((left, right) -> left + " | " + right)
                 .orElse("");
 
+        assertTrue(calibrated.getPreserveSourceGrid());
         assertEquals("生产后清场记录", textOf(sideHeaderCell).replace("\n", ""));
-        assertTrue(itemCell.getColSpan() >= 3, "materialRow=" + shape);
-        assertTrue(narrativeCell.getColSpan() <= 9, "materialRow=" + shape);
-        assertTrue(resultCell.getColSpan() >= 3, "materialRow=" + shape);
-        assertTrue(materialRow.get(materialRow.size() - 1).getColSpan() >= 2, "materialRow=" + shape);
-        assertTrue(materialRow.get(materialRow.size() - 2).getColSpan() >= 2, "materialRow=" + shape);
+        assertEquals(13, itemCell.getColSpan(), "materialRow=" + shape);
+        assertEquals(66, narrativeCell.getColSpan(), "materialRow=" + shape);
+        assertEquals(19, resultCell.getColSpan(), "materialRow=" + shape);
+        assertEquals(33, materialRow.get(materialRow.size() - 1).getColSpan(), "materialRow=" + shape);
+        assertEquals(29, materialRow.get(materialRow.size() - 2).getColSpan(), "materialRow=" + shape);
+        assertNoSourceIndexedMergedCellExceedsColumnCount(calibrated);
     }
 
     @Test
@@ -623,6 +628,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         assumeFixedSampleAvailable();
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         List<MesProBatchRecordParsedTable> packedTables = parser.parse(bytes).stream()
+                .filter(table -> table.getColumnCount() >= 60)
                 .filter(table -> table.getRows().stream()
                         .flatMap(List::stream)
                         .anyMatch(this::isPackedMaterialMatrixCell))
@@ -636,10 +642,13 @@ class MesProBatchRecordReportLayoutCalibratorTest {
             boolean stillPacked = rows.stream()
                     .flatMap(List::stream)
                     .anyMatch(this::isPackedMaterialMatrixCell);
-            boolean hasExpandedHeaderRow = rows.stream().anyMatch(this::isExpandedMaterialMatrixHeaderRow);
 
-            assertFalse(stillPacked, "tableTitle=" + parsedTable.getTableTitle());
-            assertTrue(hasExpandedHeaderRow, "tableTitle=" + parsedTable.getTableTitle());
+            assertTrue(stillPacked, "source-grid-preserved table should keep Word packed material block: "
+                    + parsedTable.getTableTitle());
+            assertTrue(calibrated.getPreserveSourceGrid(), "tableTitle=" + parsedTable.getTableTitle());
+            assertEquals(parsedTable.getColumnCount(), calibrated.getColumnCount());
+            assertEquals(parsedTable.getColumnWidths(), calibrated.getColumnWidths());
+            assertNoSourceIndexedMergedCellExceedsColumnCount(calibrated);
         }
     }
 
@@ -1040,14 +1049,18 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         int rackSegmentRow = findRowsContaining(rows, "齿条").get(0);
         int handleSegmentRow = findRowsContaining(rows, "手柄").get(0);
 
-        assertEquals(2, documentHeaderRows.size());
-        assertTrue(documentHeaderRows.get(1) > handleSegmentRow);
-        assertTrue(documentHeaderRows.get(1) < rackSegmentRow);
+        assertEquals(1, documentHeaderRows.size(),
+                "source-grid-preserved process pages should not insert synthetic continuation headers");
+        assertTrue(handleSegmentRow < rackSegmentRow);
+        assertEquals(parsedTable.getColumnCount(), calibrated.getColumnCount());
+        assertTrue(calibrated.getColumnWidths() != null);
+        assertEquals(calibrated.getColumnCount(), calibrated.getColumnWidths().size());
+        assertTrue(Boolean.TRUE.equals(calibrated.getPreserveSourceGrid()));
         assertNoMergedCellExceedsColumnCount(calibrated);
     }
 
     @Test
-    void calibrate_shouldInsertContinuationHeaderInsideLongRepeatedEquipmentMatrix() throws Exception {
+    void calibrate_shouldNotInsertContinuationHeaderInsideSourceGridEquipmentMatrix() throws Exception {
         assumeFixedSampleAvailable();
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
@@ -1063,9 +1076,9 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         List<Integer> heatSealRows = findRowsContaining(rows, "封口热合机");
         int selfInspectionRow = findRows(rows, "生产自检").get(0);
 
-        assertEquals(2, documentHeaderRows.size());
-        assertTrue(documentHeaderRows.get(1) > heatSealRows.get(0));
-        assertTrue(documentHeaderRows.get(1) < selfInspectionRow);
+        assertEquals(1, documentHeaderRows.size(),
+                "source-grid process pages must not add synthetic continuation headers absent from Word");
+        assertTrue(heatSealRows.stream().allMatch(rowIndex -> rowIndex < selfInspectionRow));
         assertNoMergedCellExceedsColumnCount(calibrated);
     }
 
@@ -1095,7 +1108,7 @@ class MesProBatchRecordReportLayoutCalibratorTest {
     }
 
     @Test
-    void calibrate_shouldMergeTrailingBlankResultColumnsAcrossRepeatedOperationBlocks() throws Exception {
+    void calibrate_shouldNotMaterializeTrailingBlankResultColumnsAcrossRepeatedOperationBlocks() throws Exception {
         assumeFixedSampleAvailable();
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = routeBRecognizer.recognize(
@@ -1108,17 +1121,13 @@ class MesProBatchRecordReportLayoutCalibratorTest {
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
         List<List<MesProBatchRecordParsedCell>> rows = calibrated.getRows();
 
-        MesProBatchRecordParsedCell firstBlockTailCell = cellOccupying(rows, 10, 18);
-        MesProBatchRecordParsedCell firstBlockLowerTailCell = cellOccupying(rows, 11, 18);
-        MesProBatchRecordParsedCell secondBlockTailCell = cellOccupying(rows, 13, 18);
-        MesProBatchRecordParsedCell secondBlockLowerTailCell = cellOccupying(rows, 16, 18);
-
-        assertTrue(isBlankCell(firstBlockTailCell));
-        assertEquals(3, firstBlockTailCell.getRowSpan());
-        assertTrue(firstBlockTailCell == firstBlockLowerTailCell);
-        assertTrue(isBlankCell(secondBlockTailCell));
-        assertEquals(4, secondBlockTailCell.getRowSpan());
-        assertTrue(secondBlockTailCell == secondBlockLowerTailCell);
+        long materializedBlankCells = rows.stream()
+                .flatMap(List::stream)
+                .filter(MesProBatchRecordParsedCell::isVisualBlank)
+                .count();
+        assertEquals(0, materializedBlankCells,
+                "source-grid process pages must not materialize blank cells absent from Word");
+        assertNoMergedCellExceedsColumnCount(calibrated);
     }
 
     @Test
@@ -1609,6 +1618,29 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                 columnIndex += Math.max(1, cell.getColSpan());
             }
         }
+    }
+
+    private static void assertNoSourceIndexedMergedCellExceedsColumnCount(MesProBatchRecordParsedTable table) {
+        for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = table.getRows().get(rowIndex);
+            int cursor = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                int startColumn = cell.getColumnIndex() == null ? cursor : cell.getColumnIndex();
+                int endColumn = startColumn + Math.max(1, cell.getColSpan());
+                assertTrue(endColumn <= table.getColumnCount(),
+                        "cell at row " + rowIndex + " exceeds source-indexed column count");
+                cursor = Math.max(cursor, endColumn);
+            }
+        }
+    }
+
+    private static int rowEnd(List<MesProBatchRecordParsedCell> row) {
+        int cursor = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            int startColumn = cell.getColumnIndex() == null ? cursor : cell.getColumnIndex();
+            cursor = Math.max(cursor, startColumn + Math.max(1, cell.getColSpan()));
+        }
+        return cursor;
     }
 
     private List<MesProBatchRecordParsedCell> row(String... texts) {

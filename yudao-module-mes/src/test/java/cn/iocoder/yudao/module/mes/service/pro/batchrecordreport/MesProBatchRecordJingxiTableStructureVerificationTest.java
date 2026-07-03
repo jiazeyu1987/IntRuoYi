@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +26,10 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     private static final Path REAL_DOC = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc");
     private static final String TABLE_TITLE = "精洗工序生产记录";
+    private static final String ROUGH_WASH_TABLE_TITLE = "粗洗工序生产记录";
+    private static final String WASH_TABLE_TITLE = "清洗工序生产记录";
+    private static final String CLEAN_TABLE_TITLE = "清洁工序生产记录";
+    private static final String ASSEMBLY_ONE_TABLE_TITLE = "组装Ⅰ工序生产记录";
     private static final String REPORT_CODE = "EBR_JINGXI_VERIFY";
 
     private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
@@ -33,23 +38,95 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
 
     @Test
     void routeAJson_shouldMatchOriginalJingxiWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalRoughWashWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(ROUGH_WASH_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalWashWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(WASH_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalCleanWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(CLEAN_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalAssemblyOneWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(ASSEMBLY_ONE_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalJingxiWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalRoughWashWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(ROUGH_WASH_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalWashWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(WASH_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalCleanWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(CLEAN_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalAssemblyOneWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(ASSEMBLY_ONE_TABLE_TITLE);
+    }
+
+    private void assertRouteAJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
         assertTrue(Files.exists(REAL_DOC), "required real DOC is missing: " + REAL_DOC);
         byte[] bytes = Files.readAllBytes(REAL_DOC);
 
-        WordTableShape expected = extractWordTableShape(bytes, TABLE_TITLE);
+        WordTableShape expected = extractWordTableShape(bytes, tableTitle);
         MesProBatchRecordParsedTable parsed = new MesProBatchRecordRouteARecognizer(parser)
                 .recognize(REAL_DOC, bytes, REAL_DOC.getFileName().toString())
                 .stream()
-                .filter(table -> TABLE_TITLE.equals(table.getTableTitle()))
+                .filter(table -> tableTitle.equals(table.getTableTitle()))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("recognized table not found: " + TABLE_TITLE));
+                .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
         JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
-        JsonTableShape actual = extractJsonTableShape(actualJson).segmentFrom(TABLE_TITLE, expected.rowCount());
+        JsonTableShape actual = extractJsonTableShape(actualJson).segmentFrom(tableTitle, expected.rowCount());
 
         List<String> diffs = diff(expected, actual);
 
-        assertTrue(diffs.isEmpty(), () -> "精洗工序生产记录 structure mismatch:\n"
+        assertTrue(diffs.isEmpty(), () -> tableTitle + " structure mismatch:\n"
+                + String.join("\n", diffs)
+                + "\nexpected=" + expected.describe()
+                + "\nactual=" + actual.describe());
+    }
+
+    private void assertRouteBJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
+        assertTrue(Files.exists(REAL_DOC), "required real DOC is missing: " + REAL_DOC);
+        byte[] bytes = Files.readAllBytes(REAL_DOC);
+
+        WordTableShape expected = extractWordTableShape(bytes, tableTitle);
+        MesProBatchRecordParsedTable parsed = new MesProBatchRecordRouteBRecognizer()
+                .recognize(REAL_DOC, bytes, REAL_DOC.getFileName().toString())
+                .stream()
+                .filter(table -> tableTitle.equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
+        MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+        JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+        JsonTableShape actual = extractJsonTableShape(actualJson).segmentFrom(tableTitle, expected.rowCount());
+
+        List<String> diffs = diff(expected, actual);
+
+        assertTrue(diffs.isEmpty(), () -> tableTitle + " routeB structure mismatch:\n"
                 + String.join("\n", diffs)
                 + "\nexpected=" + expected.describe()
                 + "\nactual=" + actual.describe());
@@ -78,8 +155,15 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         List<List<ColumnSpanWidth>> rowColumnWidths = new ArrayList<>();
         int segmentStart = findSegmentStart(table, title);
         int segmentEnd = findNextProcessSegmentStart(table, segmentStart + 1);
-        int columnCount = resolveVisualColumnCount(table, segmentStart, segmentEnd);
-        List<Integer> visualColumnWidths = resolveVisualColumnWidths(table, segmentStart, segmentEnd, columnCount);
+        int logicalColumnCount = resolveLogicalVisualColumnCount(table, segmentStart, segmentEnd);
+        List<Integer> boundaryColumnBoundaries = resolveBoundaryColumnBoundaries(table, 0, table.numRows());
+        List<Integer> boundaryColumnWidths = resolveBoundaryColumnWidths(boundaryColumnBoundaries);
+        boolean useBoundaryGrid = shouldUseBoundaryGrid(table, segmentStart, segmentEnd, boundaryColumnBoundaries,
+                boundaryColumnWidths.size(), logicalColumnCount);
+        int columnCount = useBoundaryGrid ? boundaryColumnWidths.size() : logicalColumnCount;
+        List<Integer> visualColumnWidths = useBoundaryGrid
+                ? boundaryColumnWidths
+                : resolveLogicalVisualColumnWidths(table, segmentStart, segmentEnd, columnCount);
         int totalVisualWidth = visualColumnWidths.stream().mapToInt(Integer::intValue).sum();
         int[] occupiedUntilRowByColumn = new int[columnCount];
         for (int columnIndex = 0; columnIndex < occupiedUntilRowByColumn.length; columnIndex++) {
@@ -97,20 +181,25 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                 if (isMergedFollower(cell)) {
                     continue;
                 }
-                while (columnIndex < columnCount && occupiedUntilRowByColumn[columnIndex] >= rowIndex) {
+                while (!useBoundaryGrid && columnIndex < columnCount && occupiedUntilRowByColumn[columnIndex] >= rowIndex) {
                     columnIndex++;
                 }
-                int colSpan = resolveVisualColSpan(cell, visualColumnWidths, columnIndex, totalVisualWidth);
+                int cellColumnIndex = useBoundaryGrid
+                        ? resolveBoundaryStartColumnIndex(boundaryColumnBoundaries, cell)
+                        : columnIndex;
+                int colSpan = useBoundaryGrid
+                        ? resolveBoundaryColSpan(boundaryColumnBoundaries, cell, cellColumnIndex)
+                        : resolveVisualColSpan(cell, visualColumnWidths, columnIndex, totalVisualWidth);
                 int rowSpan = Math.min(resolveRowSpan(table, sourceRowIndex, cellIndex), segmentEnd - sourceRowIndex);
                 int width = toWidthUnits(cell.getWidth());
-                shapeRow.add(new ShapeCell(rowIndex, columnIndex, rowSpan, colSpan, normalizeCellText(cell.text())));
-                widths.add(new ColumnSpanWidth(columnIndex, colSpan, width));
+                shapeRow.add(new ShapeCell(rowIndex, cellColumnIndex, rowSpan, colSpan, normalizeCellText(cell.text())));
+                widths.add(new ColumnSpanWidth(cellColumnIndex, colSpan, width));
                 if (rowSpan > 1) {
-                    for (int offset = 0; offset < colSpan && columnIndex + offset < occupiedUntilRowByColumn.length; offset++) {
-                        occupiedUntilRowByColumn[columnIndex + offset] = rowIndex + rowSpan - 1;
+                    for (int offset = 0; offset < colSpan && cellColumnIndex + offset < occupiedUntilRowByColumn.length; offset++) {
+                        occupiedUntilRowByColumn[cellColumnIndex + offset] = rowIndex + rowSpan - 1;
                     }
                 }
-                columnIndex += colSpan;
+                columnIndex = cellColumnIndex + colSpan;
             }
             rows.add(shapeRow);
             rowHeights.add(rowHeight);
@@ -121,7 +210,7 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         return new WordTableShape(rows.size(), columnCount, tableWidth, columnWidths, rowHeights, rows);
     }
 
-    private static int resolveVisualColumnCount(Table table, int segmentStart, int segmentEnd) {
+    private static int resolveLogicalVisualColumnCount(Table table, int segmentStart, int segmentEnd) {
         int columnCount = 0;
         for (int sourceRowIndex = segmentStart; sourceRowIndex < segmentEnd; sourceRowIndex++) {
             TableRow row = table.getRow(sourceRowIndex);
@@ -130,7 +219,7 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         return columnCount;
     }
 
-    private static List<Integer> resolveVisualColumnWidths(Table table, int segmentStart, int segmentEnd, int columnCount) {
+    private static List<Integer> resolveLogicalVisualColumnWidths(Table table, int segmentStart, int segmentEnd, int columnCount) {
         TableRow baseRow = table.getRow(resolveDensestVisualRowIndex(table, segmentStart, segmentEnd));
         List<Integer> widths = new ArrayList<>();
         for (int cellIndex = 0; cellIndex < baseRow.numCells() && widths.size() < columnCount; cellIndex++) {
@@ -140,6 +229,128 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
             widths.add(120);
         }
         return widths;
+    }
+
+    private static List<Integer> resolveBoundaryColumnBoundaries(Table table, int segmentStart, int segmentEnd) {
+        TreeSet<Integer> boundaries = new TreeSet<>();
+        for (int sourceRowIndex = segmentStart; sourceRowIndex < segmentEnd; sourceRowIndex++) {
+            TableRow row = table.getRow(sourceRowIndex);
+            for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
+                TableCell cell = row.getCell(cellIndex);
+                if (isMergedFollower(cell)) {
+                    continue;
+                }
+                int left = cell.getLeftEdge();
+                int right = left + Math.max(1, cell.getWidth());
+                if (left >= 0 && right > left) {
+                    boundaries.add(left);
+                    boundaries.add(right);
+                }
+            }
+        }
+        return new ArrayList<>(boundaries);
+    }
+
+    private static List<Integer> resolveBoundaryColumnWidths(List<Integer> boundaries) {
+        if (boundaries == null || boundaries.size() < 2) {
+            return List.of();
+        }
+        List<Integer> widths = new ArrayList<>();
+        for (int index = 0; index < boundaries.size() - 1; index++) {
+            int width = boundaries.get(index + 1) - boundaries.get(index);
+            widths.add(toWidthUnits(width));
+        }
+        return widths;
+    }
+
+    private static boolean shouldUseBoundaryGrid(Table table, int segmentStart, int segmentEnd,
+                                                 List<Integer> boundaries,
+                                                 int boundaryColumnCount, int logicalColumnCount) {
+        if (boundaryColumnCount < 60 || logicalColumnCount <= 0
+                || boundaryColumnCount < logicalColumnCount * 3) {
+            return false;
+        }
+        int densestRowCellCount = 0;
+        boolean hasPackedInteriorGrid = false;
+        boolean hasWideMergedVisualCell = false;
+        for (int sourceRowIndex = segmentStart; sourceRowIndex < segmentEnd; sourceRowIndex++) {
+            TableRow row = table.getRow(sourceRowIndex);
+            densestRowCellCount = Math.max(densestRowCellCount, row.numCells());
+            for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
+                TableCell cell = row.getCell(cellIndex);
+                if (isMergedFollower(cell)) {
+                    continue;
+                }
+                int startColumnIndex = resolveBoundaryStartColumnIndex(boundaries, cell);
+                int span = resolveBoundaryColSpan(boundaries, cell, startColumnIndex);
+                if (span >= 20) {
+                    hasWideMergedVisualCell = true;
+                }
+                if (span >= Math.max(20, Math.round(boundaryColumnCount * 0.35f))
+                        && isPackedLabelGridText(cell.text())) {
+                    hasPackedInteriorGrid = true;
+                }
+            }
+        }
+        boolean sparseRowsOnDenseGrid = densestRowCellCount > 0
+                && boundaryColumnCount >= densestRowCellCount * 6;
+        return hasPackedInteriorGrid && (hasWideMergedVisualCell || sparseRowsOnDenseGrid);
+    }
+
+    private static int resolveBoundaryStartColumnIndex(List<Integer> boundaries, TableCell cell) {
+        if (boundaries == null || boundaries.size() < 2) {
+            return 0;
+        }
+        int left = cell.getLeftEdge();
+        int bestIndex = 0;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int index = 0; index < boundaries.size() - 1; index++) {
+            int distance = Math.abs(boundaries.get(index) - left);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = index;
+            }
+        }
+        return bestIndex;
+    }
+
+    private static int resolveBoundaryColSpan(List<Integer> boundaries, TableCell cell, int startColumnIndex) {
+        if (boundaries == null || boundaries.size() < 2) {
+            return 1;
+        }
+        int right = cell.getLeftEdge() + Math.max(1, cell.getWidth());
+        int bestIndex = Math.min(boundaries.size() - 1, Math.max(startColumnIndex + 1, startColumnIndex));
+        int bestDistance = Integer.MAX_VALUE;
+        for (int index = Math.max(1, startColumnIndex + 1); index < boundaries.size(); index++) {
+            int distance = Math.abs(boundaries.get(index) - right);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = index;
+            }
+        }
+        return Math.max(1, bestIndex - startColumnIndex);
+    }
+
+    private static boolean isPackedLabelGridText(String text) {
+        String normalized = normalizeCellText(text);
+        if (normalized.isBlank()) {
+            return false;
+        }
+        long slashSeparatorCount = normalized.chars()
+                .filter(ch -> ch == '/' || ch == '／')
+                .count();
+        if (slashSeparatorCount < 5) {
+            return false;
+        }
+        String[] tokens = normalized.split("[\\n/、，,；;：:\\s]+");
+        int shortLabelCount = 0;
+        for (String token : tokens) {
+            String trimmed = token.trim();
+            if (trimmed.length() >= 2 && trimmed.length() <= 10) {
+                shortLabelCount++;
+            }
+        }
+        return shortLabelCount >= 6;
     }
 
     private static int resolveDensestVisualRowIndex(Table table, int segmentStart, int segmentEnd) {

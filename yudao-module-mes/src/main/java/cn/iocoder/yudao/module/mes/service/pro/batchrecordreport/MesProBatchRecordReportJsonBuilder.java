@@ -32,7 +32,7 @@ public class MesProBatchRecordReportJsonBuilder {
         int effectiveColumnCount = resolveEffectiveColumnCount(parsedTable);
         List<Integer> fixedColumnWidths = resolveFixedColumnWidths(parsedTable);
         if (!fixedColumnWidths.isEmpty()) {
-            effectiveColumnCount = Math.min(effectiveColumnCount, fixedColumnWidths.size());
+            effectiveColumnCount = Math.max(effectiveColumnCount, fixedColumnWidths.size());
         }
         PageDecorationPlan decorationPlan = resolvePageDecorationPlan(parsedTable);
 
@@ -150,7 +150,10 @@ public class MesProBatchRecordReportJsonBuilder {
             boolean preferSourceRowHeight = shouldPreferSourceRowHeight(sourceRow, authoritativeSourceGrid,
                     sourceBackedColumnWidths, effectiveColumnCount);
             int sourceRowHeight = resolveSourceRowHeight(sourceRow);
-            int rowHeight = preferSourceRowHeight
+            boolean preserveExactSourceRowHeight = authoritativeSourceGrid && preferSourceRowHeight;
+            int rowHeight = preserveExactSourceRowHeight
+                    ? sourceRowHeight
+                    : preferSourceRowHeight
                     ? MesProBatchRecordReportShapeRules.clampPreservedRowHeight(sourceRowHeight)
                     : preserveCompactedOneLineRows
                     ? MesProBatchRecordReportShapeRules.resolveRowHeightFloor(rowType, 1)
@@ -177,7 +180,9 @@ public class MesProBatchRecordReportJsonBuilder {
                     multiLineRowHeightFloor = Math.max(multiLineRowHeightFloor, estimatedHeight);
                 }
                 rowHeight = Math.max(rowHeight,
-                        preferSourceRowHeight
+                        preserveExactSourceRowHeight
+                                ? candidateHeight
+                                : preferSourceRowHeight
                                 ? MesProBatchRecordReportShapeRules.clampPreservedRowHeight(candidateHeight)
                                 : MesProBatchRecordReportShapeRules.clampRowHeight(candidateHeight));
                 if (fillFormLayoutSpec.compact()
@@ -216,14 +221,20 @@ public class MesProBatchRecordReportJsonBuilder {
             }
             if (preferSourceRowHeight) {
                 rowHeightFloors.put(rowIndex, Math.max(rowHeightFloors.getOrDefault(rowIndex, 0),
-                        MesProBatchRecordReportShapeRules.clampPreservedRowHeight(sourceRowHeight)));
+                        preserveExactSourceRowHeight
+                                ? sourceRowHeight
+                                : MesProBatchRecordReportShapeRules.clampPreservedRowHeight(sourceRowHeight)));
             }
-            rowObject.put("height", preferSourceRowHeight
+            rowObject.put("height", preserveExactSourceRowHeight
+                    ? Math.max(rowHeight, rowHeightFloor)
+                    : preferSourceRowHeight
                     ? MesProBatchRecordReportShapeRules.clampPreservedRowHeight(Math.max(rowHeight, rowHeightFloor))
                     : MesProBatchRecordReportShapeRules.clampRowHeight(Math.max(rowHeight, rowHeightFloor)));
             rowsObject.put(String.valueOf(rowIndex), rowObject);
         }
-        if (!authoritativeSourceGrid) {
+        boolean sourceHeightLockedGrid = authoritativeSourceGrid
+                || (Boolean.TRUE.equals(parsedTable.getPreserveSourceGrid()) && sourceBackedColumnWidths);
+        if (!sourceHeightLockedGrid) {
             shrinkRowsToSinglePage(rowsObject, parsedTable.getRowCount(), effectiveColumnCount, rowTypes, rowHeightFloors);
             expandRowsToSinglePageMinimum(rowsObject, parsedTable.getRowCount(), effectiveColumnCount, rowTypes,
                     rowHeightFloors);
@@ -448,13 +459,50 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private boolean hasDeclaredFixedColumnWidths(MesProBatchRecordParsedTable parsedTable,
-                                                 Map<Integer, Integer> rawColumnWidths,
-                                                 int effectiveColumnCount) {
+                                                  Map<Integer, Integer> rawColumnWidths,
+                                                  int effectiveColumnCount) {
+        if (shouldStretchSharedOverviewDeclaredWidths(parsedTable, rawColumnWidths, effectiveColumnCount)) {
+            return false;
+        }
         if (!Boolean.TRUE.equals(parsedTable.getPreserveSourceGrid())
-                && effectiveColumnCount <= MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT) {
+                && effectiveColumnCount <= MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT
+                && !isSharedOverviewLikeTable(parsedTable, effectiveColumnCount)) {
             return false;
         }
         return hasMatchedDeclaredColumnWidths(parsedTable, rawColumnWidths, effectiveColumnCount);
+    }
+
+    private boolean shouldStretchSharedOverviewDeclaredWidths(MesProBatchRecordParsedTable parsedTable,
+                                                              Map<Integer, Integer> rawColumnWidths,
+                                                              int effectiveColumnCount) {
+        if (!isSharedOverviewLikeTable(parsedTable, effectiveColumnCount)
+                || effectiveColumnCount > MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_NARROW_COLUMN_COUNT
+                || rawColumnWidths.size() < effectiveColumnCount) {
+            return false;
+        }
+        int rawTotalWidth = sumWidths(rawColumnWidths);
+        return rawTotalWidth > 0
+                && rawTotalWidth < MesProBatchRecordReportShapeRules.resolveSharedPageWidthBudget(effectiveColumnCount);
+    }
+
+    private boolean isSharedOverviewLikeTable(MesProBatchRecordParsedTable parsedTable, int effectiveColumnCount) {
+        if (parsedTable == null || parsedTable.getRows() == null
+                || effectiveColumnCount > MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT) {
+            return false;
+        }
+        boolean overviewTitle = false;
+        boolean processTitle = false;
+        for (List<MesProBatchRecordParsedCell> row : parsedTable.getRows()) {
+            MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
+                    MesProBatchRecordSharedPageTitleRules.detectTitleType(row);
+            if (titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.PROCESS_RECORD) {
+                processTitle = true;
+            } else if (titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.INFORMATION_SUMMARY
+                    || titleType == MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.OTHER_SHORT_TITLE) {
+                overviewTitle = true;
+            }
+        }
+        return overviewTitle && !processTitle;
     }
 
     private boolean hasMatchedDeclaredColumnWidths(MesProBatchRecordParsedTable parsedTable,
@@ -559,6 +607,9 @@ public class MesProBatchRecordReportJsonBuilder {
         for (int rowIndex = 0; rowIndex < parsedTable.getRows().size(); rowIndex++) {
             int columnIndex = 0;
             for (MesProBatchRecordParsedCell cell : parsedTable.getRows().get(rowIndex)) {
+                if (cell.getColumnIndex() != null) {
+                    columnIndex = Math.max(0, cell.getColumnIndex());
+                }
                 while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
                     columnIndex++;
                 }
@@ -838,6 +889,9 @@ public class MesProBatchRecordReportJsonBuilder {
 
     private int resolveEffectiveColumnCount(MesProBatchRecordParsedTable parsedTable) {
         int declaredColumnCount = Math.max(parsedTable.getColumnCount(), 1);
+        if (hasCompleteFixedColumnWidthVector(parsedTable)) {
+            return declaredColumnCount;
+        }
         Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
         int logicalMaxColumnCount = 0;
         for (int rowIndex = 0; rowIndex < parsedTable.getRows().size(); rowIndex++) {
@@ -856,6 +910,9 @@ public class MesProBatchRecordReportJsonBuilder {
                 logicalMaxColumnCount = Math.max(logicalMaxColumnCount, declaredColumnCount);
             }
             for (MesProBatchRecordParsedCell cell : parsedTable.getRows().get(rowIndex)) {
+                if (cell.getColumnIndex() != null) {
+                    columnIndex = Math.max(0, cell.getColumnIndex());
+                }
                 while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
                     columnIndex++;
                 }
@@ -870,6 +927,12 @@ public class MesProBatchRecordReportJsonBuilder {
             }
         }
         return Math.max(declaredColumnCount, logicalMaxColumnCount);
+    }
+
+    private boolean hasCompleteFixedColumnWidthVector(MesProBatchRecordParsedTable parsedTable) {
+        return parsedTable != null
+                && parsedTable.getColumnWidths() != null
+                && parsedTable.getColumnWidths().size() == Math.max(parsedTable.getColumnCount(), 1);
     }
 
     private boolean containsSummaryKeyword(List<MesProBatchRecordParsedCell> sourceRow) {
@@ -1256,12 +1319,14 @@ public class MesProBatchRecordReportJsonBuilder {
                                                 int effectiveColumnCount) {
         int sourceRowHeight = resolveSourceRowHeight(sourceRow);
         if (sourceRow.isEmpty()
-                || sourceRowHeight < MesProBatchRecordReportShapeRules.MIN_ROW_HEIGHT_PX
-                || sourceRowHeight > MesProBatchRecordReportShapeRules.MAX_PRESERVED_ROW_HEIGHT_PX) {
+                || sourceRowHeight < MesProBatchRecordReportShapeRules.MIN_ROW_HEIGHT_PX) {
             return false;
         }
         if (authoritativeSourceGrid) {
             return true;
+        }
+        if (sourceRowHeight > MesProBatchRecordReportShapeRules.MAX_PRESERVED_ROW_HEIGHT_PX) {
+            return false;
         }
         if (sourceBackedColumnWidths
                 && effectiveColumnCount > MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT) {

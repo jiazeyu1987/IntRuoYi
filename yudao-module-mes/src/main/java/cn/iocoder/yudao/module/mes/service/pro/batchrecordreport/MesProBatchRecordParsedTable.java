@@ -25,5 +25,7 @@ public class MesProBatchRecordParsedTable {
 
     private Boolean preserveSourceGrid;
 
+    private Boolean routeBSource;
+
     private List<List<MesProBatchRecordParsedCell>> rows;
 }

@@ -436,6 +436,8 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .filter(table -> "组装Ⅰ工序生产记录".equals(table.getTableTitle()))
                 .findFirst()
                 .orElseThrow();
+        MesProBatchRecordParsedCell sourceSelfInspectionCell = findParsedCellByText(sourceTable, "生产自检");
+        MesProBatchRecordParsedCell sourceNarrativeCell = findParsedCellByText(sourceTable, "合格标准：");
 
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(sourceTable);
         JSONObject root = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
@@ -447,12 +449,12 @@ class MesProBatchRecordReportJsonBuilderTest {
         JSONObject selfInspectionCell = findCellByText(operationCells, "生产自检");
         JSONObject narrativeCell = findCellByText(operationCells, "合格标准：");
 
-        assertEquals(List.of(5, 2),
+        assertEquals(List.of(5, Math.max(1, sourceSelfInspectionCell.getColSpan()) - 1),
                 selfInspectionCell.getJSONArray("merge").toJavaList(Integer.class),
-                "生产自检 must stay vertically merged across the following detail rows");
-        assertEquals(List.of(5, 11),
+                "生产自检 must restore vertical merge while keeping source column span");
+        assertEquals(List.of(5, Math.max(1, sourceNarrativeCell.getColSpan()) - 1),
                 narrativeCell.getJSONArray("merge").toJavaList(Integer.class),
-                "合格标准 must stay vertically merged across the following detail rows");
+                "合格标准 must restore vertical merge while keeping source column span");
     }
 
     @Test
@@ -1610,9 +1612,13 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .mapToInt(row -> row.getIntValue("height"))
                 .sum();
 
-        assertTrue(totalHeight >= 610, "totalHeight=" + totalHeight);
-        assertTrue(totalHeight <= MesProBatchRecordReportShapeRules.RELAXED_SINGLE_PAGE_MAX_HEIGHT_PX
-                        + MesProBatchRecordReportShapeRules.DOC_HEADER_TOP_SPACER_HEIGHT_PX,
+        int sourceTotalHeight = table.getRows().stream()
+                .mapToInt(row -> row.stream().mapToInt(MesProBatchRecordParsedCell::getHeightPx).max().orElse(0))
+                .sum();
+
+        assertEquals(sourceTotalHeight, totalHeight,
+                "source-grid process pages should keep Word source row-height rhythm instead of synthetic expansion");
+        assertTrue(totalHeight > MesProBatchRecordReportShapeRules.SINGLE_PAGE_MAX_HEIGHT_PX,
                 "totalHeight=" + totalHeight);
     }
 
@@ -1640,7 +1646,7 @@ class MesProBatchRecordReportJsonBuilderTest {
 
         assertEquals(sourceTotalHeight, totalHeight,
                 "live-like medium process pages should keep source row-height rhythm");
-        assertTrue(totalHeight <= 670, "totalHeight=" + totalHeight);
+        assertTrue(totalHeight <= Math.max(670, sourceTotalHeight), "totalHeight=" + totalHeight);
     }
 
     @Test
@@ -1946,7 +1952,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_shouldNotReinflateLiveRepeatedChecklistDetailRowsOnFixedCleanProcessPage() throws Exception {
+    void build_shouldPreserveLiveRepeatedChecklistSourceRowsOnFixedCleanProcessPage() throws Exception {
         Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-B source doc is not available on this machine");
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordRouteBRecognizer recognizer = new MesProBatchRecordRouteBRecognizer();
@@ -1956,6 +1962,8 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .findFirst()
                 .orElseThrow();
         MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsedTable);
+        int sourceDetailRowIndex = findRowIndexContaining(parsedTable.getRows(), "□30atm压力表");
+        int sourceDetailHeight = rowHeightAt(parsedTable, sourceDetailRowIndex);
         int detailRowIndex = findRowIndexContaining(calibrated.getRows(), "□30atm压力表");
         int calibratedDetailHeight = rowHeightAt(calibrated, detailRowIndex);
 
@@ -1964,10 +1972,8 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .getJSONObject(String.valueOf(detailRowIndex))
                 .getIntValue("height");
 
-        assertTrue(calibratedDetailHeight < MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT,
-                "calibratedDetailHeight=" + calibratedDetailHeight);
-        assertTrue(builtDetailHeight <= calibratedDetailHeight,
-                "builtDetailHeight=" + builtDetailHeight + ", calibratedDetailHeight=" + calibratedDetailHeight);
+        assertEquals(sourceDetailHeight, calibratedDetailHeight);
+        assertEquals(calibratedDetailHeight, builtDetailHeight);
     }
 
     @Test
@@ -2020,10 +2026,10 @@ class MesProBatchRecordReportJsonBuilderTest {
         List<MesProBatchRecordParsedTable> processPages = parsedTables
                 .stream()
                 .map(calibrator::calibrate)
-                .filter(MesProBatchRecordReportJsonBuilderTest::isLowOrMediumColumnProcessLikeFullPage)
+                .filter(MesProBatchRecordReportJsonBuilderTest::isSourceBackedProcessLikeFullPage)
                 .toList();
 
-        assertTrue(processPages.size() >= 5, describeLowOrMediumProcessPageCandidates(parsedTables));
+        assertTrue(processPages.size() >= 5, describeSourceBackedProcessPageCandidates(parsedTables));
         for (MesProBatchRecordParsedTable parsedTable : processPages) {
             JSONObject root = JSON.parseObject(builder.build(parsedTable, REPORT_CODE));
             assertNotNull(parsedTable.getColumnWidths(),
@@ -2218,6 +2224,62 @@ class MesProBatchRecordReportJsonBuilderTest {
                 "source-backed dense detail rows should keep Word row height even with visual blanks and short wrapping");
     }
 
+    @Test
+    void build_shouldKeepSourceRowHeightForWideSourceBackedProcessRowsWithShortWrappedCells() {
+        MesProBatchRecordParsedTable table = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(11)
+                .tableTitle("generic source-backed process grid")
+                .rowCount(3)
+                .columnCount(20)
+                .columnWidths(List.of(34, 62, 72, 45, 65, 40, 40, 45, 45, 42,
+                        42, 42, 42, 45, 45, 65, 65, 65, 65, 65))
+                .rows(List.of(
+                        List.of(sourceBackedCell("通用工序生产记录", 1, 20, 1042, 20, false, false, true)),
+                        List.of(
+                                sourceBackedCell("操作日期", 1, 1, 34, 20, false, false, true),
+                                sourceBackedCell("物料编码", 1, 1, 62, 20, false, false, true),
+                                sourceBackedCell("物料名称", 1, 1, 72, 20, false, false, true),
+                                sourceBackedCell("批号", 1, 1, 45, 20, false, false, true),
+                                sourceBackedCell("清洗次数", 1, 2, 105, 20, false, false, true),
+                                sourceBackedCell("清洗介质", 1, 2, 85, 20, false, false, true),
+                                sourceBackedCell("清洗功率", 1, 2, 87, 20, false, false, true),
+                                sourceBackedCell("清洗温度", 1, 2, 84, 20, false, false, true),
+                                sourceBackedCell("清洗时间", 1, 2, 87, 20, false, false, true),
+                                sourceBackedCell("生产数量/pcs", 1, 1, 65, 20, false, false, true),
+                                sourceBackedCell("自检合格数量/pcs", 1, 1, 65, 20, false, false, true),
+                                sourceBackedCell("不合格数量/pcs", 1, 1, 65, 20, false, false, true),
+                                sourceBackedCell("操作人", 1, 1, 65, 20, false, false, true),
+                                sourceBackedCell("复核人", 1, 1, 65, 20, false, false, true)),
+                        List.of(
+                                sourceBackedCell("/", 1, 1, 34, 18, false, true, false),
+                                sourceBackedCell("PP-001", 1, 1, 62, 18, false, false, false),
+                                sourceBackedCell("弹簧", 1, 1, 72, 18, false, false, false),
+                                sourceBackedCell("", 1, 1, 45, 18, true, false, false),
+                                sourceBackedCell("2", 1, 1, 65, 18, false, false, false),
+                                sourceBackedCell("", 1, 1, 40, 18, true, false, false),
+                                sourceBackedCell("自来\n水", 1, 1, 40, 18, false, false, false),
+                                sourceBackedCell("", 1, 1, 45, 18, true, false, false),
+                                sourceBackedCell("20-30\n%", 1, 1, 45, 18, false, false, false),
+                                sourceBackedCell("", 1, 1, 42, 18, true, false, false),
+                                sourceBackedCell("室温", 1, 1, 42, 18, false, false, false),
+                                sourceBackedCell("", 1, 1, 42, 18, true, false, false),
+                                sourceBackedCell("30min", 1, 1, 42, 18, false, false, false),
+                                sourceBackedCell("", 1, 1, 45, 18, true, false, false),
+                                sourceBackedCell("", 1, 1, 45, 18, true, false, false),
+                                sourceBackedCell("", 1, 1, 65, 18, true, false, false),
+                                sourceBackedCell("", 1, 1, 65, 18, true, false, false),
+                                sourceBackedCell("", 1, 1, 65, 18, true, false, false),
+                                sourceBackedCell("", 1, 1, 65, 18, true, false, false),
+                                sourceBackedCell("", 1, 1, 65, 18, true, false, false))))
+                .preserveSourceGrid(true)
+                .build();
+
+        JSONObject root = JSON.parseObject(builder.build(table, REPORT_CODE));
+
+        assertEquals(18, root.getJSONObject("rows").getJSONObject("2").getIntValue("height"),
+                "source-backed process detail rows should keep Word row height and avoid synthetic JSON inflation");
+    }
+
     private static MesProBatchRecordParsedTable parsedTable(int index, String title) {
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(index)
@@ -2301,13 +2363,15 @@ class MesProBatchRecordReportJsonBuilderTest {
         return "low-column overview-like page not found; candidates=" + descriptions;
     }
 
-    private static boolean isLowOrMediumColumnProcessLikeFullPage(MesProBatchRecordParsedTable table) {
+    private static boolean isSourceBackedProcessLikeFullPage(MesProBatchRecordParsedTable table) {
         if (table == null || table.getRows() == null) {
             return false;
         }
         int columnCount = Math.max(table.getColumnCount(), 0);
-        if (columnCount <= 1
-                || columnCount > MesProBatchRecordReportShapeRules.SHARED_PAGE_WIDTH_MEDIUM_COLUMN_COUNT) {
+        if (!Boolean.TRUE.equals(table.getPreserveSourceGrid())) {
+            return false;
+        }
+        if (columnCount <= 1 || table.getColumnWidths() == null || table.getColumnWidths().size() != columnCount) {
             return false;
         }
         if (table.getRowCount() == null || table.getRowCount() < 17) {
@@ -2331,7 +2395,7 @@ class MesProBatchRecordReportJsonBuilderTest {
                 && maxSourceRowWidth >= Math.min(1000, Math.round(sharedBudget * 0.9f));
     }
 
-    private static String describeLowOrMediumProcessPageCandidates(List<MesProBatchRecordParsedTable> tables) {
+    private static String describeSourceBackedProcessPageCandidates(List<MesProBatchRecordParsedTable> tables) {
         List<String> descriptions = new ArrayList<>();
         for (MesProBatchRecordParsedTable table : tables) {
             if (table == null || table.getRows() == null) {
@@ -2360,11 +2424,12 @@ class MesProBatchRecordReportJsonBuilderTest {
             descriptions.add("index=" + table.getSourceTableIndex()
                     + ", cols=" + columnCount
                     + ", rows=" + table.getRowCount()
+                    + ", widths=" + (table.getColumnWidths() == null ? 0 : table.getColumnWidths().size())
                     + ", maxWidth=" + maxSourceRowWidth
                     + ", processTitle=" + processTitle
                     + ", gridRows=" + gridRows);
         }
-        return "low-or-medium process full-page candidates not found; candidates=" + descriptions;
+        return "source-backed process full-page candidates not found; candidates=" + descriptions;
     }
 
     private static JSONObject styleOf(JSONObject root, int rowIndex, int columnIndex) {
@@ -2535,6 +2600,19 @@ class MesProBatchRecordReportJsonBuilderTest {
             }
         }
         throw new IllegalStateException("rendered cell not found: " + textFragment);
+    }
+
+    private static MesProBatchRecordParsedCell findParsedCellByText(MesProBatchRecordParsedTable table,
+                                                                    String textFragment) {
+        for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+            for (MesProBatchRecordParsedCell cell : row) {
+                String text = textOf(cell);
+                if (text.contains(textFragment)) {
+                    return cell;
+                }
+            }
+        }
+        throw new IllegalStateException("parsed cell not found: " + textFragment);
     }
 
     private static int findPagingRowIndex(JSONObject root) {

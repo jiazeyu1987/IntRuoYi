@@ -185,7 +185,7 @@ class MesProBatchRecordRouteBRecognizerTest {
     }
 
     @Test
-    void recognizePilotSample_assemblyOneColumnCountShouldStayBounded() throws Exception {
+    void recognizePilotSample_assemblyOneShouldPreserveWordVisualGridBoundaries() throws Exception {
         Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
 
@@ -199,17 +199,25 @@ class MesProBatchRecordRouteBRecognizerTest {
                 .findFirst()
                 .orElseThrow();
 
-        assertTrue(assemblyOne.getColumnCount() <= 20,
-                "组装Ⅰ工序生产记录列数异常膨胀: " + assemblyOne.getColumnCount());
+        assertEquals(162, assemblyOne.getColumnCount(),
+                "组装Ⅰ工序生产记录必须保留 Word 细粒度视觉网格列，而不是压缩为粗粒度合并列");
+        assertNotNull(assemblyOne.getColumnWidths(), "Route B 必须输出 Word 视觉列宽向量");
+        assertEquals(assemblyOne.getColumnCount(), assemblyOne.getColumnWidths().size(),
+                "视觉列宽向量数量必须与列数一致");
+        assertTrue(assemblyOne.getColumnWidths().stream().allMatch(width -> width > 0),
+                "视觉列宽必须全部为正数");
 
         List<MesProBatchRecordParsedCell> packedRow = assemblyOne.getRows().stream()
                 .filter(row -> row.stream().anyMatch(cell -> "组装Ⅰ生产操作及自检记录".equals(cell.getText())))
                 .findFirst()
                 .orElseThrow();
         assertEquals(2, packedRow.size());
+        assertEquals(0, packedRow.get(0).getColumnIndex());
         assertEquals(1, packedRow.get(0).getColSpan());
-        assertTrue(packedRow.get(1).getColSpan() <= 10,
-                "右侧物料矩阵不应被估算成超大列跨度: " + packedRow.get(1).getColSpan());
+        assertNotNull(packedRow.get(1).getColumnIndex(), "右侧合并单元格必须保留起始视觉列");
+        assertEquals(assemblyOne.getColumnCount() - 1,
+                packedRow.get(1).getColumnIndex() + packedRow.get(1).getColSpan(),
+                "右侧合并单元格必须保留 Word 原始跨度，不得用尾列填充改写源网格");
     }
 
     @Test

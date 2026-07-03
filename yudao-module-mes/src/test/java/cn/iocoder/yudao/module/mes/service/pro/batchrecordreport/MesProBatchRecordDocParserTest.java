@@ -162,6 +162,28 @@ class MesProBatchRecordDocParserTest {
                 tables.stream().map(MesProBatchRecordParsedTable::getRowCount).collect(Collectors.toList()));
     }
 
+    @Test
+    void parsePilotSample_preservesComplexProcessVisualColumnGridFromWordCellBoundaries() throws Exception {
+        Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
+        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+
+        List<MesProBatchRecordParsedTable> tables = parser.parse(bytes);
+
+        MesProBatchRecordParsedTable cleanTable = tableByTitle(tables, "\u6e05\u6d01\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55");
+        MesProBatchRecordParsedTable assemblyTable = tableByTitle(tables, "\u7ec4\u88c5\u2160\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55");
+
+        assertEquals(10, cleanTable.getColumnCount(),
+                "clean process table should use the target process segment grid instead of the full physical table grid");
+        assertEquals(cleanTable.getColumnCount(), cleanTable.getColumnWidths().size());
+        assertTrue(assemblyTable.getColumnCount() >= 60,
+                "assembly process table should preserve Word visual grid columns instead of collapsing to logical cells");
+        assertEquals(assemblyTable.getColumnCount(), assemblyTable.getColumnWidths().size());
+        assertTrue(assemblyTable.getRows().stream()
+                        .flatMap(List::stream)
+                        .anyMatch(cell -> cell.getColSpan() > 20),
+                "wide merged cells should span the visual grid rather than the small logical column count");
+    }
+
     @SuppressWarnings("unchecked")
     private List<MesProBatchRecordParsedTable> invokeSplitTemplates(MesProBatchRecordParsedTable parsedTable)
             throws Exception {
@@ -196,5 +218,12 @@ class MesProBatchRecordDocParserTest {
                 .filter(text -> text != null)
                 .anyMatch(text -> text.contains(expectedText));
         assertTrue(found, "missing text: " + expectedText);
+    }
+
+    private static MesProBatchRecordParsedTable tableByTitle(List<MesProBatchRecordParsedTable> tables, String title) {
+        return tables.stream()
+                .filter(table -> title.equals(table.getTableTitle()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("missing table: " + title));
     }
 }

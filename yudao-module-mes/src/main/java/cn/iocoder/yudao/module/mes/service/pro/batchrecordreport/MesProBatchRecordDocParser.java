@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream;
 import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 
@@ -52,22 +53,39 @@ public class MesProBatchRecordDocParser {
     private MesProBatchRecordParsedTable parseTable(Table table) {
         List<List<MesProBatchRecordParsedCell>> parsedRows = new ArrayList<>();
         String tableTitle = "";
-        int maxColumnCount = 0;
-        List<Integer> visualColumnWidths = List.of();
+        List<Integer> visualColumnBoundaries = resolveVisualColumnBoundaries(table);
+        List<Integer> visualColumnWidths = resolveVisualColumnWidths(visualColumnBoundaries);
+        int maxColumnCount = visualColumnWidths.size();
+        int[] logicalBlockedUntilRowByColumn = new int[Math.max(256, maxColumnCount + 64)];
+        for (int index = 0; index < logicalBlockedUntilRowByColumn.length; index++) {
+            logicalBlockedUntilRowByColumn[index] = -1;
+        }
         for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
             TableRow row = table.getRow(rowIndex);
             List<MesProBatchRecordParsedCell> parsedCells = new ArrayList<>();
             int rowHeightPx = toPixels(row.getRowHeight(), 36);
+            int logicalColumnIndex = 0;
             for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
                 TableCell cell = row.getCell(cellIndex);
                 if (isMergedFollower(cell)) {
                     continue;
                 }
                 String text = normalizeCellText(cell.text());
+                int columnIndex = resolveStartColumnIndex(visualColumnBoundaries, cell);
+                int visualColSpan = resolveVisualColSpan(visualColumnBoundaries, cell, columnIndex);
+                while (logicalColumnIndex < logicalBlockedUntilRowByColumn.length
+                        && logicalBlockedUntilRowByColumn[logicalColumnIndex] >= rowIndex) {
+                    logicalColumnIndex++;
+                }
+                int logicalColSpan = resolveColSpan(row, cellIndex);
+                int rowSpan = resolveRowSpan(table, rowIndex, cellIndex);
                 MesProBatchRecordParsedCell parsedCell = MesProBatchRecordParsedCell.builder()
                         .text(text)
-                        .rowSpan(resolveRowSpan(table, rowIndex, cellIndex))
-                        .colSpan(resolveColSpan(row, cellIndex))
+                        .rowSpan(rowSpan)
+                        .colSpan(visualColSpan)
+                        .columnIndex(columnIndex)
+                        .logicalColumnIndex(logicalColumnIndex)
+                        .logicalColSpan(logicalColSpan)
                         .bold(resolveBold(cell))
                         .fontSize(resolveFontSize(cell))
                         .horizontalAlign(resolveHorizontalAlign(cell))
@@ -80,17 +98,18 @@ public class MesProBatchRecordDocParser {
                         .rightBorderStyle(resolveBorderStyle(cell.getBrcRight()))
                         .build();
                 parsedCells.add(parsedCell);
+                if (rowSpan > 1) {
+                    for (int offset = 0; offset < logicalColSpan
+                            && logicalColumnIndex + offset < logicalBlockedUntilRowByColumn.length; offset++) {
+                        logicalBlockedUntilRowByColumn[logicalColumnIndex + offset] = rowIndex + rowSpan - 1;
+                    }
+                }
+                logicalColumnIndex += logicalColSpan;
                 if (tableTitle.isBlank() && !text.isBlank()) {
                     tableTitle = extractTemplateTitle(text);
                 }
             }
-            if (row.numCells() > visualColumnWidths.size()) {
-                visualColumnWidths = resolveVisualColumnWidths(row);
-            }
-            maxColumnCount = Math.max(maxColumnCount, row.numCells());
-            maxColumnCount = Math.max(maxColumnCount, parsedCells.stream()
-                    .mapToInt(MesProBatchRecordParsedCell::getColSpan)
-                    .sum());
+            maxColumnCount = Math.max(maxColumnCount, resolveRowEndColumn(parsedCells));
             parsedRows.add(parsedCells);
         }
         tableTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(tableTitle, parsedRows);
@@ -208,53 +227,456 @@ public class MesProBatchRecordDocParser {
     private MesProBatchRecordParsedTable buildParsedTable(String title,
                                                           List<List<MesProBatchRecordParsedCell>> rows,
                                                           List<Integer> sourceColumnWidths) {
-        int maxColumnCount = 0;
+        int visualMaxColumnCount = 0;
         for (List<MesProBatchRecordParsedCell> row : rows) {
-            int rowColumnCount = row.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum();
-            maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
+            visualMaxColumnCount = Math.max(visualMaxColumnCount, resolveRowEndColumn(row));
         }
-        List<Integer> columnWidths = shouldUseSourceVisualColumnWidths(rows, sourceColumnWidths, maxColumnCount)
-                ? sourceColumnWidths
-                : resolveSegmentColumnWidths(rows, maxColumnCount);
+        List<Integer> logicalColumnWidths = resolveLogicalColumnWidths(rows);
+        List<List<MesProBatchRecordParsedCell>> logicalRows = normalizeRowsToLogicalGrid(rows, logicalColumnWidths);
+        int logicalMaxColumnCount = 0;
+        for (List<MesProBatchRecordParsedCell> row : logicalRows) {
+            logicalMaxColumnCount = Math.max(logicalMaxColumnCount, resolveRowEndColumn(row));
+        }
+        int effectiveVisualColumnCount = resolveEffectiveVisualColumnCount(rows, visualMaxColumnCount);
+        boolean useSourceVisualGrid = shouldUseSourceVisualColumnWidths(rows, sourceColumnWidths,
+                effectiveVisualColumnCount, logicalMaxColumnCount);
+        if (useSourceVisualGrid && !canProjectRowsToVisualGrid(rows, visualMaxColumnCount, effectiveVisualColumnCount)) {
+            useSourceVisualGrid = false;
+        }
+        List<List<MesProBatchRecordParsedCell>> outputRows = useSourceVisualGrid
+                ? normalizeRowsToVisualGrid(rows, effectiveVisualColumnCount)
+                : logicalRows;
+        int maxColumnCount = useSourceVisualGrid ? effectiveVisualColumnCount : logicalMaxColumnCount;
+        List<Integer> columnWidths = useSourceVisualGrid
+                ? cropColumnWidths(sourceColumnWidths, effectiveVisualColumnCount)
+                : logicalColumnWidths;
+        if (!useSourceVisualGrid && (columnWidths == null || columnWidths.size() != maxColumnCount)) {
+            columnWidths = resolveSegmentColumnWidths(outputRows, maxColumnCount);
+        }
         if (!columnWidths.isEmpty()) {
             maxColumnCount = Math.max(maxColumnCount, columnWidths.size());
         }
         return MesProBatchRecordParsedTable.builder()
                 .tableTitle(title)
-                .rowCount(rows.size())
+                .rowCount(outputRows.size())
                 .columnCount(maxColumnCount)
                 .columnWidths(columnWidths == null ? List.of() : columnWidths)
-                .rows(rows)
+                .rows(outputRows)
                 .build();
+    }
+
+    private int resolveEffectiveVisualColumnCount(List<List<MesProBatchRecordParsedCell>> rows, int visualMaxColumnCount) {
+        if (rows == null || rows.isEmpty()) {
+            return visualMaxColumnCount;
+        }
+        int effectiveColumnCount = 0;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            int rowEndColumn = resolveRowEndColumn(row);
+            if (rowEndColumn <= 0 || isFullWidthDecorativeRow(row, visualMaxColumnCount)) {
+                continue;
+            }
+            effectiveColumnCount = Math.max(effectiveColumnCount, rowEndColumn);
+        }
+        return effectiveColumnCount > 0 ? effectiveColumnCount : visualMaxColumnCount;
+    }
+
+    private boolean canProjectRowsToVisualGrid(List<List<MesProBatchRecordParsedCell>> rows,
+                                               int visualMaxColumnCount,
+                                               int effectiveVisualColumnCount) {
+        if (rows == null || rows.isEmpty() || effectiveVisualColumnCount <= 0) {
+            return false;
+        }
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            int rowEndColumn = resolveRowEndColumn(row);
+            if (rowEndColumn <= effectiveVisualColumnCount) {
+                continue;
+            }
+            if (isFullWidthDecorativeRow(row, visualMaxColumnCount)) {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isFullWidthDecorativeRow(List<MesProBatchRecordParsedCell> row, int visualMaxColumnCount) {
+        if (row == null || row.size() != 1 || visualMaxColumnCount <= 0) {
+            return false;
+        }
+        MesProBatchRecordParsedCell cell = row.get(0);
+        if (cell == null || cell.getText() == null || cell.getText().isBlank()) {
+            return false;
+        }
+        int startColumn = cell.getColumnIndex() == null ? 0 : cell.getColumnIndex();
+        int endColumn = startColumn + Math.max(1, cell.getColSpan());
+        return startColumn == 0 && endColumn >= Math.max(1, visualMaxColumnCount - 1);
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> normalizeRowsToVisualGrid(
+            List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<List<MesProBatchRecordParsedCell>> normalizedRows = new ArrayList<>();
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            List<MesProBatchRecordParsedCell> normalizedRow = new ArrayList<>();
+            int runningColumn = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell == null) {
+                    continue;
+                }
+                int startColumn = cell.getColumnIndex() == null ? runningColumn : cell.getColumnIndex();
+                startColumn = Math.min(Math.max(0, startColumn), Math.max(0, columnCount - 1));
+                int colSpan = Math.max(1, cell.getColSpan());
+                colSpan = Math.min(colSpan, Math.max(1, columnCount - startColumn));
+                normalizedRow.add(copyCellForGrid(cell, startColumn, colSpan));
+                runningColumn = startColumn + colSpan;
+            }
+            normalizedRows.add(normalizedRow);
+        }
+        return normalizedRows;
+    }
+
+    private List<Integer> cropColumnWidths(List<Integer> sourceColumnWidths, int columnCount) {
+        if (sourceColumnWidths == null || sourceColumnWidths.isEmpty() || columnCount <= 0) {
+            return List.of();
+        }
+        return new ArrayList<>(sourceColumnWidths.subList(0, Math.min(sourceColumnWidths.size(), columnCount)));
     }
 
     private boolean shouldUseSourceVisualColumnWidths(List<List<MesProBatchRecordParsedCell>> rows,
                                                       List<Integer> sourceColumnWidths,
-                                                      int maxColumnCount) {
-        if (sourceColumnWidths == null || sourceColumnWidths.isEmpty() || sourceColumnWidths.size() <= maxColumnCount) {
+                                                      int visualMaxColumnCount,
+                                                      int logicalMaxColumnCount) {
+        if (sourceColumnWidths == null || sourceColumnWidths.isEmpty()
+                || sourceColumnWidths.size() < visualMaxColumnCount
+                || logicalMaxColumnCount <= 0) {
             return false;
         }
         if (rows == null || rows.isEmpty()) {
             return false;
         }
-        long denseRows = rows.stream()
-                .filter(row -> row != null && row.size() >= Math.max(10, sourceColumnWidths.size() - 1))
-                .count();
-        boolean hasTallVisualSideHeader = rows.stream()
+        int densestVisualRowCellCount = rows.stream()
+                .filter(row -> row != null)
+                .mapToInt(List::size)
+                .max()
+                .orElse(0);
+        boolean highDensityBoundaryGrid = sourceColumnWidths.size() >= 60
+                && visualMaxColumnCount >= 60
+                && visualMaxColumnCount >= logicalMaxColumnCount * 3;
+        boolean hasWideMergedVisualCells = rows.stream()
                 .flatMap(List::stream)
-                .anyMatch(cell -> cell != null
-                        && Math.max(1, cell.getRowSpan()) >= 3
-                        && Math.max(1, cell.getColSpan()) == 1
-                        && normalizeCellText(cell.getText()).replace("\n", "").trim().length() >= 4);
-        boolean hasProcessChecklistBand = rows.stream()
-                .map(this::rowText)
-                .anyMatch(text -> text.contains("检查要求")
-                        && text.contains("操作人/日期")
-                        && text.contains("复核人/日期"));
-        boolean hasPostClearanceBand = rows.stream()
-                .map(this::rowText)
-                .anyMatch(text -> text.contains("生产后清场记录"));
-        return denseRows >= 4 && hasTallVisualSideHeader && hasProcessChecklistBand && hasPostClearanceBand;
+                .anyMatch(cell -> cell != null && Math.max(1, cell.getColSpan()) >= 20);
+        boolean sparseRowsOnDenseGrid = densestVisualRowCellCount > 0
+                && visualMaxColumnCount >= densestVisualRowCellCount * 6;
+        boolean hasPackedInteriorGrid = rows.stream()
+                .anyMatch(row -> hasPackedInteriorGridRow(row, visualMaxColumnCount));
+        return highDensityBoundaryGrid && hasPackedInteriorGrid
+                && (hasWideMergedVisualCells || sparseRowsOnDenseGrid);
+    }
+
+    private boolean hasPackedInteriorGridRow(List<MesProBatchRecordParsedCell> row, int visualMaxColumnCount) {
+        if (row == null || row.size() < 2 || visualMaxColumnCount < 60) {
+            return false;
+        }
+        int wideCellSpanThreshold = Math.max(20, Math.round(visualMaxColumnCount * 0.35f));
+        for (int index = 1; index < row.size(); index++) {
+            MesProBatchRecordParsedCell cell = row.get(index);
+            if (cell == null || Math.max(1, cell.getColSpan()) < wideCellSpanThreshold) {
+                continue;
+            }
+            if (isPackedLabelGridText(cell.getText())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isPackedLabelGridText(String text) {
+        String normalized = normalizeCellText(text);
+        if (normalized.isBlank()) {
+            return false;
+        }
+        long slashSeparatorCount = normalized.chars()
+                .filter(ch -> ch == '/' || ch == '／')
+                .count();
+        if (slashSeparatorCount < 5) {
+            return false;
+        }
+        String[] tokens = normalized.split("[\\n/、，,；;：:\\s]+");
+        int shortLabelCount = 0;
+        for (String token : tokens) {
+            String trimmed = token.trim();
+            if (trimmed.length() >= 2 && trimmed.length() <= 10) {
+                shortLabelCount++;
+            }
+        }
+        return shortLabelCount >= 6;
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> normalizeRowsToLogicalGrid(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                               List<Integer> logicalColumnWidths) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<List<MesProBatchRecordParsedCell>> normalizedRows = new ArrayList<>();
+        int maxSourceColumnCount = rows.stream()
+                .filter(row -> row != null)
+                .mapToInt(List::size)
+                .max()
+                .orElse(1);
+        int[] blockedUntilRowByColumn = new int[Math.max(256, maxSourceColumnCount * 4 + 64)];
+        for (int index = 0; index < blockedUntilRowByColumn.length; index++) {
+            blockedUntilRowByColumn[index] = -1;
+        }
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            List<MesProBatchRecordParsedCell> normalizedRow = new ArrayList<>();
+            int runningColumn = 0;
+            if (row != null) {
+                for (MesProBatchRecordParsedCell cell : row) {
+                    if (cell == null) {
+                        continue;
+                    }
+                    while (runningColumn < blockedUntilRowByColumn.length
+                            && blockedUntilRowByColumn[runningColumn] >= rowIndex) {
+                        runningColumn++;
+                    }
+                    int colSpan = resolveLogicalWidthMappedSpan(cell, logicalColumnWidths, runningColumn,
+                            blockedUntilRowByColumn, rowIndex, row);
+                    int columnIndex = runningColumn;
+                    normalizedRow.add(copyCellForGrid(cell, columnIndex, colSpan));
+                    if (cell.getRowSpan() > 1) {
+                        for (int offset = 0; offset < colSpan
+                                && columnIndex + offset < blockedUntilRowByColumn.length; offset++) {
+                            blockedUntilRowByColumn[columnIndex + offset] = rowIndex + cell.getRowSpan() - 1;
+                        }
+                    }
+                    runningColumn = columnIndex + colSpan;
+                }
+            }
+            normalizedRows.add(normalizedRow);
+        }
+        return normalizedRows;
+    }
+
+    private List<Integer> resolveLogicalColumnWidths(List<List<MesProBatchRecordParsedCell>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<MesProBatchRecordParsedCell> bestRow = List.of();
+        int bestScore = -1;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            int logicalEndColumn = 0;
+            int singleSpanCount = 0;
+            int textCount = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell == null) {
+                    continue;
+                }
+                int startColumn = cell.getLogicalColumnIndex() == null ? logicalEndColumn : cell.getLogicalColumnIndex();
+                int colSpan = Math.max(1, cell.getLogicalColSpan() == null ? cell.getColSpan() : cell.getLogicalColSpan());
+                logicalEndColumn = Math.max(logicalEndColumn, startColumn + colSpan);
+                if (colSpan == 1) {
+                    singleSpanCount++;
+                }
+                if (cell.getText() != null && !cell.getText().isBlank()) {
+                    textCount++;
+                }
+            }
+            int score = logicalEndColumn * 100 + singleSpanCount * 10 + textCount;
+            if (score > bestScore) {
+                bestScore = score;
+                bestRow = row;
+            }
+        }
+        if (bestRow.isEmpty()) {
+            return List.of();
+        }
+        int logicalColumnCount = bestRow.stream()
+                .mapToInt(cell -> {
+                    int startColumn = cell.getLogicalColumnIndex() == null ? 0 : cell.getLogicalColumnIndex();
+                    int colSpan = Math.max(1, cell.getLogicalColSpan() == null ? cell.getColSpan() : cell.getLogicalColSpan());
+                    return startColumn + colSpan;
+                })
+                .max()
+                .orElse(0);
+        if (logicalColumnCount <= 0) {
+            return List.of();
+        }
+        int[] widths = new int[logicalColumnCount];
+        int runningColumn = 0;
+        for (MesProBatchRecordParsedCell cell : bestRow) {
+            if (cell == null) {
+                continue;
+            }
+            int startColumn = cell.getLogicalColumnIndex() == null ? runningColumn : cell.getLogicalColumnIndex();
+            int colSpan = Math.max(1, cell.getLogicalColSpan() == null ? cell.getColSpan() : cell.getLogicalColSpan());
+            int width = Math.max(1, cell.getWidthPx());
+            int baseWidth = Math.max(1, width / colSpan);
+            int remainder = Math.max(0, width - baseWidth * colSpan);
+            for (int offset = 0; offset < colSpan && startColumn + offset < widths.length; offset++) {
+                widths[startColumn + offset] = Math.max(widths[startColumn + offset],
+                        baseWidth + (offset < remainder ? 1 : 0));
+            }
+            runningColumn = startColumn + colSpan;
+        }
+        fillMissingLogicalWidthsFromVerticalSpans(rows, widths);
+        int fallbackWidth = resolveFallbackColumnWidth(widths);
+        List<Integer> resolved = new ArrayList<>(widths.length);
+        for (int width : widths) {
+            resolved.add(width > 0 ? width : fallbackWidth);
+        }
+        return resolved;
+    }
+
+    private void fillMissingLogicalWidthsFromVerticalSpans(List<List<MesProBatchRecordParsedCell>> rows, int[] widths) {
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell == null || Math.max(1, cell.getRowSpan()) <= 1) {
+                    continue;
+                }
+                int startColumn = cell.getLogicalColumnIndex() == null ? -1 : cell.getLogicalColumnIndex();
+                int colSpan = Math.max(1, cell.getLogicalColSpan() == null ? cell.getColSpan() : cell.getLogicalColSpan());
+                if (startColumn < 0 || colSpan != 1 || startColumn >= widths.length || widths[startColumn] > 0) {
+                    continue;
+                }
+                widths[startColumn] = Math.max(1, cell.getWidthPx());
+            }
+        }
+    }
+
+    private int resolveFallbackColumnWidth(int[] widths) {
+        int total = 0;
+        int count = 0;
+        for (int width : widths) {
+            if (width > 0) {
+                total += width;
+                count++;
+            }
+        }
+        return count == 0 ? 120 : Math.max(1, Math.round(total / (float) count));
+    }
+
+    private int resolveLogicalWidthMappedSpan(MesProBatchRecordParsedCell cell,
+                                              List<Integer> logicalColumnWidths,
+                                              int startColumn,
+                                              int[] blockedUntilRowByColumn,
+                                              int rowIndex,
+                                              List<MesProBatchRecordParsedCell> row) {
+        int fallbackSpan = Math.max(1, cell.getLogicalColSpan() == null ? cell.getColSpan() : cell.getLogicalColSpan());
+        if (logicalColumnWidths == null || logicalColumnWidths.isEmpty()
+                || startColumn < 0 || startColumn >= logicalColumnWidths.size()) {
+            return fallbackSpan;
+        }
+        int remainingCells = countRemainingCells(row, cell);
+        int availableColumns = countAvailableLogicalColumns(startColumn, logicalColumnWidths.size(),
+                blockedUntilRowByColumn, rowIndex);
+        if (availableColumns <= 0) {
+            return fallbackSpan;
+        }
+        int maxSpan = Math.max(1, availableColumns - Math.max(0, remainingCells - 1));
+        int sourceWidth = Math.max(1, cell.getWidthPx());
+        int totalWidth = logicalColumnWidths.stream().mapToInt(width -> Math.max(1, width)).sum();
+        if (remainingCells == 1 && sourceWidth >= totalWidth * 0.92f) {
+            return maxSpan;
+        }
+        int accumulated = 0;
+        int span = 0;
+        for (int columnIndex = startColumn; columnIndex < logicalColumnWidths.size() && span < maxSpan; columnIndex++) {
+            if (blockedUntilRowByColumn != null
+                    && columnIndex < blockedUntilRowByColumn.length
+                    && blockedUntilRowByColumn[columnIndex] >= rowIndex) {
+                continue;
+            }
+            accumulated += Math.max(1, logicalColumnWidths.get(columnIndex));
+            span++;
+            if (accumulated >= sourceWidth * 0.85f) {
+                break;
+            }
+        }
+        return Math.max(1, span);
+    }
+
+    private int countRemainingCells(List<MesProBatchRecordParsedCell> row, MesProBatchRecordParsedCell currentCell) {
+        if (row == null || row.isEmpty()) {
+            return 1;
+        }
+        int index = row.indexOf(currentCell);
+        return index < 0 ? 1 : Math.max(1, row.size() - index);
+    }
+
+    private int countAvailableLogicalColumns(int startColumn,
+                                             int maxColumn,
+                                             int[] blockedUntilRowByColumn,
+                                             int rowIndex) {
+        int count = 0;
+        for (int columnIndex = startColumn; columnIndex < maxColumn; columnIndex++) {
+            if (blockedUntilRowByColumn != null
+                    && columnIndex < blockedUntilRowByColumn.length
+                    && blockedUntilRowByColumn[columnIndex] >= rowIndex) {
+                continue;
+            }
+            count++;
+        }
+        return count;
+    }
+
+    private MesProBatchRecordParsedCell copyCellForGrid(MesProBatchRecordParsedCell source, int columnIndex, int colSpan) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(source.getText())
+                .rowSpan(Math.max(1, source.getRowSpan()))
+                .colSpan(Math.max(1, colSpan))
+                .columnIndex(Math.max(0, columnIndex))
+                .logicalColumnIndex(source.getLogicalColumnIndex())
+                .logicalColSpan(source.getLogicalColSpan())
+                .bold(source.isBold())
+                .fontSize(source.getFontSize())
+                .horizontalAlign(source.getHorizontalAlign())
+                .verticalAlign(source.getVerticalAlign())
+                .widthPx(source.getWidthPx())
+                .heightPx(source.getHeightPx())
+                .fillable(source.isFillable())
+                .visualBlank(source.isVisualBlank())
+                .borderless(source.isBorderless())
+                .topBorderStyle(source.getTopBorderStyle())
+                .bottomBorderStyle(source.getBottomBorderStyle())
+                .leftBorderStyle(source.getLeftBorderStyle())
+                .rightBorderStyle(source.getRightBorderStyle())
+                .backgroundColor(source.getBackgroundColor())
+                .placeholder(source.getPlaceholder())
+                .inputType(source.getInputType())
+                .build();
+    }
+
+    private int resolveRowEndColumn(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return 0;
+        }
+        int runningColumn = 0;
+        int maxColumn = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell == null) {
+                continue;
+            }
+            int colSpan = Math.max(1, cell.getColSpan());
+            int columnEnd = cell.getColumnIndex() == null ? runningColumn + colSpan : cell.getColumnIndex() + colSpan;
+            maxColumn = Math.max(maxColumn, columnEnd);
+            runningColumn += colSpan;
+        }
+        return maxColumn;
     }
 
     private String rowText(List<MesProBatchRecordParsedCell> row) {
@@ -313,12 +735,70 @@ public class MesProBatchRecordDocParser {
         return widths;
     }
 
-    private List<Integer> resolveVisualColumnWidths(TableRow row) {
+    private List<Integer> resolveVisualColumnBoundaries(Table table) {
+        TreeSet<Integer> boundaries = new TreeSet<>();
+        for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
+            TableRow row = table.getRow(rowIndex);
+            for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
+                TableCell cell = row.getCell(cellIndex);
+                if (isMergedFollower(cell)) {
+                    continue;
+                }
+                int left = cell.getLeftEdge();
+                int right = left + Math.max(1, cell.getWidth());
+                if (left >= 0 && right > left) {
+                    boundaries.add(left);
+                    boundaries.add(right);
+                }
+            }
+        }
+        return new ArrayList<>(boundaries);
+    }
+
+    private List<Integer> resolveVisualColumnWidths(List<Integer> visualColumnBoundaries) {
+        if (visualColumnBoundaries == null || visualColumnBoundaries.size() < 2) {
+            return List.of();
+        }
         List<Integer> widths = new ArrayList<>();
-        for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
-            widths.add(toWidthUnits(row.getCell(cellIndex).getWidth()));
+        for (int index = 0; index < visualColumnBoundaries.size() - 1; index++) {
+            int width = visualColumnBoundaries.get(index + 1) - visualColumnBoundaries.get(index);
+            widths.add(toWidthUnits(width));
         }
         return widths;
+    }
+
+    private int resolveStartColumnIndex(List<Integer> visualColumnBoundaries, TableCell cell) {
+        if (visualColumnBoundaries == null || visualColumnBoundaries.size() < 2) {
+            return 0;
+        }
+        int left = cell.getLeftEdge();
+        int bestIndex = 0;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int index = 0; index < visualColumnBoundaries.size() - 1; index++) {
+            int distance = Math.abs(visualColumnBoundaries.get(index) - left);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = index;
+            }
+        }
+        return bestIndex;
+    }
+
+    private int resolveVisualColSpan(List<Integer> visualColumnBoundaries, TableCell cell, int startColumnIndex) {
+        if (visualColumnBoundaries == null || visualColumnBoundaries.size() < 2) {
+            return 1;
+        }
+        int right = cell.getLeftEdge() + Math.max(1, cell.getWidth());
+        int endBoundaryIndex = Math.min(visualColumnBoundaries.size() - 1, Math.max(startColumnIndex + 1, startColumnIndex));
+        int bestDistance = Integer.MAX_VALUE;
+        for (int index = Math.max(1, startColumnIndex + 1); index < visualColumnBoundaries.size(); index++) {
+            int distance = Math.abs(visualColumnBoundaries.get(index) - right);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                endBoundaryIndex = index;
+            }
+        }
+        return Math.max(1, endBoundaryIndex - startColumnIndex);
     }
 
     private String extractTemplateTitle(String text) {
