@@ -1315,12 +1315,71 @@ class MesProAutoScheduleServiceImplTest {
                 .sorted(Comparator.comparing(task -> task.getStartDate()))
                 .toList();
         assertEquals(2, generatedTasks.size());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), generatedTasks.get(1).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0), generatedTasks.get(0).getEndDate());
-        assertEquals(LocalDateTime.of(2026, 5, 14, 12, 58), generatedTasks.get(1).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 11, 58), generatedTasks.get(1).getEndDate());
 
         @SuppressWarnings("unchecked")
         List<Object> analyses = readRequiredField(preview, "workOrderAnalyses", List.class);
         assertEquals(1, analyses.size());
+    }
+
+    @Test
+    void preview_shouldScheduleDifferentProcessesInParallelByProcessCapacity() {
+        MesProRouteProcessDO secondProcess = MesProRouteProcessDO.builder()
+                .id(4L)
+                .routeId(20L)
+                .processId(301L)
+                .sort(2)
+                .prepareTime(0)
+                .waitTime(0)
+                .colorCode("#52c41a")
+                .build();
+        MesMdWorkstationDO processOneStation = MesMdWorkstationDO.builder()
+                .id(30L).name("L1-P1").processId(300L).productionLineId(40L).status(0).build();
+        MesMdWorkstationDO processTwoStation = MesMdWorkstationDO.builder()
+                .id(31L).name("L1-P2").processId(301L).productionLineId(40L).status(0).build();
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess, secondProcess));
+        when(processService.getProcessMap(any())).thenReturn(Map.of(
+                300L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(300L).name("P1").build(),
+                301L, cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO.builder().id(301L).name("P2").build()
+        ));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(processOneStation, processTwoStation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any())).thenReturn(Map.of(
+                30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE),
+                31L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)
+        ));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        var generatedTasks = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .toList();
+        assertEquals(2, generatedTasks.size());
+        Object firstProcessTask = generatedTasks.stream()
+                .filter(task -> task.getId().contains("_300_"))
+                .findFirst()
+                .orElseThrow();
+        Object secondProcessTask = generatedTasks.stream()
+                .filter(task -> task.getId().contains("_301_"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0),
+                readRequiredField(firstProcessTask, "startDate", LocalDateTime.class));
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0),
+                readRequiredField(secondProcessTask, "startDate", LocalDateTime.class));
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0),
+                readRequiredField(firstProcessTask, "endDate", LocalDateTime.class));
+        assertEquals(LocalDateTime.of(2026, 5, 14, 9, 0),
+                readRequiredField(secondProcessTask, "endDate", LocalDateTime.class));
+        assertTrue(preview.getLinks().isEmpty());
     }
 
     @Test

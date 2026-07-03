@@ -1152,7 +1152,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .processes(new ArrayList<>())
                 .build();
 
-        LocalDateTime predecessorEnd = null;
         Set<Long> usedLineIds = new LinkedHashSet<>();
         List<String> usedLineLabels = new ArrayList<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
@@ -1179,13 +1178,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             BigDecimal processScheduleQuantity = resolveProcessScheduleQuantity(workOrder.getQuantity(), scheduleOrderProcess);
 
             ProcessLineCandidate processCandidate = selectBestProcessLineCandidate(computation, workOrder, routeProduct,
-                    routeProcess, scheduleOrderProcess, processScheduleQuantity, predecessorEnd, requiredLineId);
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity, requiredLineId);
             if (processCandidate == null) {
                 return null;
             }
 
             if (protectedTask != null) {
-                predecessorEnd = maxTime(predecessorEnd, protectedTask.getEndTime());
                 candidate.steps.add(PreviewStep.fromExisting(protectedTask));
                 if (hasRemainingQuantity(scheduleOrderProcess)) {
                     candidate.analysis.getProcesses().add(buildProcessAnalysis(routeProcess, processCandidate.pool,
@@ -1209,7 +1207,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         processScheduleQuantity, processCandidate.requiredMinutes,
                         processCandidate.plans.get(0).startTime, lastPlan.endTime));
             }
-            predecessorEnd = lastPlan.endTime;
             usedLineIds.add(processCandidate.lineId);
             usedLineLabels.add(processCandidate.lineLabel());
         }
@@ -1237,7 +1234,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                                 MesProRouteProcessDO routeProcess,
                                                                 MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                                 BigDecimal processScheduleQuantity,
-                                                                LocalDateTime predecessorEnd,
                                                                 Long requiredLineId) {
         List<Long> candidateLineIds = requiredLineId != null
                 ? List.of(requiredLineId)
@@ -1256,7 +1252,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         List<ScheduleIssueDraft> firstFailure = null;
         for (Long lineId : candidateLineIds) {
             ProcessLineCandidate candidate = simulateProcessLineCandidate(computation, workOrder, routeProduct,
-                    routeProcess, scheduleOrderProcess, processScheduleQuantity, predecessorEnd, lineId);
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity, lineId);
             if (CollUtil.isNotEmpty(candidate.failureIssues)) {
                 if (firstFailure == null) {
                     firstFailure = candidate.failureIssues;
@@ -1281,7 +1277,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                               MesProRouteProcessDO routeProcess,
                                                               MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                               BigDecimal processScheduleQuantity,
-                                                              LocalDateTime predecessorEnd,
                                                               Long lineId) {
         MesMdProductionLineDO line = computation.lineMap.get(lineId);
         if (line == null) {
@@ -1315,7 +1310,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
         int requiredMinutes = calculateRequiredProcessMinutes(processScheduleQuantity, routeProcess,
                 effectiveHourlyCapacity, scheduleOrderProcess);
-        LocalDateTime availableFrom = maxTime(computation.requestStartTime, predecessorEnd);
+        LocalDateTime availableFrom = computation.requestStartTime;
         availableFrom = maxTime(availableFrom, computation.lineProcessAvailableFrom.get(lineProcessKey(lineId, routeProcess.getProcessId())));
         List<ShiftWindow> processWindows = filterWindowsForScheduleProcess(computation, windows, scheduleOrderProcess);
         List<ScheduleIssueDraft> missingShiftIssues = buildMissingShiftCapacityIssues(
@@ -1546,17 +1541,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private void buildLinkPlans(ScheduleComputation computation) {
-        for (Map.Entry<Long, List<PreviewStep>> entry : computation.finalSteps.entrySet()) {
-            List<PreviewStep> steps = entry.getValue();
-            for (int i = 1; i < steps.size(); i++) {
-                PreviewStep previous = steps.get(i - 1);
-                PreviewStep current = steps.get(i);
-                if (ObjUtil.equal(previous.processId, current.processId)) {
-                    continue;
-                }
-                computation.linkPlans.add(new LinkPlan(entry.getKey(), previous.processId, current.processId));
-            }
-        }
+        // Route process order is descriptive; capacity scheduling is independent per line/process.
     }
 
     private void hydrateMissingProductionMaterialLists(ScheduleComputation computation) {
