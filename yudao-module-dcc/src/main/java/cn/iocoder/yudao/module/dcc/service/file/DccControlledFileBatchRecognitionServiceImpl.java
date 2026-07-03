@@ -31,13 +31,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionService;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
 
@@ -217,36 +214,27 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 if (isStopRequested(task.getId())) {
                     return;
                 }
-                CandidateOutcome candidateOutcome = processOneCandidate(task, fileId);
-                updateProgressAfterCandidate(task, progress, candidateOutcome.outcome(),
-                        candidateOutcome.lastFailureMessage());
+                processOneCandidate(task, fileId, progress);
             }
             return;
         }
         ExecutorService executor = Executors.newFixedThreadPool(workerCount);
+        AtomicReference<RuntimeException> unexpectedFailure = new AtomicReference<>();
         try {
-            CompletionService<CandidateOutcome> completionService = new ExecutorCompletionService<>(executor);
-            int submittedCount = 0;
-            for (Long fileId : candidateIds) {
-                if (isStopRequested(task.getId())) {
-                    break;
-                }
-                submittedCount++;
-                completionService.submit(() -> {
-                    if (isStopRequested(task.getId())) {
-                        return CandidateOutcome.skipped();
-                    }
-                    return processOneCandidate(task, fileId);
-                });
-            }
-            for (int i = 0; i < submittedCount; i++) {
-                CandidateOutcome candidateOutcome = takeCandidateOutcome(completionService);
-                if (candidateOutcome.outcome() == ProgressOutcome.SKIPPED) {
-                    continue;
-                }
-                updateProgressAfterCandidate(task, progress, candidateOutcome.outcome(),
-                        candidateOutcome.lastFailureMessage());
-            }
+            List<CompletableFuture<Void>> futures = candidateIds.stream()
+                    .map(fileId -> CompletableFuture.runAsync(() -> {
+                        try {
+                            if (isStopRequested(task.getId())) {
+                                return;
+                            }
+                            processOneCandidate(task, fileId, progress);
+                        } catch (RuntimeException exception) {
+                            unexpectedFailure.compareAndSet(null, exception);
+                            throw exception;
+                        }
+                    }, executor))
+                    .toList();
+            CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
         } finally {
             executor.shutdown();
             try {
@@ -259,25 +247,17 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 throw new IllegalStateException("dcc batch recognition worker shutdown interrupted", exception);
             }
         }
-    }
-
-    private CandidateOutcome takeCandidateOutcome(CompletionService<CandidateOutcome> completionService) {
-        try {
-            Future<CandidateOutcome> future = completionService.take();
-            return future.get();
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("dcc batch recognition worker interrupted", exception);
-        } catch (ExecutionException exception) {
-            throw new IllegalStateException("dcc batch recognition worker failed", exception.getCause());
+        RuntimeException failure = unexpectedFailure.get();
+        if (failure != null) {
+            throw failure;
         }
     }
 
-    private CandidateOutcome processOneCandidate(DccControlledFileBatchRecognitionTaskDO task, Long fileId) {
+    private void processOneCandidate(DccControlledFileBatchRecognitionTaskDO task, Long fileId, TaskProgress progress) {
         String lastFailureMessage = null;
         try {
             if (isStopRequested(task.getId())) {
-                return CandidateOutcome.skipped();
+                return;
             }
             DccControlledFileDO file = controlledFileMapper.selectById(fileId);
             if (file == null) {
@@ -286,16 +266,18 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             DccControlledFileRecognitionRecordDO existingRecord = findExistingRecognition(file, task);
             if (!Boolean.TRUE.equals(task.getOverwriteExisting()) && existingRecord != null) {
                 ProgressOutcome outcome = resolveExistingRecognitionOutcome(existingRecord);
-                return new CandidateOutcome(outcome, resolveExistingFailureMessage(existingRecord));
+                updateProgressAfterCandidate(task, progress, outcome, resolveExistingFailureMessage(existingRecord));
+                return;
             } else {
                 acquireBatchFileClaim(task, file);
                 projectCodeRecognitionService.recognizeProjectCode(task.getOperatorUserId(), fileId, task.getId());
-                return CandidateOutcome.success();
+                updateProgressAfterCandidate(task, progress, ProgressOutcome.SUCCESS, null);
+                return;
             }
         } catch (RuntimeException exception) {
             lastFailureMessage = resolveThrowableMessage(exception);
             recordBatchFailureIfMissing(task, fileId, lastFailureMessage);
-            return new CandidateOutcome(ProgressOutcome.FAILED, lastFailureMessage);
+            updateProgressAfterCandidate(task, progress, ProgressOutcome.FAILED, lastFailureMessage);
         }
     }
 
@@ -606,17 +588,6 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         SUCCESS,
         FAILED,
         SKIPPED
-    }
-
-    private record CandidateOutcome(ProgressOutcome outcome, String lastFailureMessage) {
-
-        private static CandidateOutcome success() {
-            return new CandidateOutcome(ProgressOutcome.SUCCESS, null);
-        }
-
-        private static CandidateOutcome skipped() {
-            return new CandidateOutcome(ProgressOutcome.SKIPPED, null);
-        }
     }
 
     private static final class TaskProgress {

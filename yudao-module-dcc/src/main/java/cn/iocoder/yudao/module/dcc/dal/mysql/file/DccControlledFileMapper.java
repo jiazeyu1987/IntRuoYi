@@ -99,38 +99,16 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
 
     @Select("""
             <script>
-            SELECT effective_project_code_id AS projectCodeId,
+            SELECT dcc_project_code_id AS projectCodeId,
                    COUNT(*) AS fileCount
-            FROM (
-                SELECT controlled_file.id,
-                       COALESCE(controlled_file.dcc_project_code_id, latest_recognition.matched_project_code_id)
-                         AS effective_project_code_id
-                FROM dcc_controlled_file controlled_file
-                LEFT JOIN (
-                    SELECT recognition_record.controlled_file_id,
-                           recognition_record.matched_project_code_id
-                    FROM dcc_controlled_file_recognition_record recognition_record
-                    JOIN (
-                        SELECT controlled_file_id,
-                               MAX(id) AS latest_id
-                        FROM dcc_controlled_file_recognition_record
-                        WHERE deleted = 0
-                          AND status = 'SUCCESS'
-                          AND matched_project_code_id IS NOT NULL
-                        GROUP BY controlled_file_id
-                    ) latest
-                      ON latest.latest_id = recognition_record.id
-                ) latest_recognition
-                  ON latest_recognition.controlled_file_id = controlled_file.id
-                WHERE controlled_file.deleted = 0
-            ) associated_file
-            WHERE effective_project_code_id IS NOT NULL
-              AND effective_project_code_id IN
+            FROM dcc_controlled_file
+            WHERE deleted = 0
+              AND dcc_project_code_id IS NOT NULL
+              AND dcc_project_code_id IN
               <foreach collection="projectCodeIds" item="projectCodeId" open="(" separator="," close=")">
                   #{projectCodeId}
               </foreach>
-            GROUP BY effective_project_code_id
-            ORDER BY effective_project_code_id
+            GROUP BY dcc_project_code_id
             </script>
             """)
     List<ProjectCodeFileCount> selectAssociatedFileCountsByProjectCodeIds(

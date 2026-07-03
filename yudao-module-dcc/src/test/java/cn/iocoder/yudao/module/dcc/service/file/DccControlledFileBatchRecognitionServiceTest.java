@@ -24,7 +24,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -473,71 +472,6 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals(0L, holder[0].getFailedCount());
         assertEquals(0L, holder[0].getRemainingCount());
         assertEquals(5, maxRunning.get());
-    }
-
-    @Test
-    void processWaitingTasksDoesNotLetWorkersConcurrentlyUpdateTaskProgressRow() throws Exception {
-        DccControlledFileBatchRecognitionTaskDO task = task(310L);
-        task.setCandidateIdsJson("[940,941,942,943,944]");
-        task.setTotalCount(5L);
-        task.setRemainingCount(5L);
-        task.setOverwriteExisting(true);
-        task.setWorkerCount(5);
-        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
-        CountDownLatch enteredRecognition = new CountDownLatch(5);
-        CountDownLatch releaseRecognition = new CountDownLatch(1);
-        AtomicInteger runningRecognition = new AtomicInteger();
-        AtomicInteger concurrentProgressUpdates = new AtomicInteger();
-        ConcurrentLinkedQueue<Long> progressUpdateThreads = new ConcurrentLinkedQueue<>();
-        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
-        when(taskMapper.selectById(310L)).thenAnswer(invocation -> holder[0]);
-        when(taskMapper.claimWaitingTask(eq(310L), any())).thenAnswer(invocation -> {
-            holder[0].setStatus("RUNNING");
-            holder[0].setStartedAt(java.time.LocalDateTime.now());
-            return 1;
-        });
-        doAnswer(invocation -> {
-            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
-            progressUpdateThreads.add(Thread.currentThread().getId());
-            int concurrent = concurrentProgressUpdates.incrementAndGet();
-            if (update.getStatus() == null && concurrent > 1) {
-                throw new IllegalStateException("task progress row updated concurrently by worker threads");
-            }
-            try {
-                Thread.sleep(40);
-                applyTaskUpdate(holder[0], update);
-                return 1;
-            } finally {
-                concurrentProgressUpdates.decrementAndGet();
-            }
-        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
-        for (long fileId = 940L; fileId <= 944L; fileId++) {
-            when(controlledFileMapper.selectById(fileId))
-                    .thenReturn(DccControlledFileDO.builder().id(fileId).tenantId(0L).build());
-        }
-        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
-        when(projectCodeRecognitionService.recognizeProjectCode(eq(99L), any(), eq(310L))).thenAnswer(invocation -> {
-            runningRecognition.incrementAndGet();
-            enteredRecognition.countDown();
-            assertTrue(releaseRecognition.await(2, TimeUnit.SECONDS));
-            runningRecognition.decrementAndGet();
-            return new DccControlledFileProjectCodeRecognitionRespVO();
-        });
-        holder[0].setOperatorUserId(99L);
-
-        Thread worker = new Thread(service::processWaitingTasks);
-        worker.start();
-        assertTrue(enteredRecognition.await(2, TimeUnit.SECONDS));
-        releaseRecognition.countDown();
-        worker.join(3000);
-
-        assertEquals("COMPLETED", holder[0].getStatus());
-        assertEquals(5L, holder[0].getProcessedCount());
-        assertEquals(5L, holder[0].getSuccessCount());
-        assertEquals(0L, holder[0].getFailedCount());
-        assertEquals(0L, holder[0].getRemainingCount());
-        assertEquals(1L, progressUpdateThreads.stream().distinct().count(),
-                "Only the batch coordinator should persist task progress snapshots.");
     }
 
     @Test

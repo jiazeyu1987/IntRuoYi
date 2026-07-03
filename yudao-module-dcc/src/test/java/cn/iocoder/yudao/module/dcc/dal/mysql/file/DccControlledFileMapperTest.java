@@ -188,47 +188,6 @@ class DccControlledFileMapperTest extends BaseDbUnitTest {
         assertTrue(ids.contains(numberMatch.getId()));
     }
 
-    @Test
-    void selectAssociatedFileCounts_mapsGroupedCountRows() {
-        DccControlledFileDO first = insertControlledFile(706L, "项目A文件1", "project-a-1.pdf", "PA-001");
-        DccControlledFileDO second = insertControlledFile(707L, "项目A文件2", "project-a-2.pdf", "PA-002");
-        insertControlledFile(708L, "未关联文件", "unmatched.pdf", "UM-001");
-        executeUpdate("UPDATE dcc_controlled_file SET dcc_project_code_id = ? WHERE id IN (?, ?)",
-                1001L, first.getId(), second.getId());
-
-        List<DccControlledFileMapper.ProjectCodeFileCount> counts =
-                controlledFileMapper.selectAssociatedFileCountsByProjectCodeIds(List.of(1001L, 1002L));
-
-        assertEquals(1, counts.size());
-        assertEquals(1001L, counts.get(0).getProjectCodeId());
-        assertEquals(2L, counts.get(0).getFileCount());
-    }
-
-    @Test
-    void selectAssociatedFileCounts_includesSuccessfulRecognitionLedgerWhenFileFieldMissing() {
-        DccControlledFileDO ledgerOnly = insertControlledFile(709L, "账本关联文件", "ledger-only.pdf", "LG-001");
-        DccControlledFileDO direct = insertControlledFile(710L, "直接关联文件", "direct.pdf", "DR-001");
-        executeUpdate("UPDATE dcc_controlled_file SET dcc_project_code_id = ? WHERE id = ?",
-                1002L, direct.getId());
-        executeUpdate("""
-                INSERT INTO dcc_controlled_file_recognition_record
-                (controlled_file_id, recognition_scope, recognition_method, recognition_version, status,
-                 matched_project_code_id, recognized_time, tenant_id, create_time, update_time, creator, updater, deleted)
-                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
-                """, ledgerOnly.getId(), "BASIC_INFO", "FILE_NAME_ALIAS", "project-code-v1", "SUCCESS",
-                1001L, 0L, "1", "1", 0);
-
-        List<DccControlledFileMapper.ProjectCodeFileCount> counts =
-                controlledFileMapper.selectAssociatedFileCountsByProjectCodeIds(List.of(1001L, 1002L));
-
-        assertEquals(List.of(1001L, 1002L), counts.stream()
-                .map(DccControlledFileMapper.ProjectCodeFileCount::getProjectCodeId)
-                .toList());
-        assertEquals(List.of(1L, 1L), counts.stream()
-                .map(DccControlledFileMapper.ProjectCodeFileCount::getFileCount)
-                .toList());
-    }
-
     private DccControlledFileDO insertControlledFile(Long masterId, String title, String fileName, String fileNumber) {
         executeUpdate("""
                 INSERT INTO dcc_controlled_file_master
