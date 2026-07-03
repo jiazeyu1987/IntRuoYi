@@ -81,7 +81,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1125,7 +1124,7 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
-    void createFromWorkOrder_shouldRejectMissingShiftHours() {
+    void createFromWorkOrder_shouldUseDefaultShiftHoursWhenMissing() {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
                 .id(108L).code("ERP-MO-009").productId(28L).quantity(BigDecimal.ONE)
                 .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).temporaryFrozen(Boolean.FALSE).build();
@@ -1160,14 +1159,23 @@ class MesProScheduleOrderServiceImplTest {
         when(workstationMapper.selectListByProcessIds(List.of(48L))).thenReturn(List.of(
                 MesMdWorkstationDO.builder().id(508L).code("WS-508").name("设备工位").processId(48L).build()
         ));
+        when(workstationMachineMapper.selectListByWorkstationIds(List.of(508L))).thenReturn(List.of());
+        when(workstationWorkerMapper.selectListByWorkstationIds(List.of(508L))).thenReturn(List.of(
+                MesMdWorkstationWorkerDO.builder()
+                        .id(608L)
+                        .workstationId(508L)
+                        .quantity(1)
+                        .build()));
+        when(machineryProcessMapper.selectListByMachineryIds(Set.of())).thenReturn(List.of());
 
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> scheduleOrderService.createFromWorkOrder(reqVO));
+        scheduleOrderService.createFromWorkOrder(reqVO);
 
-        assertEquals(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED.getCode(), exception.getCode());
-        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).insert(processCaptor.capture());
+        assertEquals(0, processCaptor.getValue().getShiftHours().compareTo(new BigDecimal("10.5")));
+        assertEquals(0, processCaptor.getValue().getShiftCapacityTotal().compareTo(new BigDecimal("94.5000000")));
     }
-
 
     @Test
     void createFromWorkOrders_shouldRejectMissingWorkerQuantityAsBusinessError() {

@@ -78,6 +78,7 @@ public class MesProRouteProcessController {
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
+    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     private static final String RESOURCE_STATUS_NORMAL = "NORMAL";
     private static final String RESOURCE_STATUS_REPAIR = "REPAIR";
     private static final String RESOURCE_STATUS_CAPACITY_MISSING = "CAPACITY_MISSING";
@@ -467,7 +468,7 @@ public class MesProRouteProcessController {
                         + workstation.getProcessId());
             }
         }
-        return shiftHours;
+        return resolveShiftHours(shiftHours);
     }
 
     private BigDecimal multiplyByShiftHours(BigDecimal hourlyCapacity, BigDecimal shiftHours) {
@@ -475,6 +476,13 @@ public class MesProRouteProcessController {
             return null;
         }
         return hourlyCapacity.multiply(shiftHours);
+    }
+
+    private BigDecimal resolveShiftHours(BigDecimal shiftHours) {
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            return DEFAULT_SHIFT_HOURS;
+        }
+        return shiftHours;
     }
 
     private Long resolvePrimaryWorkstationWorkerId(MesMdWorkstationDO primaryWorkstation,
@@ -589,7 +597,7 @@ public class MesProRouteProcessController {
         }
         vo.setAvailableHourlyCapacityTotal(standardHourlyCapacity == null ? null
                 : standardHourlyCapacity.multiply(BigDecimal.valueOf(availableQuantity)));
-        BigDecimal shiftHours = workstation.getShiftHours();
+        BigDecimal shiftHours = resolveShiftHours(workstation.getShiftHours());
         vo.setAvailableShiftCapacityTotal(multiplyByShiftHours(vo.getAvailableHourlyCapacityTotal(), shiftHours));
         return vo;
     }

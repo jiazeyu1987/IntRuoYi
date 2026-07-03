@@ -146,7 +146,7 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
-    void getConfigRespListByRouteVersionId_shouldFailFastWhenShiftHoursMissing() {
+    void getConfigRespListByRouteVersionId_shouldUseDefaultShiftHoursWhenMissing() {
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
         when(routeScheduleConfigMapper.selectListByRouteVersionId(100L)).thenReturn(List.of(
                 MesProRouteScheduleConfigDO.builder()
@@ -161,11 +161,11 @@ class MesProRouteScheduleConfigServiceTest {
         when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(List.of());
 
-        ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.getConfigRespListByRouteVersionId(100L));
+        List<MesProRouteScheduleConfigRespVO> rows = service.getConfigRespListByRouteVersionId(100L);
 
-        assertEquals(1_040_271_010, ex.getCode());
-        assertTrue(ex.getMessage().contains("200"), "缺少班次小时配置时必须说明具体工序");
+        assertEquals(1, rows.size());
+        assertEquals(0, rows.get(0).getShiftHours().compareTo(new BigDecimal("10.5")));
+        assertEquals(0, rows.get(0).getStandardShiftCapacity().compareTo(new BigDecimal("500.0000040")));
     }
 
     private MesProRouteScheduleConfigSaveReqVO baseReq() {

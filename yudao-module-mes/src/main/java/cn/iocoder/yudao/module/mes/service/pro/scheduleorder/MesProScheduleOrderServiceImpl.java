@@ -124,7 +124,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_DISABLED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
@@ -142,6 +141,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
     private static final String CAPACITY_SOURCE_UNCONFIGURED = "UNCONFIGURED";
+    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     private static final String ADMISSION_READY = "READY_TO_ADMIT";
     private static final String ADMISSION_ALREADY = "ALREADY_ADMITTED";
     private static final String ADMISSION_BLOCKED = "BLOCKED";
@@ -868,11 +868,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         try {
             buildResourceSnapshotContext(routeProcesses);
         } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
-            if (ObjUtil.equal(ex.getCode(), PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED.getCode())) {
-                return AdmissionRouteCheck.blocked("BLOCKED_SHIFT_HOURS_REQUIRED",
-                        "排产资源缺少班次小时配置", "工艺维护",
-                        workstationAction(route.getId(), "维护工作站班次"));
-            }
             if (ObjUtil.equal(ex.getCode(), PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED.getCode())) {
                 return AdmissionRouteCheck.blocked("BLOCKED_WORKER_QUANTITY_REQUIRED",
                         "排产资源缺少人员数量配置", "工艺维护",
@@ -2137,9 +2132,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             resource.put("hourlyCapacity", hourly);
             resources.add(resource);
         }
-        if (shiftHours == null) {
-            throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(), null);
-        }
+        shiftHours = resolveShiftHours(shiftHours);
         String capacitySource = hasMachine ? CAPACITY_SOURCE_MACHINE : hasWorker ? CAPACITY_SOURCE_WORKER : CAPACITY_SOURCE_UNCONFIGURED;
         BigDecimal shiftCapacity = hourlyTotal.multiply(shiftHours);
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -2154,10 +2147,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private BigDecimal requireShiftHours(MesMdWorkstationDO workstation, MesProRouteProcessDO routeProcess) {
-        if (workstation.getShiftHours() == null || workstation.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
-            throw exception(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED, routeProcess.getId(), workstation.getId());
+        return resolveShiftHours(workstation.getShiftHours());
+    }
+
+    private BigDecimal resolveShiftHours(BigDecimal shiftHours) {
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            return DEFAULT_SHIFT_HOURS;
         }
-        return workstation.getShiftHours();
+        return shiftHours;
     }
 
     private void validateScheduleAdmissionRequirements(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses) {
@@ -2249,10 +2246,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             payload.put("routeProcessId", routeProcessId);
             payload.put("capacitySource", CAPACITY_SOURCE_UNCONFIGURED);
             payload.put("hourlyCapacityTotal", BigDecimal.ZERO);
-            payload.put("shiftHours", null);
+            payload.put("shiftHours", DEFAULT_SHIFT_HOURS);
             payload.put("shiftCapacityTotal", BigDecimal.ZERO);
             payload.put("resources", List.of());
-            return new ResourceSnapshot(CAPACITY_SOURCE_UNCONFIGURED, BigDecimal.ZERO, BigDecimal.ZERO,
+            return new ResourceSnapshot(CAPACITY_SOURCE_UNCONFIGURED, BigDecimal.ZERO, DEFAULT_SHIFT_HOURS,
                     BigDecimal.ZERO, payload);
         }
     }

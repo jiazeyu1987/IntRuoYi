@@ -63,6 +63,7 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
     public static final String RESOURCE_TYPE_UNCONFIGURED = "UNCONFIGURED";
 
     private static final BigDecimal DEFAULT_EFFECTIVE_HOURS = BigDecimal.valueOf(8);
+    private static final BigDecimal DEFAULT_SHIFT_HOURS = new BigDecimal("10.5");
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
@@ -198,12 +199,10 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         }
         if (saveReqVO.getMachineryStandardHourlyCapacity() != null) {
             MesMdWorkstationDO workstation = workstationService.validateWorkstationExists(binding.getWorkstationId());
-            if (workstation.getShiftHours() == null || workstation.getShiftHours().compareTo(BigDecimal.ZERO) <= 0) {
-                throw new IllegalStateException("排产资源缺少班次小时，workstationId=" + workstation.getId());
-            }
+            BigDecimal shiftHours = resolveShiftHours(workstation.getShiftHours());
             machineryProcessMapper.updateCapacityByMachineryIdAndProcessId(binding.getMachineryId(),
                     workstation.getProcessId(), saveReqVO.getMachineryStandardHourlyCapacity(),
-                    saveReqVO.getMachineryStandardHourlyCapacity().multiply(workstation.getShiftHours())
+                    saveReqVO.getMachineryStandardHourlyCapacity().multiply(shiftHours)
                             .setScale(2, RoundingMode.HALF_UP));
         }
     }
@@ -364,6 +363,13 @@ public class MesProRouteResourceServiceImpl implements MesProRouteResourceServic
         row.setWorkstationId(workstation.getId());
         row.setWorkstationCode(workstation.getCode());
         row.setWorkstationName(workstation.getName());
+    }
+
+    private BigDecimal resolveShiftHours(BigDecimal shiftHours) {
+        if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
+            return DEFAULT_SHIFT_HOURS;
+        }
+        return shiftHours;
     }
 
     private Map<String, MesDvMachineryProcessDO> buildMachineryProcessMap(List<MesDvMachineryProcessDO> rows) {

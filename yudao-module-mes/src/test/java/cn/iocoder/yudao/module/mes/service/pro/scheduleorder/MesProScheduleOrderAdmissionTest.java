@@ -46,7 +46,6 @@ import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_USE_CONFIG_REQUIRED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -285,7 +284,7 @@ class MesProScheduleOrderAdmissionTest {
     }
 
     @Test
-    void createFromWorkOrder_shouldRejectMissingShiftHours() {
+    void createFromWorkOrder_shouldUseDefaultShiftHoursWhenMissing() {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
                 .id(105L)
                 .code("ERP-MO-006")
@@ -330,12 +329,22 @@ class MesProScheduleOrderAdmissionTest {
                         .code("WS-505")
                         .name("设备工位")
                         .build()));
+        when(workstationMachineMapper.selectListByWorkstationIds(List.of(505L))).thenReturn(List.of());
+        when(workstationWorkerMapper.selectListByWorkstationIds(List.of(505L))).thenReturn(List.of(
+                cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO.builder()
+                        .id(605L)
+                        .workstationId(505L)
+                        .quantity(1)
+                        .build()));
+        when(machineryProcessMapper.selectListByMachineryIds(java.util.Set.of())).thenReturn(List.of());
 
-        ServiceException ex = assertThrows(ServiceException.class,
-                () -> scheduleOrderService.createFromWorkOrder(reqVO));
+        scheduleOrderService.createFromWorkOrder(reqVO);
 
-        assertEquals(PRO_SCHEDULE_ORDER_SHIFT_HOURS_REQUIRED.getCode(), ex.getCode());
-        verify(scheduleOrderMapper, never()).insert(any(MesProScheduleOrderDO.class));
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).insert(processCaptor.capture());
+        assertEquals(0, processCaptor.getValue().getShiftHours().compareTo(new BigDecimal("10.5")));
+        assertEquals(0, processCaptor.getValue().getShiftCapacityTotal().compareTo(new BigDecimal("126.0000000")));
     }
 
 }

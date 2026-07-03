@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MesProScheduleOrderNoDefaultConfigContractTest {
 
     @Test
-    void schedulingCode_shouldNotUseImplicitShiftHoursOrWorkerDefaults() throws IOException {
+    void schedulingCode_shouldUseExplicitDefaultShiftHoursOnly() throws IOException {
         String scheduleOrderService = Files.readString(Path.of("src", "main", "java", "cn", "iocoder", "yudao",
                 "module", "mes", "service", "pro", "scheduleorder",
                 "MesProScheduleOrderServiceImpl.java"), StandardCharsets.UTF_8);
@@ -24,12 +24,12 @@ class MesProScheduleOrderNoDefaultConfigContractTest {
                 "module", "mes", "service", "pro", "route",
                 "MesProRouteResourceServiceImpl.java"), StandardCharsets.UTF_8);
 
-        assertFalse(scheduleOrderService.contains("DEFAULT_SHIFT_HOURS"));
+        assertTrue(scheduleOrderService.contains("DEFAULT_SHIFT_HOURS"));
         assertFalse(scheduleOrderService.contains("DEFAULT_WORKER_QUANTITY"));
-        assertFalse(routeProcessController.contains("DEFAULT_SHIFT_HOURS"));
+        assertTrue(routeProcessController.contains("DEFAULT_SHIFT_HOURS"));
         assertFalse(routeProcessController.contains("DEFAULT_WORKER_QUANTITY"));
-        assertFalse(routeResourceService.contains("DEFAULT_SHIFT_HOURS"));
-        assertTrue(scheduleOrderService.contains("排产资源缺少班次小时"));
+        assertTrue(routeResourceService.contains("DEFAULT_SHIFT_HOURS"));
+        assertFalse(scheduleOrderService.contains("排产资源缺少班次小时"));
         assertTrue(scheduleOrderService.contains("排产资源缺少人员数量"));
     }
 }
