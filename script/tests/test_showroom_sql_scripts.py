@@ -47,6 +47,8 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "`notify_message_id` bigint NOT NULL" in text
     assert "`name_cn` varchar(255) DEFAULT NULL" in text
     assert "`name_en` varchar(255) DEFAULT NULL" in text
+    assert "`target_market` text DEFAULT NULL" in text
+    assert "`target_market` varchar(255)" not in text
     assert text.count("`cover_image` text DEFAULT NULL") >= 2
     assert "`registration_certificate` text DEFAULT NULL" in text
     assert "`clinical_effect` text DEFAULT NULL" in text
@@ -340,6 +342,22 @@ def test_showroom_hall_name_suffix_patch_updates_only_name_suffixes() -> None:
 
     assert "`description`" not in text
     assert "`description_en`" not in text
+
+
+def test_showroom_product_target_market_migration_widens_column_without_data_rewrite() -> None:
+    script_path = REPO_ROOT / "sql" / "showroom" / "20260703_showroom_product_target_market_text.sql"
+    assert script_path.exists()
+    text = script_path.read_text(encoding="utf-8")
+
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260519_showroom_v1_schema; type=schema; riskLevel=medium"
+    )
+    assert "ALTER TABLE `showroom_product_revision`" in text
+    assert "MODIFY COLUMN `target_market` text DEFAULT NULL" in text
+    assert "UPDATE " not in text.upper()
+    assert "DELETE " not in text.upper()
+    assert "DROP " not in text.upper()
 
 
 def test_showroom_hall_description_patch_populates_all_seeded_showcases_without_overwriting_custom_copy() -> None:

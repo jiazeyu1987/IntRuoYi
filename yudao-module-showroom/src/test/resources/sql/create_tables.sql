@@ -226,7 +226,7 @@ CREATE TABLE IF NOT EXISTS "showroom_product_revision" (
     "owner_company_id" bigint DEFAULT NULL,
     "product_owner_type" varchar(32) DEFAULT NULL,
     "lifecycle_stage" varchar(32) DEFAULT NULL,
-    "target_market" varchar(255) DEFAULT NULL,
+    "target_market" clob DEFAULT NULL,
     "target_market_en" clob DEFAULT NULL,
     "pipeline_layout" clob DEFAULT NULL,
     "pipeline_layout_en" clob DEFAULT NULL,

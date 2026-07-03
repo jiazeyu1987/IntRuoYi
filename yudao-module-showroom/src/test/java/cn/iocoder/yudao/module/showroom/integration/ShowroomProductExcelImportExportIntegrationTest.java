@@ -1599,6 +1599,41 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldPersistLongSalesCountryList() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "IMPORT-LONG-MARKET", "导入前长国家产品", "Import Long Market Product",
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("target_market", "旧国家"),
+                        Map.entry("core_selling_points", "旧卖点"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-long-market-cover.png"))))
+                .revisionId(), 907L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+        String longSalesCountryList = String.join("|", List.of(
+                "中国", "阿根廷", "阿联酋", "阿曼", "阿塞拜疆", "巴基斯坦", "巴西", "比利时", "德国", "多米尼加",
+                "法国", "哈萨克斯坦", "韩国", "捷克", "肯尼亚", "黎巴嫩", "罗马尼亚", "马来西亚", "毛里求斯",
+                "美国", "孟加拉", "孟加拉国", "缅甸", "尼泊尔", "塞尔维亚", "沙特", "斯洛伐克", "台湾",
+                "泰国", "突尼斯", "土耳其", "危地马拉", "乌拉圭", "西班牙", "希腊", "香港", "新加坡",
+                "以色列", "意大利", "印度", "印度尼西亚", "约旦", "越南", "智利"))
+                + "|测试国家".repeat(40);
+        assertTrue(longSalesCountryList.length() > 255);
+
+        byte[] excelBytes = buildProductMaterialImportExcelWithExtras(false, "IMPORT-LONG-MARKET",
+                "长国家产品中文名", "Import Long Market Product", longSalesCountryList, "");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        var current = contentService.requireCurrentProductRevision(product.productId());
+        assertEquals(longSalesCountryList, current.fields().get("target_market"));
+        assertEquals("旧卖点", current.fields().get("core_selling_points"));
+    }
+
+    @Test
     void importProductExcelShouldKeepSellingPointSegmentsWhenTheirCellsBlank() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var blankSalesCountry = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(

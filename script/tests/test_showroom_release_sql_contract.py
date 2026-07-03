@@ -9,6 +9,7 @@ SHOWROOM_HALL_CANVAS_SQL = REPO_ROOT / "sql" / "showroom" / "20260606_showroom_h
 SHOWROOM_PRODUCT_ATTACHMENT_SQL = REPO_ROOT / "sql" / "showroom" / "20260605_showroom_product_revision_attachment_schema.sql"
 SHOWROOM_AWARD_SQL = REPO_ROOT / "sql" / "showroom" / "20260613_showroom_award_and_hall_item_schema.sql"
 SHOWROOM_HALL_BACKGROUND_SQL = REPO_ROOT / "sql" / "showroom" / "20260615_showroom_hall_canvas_background.sql"
+SHOWROOM_TARGET_MARKET_SQL = REPO_ROOT / "sql" / "showroom" / "20260703_showroom_product_target_market_text.sql"
 SHOWROOM_AWARD_DO = (
     REPO_ROOT
     / "yudao-module-showroom"
@@ -72,6 +73,7 @@ def test_showroom_award_schema_is_required_by_runtime_and_has_release_metadata()
 def test_showroom_runtime_schema_gaps_have_release_metadata() -> None:
     product_attachment_sql = SHOWROOM_PRODUCT_ATTACHMENT_SQL.read_text(encoding="utf-8")
     hall_background_sql = SHOWROOM_HALL_BACKGROUND_SQL.read_text(encoding="utf-8")
+    target_market_sql = SHOWROOM_TARGET_MARKET_SQL.read_text(encoding="utf-8")
 
     assert product_attachment_sql.startswith(
         "-- release-migration: allowedEnvironments=test,backup,prod; "
@@ -87,6 +89,13 @@ def test_showroom_runtime_schema_gaps_have_release_metadata() -> None:
     assert "COLUMN_NAME = 'canvas_background_image_url'" in hall_background_sql
     assert "ALTER TABLE `showroom_hall` ADD COLUMN `canvas_background_image_url`" in hall_background_sql
 
+    assert target_market_sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260519_showroom_v1_schema; type=schema; riskLevel=medium"
+    )
+    assert "ALTER TABLE `showroom_product_revision`" in target_market_sql
+    assert "MODIFY COLUMN `target_market` text DEFAULT NULL" in target_market_sql
+
 
 def test_publish_required_sql_contract_includes_showroom_award_schema_source_path() -> None:
     text = read_publish_script()
@@ -100,6 +109,7 @@ def test_publish_required_sql_contract_includes_showroom_award_schema_source_pat
     assert "20260605_showroom_product_revision_attachment_schema.sql" in roots_body
     assert "20260613_showroom_award_and_hall_item_schema.sql" in roots_body
     assert "20260615_showroom_hall_canvas_background.sql" in roots_body
+    assert "sql/showroom" in roots_body
     assert "Read-ReleaseMigrationMetadata -SqlPath $file.FullName" in collect_body
     assert "sourcePath = $relativePath" in manifest_body
     assert "Read-ReleaseMigrationMetadata" in manifest_body
