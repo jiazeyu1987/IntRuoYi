@@ -63,6 +63,17 @@ $releaseBackendName = ConvertTo-IntRuoyiWorktreeName `
     -RepoFolder 'ruoyi-vue-pro'
 Assert-Equal $releaseBackendName 'IntRuoyi-backend-20260624-bdf2e35' 'Detached backend worktree under release-worktrees should derive the task name from its parent directory.'
 
+$runtimeCleanBuildSkipped = $false
+try {
+    ConvertTo-IntRuoyiWorktreeName `
+        -Path 'E:\Int\CacheData\IntRuoyi\runtime\clean-build-worktrees\backend-restart-20260702-230145' `
+        -Branch '' `
+        -RepoFolder 'ruoyi-vue-pro' | Out-Null
+} catch {
+    $runtimeCleanBuildSkipped = $_.Exception.Message -like '*Cannot derive IntRuoyi worktree name*'
+}
+Assert-Equal $runtimeCleanBuildSkipped $true 'Runtime clean-build worktrees are not business worktrees and must be filtered before name conversion.'
+
 $frontend = @(
     New-FakeWorktree -Name 'int_main' -Kind 'frontend'
     New-FakeWorktree -Name '20260524-doc-readiness-worktree-check' -Kind 'frontend'

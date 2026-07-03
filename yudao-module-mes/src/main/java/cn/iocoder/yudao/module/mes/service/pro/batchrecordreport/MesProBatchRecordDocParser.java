@@ -53,6 +53,7 @@ public class MesProBatchRecordDocParser {
         List<List<MesProBatchRecordParsedCell>> parsedRows = new ArrayList<>();
         String tableTitle = "";
         int maxColumnCount = 0;
+        List<Integer> visualColumnWidths = List.of();
         for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
             TableRow row = table.getRow(rowIndex);
             List<MesProBatchRecordParsedCell> parsedCells = new ArrayList<>();
@@ -71,7 +72,7 @@ public class MesProBatchRecordDocParser {
                         .fontSize(resolveFontSize(cell))
                         .horizontalAlign(resolveHorizontalAlign(cell))
                         .verticalAlign(resolveVerticalAlign(cell))
-                        .widthPx(toPixels(cell.getWidth(), 120))
+                        .widthPx(toWidthUnits(cell.getWidth()))
                         .heightPx(rowHeightPx)
                         .topBorderStyle(resolveBorderStyle(cell.getBrcTop()))
                         .bottomBorderStyle(resolveBorderStyle(cell.getBrcBottom()))
@@ -83,6 +84,10 @@ public class MesProBatchRecordDocParser {
                     tableTitle = extractTemplateTitle(text);
                 }
             }
+            if (row.numCells() > visualColumnWidths.size()) {
+                visualColumnWidths = resolveVisualColumnWidths(row);
+            }
+            maxColumnCount = Math.max(maxColumnCount, row.numCells());
             maxColumnCount = Math.max(maxColumnCount, parsedCells.stream()
                     .mapToInt(MesProBatchRecordParsedCell::getColSpan)
                     .sum());
@@ -96,6 +101,7 @@ public class MesProBatchRecordDocParser {
                 .tableTitle(tableTitle)
                 .rowCount(parsedRows.size())
                 .columnCount(maxColumnCount)
+                .columnWidths(visualColumnWidths)
                 .rows(parsedRows)
                 .build();
     }
@@ -106,13 +112,14 @@ public class MesProBatchRecordDocParser {
             if (shouldPreserveFullLeadingShortTitleTable(parsedTable.getRows())) {
                 String leadingTitle = resolveLeadingSharedTitle(parsedTable.getTableTitle(), parsedTable.getRows());
                 return List.of(buildParsedTable(leadingTitle,
-                        copyRows(parsedTable.getRows(), 0, parsedTable.getRows().size())));
+                        copyRows(parsedTable.getRows(), 0, parsedTable.getRows().size()),
+                        parsedTable.getColumnWidths()));
             }
             List<List<MesProBatchRecordParsedCell>> representativeRows =
                     MesProBatchRecordSharedPageTitleRules.resolveRepresentativeRows(parsedTable.getRows());
             String representativeTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(
                     parsedTable.getTableTitle(), representativeRows);
-            return List.of(buildParsedTable(representativeTitle, representativeRows));
+            return List.of(buildParsedTable(representativeTitle, representativeRows, parsedTable.getColumnWidths()));
         }
 
         List<MesProBatchRecordParsedTable> templates = new ArrayList<>();
@@ -122,7 +129,7 @@ public class MesProBatchRecordDocParser {
             int segmentEnd = index + 1 < headerIndexes.size() ? headerIndexes.get(index + 1) : parsedTable.getRows().size();
             List<List<MesProBatchRecordParsedCell>> segmentRows = copyRows(parsedTable.getRows(), segmentStart, segmentEnd);
             String title = extractTemplateTitle(firstNonBlankRowText(parsedTable.getRows().get(titleRowIndex)));
-            templates.add(buildParsedTable(title, segmentRows));
+            templates.add(buildParsedTable(title, segmentRows, parsedTable.getColumnWidths()));
         }
         return templates;
     }
@@ -198,18 +205,120 @@ public class MesProBatchRecordDocParser {
         return copies;
     }
 
-    private MesProBatchRecordParsedTable buildParsedTable(String title, List<List<MesProBatchRecordParsedCell>> rows) {
+    private MesProBatchRecordParsedTable buildParsedTable(String title,
+                                                          List<List<MesProBatchRecordParsedCell>> rows,
+                                                          List<Integer> sourceColumnWidths) {
         int maxColumnCount = 0;
         for (List<MesProBatchRecordParsedCell> row : rows) {
             int rowColumnCount = row.stream().mapToInt(MesProBatchRecordParsedCell::getColSpan).sum();
             maxColumnCount = Math.max(maxColumnCount, rowColumnCount);
         }
+        List<Integer> columnWidths = shouldUseSourceVisualColumnWidths(rows, sourceColumnWidths, maxColumnCount)
+                ? sourceColumnWidths
+                : resolveSegmentColumnWidths(rows, maxColumnCount);
+        if (!columnWidths.isEmpty()) {
+            maxColumnCount = Math.max(maxColumnCount, columnWidths.size());
+        }
         return MesProBatchRecordParsedTable.builder()
                 .tableTitle(title)
                 .rowCount(rows.size())
                 .columnCount(maxColumnCount)
+                .columnWidths(columnWidths == null ? List.of() : columnWidths)
                 .rows(rows)
                 .build();
+    }
+
+    private boolean shouldUseSourceVisualColumnWidths(List<List<MesProBatchRecordParsedCell>> rows,
+                                                      List<Integer> sourceColumnWidths,
+                                                      int maxColumnCount) {
+        if (sourceColumnWidths == null || sourceColumnWidths.isEmpty() || sourceColumnWidths.size() <= maxColumnCount) {
+            return false;
+        }
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        long denseRows = rows.stream()
+                .filter(row -> row != null && row.size() >= Math.max(10, sourceColumnWidths.size() - 1))
+                .count();
+        boolean hasTallVisualSideHeader = rows.stream()
+                .flatMap(List::stream)
+                .anyMatch(cell -> cell != null
+                        && Math.max(1, cell.getRowSpan()) >= 3
+                        && Math.max(1, cell.getColSpan()) == 1
+                        && normalizeCellText(cell.getText()).replace("\n", "").trim().length() >= 4);
+        boolean hasProcessChecklistBand = rows.stream()
+                .map(this::rowText)
+                .anyMatch(text -> text.contains("检查要求")
+                        && text.contains("操作人/日期")
+                        && text.contains("复核人/日期"));
+        boolean hasPostClearanceBand = rows.stream()
+                .map(this::rowText)
+                .anyMatch(text -> text.contains("生产后清场记录"));
+        return denseRows >= 4 && hasTallVisualSideHeader && hasProcessChecklistBand && hasPostClearanceBand;
+    }
+
+    private String rowText(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell != null && cell.getText() != null) {
+                builder.append(cell.getText());
+            }
+        }
+        return builder.toString();
+    }
+
+    private List<Integer> resolveSegmentColumnWidths(List<List<MesProBatchRecordParsedCell>> rows, int maxColumnCount) {
+        if (rows == null || rows.isEmpty() || maxColumnCount <= 0) {
+            return List.of();
+        }
+        List<Integer> bestWidths = List.of();
+        int bestScore = -1;
+        for (List<MesProBatchRecordParsedCell> row : rows) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            int rowColumnCount = row.stream().mapToInt(cell -> Math.max(1, cell.getColSpan())).sum();
+            if (rowColumnCount <= 0 || rowColumnCount > maxColumnCount) {
+                continue;
+            }
+            int singleSpanCount = 0;
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (Math.max(1, cell.getColSpan()) == 1) {
+                    singleSpanCount++;
+                }
+            }
+            int score = rowColumnCount * 100 + singleSpanCount;
+            if (score > bestScore) {
+                bestScore = score;
+                bestWidths = expandRowToColumnWidths(row);
+            }
+        }
+        return bestWidths;
+    }
+
+    private List<Integer> expandRowToColumnWidths(List<MesProBatchRecordParsedCell> row) {
+        List<Integer> widths = new ArrayList<>();
+        for (MesProBatchRecordParsedCell cell : row) {
+            int colSpan = Math.max(1, cell.getColSpan());
+            int width = Math.max(1, cell.getWidthPx());
+            int baseWidth = Math.max(1, width / colSpan);
+            int remainder = Math.max(0, width - baseWidth * colSpan);
+            for (int offset = 0; offset < colSpan; offset++) {
+                widths.add(baseWidth + (offset < remainder ? 1 : 0));
+            }
+        }
+        return widths;
+    }
+
+    private List<Integer> resolveVisualColumnWidths(TableRow row) {
+        List<Integer> widths = new ArrayList<>();
+        for (int cellIndex = 0; cellIndex < row.numCells(); cellIndex++) {
+            widths.add(toWidthUnits(row.getCell(cellIndex).getWidth()));
+        }
+        return widths;
     }
 
     private String extractTemplateTitle(String text) {
@@ -327,6 +436,13 @@ public class MesProBatchRecordDocParser {
             return defaultValue;
         }
         return Math.max(defaultValue, Math.round(twips / 15.0f));
+    }
+
+    private int toWidthUnits(int twips) {
+        if (twips <= 0) {
+            return 1;
+        }
+        return Math.max(1, Math.round(twips / 15.0f));
     }
 
     private String normalizeCellText(String text) {

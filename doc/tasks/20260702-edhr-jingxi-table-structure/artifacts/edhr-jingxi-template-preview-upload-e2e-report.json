@@ -1,0 +1,2989 @@
+{
+  "startedAt": "2026-07-02T19:52:10.383Z",
+  "cfg": {
+    "baseUrl": "http://127.0.0.1:8143",
+    "backendUrl": "http://127.0.0.1:48143",
+    "tenant": "测试租户",
+    "username": "aoteman",
+    "password": "***",
+    "batchRecordName": "EDHR-TABLE-VERIFY-20260630-1",
+    "uploadBatchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+    "sourceDoc": "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+    "reportName": "精洗工序生产记录",
+    "screenshotPath": "D:\\ProjectPackage\\Int\\IntRuoyiWorktrees\\edhr_table_jingxi\\ruoyi-vue-pro\\doc\\tasks\\20260702-edhr-jingxi-table-structure\\artifacts\\edhr-jingxi-template-preview-upload-e2e.png",
+    "reportPath": "D:\\ProjectPackage\\Int\\IntRuoyiWorktrees\\edhr_table_jingxi\\ruoyi-vue-pro\\doc\\tasks\\20260702-edhr-jingxi-table-structure\\artifacts\\edhr-jingxi-template-preview-upload-e2e-report.json"
+  },
+  "steps": [
+    {
+      "status": "PASS",
+      "label": "login",
+      "detail": {
+        "url": "http://127.0.0.1:8143/mes/pro/batch-record-template"
+      },
+      "at": "2026-07-02T19:52:13.308Z"
+    },
+    {
+      "status": "PASS",
+      "label": "upload-source-doc",
+      "detail": {
+        "sourceDoc": "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+        "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+        "payload": {
+          "code": 0,
+          "msg": "",
+          "data": {
+            "importedCount": 15,
+            "createdCount": 0,
+            "updatedCount": 15,
+            "reports": [
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 1,
+                "tableTitle": "产品信息",
+                "reportId": "31ba916dd88f4fb28ce5bb1e788dd867",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T01",
+                "reportName": "产品信息",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 2,
+                "tableTitle": "粗洗工序生产记录",
+                "reportId": "c37d43d73f484c77a8dc5b19c4c5bd86",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T02",
+                "reportName": "粗洗工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 3,
+                "tableTitle": "精洗工序生产记录",
+                "reportId": "27d97216a0934d5c882e6e6ec60d453e",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T03",
+                "reportName": "精洗工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 4,
+                "tableTitle": "清洗工序生产记录",
+                "reportId": "4b025ff2580b433da0073bcbe67f677e",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T04",
+                "reportName": "清洗工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 5,
+                "tableTitle": "清洁工序生产记录",
+                "reportId": "625705c3dad041759ea87f91626cfe6e",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T05",
+                "reportName": "清洁工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 6,
+                "tableTitle": "组装Ⅰ工序生产记录",
+                "reportId": "c4e879d7af6849599fb24bb3d06c41b3",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T06",
+                "reportName": "组装Ⅰ工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 7,
+                "tableTitle": "光固Ⅰ工序生产记录",
+                "reportId": "e2265708b7e24a4c8408d6e5746dfedd",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T07",
+                "reportName": "光固Ⅰ工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 8,
+                "tableTitle": "硅化Ⅰ工序生产记录",
+                "reportId": "16e98b3d59534af9bf72210abb908834",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T08",
+                "reportName": "硅化Ⅰ工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 9,
+                "tableTitle": "硅化Ⅱ工序生产记录",
+                "reportId": "b984434bf35d463698f73da2a4ad3cb9",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T09",
+                "reportName": "硅化Ⅱ工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 10,
+                "tableTitle": "组装Ⅱ工序生产记录",
+                "reportId": "e654d40b0ef34413a5762a69906cc90c",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T10",
+                "reportName": "组装Ⅱ工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 11,
+                "tableTitle": "检测工序生产记录",
+                "reportId": "bcc2f6fe01f64617b1e2daedc899b666",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T11",
+                "reportName": "检测工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 12,
+                "tableTitle": "光固Ⅱ工序生产记录",
+                "reportId": "2965e682ba5e45d7bc5429deac6c616d",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T12",
+                "reportName": "光固Ⅱ工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 13,
+                "tableTitle": "单包装工序生产记录",
+                "reportId": "ab3577ebd1b949b9979c0d3515010c7b",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T13",
+                "reportName": "单包装工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 14,
+                "tableTitle": "中包装工序生产记录",
+                "reportId": "8042807a764b420fbfd8c2fdd7610ff6",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T14",
+                "reportName": "中包装工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              },
+              {
+                "batchRecordName": "EDHR-JINGXI-E2E-20260703035210",
+                "routeKey": "B",
+                "sourceTableIndex": 15,
+                "tableTitle": "大包装工序生产记录",
+                "reportId": "f3032b9b8b3b4e5aa791e2c53d813fa4",
+                "reportCode": "EBR_TN122_B_DOC_830a89a2_T15",
+                "reportName": "大包装工序生产记录",
+                "sourceFileName": "RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc",
+                "lastImportTime": 1783021967302,
+                "updateTime": 1783021967302
+              }
+            ]
+          }
+        }
+      },
+      "at": "2026-07-02T19:52:48.129Z"
+    },
+    {
+      "status": "PASS",
+      "label": "select-batch-record",
+      "detail": {
+        "batchRecordName": "EDHR-JINGXI-E2E-20260703035210"
+      },
+      "at": "2026-07-02T19:52:49.818Z"
+    },
+    {
+      "status": "PASS",
+      "label": "select-report",
+      "detail": {
+        "reportName": "精洗工序生产记录"
+      },
+      "at": "2026-07-02T19:52:51.222Z"
+    },
+    {
+      "status": "PASS",
+      "label": "preview-structure",
+      "detail": {
+        "width": 794.35,
+        "height": 837.01,
+        "rowCount": 22,
+        "colCount": 19,
+        "cols": [
+          {
+            "index": 0,
+            "width": "7.24441%"
+          },
+          {
+            "index": 1,
+            "width": "6.22884%"
+          },
+          {
+            "index": 2,
+            "width": "6.22884%"
+          },
+          {
+            "index": 3,
+            "width": "6.22884%"
+          },
+          {
+            "index": 4,
+            "width": "5.82261%"
+          },
+          {
+            "index": 5,
+            "width": "9.20785%"
+          },
+          {
+            "index": 6,
+            "width": "3.79147%"
+          },
+          {
+            "index": 7,
+            "width": "4.40081%"
+          },
+          {
+            "index": 8,
+            "width": "3.85917%"
+          },
+          {
+            "index": 9,
+            "width": "2.70819%"
+          },
+          {
+            "index": 10,
+            "width": "4.94245%"
+          },
+          {
+            "index": 11,
+            "width": "4.94245%"
+          },
+          {
+            "index": 12,
+            "width": "4.87475%"
+          },
+          {
+            "index": 13,
+            "width": "4.94245%"
+          },
+          {
+            "index": 14,
+            "width": "4.94245%"
+          },
+          {
+            "index": 15,
+            "width": "4.87475%"
+          },
+          {
+            "index": 16,
+            "width": "4.94245%"
+          },
+          {
+            "index": 17,
+            "width": "4.94245%"
+          },
+          {
+            "index": 18,
+            "width": "4.87475%"
+          }
+        ],
+        "rowCellCounts": [
+          3,
+          2,
+          1,
+          6,
+          5,
+          4,
+          1,
+          5,
+          14,
+          10,
+          16,
+          16,
+          16,
+          16,
+          16,
+          16,
+          2,
+          6,
+          5,
+          5,
+          3,
+          1
+        ]
+      },
+      "at": "2026-07-02T19:52:51.354Z"
+    }
+  ],
+  "requests": [
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/tenant/get-by-website?website=127.0.0.1:8143",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/tenant/get-by-website?website=127.0.0.1:8143",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/tenant/get-id-by-name?name=%E6%B5%8B%E8%AF%95%E7%A7%9F%E6%88%B7",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/tenant/get-id-by-name?name=%E6%B5%8B%E8%AF%95%E7%A7%9F%E6%88%B7",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/auth/login",
+      "method": "POST"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/auth/login",
+      "method": "POST"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/dict-data/simple-list",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/auth/get-permission-info",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/dict-data/simple-list",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/auth/get-permission-info",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/notify-message/get-unread-count",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/batch-record-names",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/auth/get-permission-info",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/notify-message/get-unread-count",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/batch-record-names",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/page?pageNo=1&pageSize=200&batchRecordName=EDHR-TABLE-VERIFY-20260630-1",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/cell-rules?reportId=31ba916dd88f4fb28ce5bb1e788dd867",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/signature-cell-markers?reportId=31ba916dd88f4fb28ce5bb1e788dd867",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/exists?routeKey=B&batchRecordName=EDHR-JINGXI-E2E-20260703035210",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/recognize-uploaded",
+      "method": "POST"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/batch-record-names",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/page?pageNo=1&pageSize=200&batchRecordName=EDHR-JINGXI-E2E-20260703035210",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/auth/get-permission-info",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/system/notify-message/get-unread-count",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/batch-record-names",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/page?pageNo=1&pageSize=200&batchRecordName=EDHR-JINGXI-E2E-20260703035210",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/cell-rules?reportId=31ba916dd88f4fb28ce5bb1e788dd867",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/signature-cell-markers?reportId=31ba916dd88f4fb28ce5bb1e788dd867",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/page?pageNo=1&pageSize=200&batchRecordName=EDHR-JINGXI-E2E-20260703035210",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/cell-rules?reportId=27d97216a0934d5c882e6e6ec60d453e",
+      "method": "GET"
+    },
+    {
+      "url": "http://127.0.0.1:48143/admin-api/mes/pro/batch-record-report/signature-cell-markers?reportId=27d97216a0934d5c882e6e6ec60d453e",
+      "method": "GET"
+    }
+  ],
+  "result": {
+    "status": "PASS",
+    "preview": {
+      "missing": false,
+      "table": {
+        "width": 794.35,
+        "height": 837.01,
+        "rowCount": 22,
+        "colCount": 19,
+        "cols": [
+          {
+            "index": 0,
+            "width": "7.24441%"
+          },
+          {
+            "index": 1,
+            "width": "6.22884%"
+          },
+          {
+            "index": 2,
+            "width": "6.22884%"
+          },
+          {
+            "index": 3,
+            "width": "6.22884%"
+          },
+          {
+            "index": 4,
+            "width": "5.82261%"
+          },
+          {
+            "index": 5,
+            "width": "9.20785%"
+          },
+          {
+            "index": 6,
+            "width": "3.79147%"
+          },
+          {
+            "index": 7,
+            "width": "4.40081%"
+          },
+          {
+            "index": 8,
+            "width": "3.85917%"
+          },
+          {
+            "index": 9,
+            "width": "2.70819%"
+          },
+          {
+            "index": 10,
+            "width": "4.94245%"
+          },
+          {
+            "index": 11,
+            "width": "4.94245%"
+          },
+          {
+            "index": 12,
+            "width": "4.87475%"
+          },
+          {
+            "index": 13,
+            "width": "4.94245%"
+          },
+          {
+            "index": 14,
+            "width": "4.94245%"
+          },
+          {
+            "index": 15,
+            "width": "4.87475%"
+          },
+          {
+            "index": 16,
+            "width": "4.94245%"
+          },
+          {
+            "index": 17,
+            "width": "4.94245%"
+          },
+          {
+            "index": 18,
+            "width": "4.87475%"
+          }
+        ],
+        "rowCellCounts": [
+          3,
+          2,
+          1,
+          6,
+          5,
+          4,
+          1,
+          5,
+          14,
+          10,
+          16,
+          16,
+          16,
+          16,
+          16,
+          16,
+          2,
+          6,
+          5,
+          5,
+          3,
+          1
+        ]
+      },
+      "contains": {
+        "reportTitle": true,
+        "equipment": true
+      },
+      "rightEdgeCells": [
+        {
+          "rowIndex": 0,
+          "cellIndex": 2,
+          "text": "RE-PP-ID-01",
+          "rowSpan": 1,
+          "colSpan": 5,
+          "left": 598.85,
+          "right": 793.93,
+          "width": 195.08,
+          "height": 19.86,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 1,
+          "cellIndex": 1,
+          "text": "A/1",
+          "rowSpan": 1,
+          "colSpan": 5,
+          "left": 598.85,
+          "right": 793.93,
+          "width": 195.08,
+          "height": 19.86,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 2,
+          "cellIndex": 0,
+          "text": "精洗工序生产记录 ☑关键/特殊工序 □非关键/特殊工序",
+          "rowSpan": 1,
+          "colSpan": 19,
+          "left": 0.41,
+          "right": 793.93,
+          "width": 793.52,
+          "height": 31.6,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 3,
+          "cellIndex": 5,
+          "text": "PP-ID-1-05（ / ）",
+          "rowSpan": 1,
+          "colSpan": 14,
+          "left": 252.37,
+          "right": 793.93,
+          "width": 541.56,
+          "height": 31.6,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 4,
+          "cellIndex": 4,
+          "text": "复核人/日期",
+          "rowSpan": 1,
+          "colSpan": 3,
+          "left": 676.73,
+          "right": 793.93,
+          "width": 117.2,
+          "height": 30.62,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 5,
+          "cellIndex": 3,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 3,
+          "left": 676.73,
+          "right": 793.93,
+          "width": 117.2,
+          "height": 74.47,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 6,
+          "cellIndex": 0,
+          "text": "备注：检查结果符合要求后进行以下生产操作",
+          "rowSpan": 1,
+          "colSpan": 19,
+          "left": 0.41,
+          "right": 793.93,
+          "width": 793.52,
+          "height": 33.1,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 7,
+          "cellIndex": 4,
+          "text": "□是 □否",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 44.5,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 8,
+          "cellIndex": 13,
+          "text": "复核人",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 31.6,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 9,
+          "cellIndex": 9,
+          "text": "实际",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 19.86,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 10,
+          "cellIndex": 15,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 44.5,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 11,
+          "cellIndex": 15,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 44.5,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 12,
+          "cellIndex": 15,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 44.5,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 13,
+          "cellIndex": 15,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 44.5,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 14,
+          "cellIndex": 15,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 44.5,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 15,
+          "cellIndex": 15,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 44.5,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 16,
+          "cellIndex": 1,
+          "text": "合格标准：产品表面无油污、杂质或异物。 检验方法：目测，洁净无尘布擦拭配件表面，应合格。",
+          "rowSpan": 1,
+          "colSpan": 18,
+          "left": 57.9,
+          "right": 793.93,
+          "width": 736.04,
+          "height": 31.6,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 17,
+          "cellIndex": 5,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 19.86,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 18,
+          "cellIndex": 4,
+          "text": "复核人/日期",
+          "rowSpan": 1,
+          "colSpan": 3,
+          "left": 676.73,
+          "right": 793.93,
+          "width": 117.2,
+          "height": 96.11,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 19,
+          "cellIndex": 4,
+          "text": "",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 33.1,
+          "isBlank": true
+        },
+        {
+          "rowIndex": 20,
+          "cellIndex": 2,
+          "text": "□是 □否",
+          "rowSpan": 1,
+          "colSpan": 1,
+          "left": 755.16,
+          "right": 793.93,
+          "width": 38.77,
+          "height": 31.6,
+          "isBlank": false
+        },
+        {
+          "rowIndex": 21,
+          "cellIndex": 0,
+          "text": "生效日期：2026年02月02日",
+          "rowSpan": 1,
+          "colSpan": 19,
+          "left": 0.41,
+          "right": 793.93,
+          "width": 793.52,
+          "height": 19.86,
+          "isBlank": false
+        }
+      ],
+      "suspiciousRightBlankCells": [],
+      "sampleRows": [
+        {
+          "rowIndex": 0,
+          "height": 19.86,
+          "cellCount": 3,
+          "cells": [
+            {
+              "rowIndex": 0,
+              "cellIndex": 0,
+              "text": "球囊扩张压力泵生产记录",
+              "rowSpan": 2,
+              "colSpan": 10,
+              "left": 0.41,
+              "right": 442.54,
+              "width": 442.13,
+              "height": 39.72,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 0,
+              "cellIndex": 1,
+              "text": "记录编号",
+              "rowSpan": 1,
+              "colSpan": 4,
+              "left": 442.54,
+              "right": 598.85,
+              "width": 156.31,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 0,
+              "cellIndex": 2,
+              "text": "RE-PP-ID-01",
+              "rowSpan": 1,
+              "colSpan": 5,
+              "left": 598.85,
+              "right": 793.93,
+              "width": 195.08,
+              "height": 19.86,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 1,
+          "height": 19.86,
+          "cellCount": 2,
+          "cells": [
+            {
+              "rowIndex": 1,
+              "cellIndex": 0,
+              "text": "版本",
+              "rowSpan": 1,
+              "colSpan": 4,
+              "left": 442.54,
+              "right": 598.85,
+              "width": 156.31,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 1,
+              "cellIndex": 1,
+              "text": "A/1",
+              "rowSpan": 1,
+              "colSpan": 5,
+              "left": 598.85,
+              "right": 793.93,
+              "width": 195.08,
+              "height": 19.86,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 2,
+          "height": 31.6,
+          "cellCount": 1,
+          "cells": [
+            {
+              "rowIndex": 2,
+              "cellIndex": 0,
+              "text": "精洗工序生产记录 ☑关键/特殊工序 □非关键/特殊工序",
+              "rowSpan": 1,
+              "colSpan": 19,
+              "left": 0.41,
+              "right": 793.93,
+              "width": 793.52,
+              "height": 31.6,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 3,
+          "height": 31.6,
+          "cellCount": 6,
+          "cells": [
+            {
+              "rowIndex": 3,
+              "cellIndex": 0,
+              "text": "生产批号",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 0.41,
+              "right": 57.9,
+              "width": 57.48,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 3,
+              "cellIndex": 1,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 57.9,
+              "right": 107.32,
+              "width": 49.43,
+              "height": 31.6,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 3,
+              "cellIndex": 2,
+              "text": "产品规格",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 107.32,
+              "right": 156.75,
+              "width": 49.43,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 3,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 31.6,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 3,
+              "cellIndex": 4,
+              "text": "生产依据",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 3,
+              "cellIndex": 5,
+              "text": "PP-ID-1-05（ / ）",
+              "rowSpan": 1,
+              "colSpan": 14,
+              "left": 252.37,
+              "right": 793.93,
+              "width": 541.56,
+              "height": 31.6,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 4,
+          "height": 30.62,
+          "cellCount": 5,
+          "cells": [
+            {
+              "rowIndex": 4,
+              "cellIndex": 0,
+              "text": "生 产 前 检 查 记 录",
+              "rowSpan": 2,
+              "colSpan": 1,
+              "left": 0.41,
+              "right": 57.9,
+              "width": 57.48,
+              "height": 105.09,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 4,
+              "cellIndex": 1,
+              "text": "检查要求",
+              "rowSpan": 1,
+              "colSpan": 9,
+              "left": 57.9,
+              "right": 442.54,
+              "width": 384.64,
+              "height": 30.62,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 4,
+              "cellIndex": 2,
+              "text": "结果",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 442.54,
+              "right": 559.64,
+              "width": 117.1,
+              "height": 30.62,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 4,
+              "cellIndex": 3,
+              "text": "操作人/日期",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 559.64,
+              "right": 676.73,
+              "width": 117.1,
+              "height": 30.62,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 4,
+              "cellIndex": 4,
+              "text": "复核人/日期",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 676.73,
+              "right": 793.93,
+              "width": 117.2,
+              "height": 30.62,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 5,
+          "height": 74.47,
+          "cellCount": 4,
+          "cells": [
+            {
+              "rowIndex": 5,
+              "cellIndex": 0,
+              "text": "工作场所无上批遗留的产品、文件或与本批产品生产无关的物料、工具； 墙面、地面、天花板、灯具等环境清洁应符合《INT/PD/6.4工作环境控制程序》。 具体清场标准及内容依据《INT/GL/7.5.8-03清场管理制度》执行。",
+              "rowSpan": 1,
+              "colSpan": 9,
+              "left": 57.9,
+              "right": 442.54,
+              "width": 384.64,
+              "height": 74.47,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 5,
+              "cellIndex": 1,
+              "text": "□符合要求 □不符合要求",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 442.54,
+              "right": 559.64,
+              "width": 117.1,
+              "height": 74.47,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 5,
+              "cellIndex": 2,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 559.64,
+              "right": 676.73,
+              "width": 117.1,
+              "height": 74.47,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 5,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 676.73,
+              "right": 793.93,
+              "width": 117.2,
+              "height": 74.47,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 6,
+          "height": 33.1,
+          "cellCount": 1,
+          "cells": [
+            {
+              "rowIndex": 6,
+              "cellIndex": 0,
+              "text": "备注：检查结果符合要求后进行以下生产操作",
+              "rowSpan": 1,
+              "colSpan": 19,
+              "left": 0.41,
+              "right": 793.93,
+              "width": 793.52,
+              "height": 33.1,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 7,
+          "height": 44.5,
+          "cellCount": 5,
+          "cells": [
+            {
+              "rowIndex": 7,
+              "cellIndex": 0,
+              "text": "精洗生产操作及自检记录",
+              "rowSpan": 1,
+              "colSpan": 5,
+              "left": 0.41,
+              "right": 252.37,
+              "width": 251.96,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 7,
+              "cellIndex": 1,
+              "text": "设备编码",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 7,
+              "cellIndex": 2,
+              "text": "超声波清洗机：B09353",
+              "rowSpan": 1,
+              "colSpan": 11,
+              "left": 325.43,
+              "right": 715.94,
+              "width": 390.51,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 7,
+              "cellIndex": 3,
+              "text": "是否在计量效期内",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 7,
+              "cellIndex": 4,
+              "text": "□是 □否",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 44.5,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 8,
+          "height": 31.6,
+          "cellCount": 14,
+          "cells": [
+            {
+              "rowIndex": 8,
+              "cellIndex": 0,
+              "text": "操作 日期",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 0.41,
+              "right": 57.9,
+              "width": 57.48,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 1,
+              "text": "物料编码",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 57.9,
+              "right": 107.32,
+              "width": 49.43,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 2,
+              "text": "物料名称",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 107.32,
+              "right": 156.75,
+              "width": 49.43,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 3,
+              "text": "批号",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 4,
+              "text": "清洗次数",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 5,
+              "text": "清洗介质",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 6,
+              "text": "清洗功率",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 325.43,
+              "right": 355.52,
+              "width": 30.09,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 7,
+              "text": "清洗温度",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 8,
+              "text": "清洗时间",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 390.44,
+              "right": 421.05,
+              "width": 30.62,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 9,
+              "text": "生产 数量/pcs",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 421.05,
+              "right": 520.97,
+              "width": 99.91,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 10,
+              "text": "自检合格 数量/pcs",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 520.97,
+              "right": 638.06,
+              "width": 117.1,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 11,
+              "text": "不合格 数量/pcs",
+              "rowSpan": 1,
+              "colSpan": 2,
+              "left": 638.06,
+              "right": 715.94,
+              "width": 77.88,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 12,
+              "text": "操作人",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 8,
+              "cellIndex": 13,
+              "text": "复核人",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 31.6,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 9,
+          "height": 19.86,
+          "cellCount": 10,
+          "cells": [
+            {
+              "rowIndex": 9,
+              "cellIndex": 0,
+              "text": "参考值",
+              "rowSpan": 7,
+              "colSpan": 3,
+              "left": 0.41,
+              "right": 156.75,
+              "width": 156.34,
+              "height": 286.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 1,
+              "text": "实际",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 2,
+              "text": "参考值",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 206.18,
+              "right": 355.52,
+              "width": 149.34,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 3,
+              "text": "实际",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 4,
+              "text": "参考值",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 390.44,
+              "right": 481.75,
+              "width": 91.32,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 5,
+              "text": "实际",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 481.75,
+              "right": 520.97,
+              "width": 39.21,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 6,
+              "text": "参考值",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 520.97,
+              "right": 638.06,
+              "width": 117.1,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 7,
+              "text": "实际",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 8,
+              "text": "参考值",
+              "rowSpan": 1,
+              "colSpan": 2,
+              "left": 676.73,
+              "right": 755.16,
+              "width": 78.43,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 9,
+              "cellIndex": 9,
+              "text": "实际",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 19.86,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 10,
+          "height": 44.5,
+          "cellCount": 16,
+          "cells": [
+            {
+              "rowIndex": 10,
+              "cellIndex": 0,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 1,
+              "text": "/",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 2,
+              "text": "弹簧",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 325.43,
+              "right": 355.52,
+              "width": 30.09,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 4,
+              "text": "2",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 5,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 390.44,
+              "right": 421.05,
+              "width": 30.62,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 6,
+              "text": "纯化水",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 421.05,
+              "right": 442.54,
+              "width": 21.49,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 7,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 442.54,
+              "right": 481.75,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 8,
+              "text": "100%",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 481.75,
+              "right": 520.97,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 9,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 520.97,
+              "right": 559.64,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 10,
+              "text": "室温",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 559.64,
+              "right": 598.85,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 11,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 598.85,
+              "right": 638.06,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 12,
+              "text": "30min",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 13,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 14,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 10,
+              "cellIndex": 15,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 44.5,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 11,
+          "height": 44.5,
+          "cellCount": 16,
+          "cells": [
+            {
+              "rowIndex": 11,
+              "cellIndex": 0,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 1,
+              "text": "/",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 2,
+              "text": "弹簧",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 325.43,
+              "right": 355.52,
+              "width": 30.09,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 4,
+              "text": "2",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 5,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 390.44,
+              "right": 421.05,
+              "width": 30.62,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 6,
+              "text": "纯化水",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 421.05,
+              "right": 442.54,
+              "width": 21.49,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 7,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 442.54,
+              "right": 481.75,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 8,
+              "text": "100%",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 481.75,
+              "right": 520.97,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 9,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 520.97,
+              "right": 559.64,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 10,
+              "text": "室温",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 559.64,
+              "right": 598.85,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 11,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 598.85,
+              "right": 638.06,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 12,
+              "text": "30min",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 13,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 14,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 11,
+              "cellIndex": 15,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 44.5,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 12,
+          "height": 44.5,
+          "cellCount": 16,
+          "cells": [
+            {
+              "rowIndex": 12,
+              "cellIndex": 0,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 1,
+              "text": "/",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 2,
+              "text": "弹簧",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 325.43,
+              "right": 355.52,
+              "width": 30.09,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 4,
+              "text": "2",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 5,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 390.44,
+              "right": 421.05,
+              "width": 30.62,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 6,
+              "text": "纯化水",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 421.05,
+              "right": 442.54,
+              "width": 21.49,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 7,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 442.54,
+              "right": 481.75,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 8,
+              "text": "100%",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 481.75,
+              "right": 520.97,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 9,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 520.97,
+              "right": 559.64,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 10,
+              "text": "室温",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 559.64,
+              "right": 598.85,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 11,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 598.85,
+              "right": 638.06,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 12,
+              "text": "30min",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 13,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 14,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 12,
+              "cellIndex": 15,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 44.5,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 13,
+          "height": 44.5,
+          "cellCount": 16,
+          "cells": [
+            {
+              "rowIndex": 13,
+              "cellIndex": 0,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 1,
+              "text": "/",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 2,
+              "text": "弹簧",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 325.43,
+              "right": 355.52,
+              "width": 30.09,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 4,
+              "text": "2",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 5,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 390.44,
+              "right": 421.05,
+              "width": 30.62,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 6,
+              "text": "纯化水",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 421.05,
+              "right": 442.54,
+              "width": 21.49,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 7,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 442.54,
+              "right": 481.75,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 8,
+              "text": "100%",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 481.75,
+              "right": 520.97,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 9,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 520.97,
+              "right": 559.64,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 10,
+              "text": "室温",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 559.64,
+              "right": 598.85,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 11,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 598.85,
+              "right": 638.06,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 12,
+              "text": "30min",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 13,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 14,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 13,
+              "cellIndex": 15,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 44.5,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 14,
+          "height": 44.5,
+          "cellCount": 16,
+          "cells": [
+            {
+              "rowIndex": 14,
+              "cellIndex": 0,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 1,
+              "text": "/",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 2,
+              "text": "弹簧",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 325.43,
+              "right": 355.52,
+              "width": 30.09,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 4,
+              "text": "2",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 5,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 390.44,
+              "right": 421.05,
+              "width": 30.62,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 6,
+              "text": "纯化水",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 421.05,
+              "right": 442.54,
+              "width": 21.49,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 7,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 442.54,
+              "right": 481.75,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 8,
+              "text": "100%",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 481.75,
+              "right": 520.97,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 9,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 520.97,
+              "right": 559.64,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 10,
+              "text": "室温",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 559.64,
+              "right": 598.85,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 11,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 598.85,
+              "right": 638.06,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 12,
+              "text": "30min",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 13,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 14,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 14,
+              "cellIndex": 15,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 44.5,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 15,
+          "height": 44.5,
+          "cellCount": 16,
+          "cells": [
+            {
+              "rowIndex": 15,
+              "cellIndex": 0,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 156.75,
+              "right": 206.18,
+              "width": 49.43,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 1,
+              "text": "/",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 206.18,
+              "right": 252.37,
+              "width": 46.19,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 2,
+              "text": "弹簧",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 252.37,
+              "right": 325.43,
+              "width": 73.06,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 325.43,
+              "right": 355.52,
+              "width": 30.09,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 4,
+              "text": "2",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 355.52,
+              "right": 390.44,
+              "width": 34.92,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 5,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 390.44,
+              "right": 421.05,
+              "width": 30.62,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 6,
+              "text": "纯化水",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 421.05,
+              "right": 442.54,
+              "width": 21.49,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 7,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 442.54,
+              "right": 481.75,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 8,
+              "text": "100%",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 481.75,
+              "right": 520.97,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 9,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 520.97,
+              "right": 559.64,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 10,
+              "text": "室温",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 559.64,
+              "right": 598.85,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 11,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 598.85,
+              "right": 638.06,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 12,
+              "text": "30min",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 44.5,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 13,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 14,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 44.5,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 15,
+              "cellIndex": 15,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 44.5,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 16,
+          "height": 31.6,
+          "cellCount": 2,
+          "cells": [
+            {
+              "rowIndex": 16,
+              "cellIndex": 0,
+              "text": "生产自检",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 0.41,
+              "right": 57.9,
+              "width": 57.48,
+              "height": 31.6,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 16,
+              "cellIndex": 1,
+              "text": "合格标准：产品表面无油污、杂质或异物。 检验方法：目测，洁净无尘布擦拭配件表面，应合格。",
+              "rowSpan": 1,
+              "colSpan": 18,
+              "left": 57.9,
+              "right": 793.93,
+              "width": 736.04,
+              "height": 31.6,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 17,
+          "height": 19.86,
+          "cellCount": 6,
+          "cells": [
+            {
+              "rowIndex": 17,
+              "cellIndex": 0,
+              "text": "生产批量汇总",
+              "rowSpan": 1,
+              "colSpan": 14,
+              "left": 0.41,
+              "right": 598.85,
+              "width": 598.44,
+              "height": 19.86,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 17,
+              "cellIndex": 1,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 598.85,
+              "right": 638.06,
+              "width": 39.21,
+              "height": 19.86,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 17,
+              "cellIndex": 2,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 638.06,
+              "right": 676.73,
+              "width": 38.67,
+              "height": 19.86,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 17,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 19.86,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 17,
+              "cellIndex": 4,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 19.86,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 17,
+              "cellIndex": 5,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 19.86,
+              "isBlank": true
+            }
+          ]
+        },
+        {
+          "rowIndex": 18,
+          "height": 96.11,
+          "cellCount": 5,
+          "cells": [
+            {
+              "rowIndex": 18,
+              "cellIndex": 0,
+              "text": "生 产 后 清 场 记 录",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 0.41,
+              "right": 57.9,
+              "width": 57.48,
+              "height": 96.11,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 18,
+              "cellIndex": 1,
+              "text": "项目",
+              "rowSpan": 1,
+              "colSpan": 9,
+              "left": 57.9,
+              "right": 442.54,
+              "width": 384.64,
+              "height": 96.11,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 18,
+              "cellIndex": 2,
+              "text": "结果",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 442.54,
+              "right": 559.64,
+              "width": 117.1,
+              "height": 96.11,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 18,
+              "cellIndex": 3,
+              "text": "操作人/日期",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 559.64,
+              "right": 676.73,
+              "width": 117.1,
+              "height": 96.11,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 18,
+              "cellIndex": 4,
+              "text": "复核人/日期",
+              "rowSpan": 1,
+              "colSpan": 3,
+              "left": 676.73,
+              "right": 793.93,
+              "width": 117.2,
+              "height": 96.11,
+              "isBlank": false
+            }
+          ]
+        },
+        {
+          "rowIndex": 19,
+          "height": 33.1,
+          "cellCount": 5,
+          "cells": [
+            {
+              "rowIndex": 19,
+              "cellIndex": 0,
+              "text": "物料",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 0.41,
+              "right": 57.9,
+              "width": 57.48,
+              "height": 33.1,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 19,
+              "cellIndex": 1,
+              "text": "所有的物料转移到指定的区域存放并标识。",
+              "rowSpan": 1,
+              "colSpan": 15,
+              "left": 57.9,
+              "right": 676.73,
+              "width": 618.84,
+              "height": 33.1,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 19,
+              "cellIndex": 2,
+              "text": "□是 □否",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 676.73,
+              "right": 715.94,
+              "width": 39.21,
+              "height": 33.1,
+              "isBlank": false
+            },
+            {
+              "rowIndex": 19,
+              "cellIndex": 3,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 715.94,
+              "right": 755.16,
+              "width": 39.21,
+              "height": 33.1,
+              "isBlank": true
+            },
+            {
+              "rowIndex": 19,
+              "cellIndex": 4,
+              "text": "",
+              "rowSpan": 1,
+              "colSpan": 1,
+              "left": 755.16,
+              "right": 793.93,
+              "width": 38.77,
+              "height": 33.1,
+              "isBlank": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "finishedAt": "2026-07-02T19:52:51.354Z"
+}
