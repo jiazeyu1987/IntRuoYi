@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
@@ -36,6 +37,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_DIRECTORY_BINDING_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_CATEGORY_NOT_EXISTS;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_NOT_EXISTS;
 
 @Service
 public class DccControlledFileMetadataUpdateServiceImpl implements DccControlledFileMetadataUpdateService {
@@ -50,6 +52,8 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
     private DccControlledFileMapper controlledFileMapper;
     @Resource
     private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Resource
+    private DccProjectCodeMapper projectCodeMapper;
     @Resource
     private PermissionApi permissionApi;
     @Resource
@@ -96,6 +100,13 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 .productMasterId(metadata.productMasterId())
                 .productCode(metadata.productCode())
                 .productName(metadata.productName())
+                .dccProjectCodeId(metadata.dccProjectCodeId())
+                .needTraining(metadata.needTraining())
+                .fileTypeLevel1(metadata.fileTypeLevel1())
+                .fileTypeLevel2(metadata.fileTypeLevel2())
+                .fileTypeLevel3(metadata.fileTypeLevel3())
+                .fileTypeLevel4(metadata.fileTypeLevel4())
+                .fileTypeLevel5(metadata.fileTypeLevel5())
                 .build());
     }
 
@@ -107,9 +118,12 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
 
     private NormalizedMetadata validateAndNormalize(DccControlledFileMetadataUpdateReqVO reqVO) {
         if (reqVO == null || reqVO.getCategoryId() == null || reqVO.getDirectoryId() == null
-                || StrUtil.isBlank(reqVO.getFileName()) || StrUtil.isBlank(reqVO.getFileNumber())) {
+                || reqVO.getNeedTraining() == null || StrUtil.isBlank(reqVO.getFileName())
+                || StrUtil.isBlank(reqVO.getFileNumber())) {
             throw exception(CONTROLLED_FILE_SUBMIT_REQUIRED_METADATA_MISSING);
         }
+        Long dccProjectCodeId = normalizeProjectCodeId(reqVO.getDccProjectCodeId());
+        FileTypeLevels fileTypeLevels = normalizeFileTypeLevels(reqVO);
         if (reqVO.getProductMasterId() == null) {
             if (StrUtil.isNotBlank(reqVO.getProductCode()) || StrUtil.isNotBlank(reqVO.getProductName())) {
                 throw exception(CONTROLLED_FILE_PRODUCT_MASTER_INVALID);
@@ -121,7 +135,14 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                     null,
                     StrUtil.trim(reqVO.getFileNumber()),
                     reqVO.getCategoryId(),
-                    reqVO.getDirectoryId());
+                    reqVO.getDirectoryId(),
+                    dccProjectCodeId,
+                    reqVO.getNeedTraining(),
+                    fileTypeLevels.level1(),
+                    fileTypeLevels.level2(),
+                    fileTypeLevels.level3(),
+                    fileTypeLevels.level4(),
+                    fileTypeLevels.level5());
         }
         MdmProductRespDTO product = resolveDccProduct(reqVO.getProductMasterId());
         String productCode = StrUtil.trimToNull(product.getDccProductCode());
@@ -132,7 +153,33 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
                 productCode,
                 StrUtil.trim(reqVO.getFileNumber()),
                 reqVO.getCategoryId(),
-                reqVO.getDirectoryId());
+                reqVO.getDirectoryId(),
+                dccProjectCodeId,
+                reqVO.getNeedTraining(),
+                fileTypeLevels.level1(),
+                fileTypeLevels.level2(),
+                fileTypeLevels.level3(),
+                fileTypeLevels.level4(),
+                fileTypeLevels.level5());
+    }
+
+    private Long normalizeProjectCodeId(Long dccProjectCodeId) {
+        if (dccProjectCodeId == null) {
+            return null;
+        }
+        if (projectCodeMapper.selectById(dccProjectCodeId) == null) {
+            throw exception(PROJECT_CODE_NOT_EXISTS);
+        }
+        return dccProjectCodeId;
+    }
+
+    private FileTypeLevels normalizeFileTypeLevels(DccControlledFileMetadataUpdateReqVO reqVO) {
+        return new FileTypeLevels(
+                StrUtil.trimToNull(reqVO.getFileTypeLevel1()),
+                StrUtil.trimToNull(reqVO.getFileTypeLevel2()),
+                StrUtil.trimToNull(reqVO.getFileTypeLevel3()),
+                StrUtil.trimToNull(reqVO.getFileTypeLevel4()),
+                StrUtil.trimToNull(reqVO.getFileTypeLevel5()));
     }
 
     private MdmProductRespDTO resolveDccProduct(Long productMasterId) {
@@ -229,7 +276,12 @@ public class DccControlledFileMetadataUpdateServiceImpl implements DccControlled
     }
 
     private record NormalizedMetadata(Long productMasterId, String productName, String fileName, String productCode,
-                                      String fileNumber, Long categoryId, Long directoryId) {
+                                      String fileNumber, Long categoryId, Long directoryId, Long dccProjectCodeId,
+                                      Boolean needTraining, String fileTypeLevel1, String fileTypeLevel2,
+                                      String fileTypeLevel3, String fileTypeLevel4, String fileTypeLevel5) {
+    }
+
+    private record FileTypeLevels(String level1, String level2, String level3, String level4, String level5) {
     }
 
 }

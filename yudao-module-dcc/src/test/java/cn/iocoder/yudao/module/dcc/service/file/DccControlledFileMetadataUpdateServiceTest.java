@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
 import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
@@ -29,6 +30,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PRODUCT_MASTER_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,6 +51,8 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
     private DccControlledFileMapper controlledFileMapper;
     @Mock
     private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Mock
+    private DccProjectCodeMapper projectCodeMapper;
     @Mock
     private PermissionApi permissionApi;
     @Mock
@@ -90,8 +94,29 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         assertEquals(5000L, fileCaptor.getValue().getProductMasterId());
         assertEquals("PRD20260604001", fileCaptor.getValue().getProductCode());
         assertEquals("离心泵", fileCaptor.getValue().getProductName());
+        assertEquals(3000L, fileCaptor.getValue().getDccProjectCodeId());
+        assertEquals(Boolean.TRUE, fileCaptor.getValue().getNeedTraining());
+        assertEquals("体系文件", fileCaptor.getValue().getFileTypeLevel1());
+        assertEquals("技术文件", fileCaptor.getValue().getFileTypeLevel2());
+        assertEquals("设计开发", fileCaptor.getValue().getFileTypeLevel3());
+        assertEquals("验证资料", fileCaptor.getValue().getFileTypeLevel4());
+        assertEquals("归档件", fileCaptor.getValue().getFileTypeLevel5());
         assertEquals(null, fileCaptor.getValue().getStatus());
         assertEquals(null, fileCaptor.getValue().getProcessInstanceId());
+    }
+
+    @Test
+    void updateMetadata_invalidProjectCodeFailsBeforeUpdatingFile() {
+        DccControlledFileMetadataUpdateReqVO reqVO = updateReq();
+        when(permissionApi.hasAnyRoles(99L, "doc_control"))
+                .thenReturn(true);
+        when(projectCodeMapper.selectById(3000L)).thenReturn(null);
+
+        assertServiceException(() -> metadataUpdateService.updateMetadata(99L, 900L, reqVO),
+                PROJECT_CODE_NOT_EXISTS);
+
+        verify(controlledFileMapper, never()).selectById(900L);
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }
 
     @Test
@@ -100,6 +125,7 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         reqVO.setProductMasterId(null);
         reqVO.setProductName(null);
         reqVO.setProductCode(null);
+        reqVO.setDccProjectCodeId(null);
         DccControlledFileDO file = activeFile();
         when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(true);
@@ -209,6 +235,13 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         when(permissionApi.hasAnyRoles(99L, "doc_control"))
                 .thenReturn(true);
         when(productApi.getEnabledDccProduct(5000L)).thenReturn(defaultProductMaster());
+        when(projectCodeMapper.selectById(3000L)).thenReturn(
+                cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO.builder()
+                        .id(3000L)
+                        .projectName("按压式Y型连接器")
+                        .projectCode("YCKPR")
+                        .status("ENABLE")
+                        .build());
     }
 
     private void mockTargetCategoryAndDirectory() {
@@ -257,6 +290,13 @@ class DccControlledFileMetadataUpdateServiceTest extends BaseMockitoUnitTest {
         reqVO.setFileNumber("DOC-NEW");
         reqVO.setCategoryId(11L);
         reqVO.setDirectoryId(31L);
+        reqVO.setDccProjectCodeId(3000L);
+        reqVO.setNeedTraining(Boolean.TRUE);
+        reqVO.setFileTypeLevel1(" 体系文件 ");
+        reqVO.setFileTypeLevel2("技术文件");
+        reqVO.setFileTypeLevel3("设计开发");
+        reqVO.setFileTypeLevel4("验证资料");
+        reqVO.setFileTypeLevel5("归档件");
         return reqVO;
     }
 

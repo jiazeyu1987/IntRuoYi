@@ -50,6 +50,13 @@ class DccControlledFileMetadataUpdateControllerTest extends BaseMockitoUnitTest 
 
         DccControlledFileMetadataUpdateReqVO reqVO = new DccControlledFileMetadataUpdateReqVO();
         reqVO.setProductName("离心泵");
+        reqVO.setDccProjectCodeId(3000L);
+        reqVO.setNeedTraining(Boolean.TRUE);
+        reqVO.setFileTypeLevel1("体系文件");
+        reqVO.setFileTypeLevel2("技术文件");
+        reqVO.setFileTypeLevel3("设计开发");
+        reqVO.setFileTypeLevel4("验证资料");
+        reqVO.setFileTypeLevel5("归档件");
         reqVO.setFileName("SOP-001");
         reqVO.setProductCode("PRD20260604001");
         reqVO.setFileNumber("DOC-001");

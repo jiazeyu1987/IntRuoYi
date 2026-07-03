@@ -208,6 +208,13 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         reqVO.setProductMasterId(file.getProductMasterId());
         reqVO.setProductCode(file.getProductCode());
         reqVO.setProductName(file.getProductName());
+        reqVO.setDccProjectCodeId(file.getDccProjectCodeId());
+        reqVO.setNeedTraining(file.getNeedTraining());
+        reqVO.setFileTypeLevel1(file.getFileTypeLevel1());
+        reqVO.setFileTypeLevel2(file.getFileTypeLevel2());
+        reqVO.setFileTypeLevel3(file.getFileTypeLevel3());
+        reqVO.setFileTypeLevel4(file.getFileTypeLevel4());
+        reqVO.setFileTypeLevel5(file.getFileTypeLevel5());
         reqVO.setFileName(fileName);
         reqVO.setFileNumber(fileNumber);
         reqVO.setCategoryId(file.getCategoryId());
