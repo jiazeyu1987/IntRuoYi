@@ -20,6 +20,8 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
     private Long todayFeedbackCount;
     private BigDecimal todayFeedbackQuantity;
     private Long pendingApprovalFeedbackCount;
+    private BigDecimal currentSchedulePlannedQuantity;
+    private BigDecimal currentScheduleReportedQuantity;
     private BigDecimal reportedDeviationQuantity;
     private String reportedDeviationText;
     private BigDecimal todayAvailableCapacity;
@@ -34,6 +36,7 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
 
     private List<Step> steps;
     private List<Bottleneck> bottlenecks;
+    private List<ReportedDeviationDetail> reportedDeviationDetails;
 
     @Data
     public static class Step {
@@ -62,6 +65,20 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
         private BigDecimal gapQuantity;
         private String reason;
         private String targetPath;
+    }
+
+    @Data
+    public static class ReportedDeviationDetail {
+        private Long scheduleOrderId;
+        private Long scheduleOrderProcessId;
+        private String scheduleOrderCode;
+        private String workOrderCode;
+        private String processCode;
+        private String processName;
+        private BigDecimal plannedQuantity;
+        private BigDecimal reportedQuantity;
+        private BigDecimal deviationQuantity;
+        private String processStatus;
     }
 
 }

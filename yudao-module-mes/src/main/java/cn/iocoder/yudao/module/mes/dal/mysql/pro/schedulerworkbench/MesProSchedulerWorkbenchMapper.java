@@ -27,8 +27,11 @@ public interface MesProSchedulerWorkbenchMapper {
 
     Long selectPendingApprovalFeedbackCount();
 
-    BigDecimal selectReportedDeviationQuantity(@Param("beginTime") LocalDateTime beginTime,
-                                               @Param("endTime") LocalDateTime endTime);
+    BigDecimal selectCurrentSchedulePlannedQuantity();
+
+    BigDecimal selectCurrentScheduleReportedQuantity();
+
+    List<MesProSchedulerWorkbenchSummaryRespVO.ReportedDeviationDetail> selectReportedDeviationDetails();
 
     BigDecimal selectTodayAvailableCapacity(@Param("beginTime") LocalDateTime beginTime,
                                             @Param("endTime") LocalDateTime endTime);

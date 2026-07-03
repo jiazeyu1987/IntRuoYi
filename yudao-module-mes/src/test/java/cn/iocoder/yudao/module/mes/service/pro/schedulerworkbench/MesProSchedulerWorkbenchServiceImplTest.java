@@ -60,6 +60,18 @@ class MesProSchedulerWorkbenchServiceImplTest {
         bottleneck.setProcessName("外管与球囊焊接");
         bottleneck.setGapQuantity(new BigDecimal("420"));
         bottleneck.setReason("剩余数量未完成");
+        MesProSchedulerWorkbenchSummaryRespVO.ReportedDeviationDetail detail =
+                new MesProSchedulerWorkbenchSummaryRespVO.ReportedDeviationDetail();
+        detail.setScheduleOrderId(47L);
+        detail.setScheduleOrderProcessId(125L);
+        detail.setScheduleOrderCode("SCH-001");
+        detail.setWorkOrderCode("MO-001");
+        detail.setProcessCode("B060");
+        detail.setProcessName("外管与球囊焊接");
+        detail.setPlannedQuantity(new BigDecimal("432"));
+        detail.setReportedQuantity(new BigDecimal("12"));
+        detail.setDeviationQuantity(new BigDecimal("-420"));
+        detail.setProcessStatus("IN_PROGRESS");
 
         when(schedulerWorkbenchMapper.selectPendingScheduleOrderCount()).thenReturn(3L);
         when(schedulerWorkbenchMapper.selectTodayScheduledTaskCount(beginTime, endTime)).thenReturn(24L);
@@ -67,7 +79,9 @@ class MesProSchedulerWorkbenchServiceImplTest {
         when(schedulerWorkbenchMapper.selectTodayFeedbackCount(beginTime, endTime)).thenReturn(2L);
         when(schedulerWorkbenchMapper.selectTodayFeedbackQuantity(beginTime, endTime)).thenReturn(new BigDecimal("12"));
         when(schedulerWorkbenchMapper.selectPendingApprovalFeedbackCount()).thenReturn(5L);
-        when(schedulerWorkbenchMapper.selectReportedDeviationQuantity(beginTime, endTime)).thenReturn(new BigDecimal("-420"));
+        when(schedulerWorkbenchMapper.selectCurrentSchedulePlannedQuantity()).thenReturn(new BigDecimal("432"));
+        when(schedulerWorkbenchMapper.selectCurrentScheduleReportedQuantity()).thenReturn(new BigDecimal("12"));
+        when(schedulerWorkbenchMapper.selectReportedDeviationDetails()).thenReturn(List.of(detail));
         when(schedulerWorkbenchMapper.selectTodayAvailableCapacity(beginTime, endTime)).thenReturn(new BigDecimal("380"));
         when(schedulerWorkbenchMapper.selectRepairingMachineryCount()).thenReturn(1L);
         when(schedulerWorkbenchMapper.selectResourceUnconfiguredCount()).thenReturn(2L);
@@ -83,6 +97,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(2L, summary.getTodayFeedbackCount());
         assertEquals(new BigDecimal("12"), summary.getTodayFeedbackQuantity());
         assertEquals(5L, summary.getPendingApprovalFeedbackCount());
+        assertEquals(new BigDecimal("432"), summary.getCurrentSchedulePlannedQuantity());
+        assertEquals(new BigDecimal("12"), summary.getCurrentScheduleReportedQuantity());
         assertEquals(new BigDecimal("-420"), summary.getReportedDeviationQuantity());
         assertEquals("少报 420", summary.getReportedDeviationText());
         assertEquals(new BigDecimal("380"), summary.getTodayAvailableCapacity());
@@ -95,7 +111,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
                 summary.getTodayActionSuggestion());
         assertTrue(summary.getTodayActionSuggestion().contains("预览/发布前检查结果"),
                 "今日建议必须提醒工作台摘要风险不等同于本次排产最终阻断。");
-        assertEquals("本次/选中工单状态以排产预览和发布前检查为准；工作台摘要不把全局治理项判定为本次发布阻断。",
+        assertEquals("报工偏差按当前有效排产工单（已排产/生产中）的实际报工数量与排产数量计算；不再按当天任务段重复累计。",
                 summary.getCurrentScheduleScopeText());
         assertEquals("全局队列治理风险：资源未配置 2 项、维修设备 1 台、今日物料短缺 4 项；用于治理排队，不等同于本次发布阻断。",
                 summary.getGlobalRiskScopeText());
@@ -118,9 +134,15 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertSchedulerSummaryHasNoEdhrBoundaryLeak(summary);
         assertSchedulerSummaryHasNoLegacyBlockingLabel(summary);
         assertFalse(summary.getBottlenecks().isEmpty());
+        assertFalse(summary.getReportedDeviationDetails().isEmpty());
+        assertEquals("SCH-001", summary.getReportedDeviationDetails().get(0).getScheduleOrderCode());
+        assertEquals(new BigDecimal("-420"), summary.getReportedDeviationDetails().get(0).getDeviationQuantity());
         assertEquals("B060", summary.getBottlenecks().get(0).getProcessCode());
 
         verify(schedulerWorkbenchMapper).selectBottlenecks(beginTime, endTime);
+        verify(schedulerWorkbenchMapper).selectCurrentSchedulePlannedQuantity();
+        verify(schedulerWorkbenchMapper).selectCurrentScheduleReportedQuantity();
+        verify(schedulerWorkbenchMapper).selectReportedDeviationDetails();
     }
 
     @Test

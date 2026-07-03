@@ -61,7 +61,10 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setTodayFeedbackCount(nvl(schedulerWorkbenchMapper.selectTodayFeedbackCount(beginTime, endTime)));
         summary.setTodayFeedbackQuantity(nvl(schedulerWorkbenchMapper.selectTodayFeedbackQuantity(beginTime, endTime)));
         summary.setPendingApprovalFeedbackCount(nvl(schedulerWorkbenchMapper.selectPendingApprovalFeedbackCount()));
-        summary.setReportedDeviationQuantity(nvl(schedulerWorkbenchMapper.selectReportedDeviationQuantity(beginTime, endTime)));
+        summary.setCurrentSchedulePlannedQuantity(nvl(schedulerWorkbenchMapper.selectCurrentSchedulePlannedQuantity()));
+        summary.setCurrentScheduleReportedQuantity(nvl(schedulerWorkbenchMapper.selectCurrentScheduleReportedQuantity()));
+        summary.setReportedDeviationQuantity(summary.getCurrentScheduleReportedQuantity()
+                .subtract(summary.getCurrentSchedulePlannedQuantity()));
         summary.setReportedDeviationText(buildDeviationText(summary.getReportedDeviationQuantity()));
         summary.setTodayAvailableCapacity(nvl(schedulerWorkbenchMapper.selectTodayAvailableCapacity(beginTime, endTime)));
         summary.setRepairingMachineryCount(nvl(schedulerWorkbenchMapper.selectRepairingMachineryCount()));
@@ -72,10 +75,11 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
                 + summary.getMaterialShortageCount());
         summary.setNightlyReplanText("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。");
         summary.setTodayActionSuggestion(buildActionSuggestion(summary));
-        summary.setCurrentScheduleScopeText("本次/选中工单状态以排产预览和发布前检查为准；工作台摘要不把全局治理项判定为本次发布阻断。");
+        summary.setCurrentScheduleScopeText("报工偏差按当前有效排产工单（已排产/生产中）的实际报工数量与排产数量计算；不再按当天任务段重复累计。");
         summary.setGlobalRiskScopeText(buildGlobalRiskScopeText(summary));
         summary.setSteps(buildSteps(summary));
         summary.setBottlenecks(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime));
+        summary.setReportedDeviationDetails(schedulerWorkbenchMapper.selectReportedDeviationDetails());
         return summary;
     }
 

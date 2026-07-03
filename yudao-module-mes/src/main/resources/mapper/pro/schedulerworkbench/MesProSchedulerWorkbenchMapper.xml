@@ -48,20 +48,55 @@
           AND status = ${@cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum@APPROVING.status}
     </select>
 
-    <select id="selectReportedDeviationQuantity" resultType="java.math.BigDecimal">
-        SELECT IFNULL(SUM(IFNULL(feedback_by_task.feedback_quantity, 0)), 0) - IFNULL(SUM(task.quantity), 0)
-        FROM mes_pro_task task
-        LEFT JOIN (
-            SELECT task_id, SUM(feedback_quantity) AS feedback_quantity
-            FROM mes_pro_feedback
-            WHERE deleted = 0
-              AND feedback_time &gt;= #{beginTime}
-              AND feedback_time &lt; #{endTime}
-            GROUP BY task_id
-        ) feedback_by_task ON feedback_by_task.task_id = task.id
-        WHERE task.deleted = 0
-          AND task.start_time &gt;= #{beginTime}
-          AND task.start_time &lt; #{endTime}
+    <select id="selectCurrentSchedulePlannedQuantity" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(COALESCE(total_quantity, quantity, 0)), 0)
+        FROM mes_pro_schedule_order
+        WHERE deleted = 0
+          AND status IN (
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
+          )
+    </select>
+
+    <select id="selectCurrentScheduleReportedQuantity" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(COALESCE(completed_quantity, 0)), 0)
+        FROM mes_pro_schedule_order
+        WHERE deleted = 0
+          AND status IN (
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
+          )
+    </select>
+
+    <select id="selectReportedDeviationDetails" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$ReportedDeviationDetail">
+        SELECT so.id AS scheduleOrderId,
+               sop.id AS scheduleOrderProcessId,
+               so.code AS scheduleOrderCode,
+               so.erp_work_order_code AS workOrderCode,
+               process.code AS processCode,
+               process.name AS processName,
+               COALESCE(sop.planned_quantity, so.total_quantity, so.quantity, 0) AS plannedQuantity,
+               COALESCE(sop.reported_quantity, 0) AS reportedQuantity,
+               COALESCE(sop.reported_quantity, 0) - COALESCE(sop.planned_quantity, so.total_quantity, so.quantity, 0) AS deviationQuantity,
+               CASE
+                   WHEN COALESCE(sop.reported_quantity, 0) >= COALESCE(sop.planned_quantity, so.total_quantity, so.quantity, 0)
+                       THEN 'COMPLETED'
+                   WHEN COALESCE(sop.reported_quantity, 0) > 0
+                       THEN 'IN_PROGRESS'
+                   ELSE 'NOT_STARTED'
+               END AS processStatus
+        FROM mes_pro_schedule_order_process sop
+        JOIN mes_pro_schedule_order so ON so.id = sop.schedule_order_id
+             AND so.deleted = 0
+        LEFT JOIN mes_pro_process process ON process.id = sop.process_id
+             AND process.deleted = 0
+        WHERE sop.deleted = 0
+          AND sop.enabled = b'1'
+          AND so.status IN (
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
+          )
+        ORDER BY so.id ASC, sop.sort ASC, sop.id ASC
     </select>
 
     <select id="selectTodayAvailableCapacity" resultType="java.math.BigDecimal">
