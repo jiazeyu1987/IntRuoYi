@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchPolicySettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchShiftHoursRespVO;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
@@ -25,6 +26,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -267,6 +269,18 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(false, settings.getDefaultNightShiftEnabled());
         assertEquals(5, settings.getDefaultWorkerQuantity());
         assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
+    }
+
+    @Test
+    void getPolicySettings_shouldReturnBusinessErrorWhenInfraConfigJsonIsInvalid() {
+        ConfigDO config = new ConfigDO();
+        config.setId(9003L);
+        config.setValue("{broken-json");
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.getPolicySettings());
+
+        assertEquals("排产员工作台策略配置无效，请重新保存工作台默认值。", ex.getMessage());
     }
 
     private MesProSchedulerWorkbenchPolicySettingsRespVO policySettings(String erpSyncTime,

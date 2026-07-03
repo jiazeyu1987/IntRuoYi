@@ -27,6 +27,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID;
+
 @Service
 public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkbenchService {
 
@@ -230,7 +233,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
             validatePolicySettings(settings);
             return settings;
         } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("Invalid scheduler workbench policy settings JSON", ex);
+            throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
     }
 
@@ -244,26 +247,25 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
 
     private void validatePolicySettings(MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
         if (!PRIORITY_RULES.contains(reqVO.getPriorityRule())) {
-            throw new IllegalArgumentException("Unsupported scheduler priority rule: " + reqVO.getPriorityRule());
+            throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
         if (!DEFAULT_SCHEDULE_CAPACITY_MODES.contains(reqVO.getDefaultScheduleCapacityMode())) {
-            throw new IllegalArgumentException("Unsupported default schedule capacity mode: "
-                    + reqVO.getDefaultScheduleCapacityMode());
+            throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
         if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getDefaultScheduleCapacityMode())) {
             if (!positiveInteger(reqVO.getDefaultFiniteHourlyCapacity())) {
-                throw new IllegalArgumentException("默认有限产能必须为大于 0 的整数");
+                throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
             }
         } else if (!positive(reqVO.getDefaultInfiniteDurationQuantityFactorHours())
                 || reqVO.getDefaultInfiniteDurationBaseHours() == null
                 || reqVO.getDefaultInfiniteDurationBaseHours().compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("默认无限产能公式必须完整且有效");
+            throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
         if (reqVO.getDefaultWorkerQuantity() == null || reqVO.getDefaultWorkerQuantity() <= 0) {
-            throw new IllegalArgumentException("默认人工人数必须大于 0");
+            throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
         if (!positive(reqVO.getDefaultWorkerSingleHourlyCapacity())) {
-            throw new IllegalArgumentException("默认单人产能必须大于 0");
+            throw exception(PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID);
         }
         if (Boolean.TRUE.equals(reqVO.getDefaultNightShiftEnabled())) {
             resolveCurrentTenantCalendarRule();

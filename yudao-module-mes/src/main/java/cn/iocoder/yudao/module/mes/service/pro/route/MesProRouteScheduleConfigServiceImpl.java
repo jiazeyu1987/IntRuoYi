@@ -32,6 +32,8 @@ import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
 
 @Service
@@ -184,14 +186,14 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
         if (calendarRuleId != null) {
             MesProScheduleCalendarRuleDO rule = scheduleCalendarRuleMapper.selectById(calendarRuleId);
             if (rule == null) {
-                throw new IllegalStateException("当前租户排程日历规则不存在，calendarRuleId=" + calendarRuleId);
+                throw exception(PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED);
             }
             return calendarRuleId;
         }
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProScheduleCalendarRuleDO rule = scheduleCalendarRuleMapper.selectByTenantId(tenantId);
         if (rule == null || rule.getId() == null) {
-            throw new IllegalStateException("夜班已启用，但当前租户缺少排程日历规则");
+            throw exception(PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED);
         }
         return rule.getId();
     }
@@ -232,7 +234,7 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
                 continue;
             }
             if (shiftHours.compareTo(workstation.getShiftHours()) != 0) {
-                throw new IllegalStateException("Workstation shift hours conflict: processId=" + processId);
+                throw exception(PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED, processId);
             }
         }
         return resolveShiftHours(shiftHours);

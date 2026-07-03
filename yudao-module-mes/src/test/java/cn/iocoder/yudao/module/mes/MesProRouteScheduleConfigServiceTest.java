@@ -30,6 +30,8 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PROCESS_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -181,6 +183,30 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
+    void saveConfig_shouldReturnBusinessErrorWhenNightShiftCalendarRuleIsMissing() {
+        MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
+        reqVO.setCapacityMode("FINITE_HOURLY");
+        reqVO.setHourlyCapacity(new BigDecimal("12"));
+        reqVO.setNightShiftEnabled(Boolean.TRUE);
+
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeProcessMapper.selectById(200L)).thenReturn(process());
+        when(routeProductMapper.selectByRouteIdAndItemId(10L, 9001L)).thenReturn(routeProduct(9001L));
+        when(scheduleCalendarRuleMapper.selectByTenantId(1L)).thenReturn(null);
+
+        TenantContextHolder.setTenantId(1L);
+        ServiceException ex;
+        try {
+            ex = assertThrows(ServiceException.class, () -> service.saveConfig(reqVO));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED.getCode(), ex.getCode());
+        verify(routeScheduleConfigMapper, never()).insert(any(MesProRouteScheduleConfigDO.class));
+    }
+
+    @Test
     void getConfigRespListByRouteVersionId_shouldExposeShiftHoursAndStandardShiftCapacityForFiniteConfig() {
         when(routeVersionMapper.selectById(100L)).thenReturn(version());
         when(routeScheduleConfigMapper.selectListByRouteVersionId(100L)).thenReturn(List.of(
@@ -238,6 +264,41 @@ class MesProRouteScheduleConfigServiceTest {
         assertEquals(1, rows.size());
         assertEquals(0, rows.get(0).getShiftHours().compareTo(new BigDecimal("10.5")));
         assertEquals(0, rows.get(0).getStandardShiftCapacity().compareTo(new BigDecimal("500.0000040")));
+    }
+
+    @Test
+    void getConfigRespListByRouteVersionId_shouldReturnBusinessErrorWhenWorkstationShiftHoursConflict() {
+        when(routeVersionMapper.selectById(100L)).thenReturn(version());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(100L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(700L)
+                        .routeVersionId(100L)
+                        .itemId(9001L)
+                        .routeProcessId(200L)
+                        .capacityMode("FINITE_HOURLY")
+                        .hourlyCapacity(new BigDecimal("47.619048"))
+                        .build()
+        ));
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(process()));
+        when(routeProductMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProduct(9001L)));
+        when(itemMapper.selectListByIds(List.of(9001L))).thenReturn(List.of(item(9001L, "P-A", "产品A", "100mm")));
+        when(workstationService.getWorkstationListByProcessIds(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(List.of(
+                        MesMdWorkstationDO.builder()
+                                .id(800L)
+                                .processId(300L)
+                                .shiftHours(new BigDecimal("10.5"))
+                                .build(),
+                        MesMdWorkstationDO.builder()
+                                .id(801L)
+                                .processId(300L)
+                                .shiftHours(new BigDecimal("8"))
+                                .build()));
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.getConfigRespListByRouteVersionId(100L));
+
+        assertEquals(PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED.getCode(), ex.getCode());
     }
 
     private MesProRouteScheduleConfigSaveReqVO baseReq() {

@@ -196,6 +196,8 @@ public interface ErrorCodeConstants {
             "冒烟测试启动失败：{}");
     ErrorCode PRO_SCHEDULER_WORKBENCH_SMOKE_TEST_STOP_FAILED = new ErrorCode(1_040_265_003,
             "冒烟测试结束失败，进程仍在运行：PID {}");
+    ErrorCode PRO_SCHEDULER_WORKBENCH_POLICY_SETTINGS_INVALID = new ErrorCode(1_040_265_004,
+            "排产员工作台策略配置无效，请重新保存工作台默认值。");
 
     // ========== MES 排产工单（1-040-270-000） ==========
     ErrorCode PRO_SCHEDULE_ORDER_NOT_EXISTS = new ErrorCode(1_040_270_000, "排产工单不存在");
@@ -250,6 +252,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID = new ErrorCode(1_040_271_008, "工艺批记录路线记录类型必须为 BATCH_RECORD 或 INTERNAL_RECORD");
     ErrorCode PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH = new ErrorCode(1_040_271_009, "工艺批记录路线记录类型与校验策略不匹配");
     ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
+    ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
 
     // ========== MES 设备管理-设备类型（1-040-300-000） ==========
     ErrorCode DV_MACHINERY_TYPE_NOT_EXISTS = new ErrorCode(1_040_300_000, "设备类型不存在");
