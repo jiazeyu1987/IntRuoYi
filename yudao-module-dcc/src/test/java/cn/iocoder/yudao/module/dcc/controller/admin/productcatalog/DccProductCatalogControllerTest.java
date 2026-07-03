@@ -7,13 +7,17 @@ import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProduct
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRegistrationExpiryCompareRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogSaveReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.productcatalog.vo.DccProductCatalogUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.service.productcatalog.DccProductCatalogService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.lang.annotation.Annotation;
@@ -33,6 +37,9 @@ import static org.mockito.Mockito.when;
 class DccProductCatalogControllerTest extends BaseMockitoUnitTest {
 
     private static final String PAGE_PATH = "/dcc/product-catalog/page";
+    private static final String CREATE_PATH = "/dcc/product-catalog/create";
+    private static final String UPDATE_PATH = "/dcc/product-catalog/update";
+    private static final String DELETE_PATH = "/dcc/product-catalog/delete";
     private static final String REGISTRATION_EXPIRY_COMPARE_PATH =
             "/dcc/product-catalog/registration-expiry/compare";
 
@@ -41,6 +48,61 @@ class DccProductCatalogControllerTest extends BaseMockitoUnitTest {
 
     @Mock
     private DccProductCatalogService productCatalogService;
+
+    @Test
+    void createProductCatalogShouldRequireCreatePermissionAndDelegate() throws Exception {
+        Method method = findMappedMethod(PostMapping.class, CREATE_PATH);
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize, "Missing @PreAuthorize on product catalog create endpoint");
+        assertTrue(preAuthorize.value().contains("dcc:project-code:create"));
+
+        DccProductCatalogSaveReqVO reqVO = new DccProductCatalogSaveReqVO();
+        reqVO.setDataSource("子公司产品");
+        reqVO.setProduct("测试产品");
+        DccProductCatalogRespVO row = new DccProductCatalogRespVO();
+        row.setDataSource("子公司产品");
+        row.setProduct("测试产品");
+        row.setOriginalRowNo(22);
+        when(productCatalogService.createProductCatalog(reqVO)).thenReturn(row);
+
+        CommonResult<DccProductCatalogRespVO> result = controller.createProductCatalog(reqVO);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        assertEquals("测试产品", result.getData().getProduct());
+        assertEquals(22, result.getData().getOriginalRowNo());
+        verify(productCatalogService).createProductCatalog(reqVO);
+    }
+
+    @Test
+    void updateProductCatalogShouldRequireUpdatePermissionAndDelegate() throws Exception {
+        Method method = findMappedMethod(PutMapping.class, UPDATE_PATH);
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize, "Missing @PreAuthorize on product catalog update endpoint");
+        assertTrue(preAuthorize.value().contains("dcc:project-code:update"));
+
+        DccProductCatalogUpdateReqVO reqVO = new DccProductCatalogUpdateReqVO();
+        reqVO.setDataSource("瑛泰产品");
+        reqVO.setOriginalRowNo(8);
+        reqVO.setProduct("更新后的产品");
+
+        CommonResult<Boolean> result = controller.updateProductCatalog(reqVO);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        verify(productCatalogService).updateProductCatalog(reqVO);
+    }
+
+    @Test
+    void deleteProductCatalogShouldRequireDeletePermissionAndDelegate() throws Exception {
+        Method method = findMappedMethod(DeleteMapping.class, DELETE_PATH);
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize, "Missing @PreAuthorize on product catalog delete endpoint");
+        assertTrue(preAuthorize.value().contains("dcc:project-code:delete"));
+
+        CommonResult<Boolean> result = controller.deleteProductCatalog("子公司产品", 12);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        verify(productCatalogService).deleteProductCatalog("子公司产品", 12);
+    }
 
     @Test
     void getProductCatalogPageShouldRequireProjectCodeQueryPermissionAndDelegate() throws Exception {

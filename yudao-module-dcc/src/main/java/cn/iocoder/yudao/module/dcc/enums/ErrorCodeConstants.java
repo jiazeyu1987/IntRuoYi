@@ -180,6 +180,10 @@ public interface ErrorCodeConstants {
             "DCC product catalog workbook read failed: {}");
     ErrorCode DCC_PRODUCT_CATALOG_ROW_KEY_INVALID = new ErrorCode(1_080_000_148,
             "DCC product catalog row key is invalid: {}");
+    ErrorCode DCC_PRODUCT_CATALOG_DATA_SOURCE_INVALID = new ErrorCode(1_080_000_149,
+            "DCC product catalog data source is invalid: {}");
+    ErrorCode DCC_PRODUCT_CATALOG_WRITE_FAILED = new ErrorCode(1_080_000_150,
+            "DCC product catalog workbook write failed: {}");
     ErrorCode FILE_CATEGORY_LIFECYCLE_STAGE_INVALID = new ErrorCode(1_080_000_147,
             "Controlled file category lifecycle stage is invalid: {}");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
