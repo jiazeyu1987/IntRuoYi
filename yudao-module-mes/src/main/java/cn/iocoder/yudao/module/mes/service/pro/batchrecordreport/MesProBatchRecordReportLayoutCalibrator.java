@@ -41,19 +41,23 @@ public class MesProBatchRecordReportLayoutCalibrator {
         boolean preserveSourceGrid = shouldPreserveSourceGrid(parsedTable.getRows(), sourceColumnWidths, columnCount);
         boolean keepCompleteSourceGrid = !preserveSourceGrid
                 && shouldKeepCompleteSourceGrid(parsedTable, sourceColumnWidths, columnCount);
+        boolean preserveOverviewSourceShape = !preserveSourceGrid && !keepCompleteSourceGrid
+                && shouldPreserveOverviewSourceShape(sharedOverviewTemplate, parsedTable.getRows(),
+                sourceColumnWidths, columnCount);
+        boolean preserveExactSourceShape = preserveSourceGrid || keepCompleteSourceGrid || preserveOverviewSourceShape;
         int renderWidth = resolveRenderWidth(sourceWidth, measuredSourceWidth, columnCount,
                 processTemplate || sharedOverviewTemplate,
-                preserveSourceGrid || keepCompleteSourceGrid,
+                preserveExactSourceShape,
                 parsedTable.getRows());
-        if (preserveSourceGrid && hasUsableSourceColumnWidths(sourceColumnWidths, columnCount)) {
+        if ((preserveSourceGrid || preserveOverviewSourceShape) && hasUsableSourceColumnWidths(sourceColumnWidths, columnCount)) {
             renderWidth = sumPositiveWidths(sourceColumnWidths);
             sourceWidth = renderWidth;
         }
-        if (sharedOverviewTemplate) {
+        if (sharedOverviewTemplate && !preserveOverviewSourceShape) {
             renderWidth = resolveSharedOverviewRenderWidth(renderWidth, columnCount);
         }
-        List<List<MesProBatchRecordParsedCell>> normalizedRows = preserveSourceGrid || keepCompleteSourceGrid
-                ? cloneRows(parsedTable.getRows(), preserveSourceGrid)
+        List<List<MesProBatchRecordParsedCell>> normalizedRows = preserveExactSourceShape
+                ? cloneRows(parsedTable.getRows(), preserveSourceGrid || preserveOverviewSourceShape)
                 : normalizeImplicitMergedRows(
                 parsedTable.getRows(), columnCount, sourceWidth, renderWidth, processTemplate,
                 preserveSourceGrid, preserveSourceGrid ? sourceColumnWidths : List.of());
@@ -89,10 +93,10 @@ public class MesProBatchRecordReportLayoutCalibrator {
         List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
         rows.addAll(documentHeaderRows);
         rows.addAll(normalizedRows);
-        if (!preserveSourceGrid) {
+        if (!preserveExactSourceShape) {
             normalizeChecklistNarrativeBands(rows, columnCount, renderWidth, processTemplate);
         }
-        if (!preserveSourceGrid && !keepCompleteSourceGrid) {
+        if (!preserveExactSourceShape) {
             normalizeExplicitMaterialMatrixHeaderRows(rows, columnCount, renderWidth, processTemplate);
             normalizeOperationInstructionBands(rows, columnCount, renderWidth, processTemplate);
         }
@@ -101,7 +105,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         if (preserveSourceGrid) {
             insertContinuationHeadersForLongRepeatedEquipmentMatrix(rows, columnCount, renderWidth, processTemplate,
                     documentHeaderRows);
-        } else if (!keepCompleteSourceGrid) {
+        } else if (!keepCompleteSourceGrid && !preserveOverviewSourceShape) {
             normalizeChecklistNarrativeBands(rows, columnCount, renderWidth, processTemplate);
             insertContinuationHeadersForLongRepeatedOperationSegments(rows, columnCount, renderWidth, processTemplate,
                     documentHeaderRows);
@@ -109,13 +113,13 @@ public class MesProBatchRecordReportLayoutCalibrator {
                     documentHeaderRows);
         }
         int repeatedBlockColumnCount = Math.max(columnCount, resolveLogicalMaxColumnCount(rows, columnCount));
-        if (!preserveSourceGrid && !keepCompleteSourceGrid) {
+        if (!preserveExactSourceShape) {
             mergeTrailingBlankColumnsAcrossRepeatedOperationBlocks(
                     rows, repeatedBlockColumnCount, processTemplate || containsRepeatedOperationBlockWithDrying(rows));
             enforceDeclaredColumnBudget(rows, columnCount, renderWidth, sourceColumnWidths);
         }
         int semanticPostProcessColumnCount = Math.max(columnCount, resolveMaxColumnCount(rows));
-        if (!preserveSourceGrid && !keepCompleteSourceGrid
+        if (!preserveExactSourceShape
                 && semanticPostProcessColumnCount > PROCESS_TEMPLATE_TOTAL_COL_SPAN) {
             normalizeChecklistNarrativeBands(rows, semanticPostProcessColumnCount, renderWidth, true);
             mergeTrailingBlankColumnsAcrossRepeatedOperationBlocks(
@@ -128,11 +132,11 @@ public class MesProBatchRecordReportLayoutCalibrator {
         rows.addAll(documentFooterRows);
 
         List<Integer> fixedColumnWidths = resolveFixedColumnWidths(parsedTable, rows, columnCount, renderWidth,
-                sharedOverviewTemplate, preserveSourceGrid || keepCompleteSourceGrid);
-        if (!preserveSourceGrid && !keepCompleteSourceGrid) {
+                sharedOverviewTemplate, preserveExactSourceShape);
+        if (!preserveExactSourceShape) {
             applySinglePageCompression(rows);
         }
-        applyResolvedColumnWidths(rows, toIntArray(fixedColumnWidths), false, preserveSourceGrid || keepCompleteSourceGrid);
+        applyResolvedColumnWidths(rows, toIntArray(fixedColumnWidths), false, preserveExactSourceShape);
 
         return MesProBatchRecordParsedTable.builder()
                 .sourceTableIndex(parsedTable.getSourceTableIndex())
@@ -140,7 +144,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                 .rowCount(rows.size())
                 .columnCount(columnCount)
                 .columnWidths(fixedColumnWidths)
-                .preserveSourceGrid(preserveSourceGrid || keepCompleteSourceGrid)
+                .preserveSourceGrid(preserveExactSourceShape)
                 .routeBSource(parsedTable.getRouteBSource())
                 .documentFrame(documentFrame)
                 .rows(rows)
@@ -219,6 +223,41 @@ public class MesProBatchRecordReportLayoutCalibrator {
                         || rowText(row).contains("操作")
                         || rowText(row).contains("检查"));
         return hasFullWidthTitle && hasDeclaredWidthSkeleton && hasOpenVerticalMerge && hasProcessContent;
+    }
+
+    private boolean shouldPreserveOverviewSourceShape(boolean sharedOverviewTemplate,
+                                                      List<List<MesProBatchRecordParsedCell>> rows,
+                                                      List<Integer> sourceColumnWidths,
+                                                      int columnCount) {
+        if (!sharedOverviewTemplate || !hasUsableSourceColumnWidths(sourceColumnWidths, columnCount)
+                || rows == null || rows.isEmpty()) {
+            return false;
+        }
+        boolean hasSourceColumnIndexes = rows.stream()
+                .flatMap(List::stream)
+                .anyMatch(cell -> cell != null && cell.getColumnIndex() != null);
+        if (!hasSourceColumnIndexes) {
+            return false;
+        }
+        int maxRowEndColumn = rows.stream()
+                .filter(row -> row != null && !row.isEmpty())
+                .mapToInt(this::resolveRowEndColumn)
+                .max()
+                .orElse(0);
+        if (maxRowEndColumn > columnCount) {
+            return false;
+        }
+        boolean hasFullWidthSectionRows = rows.stream()
+                .filter(row -> row != null && row.size() == 1)
+                .flatMap(List::stream)
+                .anyMatch(cell -> cell != null
+                        && Math.max(1, cell.getColSpan()) == columnCount
+                        && !textOf(cell).isBlank());
+        boolean hasDenseVisualSkeleton = rows.stream()
+                .filter(row -> row != null)
+                .anyMatch(row -> row.size() >= Math.min(columnCount, Math.max(4, columnCount - 1))
+                        && resolveRowEndColumn(row) == columnCount);
+        return hasFullWidthSectionRows && hasDenseVisualSkeleton;
     }
 
     private MesProBatchRecordParsedTable keepCompleteSourceGrid(MesProBatchRecordParsedTable parsedTable,
@@ -3297,10 +3336,14 @@ public class MesProBatchRecordReportLayoutCalibrator {
                                                    int renderWidth,
                                                    boolean sharedOverviewTemplate,
                                                    boolean preserveSourceGrid) {
+        List<Integer> sourceColumnWidths = parsedTable == null ? List.of() : parsedTable.getColumnWidths();
+        if (sharedOverviewTemplate && preserveSourceGrid
+                && hasUsableSourceColumnWidths(sourceColumnWidths, columnCount)) {
+            return new ArrayList<>(sourceColumnWidths);
+        }
         if (sharedOverviewTemplate) {
             return buildUniformOverviewWidths(columnCount, renderWidth);
         }
-        List<Integer> sourceColumnWidths = parsedTable == null ? List.of() : parsedTable.getColumnWidths();
         if (preserveSourceGrid) {
             if (hasUsableSourceColumnWidths(sourceColumnWidths, columnCount)) {
                 return new ArrayList<>(sourceColumnWidths);

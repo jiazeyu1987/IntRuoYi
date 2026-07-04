@@ -2041,14 +2041,15 @@ class MesProBatchRecordReportJsonBuilderTest {
                     "sourceTableIndex=" + parsedTable.getSourceTableIndex());
             assertEquals(parsedTable.getColumnCount(), parsedTable.getColumnWidths().size(),
                     "sourceTableIndex=" + parsedTable.getSourceTableIndex());
-            int expectedWidth = parsedTable.getColumnWidths().stream().mapToInt(Integer::intValue).sum();
+            List<Integer> expectedColumnWidths = expectedRenderedColumnWidths(parsedTable);
+            int expectedWidth = expectedColumnWidths.stream().mapToInt(Integer::intValue).sum();
 
             assertEquals(expectedWidth, root.getIntValue("dataRectWidth"),
                     "sourceTableIndex=" + parsedTable.getSourceTableIndex());
             assertEquals(expectedWidth, root.getJSONObject("area").getIntValue("width"),
                     "sourceTableIndex=" + parsedTable.getSourceTableIndex());
             for (int columnIndex = 0; columnIndex < parsedTable.getColumnCount(); columnIndex++) {
-                assertEquals(parsedTable.getColumnWidths().get(columnIndex).intValue(),
+                assertEquals(expectedColumnWidths.get(columnIndex).intValue(),
                         root.getJSONObject("cols").getJSONObject(String.valueOf(columnIndex)).getIntValue("width"),
                         "sourceTableIndex=" + parsedTable.getSourceTableIndex() + ", columnIndex=" + columnIndex);
             }
@@ -2750,6 +2751,79 @@ class MesProBatchRecordReportJsonBuilderTest {
 
     private static String textOf(MesProBatchRecordParsedCell cell) {
         return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private static List<Integer> expectedRenderedColumnWidths(MesProBatchRecordParsedTable parsedTable) {
+        List<Integer> widths = new ArrayList<>(parsedTable.getColumnWidths());
+        normalizeExpectedVisibleVerticalSectionColumnWidth(widths, parsedTable);
+        return widths;
+    }
+
+    private static void normalizeExpectedVisibleVerticalSectionColumnWidth(List<Integer> widths,
+                                                                           MesProBatchRecordParsedTable parsedTable) {
+        if (widths == null || widths.isEmpty() || parsedTable == null || parsedTable.getRows() == null
+                || parsedTable.getColumnCount() <= 1 || !hasLeadingVerticalSectionColumn(parsedTable)) {
+            return;
+        }
+        int currentWidth = Math.max(0, widths.get(0));
+        int visibleWidth = Math.max(24, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX);
+        if (currentWidth >= visibleWidth) {
+            return;
+        }
+        int deficit = visibleWidth - currentWidth;
+        widths.set(0, visibleWidth);
+        while (deficit > 0) {
+            int donor = findBestExpectedColumnWidthDonor(widths);
+            if (donor <= 0) {
+                break;
+            }
+            widths.set(donor, widths.get(donor) - 1);
+            deficit--;
+        }
+    }
+
+    private static boolean hasLeadingVerticalSectionColumn(MesProBatchRecordParsedTable parsedTable) {
+        for (List<MesProBatchRecordParsedCell> row : parsedTable.getRows()) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            MesProBatchRecordParsedCell firstCell = row.get(0);
+            if (firstCell == null || Math.max(1, firstCell.getColSpan()) != 1
+                    || Math.max(1, firstCell.getRowSpan()) < 3) {
+                continue;
+            }
+            if (isStructurallyNarrowLeadingSectionCell(firstCell)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isStructurallyNarrowLeadingSectionCell(MesProBatchRecordParsedCell firstCell) {
+        String text = textOf(firstCell).replace("\n", "");
+        if (text.isBlank()) {
+            return false;
+        }
+        int width = Math.max(0, firstCell.getWidthPx());
+        int height = Math.max(0, firstCell.getHeightPx()) * Math.max(1, firstCell.getRowSpan());
+        if (width <= 0 || height <= 0) {
+            return true;
+        }
+        return height >= width * 2;
+    }
+
+    private static int findBestExpectedColumnWidthDonor(List<Integer> widths) {
+        int bestColumn = -1;
+        int bestSlack = 0;
+        for (int columnIndex = 1; columnIndex < widths.size(); columnIndex++) {
+            int width = widths.get(columnIndex) == null ? 0 : widths.get(columnIndex);
+            int slack = width - MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX;
+            if (slack > bestSlack) {
+                bestSlack = slack;
+                bestColumn = columnIndex;
+            }
+        }
+        return bestColumn;
     }
 
     private static List<MesProBatchRecordParsedCell> row(String... texts) {

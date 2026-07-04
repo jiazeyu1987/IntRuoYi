@@ -1,6 +1,8 @@
 
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
 import org.apache.poi.hwpf.HWPFDocument;
 import org.apache.poi.hwpf.usermodel.Range;
 import org.apache.poi.hwpf.usermodel.Table;
@@ -152,6 +154,25 @@ class FullWordTableInventoryProbeTest {
         }
     }
 
+    @Test
+    void renderProductInfoJson_shouldMatchOriginalWordVisualShape() throws Exception {
+        byte[] bytes = Files.readAllBytes(REAL_DOC);
+        Table productInfoWordTable = topLevelWordTables(bytes).get(0);
+        MesProBatchRecordParsedTable productInfo = new MesProBatchRecordDocParser().parse(bytes).get(0);
+        MesProBatchRecordParsedTable calibrated = new MesProBatchRecordReportLayoutCalibrator().calibrate(productInfo);
+        JSONObject renderedJson = JSON.parseObject(new MesProBatchRecordReportJsonBuilder()
+                .build(calibrated, "EBR_PRODUCT_INFO_VERIFY"));
+
+        TableSegmentShape expected = toProductInfoVisualShape(productInfoWordTable);
+        TableSegmentShape actual = extractProductInfoDataShape(renderedJson, expected);
+
+        List<String> diffs = diffSegment("产品信息", expected, actual);
+        assertTrue(diffs.isEmpty(), () -> "product info JSON visual shape mismatch:\n"
+                + String.join("\n", diffs)
+                + "\nexpected=" + describe(expected)
+                + "\nactual=" + describe(actual));
+    }
+
     private static void assertSourceTableRange(List<MesProBatchRecordParsedTable> parserTables,
                                                int sourceTopLevelTableIndex,
                                                int firstOutputTableIndex,
@@ -234,6 +255,59 @@ class FullWordTableInventoryProbeTest {
     private static TableSegmentShape toSegmentShape(Table table, String title) {
         int start = findSegmentStart(table, title);
         int end = findSegmentEnd(table, start + 1);
+        return toTableShape(table, start, end);
+    }
+
+    private static TableSegmentShape toWholeTableShape(Table table) {
+        return toTableShape(table, 0, table.numRows());
+    }
+
+    private static TableSegmentShape toProductInfoVisualShape(Table table) {
+        int columnCount = maxRowCellCount(table);
+        List<Integer> columnWidths = logicalColumnWidths(table, 0, table.numRows(), columnCount);
+        List<List<CellShape>> rows = new ArrayList<>();
+        List<Integer> rowHeights = new ArrayList<>();
+        for (int sourceRowIndex = 0; sourceRowIndex < table.numRows(); sourceRowIndex++) {
+            TableRow sourceRow = table.getRow(sourceRowIndex);
+            List<CellShape> row = new ArrayList<>();
+            int runningColumn = 0;
+            for (int cellIndex = 0; cellIndex < sourceRow.numCells(); cellIndex++) {
+                TableCell cell = sourceRow.getCell(cellIndex);
+                if (isMergedFollower(cell)) {
+                    continue;
+                }
+                int remainingCells = sourceRow.numCells() - cellIndex;
+                int availableColumns = Math.max(1, columnCount - runningColumn);
+                int colSpan = resolveProductInfoColSpan(cell, columnWidths, runningColumn,
+                        Math.max(1, availableColumns - Math.max(0, remainingCells - 1)));
+                row.add(new CellShape(sourceRowIndex, runningColumn, 1, colSpan, normalize(cell.text())));
+                runningColumn += colSpan;
+            }
+            rows.add(row);
+            rowHeights.add(toPixels(sourceRow.getRowHeight(), 36));
+        }
+        return new TableSegmentShape(rows.size(), columnCount, normalizeWidthVector(columnWidths), rowHeights, rows);
+    }
+
+    private static int resolveProductInfoColSpan(TableCell cell, List<Integer> columnWidths,
+                                                 int startColumn, int maxSpan) {
+        if (columnWidths == null || columnWidths.isEmpty() || startColumn >= columnWidths.size()) {
+            return 1;
+        }
+        int sourceWidth = toWidthUnits(cell.getWidth());
+        int accumulated = 0;
+        int span = 0;
+        for (int columnIndex = startColumn; columnIndex < columnWidths.size() && span < maxSpan; columnIndex++) {
+            accumulated += Math.max(1, columnWidths.get(columnIndex));
+            span++;
+            if (accumulated >= sourceWidth * 0.85f) {
+                break;
+            }
+        }
+        return Math.max(1, span);
+    }
+
+    private static TableSegmentShape toTableShape(Table table, int start, int end) {
         List<Integer> boundaries = shouldUseBoundaryGrid(table, start, end)
                 ? boundaries(table, start, end)
                 : List.of();
@@ -282,6 +356,112 @@ class FullWordTableInventoryProbeTest {
         }
         return new TableSegmentShape(rows.size(), Math.max(maxColumn, visualColumnWidths.size()), normalizeWidthVector(visualColumnWidths),
                 rowHeights, rows);
+    }
+
+    private static TableSegmentShape toJsonShape(JSONObject root) {
+        JSONObject rowsObject = root.getJSONObject("rows");
+        JSONObject colsObject = root.getJSONObject("cols");
+        List<Integer> columnWidths = new ArrayList<>();
+        if (colsObject != null) {
+            for (String key : colsObject.keySet().stream()
+                    .filter(item -> item != null && item.chars().allMatch(Character::isDigit))
+                    .sorted(Comparator.comparingInt(Integer::parseInt))
+                    .toList()) {
+                columnWidths.add(colsObject.getJSONObject(key).getIntValue("width"));
+            }
+        }
+        List<List<CellShape>> rows = new ArrayList<>();
+        List<Integer> rowHeights = new ArrayList<>();
+        int maxColumn = 0;
+        if (rowsObject != null) {
+            for (String rowKey : rowsObject.keySet().stream()
+                    .filter(item -> item != null && item.chars().allMatch(Character::isDigit))
+                    .sorted(Comparator.comparingInt(Integer::parseInt))
+                    .toList()) {
+                int rowIndex = Integer.parseInt(rowKey);
+                JSONObject rowObject = rowsObject.getJSONObject(rowKey);
+                rowHeights.add(rowObject == null ? 36 : rowObject.getIntValue("height"));
+                JSONObject cellsObject = rowObject == null ? null : rowObject.getJSONObject("cells");
+                List<CellShape> row = new ArrayList<>();
+                if (cellsObject != null) {
+                    for (String cellKey : cellsObject.keySet().stream()
+                            .filter(item -> item != null && item.chars().allMatch(Character::isDigit))
+                            .sorted(Comparator.comparingInt(Integer::parseInt))
+                            .toList()) {
+                        int columnIndex = Integer.parseInt(cellKey);
+                        JSONObject cellObject = cellsObject.getJSONObject(cellKey);
+                        int rowSpan = 1;
+                        int colSpan = 1;
+                        if (cellObject != null && cellObject.getJSONArray("merge") != null) {
+                            rowSpan = Math.max(1, cellObject.getJSONArray("merge").getIntValue(0) + 1);
+                            colSpan = Math.max(1, cellObject.getJSONArray("merge").getIntValue(1) + 1);
+                        }
+                        row.add(new CellShape(rowIndex, columnIndex, rowSpan, colSpan,
+                                normalize(cellObject == null ? "" : cellObject.getString("text"))));
+                        maxColumn = Math.max(maxColumn, columnIndex + colSpan);
+                    }
+                }
+                rows.add(row);
+            }
+        }
+        return new TableSegmentShape(rows.size(), Math.max(maxColumn, columnWidths.size()),
+                normalizeWidthVector(columnWidths), rowHeights, rows);
+    }
+
+    private static TableSegmentShape extractProductInfoDataShape(JSONObject root, TableSegmentShape expected) {
+        TableSegmentShape rendered = toJsonShape(root);
+        List<List<CellShape>> dataRows = new ArrayList<>();
+        List<Integer> dataHeights = new ArrayList<>();
+        int expectedRowIndex = 0;
+        for (int rowIndex = 0; rowIndex < rendered.rows().size() && expectedRowIndex < expected.rows().size(); rowIndex++) {
+            List<CellShape> row = rendered.rows().get(rowIndex);
+            if (isDocumentHeaderDecorationRow(row) || isPagingSpacerRow(row)) {
+                continue;
+            }
+            List<CellShape> expectedRow = expected.rows().get(expectedRowIndex);
+            if (!matchesRowTextSignature(expectedRow, row)) {
+                continue;
+            }
+            dataRows.add(reindexRow(row, expectedRowIndex));
+            dataHeights.add(rendered.rowHeights().get(rowIndex));
+            expectedRowIndex++;
+        }
+        assertEquals(expected.rows().size(), dataRows.size(),
+                () -> "product info JSON data rows must be recoverable after removing print decorations, actualRows="
+                        + dataRows.stream().map(FullWordTableInventoryProbeTest::compactCells).toList());
+        return new TableSegmentShape(dataRows.size(), rendered.columnCount(), rendered.columnWidths(), dataHeights, dataRows);
+    }
+
+    private static boolean matchesRowTextSignature(List<CellShape> expectedRow, List<CellShape> actualRow) {
+        List<String> expectedTexts = expectedRow.stream()
+                .map(CellShape::text)
+                .map(FullWordTableInventoryProbeTest::normalize)
+                .toList();
+        List<String> actualTexts = actualRow.stream()
+                .map(CellShape::text)
+                .map(FullWordTableInventoryProbeTest::normalize)
+                .toList();
+        return expectedTexts.equals(actualTexts);
+    }
+
+    private static boolean isDocumentHeaderDecorationRow(List<CellShape> row) {
+        String text = normalize(row == null ? "" : row.stream().map(CellShape::text).reduce("", (left, right) -> left + " " + right));
+        return text.contains("球囊扩张压力泵生产记录")
+                || text.contains("记录编号 RE-PP-ID-01")
+                || text.contains("版本 A/1");
+    }
+
+    private static boolean isPagingSpacerRow(List<CellShape> row) {
+        return row != null && row.size() == 1 && normalize(row.get(0).text()).isBlank()
+                && row.get(0).colSpan() >= 2;
+    }
+
+    private static List<CellShape> reindexRow(List<CellShape> row, int rowIndex) {
+        List<CellShape> result = new ArrayList<>();
+        for (CellShape cell : row) {
+            result.add(new CellShape(rowIndex, cell.columnIndex(), cell.rowSpan(), cell.colSpan(), cell.text()));
+        }
+        return result;
     }
 
     private static TableSegmentShape toSegmentShape(MesProBatchRecordParsedTable table) {
@@ -633,6 +813,14 @@ class FullWordTableInventoryProbeTest {
 
     private static String compactCells(List<CellShape> cells) {
         return cells.stream().map(CellShape::compact).toList().toString();
+    }
+
+    private static String describe(TableSegmentShape shape) {
+        return "rows=" + shape.rowCount()
+                + ", cols=" + shape.columnCount()
+                + ", widths=" + shape.columnWidths()
+                + ", rowHeights=" + shape.rowHeights()
+                + ", rowCellCounts=" + shape.rows().stream().map(List::size).toList();
     }
 
     private static List<Integer> boundaries(Table table) {

@@ -643,8 +643,11 @@ class MesProBatchRecordReportLayoutCalibratorTest {
                     .flatMap(List::stream)
                     .anyMatch(this::isPackedMaterialMatrixCell);
 
-            assertTrue(stillPacked, "source-grid-preserved table should keep Word packed material block: "
+            assertFalse(stillPacked, "source-grid-preserved table should still expand packed material block into visible grid: "
                     + parsedTable.getTableTitle());
+            assertTrue(rows.stream().anyMatch(this::isExpandedMaterialMatrixHeaderRow),
+                    "source-grid-preserved table should expose material matrix header row: "
+                            + parsedTable.getTableTitle());
             assertTrue(calibrated.getPreserveSourceGrid(), "tableTitle=" + parsedTable.getTableTitle());
             assertEquals(parsedTable.getColumnCount(), calibrated.getColumnCount());
             assertEquals(parsedTable.getColumnWidths(), calibrated.getColumnWidths());
