@@ -119,6 +119,24 @@ class ShowroomFoundationContractTest {
     }
 
     @Test
+    void mysqlReleaseMigrationsShouldWidenShowroomProductTargetMarket() throws Exception {
+        Path mysqlSqlDir = findProjectDir().resolve("sql/mysql");
+        String migrations = String.join("\n", Files.list(mysqlSqlDir)
+                .filter(path -> path.getFileName().toString().endsWith(".sql"))
+                .map(path -> {
+                    try {
+                        return Files.readString(path);
+                    } catch (Exception ex) {
+                        throw new IllegalStateException("Failed to read migration " + path, ex);
+                    }
+                })
+                .toList());
+
+        assertTrue(migrations.contains("MODIFY COLUMN `target_market` text DEFAULT NULL"),
+                "sql/mysql release migrations must widen showroom_product_revision.target_market for product package imports");
+    }
+
+    @Test
     void unitTestSchemaShouldCoverSchemaRemediationTables() throws Exception {
         String schema = Files.readString(findProjectDir()
                 .resolve("yudao-module-showroom/src/test/resources/sql/create_tables.sql"));
