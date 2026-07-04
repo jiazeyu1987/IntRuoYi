@@ -9,7 +9,6 @@ import java.util.List;
 public class MesProBatchRecordRouteARecognizer implements MesProBatchRecordRouteRecognizer {
 
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.A;
-    public static final int PILOT_TEMPLATE_TARGET = 15;
 
     private final MesProBatchRecordDocParser docParser;
 

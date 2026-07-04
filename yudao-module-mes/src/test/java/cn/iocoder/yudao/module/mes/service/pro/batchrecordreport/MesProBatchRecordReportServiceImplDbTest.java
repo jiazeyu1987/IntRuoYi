@@ -43,7 +43,6 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_DELETE_CONFIRM_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID;
@@ -114,28 +113,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
-    void importPilotDoc_rejectsUnexpectedFileName() {
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "unexpected.doc", "application/msword",
-                "fake".getBytes(StandardCharsets.UTF_8));
-
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> reportService.importPilotDoc(file));
-        assertEquals(PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID.getCode(), exception.getCode());
-    }
-
-    @Test
     void importPilotDocWhenGatewayFails_rollsBackMetadataRows() throws Exception {
         when(parser.parse(any())).thenReturn(List.of(
                 TestBatchRecordFixtures.parsedTable(1, "产品信息"),
                 TestBatchRecordFixtures.parsedTable(2, "工序记录")));
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
         when(jimuReportGateway.saveOrUpdateReport(any()))
-                .thenReturn(TestBatchRecordFixtures.generatedReport("rollback-report-1", "EBR_RE_PP_ID_01_T01", "表1"))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("rollback-report-1", "EBR_DOC_TESTHASH_T01", "表1"))
                 .thenThrow(new RuntimeException("gateway failed"));
         when(jimuReportGateway.getReportInfo("rollback-report-1"))
                 .thenReturn(TestBatchRecordFixtures.reportInfo(
-                        "rollback-report-1", "EBR_RE_PP_ID_01_T01", "表1", LocalDateTime.now()));
+                        "rollback-report-1", "EBR_DOC_TESTHASH_T01", "表1", LocalDateTime.now()));
 
         MockMultipartFile file = new MockMultipartFile(
                 "file", PILOT_FILE_NAME, "application/msword",
@@ -170,20 +158,20 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 TestBatchRecordFixtures.parsedTable(2, "工序记录")));
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
         when(jimuReportGateway.saveOrUpdateReport(any()))
-                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-1", "EBR_RE_PP_ID_01_T01", "表1"))
-                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-2", "EBR_RE_PP_ID_01_T02", "表2"))
-                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-1", "EBR_RE_PP_ID_01_T01", "表1-更新"))
-                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-2", "EBR_RE_PP_ID_01_T02", "表2-更新"));
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-1", "EBR_DOC_TESTHASH_T01", "表1"))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-2", "EBR_DOC_TESTHASH_T02", "表2"))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-1", "EBR_DOC_TESTHASH_T01", "表1-更新"))
+                .thenReturn(TestBatchRecordFixtures.generatedReport("stable-report-2", "EBR_DOC_TESTHASH_T02", "表2-更新"));
         when(jimuReportGateway.getReportInfo("stable-report-1"))
                 .thenReturn(TestBatchRecordFixtures.reportInfo(
-                        "stable-report-1", "EBR_RE_PP_ID_01_T01", "表1", LocalDateTime.now()))
+                        "stable-report-1", "EBR_DOC_TESTHASH_T01", "表1", LocalDateTime.now()))
                 .thenReturn(TestBatchRecordFixtures.reportInfo(
-                        "stable-report-1", "EBR_RE_PP_ID_01_T01", "表1-更新", LocalDateTime.now()));
+                        "stable-report-1", "EBR_DOC_TESTHASH_T01", "表1-更新", LocalDateTime.now()));
         when(jimuReportGateway.getReportInfo("stable-report-2"))
                 .thenReturn(TestBatchRecordFixtures.reportInfo(
-                        "stable-report-2", "EBR_RE_PP_ID_01_T02", "表2", LocalDateTime.now()))
+                        "stable-report-2", "EBR_DOC_TESTHASH_T02", "表2", LocalDateTime.now()))
                 .thenReturn(TestBatchRecordFixtures.reportInfo(
-                        "stable-report-2", "EBR_RE_PP_ID_01_T02", "表2-更新", LocalDateTime.now()));
+                        "stable-report-2", "EBR_DOC_TESTHASH_T02", "表2-更新", LocalDateTime.now()));
 
         MockMultipartFile file = new MockMultipartFile(
                 "file", PILOT_FILE_NAME, "application/msword",
@@ -271,6 +259,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 15)
                 .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Route B Table " + index))
                 .toList();
+        when(parser.parse(any())).thenReturn(parsedTables);
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
         AtomicInteger counter = new AtomicInteger();
@@ -304,6 +293,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 15)
                 .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Route A Table " + index))
                 .toList();
+        when(parser.parse(any())).thenReturn(parsedTables);
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
         AtomicInteger counter = new AtomicInteger();
@@ -322,8 +312,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
         verify(jimuReportGateway, times(15)).saveOrUpdateReport(saveReqCaptor.capture());
         List<MesProBatchRecordJimuReportSaveReq> saveRequests = saveReqCaptor.getAllValues();
-        assertEquals("EBR_TN122_A_T01", saveRequests.get(0).reportCode());
-        assertEquals("EBR_TN122_A_T15", saveRequests.get(14).reportCode());
+        assertTrue(saveRequests.get(0).reportCode().matches("EBR_TN122_A_DOC_[0-9a-f]{8}_T01"));
+        assertTrue(saveRequests.get(14).reportCode().matches("EBR_TN122_A_DOC_[0-9a-f]{8}_T15"));
         assertEquals("FIXED_DOC_TN122", reportMapper.selectList().get(0).getSampleKey());
     }
 
@@ -551,11 +541,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     @Test
     void deleteGeneratedReport_removesMetadataAndDelegatesJimuReportDelete() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
-                1L, "sample-key", 1, "delete-report-1", "EBR_RE_PP_ID_01_T01", "表1", "pilot.doc");
+                1L, "sample-key", 1, "delete-report-1", "EBR_DOC_TESTHASH_T01", "表1", "pilot.doc");
         reportMapper.insert(report);
         when(jimuReportGateway.getReportInfo("delete-report-1"))
                 .thenReturn(TestBatchRecordFixtures.reportInfo(
-                        "delete-report-1", "EBR_RE_PP_ID_01_T01", "表1", LocalDateTime.now()));
+                        "delete-report-1", "EBR_DOC_TESTHASH_T01", "表1", LocalDateTime.now()));
 
         reportService.deleteGeneratedReport(report.getReportId());
 

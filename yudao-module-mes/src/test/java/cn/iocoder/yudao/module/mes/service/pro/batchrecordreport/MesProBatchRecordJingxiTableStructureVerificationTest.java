@@ -1,8 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import org.apache.poi.hwpf.HWPFDocument;
+import org.apache.poi.hwpf.usermodel.BorderCode;
 import org.apache.poi.hwpf.usermodel.Range;
 import org.apache.poi.hwpf.usermodel.Table;
 import org.apache.poi.hwpf.usermodel.TableCell;
@@ -15,8 +17,10 @@ import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,7 +34,21 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     private static final String WASH_TABLE_TITLE = "清洗工序生产记录";
     private static final String CLEAN_TABLE_TITLE = "清洁工序生产记录";
     private static final String ASSEMBLY_ONE_TABLE_TITLE = "组装Ⅰ工序生产记录";
+    private static final String LIGHT_CURE_ONE_TABLE_TITLE = "光固Ⅰ工序生产记录";
+    private static final String SILICONIZE_ONE_TABLE_TITLE = "硅化Ⅰ工序生产记录";
+    private static final String SILICONIZE_TWO_TABLE_TITLE = "硅化Ⅱ工序生产记录";
+    private static final String ASSEMBLY_TWO_TABLE_TITLE = "组装Ⅱ工序生产记录";
+    private static final String INSPECTION_TABLE_TITLE = "检测工序生产记录";
+    private static final String LIGHT_CURE_TWO_TABLE_TITLE = "光固Ⅱ工序生产记录";
+    private static final String SINGLE_PACK_TABLE_TITLE = "单包装工序生产记录";
+    private static final String MIDDLE_PACK_TABLE_TITLE = "中包装工序生产记录";
+    private static final String OUTER_PACK_TABLE_TITLE = "大包装工序生产记录";
     private static final String REPORT_CODE = "EBR_JINGXI_VERIFY";
+
+    private static byte[] cachedRealDocBytes;
+    private static List<MesProBatchRecordParsedTable> cachedRouteATables;
+    private static List<MesProBatchRecordParsedTable> cachedRouteBTables;
+    private static final Map<String, WordTableShape> CACHED_WORD_SHAPES = new HashMap<>();
 
     private final MesProBatchRecordDocParser parser = new MesProBatchRecordDocParser();
     private final MesProBatchRecordReportLayoutCalibrator calibrator = new MesProBatchRecordReportLayoutCalibrator();
@@ -62,6 +80,51 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     }
 
     @Test
+    void routeAJson_shouldMatchOriginalLightCureOneWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(LIGHT_CURE_ONE_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalSiliconizeOneWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(SILICONIZE_ONE_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalSiliconizeTwoWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(SILICONIZE_TWO_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalAssemblyTwoWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(ASSEMBLY_TWO_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalInspectionWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(INSPECTION_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalLightCureTwoWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(LIGHT_CURE_TWO_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalSinglePackWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(SINGLE_PACK_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalMiddlePackWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(MIDDLE_PACK_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchOriginalOuterPackWordTableStructure() throws Exception {
+        assertRouteAJsonShouldMatchOriginalWordTableStructure(OUTER_PACK_TABLE_TITLE);
+    }
+
+    @Test
     void routeBJson_shouldMatchOriginalJingxiWordTableStructure() throws Exception {
         assertRouteBJsonShouldMatchOriginalWordTableStructure(TABLE_TITLE);
     }
@@ -86,14 +149,56 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         assertRouteBJsonShouldMatchOriginalWordTableStructure(ASSEMBLY_ONE_TABLE_TITLE);
     }
 
-    private void assertRouteAJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
-        assertTrue(Files.exists(REAL_DOC), "required real DOC is missing: " + REAL_DOC);
-        byte[] bytes = Files.readAllBytes(REAL_DOC);
+    @Test
+    void routeBJson_shouldMatchOriginalLightCureOneWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(LIGHT_CURE_ONE_TABLE_TITLE);
+    }
 
-        WordTableShape expected = extractWordTableShape(bytes, tableTitle);
-        MesProBatchRecordParsedTable parsed = new MesProBatchRecordRouteARecognizer(parser)
-                .recognize(REAL_DOC, bytes, REAL_DOC.getFileName().toString())
-                .stream()
+    @Test
+    void routeBJson_shouldMatchOriginalSiliconizeOneWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(SILICONIZE_ONE_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalSiliconizeTwoWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(SILICONIZE_TWO_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalAssemblyTwoWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(ASSEMBLY_TWO_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalInspectionWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(INSPECTION_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalLightCureTwoWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(LIGHT_CURE_TWO_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalSinglePackWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(SINGLE_PACK_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalMiddlePackWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(MIDDLE_PACK_TABLE_TITLE);
+    }
+
+    @Test
+    void routeBJson_shouldMatchOriginalOuterPackWordTableStructure() throws Exception {
+        assertRouteBJsonShouldMatchOriginalWordTableStructure(OUTER_PACK_TABLE_TITLE);
+    }
+
+    private void assertRouteAJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
+        byte[] bytes = realDocBytes();
+
+        WordTableShape expected = cachedWordTableShape(bytes, tableTitle);
+        MesProBatchRecordParsedTable parsed = routeATables(bytes).stream()
                 .filter(table -> tableTitle.equals(table.getTableTitle()))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
@@ -110,13 +215,10 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     }
 
     private void assertRouteBJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
-        assertTrue(Files.exists(REAL_DOC), "required real DOC is missing: " + REAL_DOC);
-        byte[] bytes = Files.readAllBytes(REAL_DOC);
+        byte[] bytes = realDocBytes();
 
-        WordTableShape expected = extractWordTableShape(bytes, tableTitle);
-        MesProBatchRecordParsedTable parsed = new MesProBatchRecordRouteBRecognizer()
-                .recognize(REAL_DOC, bytes, REAL_DOC.getFileName().toString())
-                .stream()
+        WordTableShape expected = cachedWordTableShape(bytes, tableTitle);
+        MesProBatchRecordParsedTable parsed = routeBTables(bytes).stream()
                 .filter(table -> tableTitle.equals(table.getTableTitle()))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
@@ -130,6 +232,39 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                 + String.join("\n", diffs)
                 + "\nexpected=" + expected.describe()
                 + "\nactual=" + actual.describe());
+    }
+
+    private static byte[] realDocBytes() throws Exception {
+        assertTrue(Files.exists(REAL_DOC), "required real DOC is missing: " + REAL_DOC);
+        if (cachedRealDocBytes == null) {
+            cachedRealDocBytes = Files.readAllBytes(REAL_DOC);
+        }
+        return cachedRealDocBytes;
+    }
+
+    private List<MesProBatchRecordParsedTable> routeATables(byte[] bytes) {
+        if (cachedRouteATables == null) {
+            cachedRouteATables = new MesProBatchRecordRouteARecognizer(parser)
+                    .recognize(REAL_DOC, bytes, REAL_DOC.getFileName().toString());
+        }
+        return cachedRouteATables;
+    }
+
+    private static List<MesProBatchRecordParsedTable> routeBTables(byte[] bytes) {
+        if (cachedRouteBTables == null) {
+            cachedRouteBTables = new MesProBatchRecordRouteBRecognizer()
+                    .recognize(REAL_DOC, bytes, REAL_DOC.getFileName().toString());
+        }
+        return cachedRouteBTables;
+    }
+
+    private static WordTableShape cachedWordTableShape(byte[] bytes, String title) throws Exception {
+        WordTableShape cached = CACHED_WORD_SHAPES.get(title);
+        if (cached == null) {
+            cached = extractWordTableShape(bytes, title);
+            CACHED_WORD_SHAPES.put(title, cached);
+        }
+        return cached;
     }
 
     private static WordTableShape extractWordTableShape(byte[] bytes, String title) throws Exception {
@@ -189,10 +324,17 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                         : columnIndex;
                 int colSpan = useBoundaryGrid
                         ? resolveBoundaryColSpan(boundaryColumnBoundaries, cell, cellColumnIndex)
-                        : resolveVisualColSpan(cell, visualColumnWidths, columnIndex, totalVisualWidth);
+                        : resolveVisualColSpan(cell, visualColumnWidths, columnIndex, totalVisualWidth,
+                        resolveAvailableColSpan(row, cellIndex, columnCount, columnIndex,
+                                occupiedUntilRowByColumn, rowIndex));
                 int rowSpan = Math.min(resolveRowSpan(table, sourceRowIndex, cellIndex), segmentEnd - sourceRowIndex);
                 int width = toWidthUnits(cell.getWidth());
-                shapeRow.add(new ShapeCell(rowIndex, cellColumnIndex, rowSpan, colSpan, normalizeCellText(cell.text())));
+                shapeRow.add(new ShapeCell(rowIndex, cellColumnIndex, rowSpan, colSpan,
+                        normalizeCellText(cell.text()),
+                        new BorderShape(resolveBorderStyle(cell.getBrcTop()),
+                                resolveBorderStyle(cell.getBrcBottom()),
+                                resolveBorderStyle(cell.getBrcLeft()),
+                                resolveBorderStyle(cell.getBrcRight()))));
                 widths.add(new ColumnSpanWidth(cellColumnIndex, colSpan, width));
                 if (rowSpan > 1) {
                     for (int offset = 0; offset < colSpan && cellColumnIndex + offset < occupiedUntilRowByColumn.length; offset++) {
@@ -366,25 +508,47 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         return bestRowIndex;
     }
 
+    private static int resolveAvailableColSpan(TableRow row, int cellIndex, int columnCount, int startColumnIndex,
+                                               int[] occupiedUntilRowByColumn, int rowIndex) {
+        int remainingCells = 0;
+        for (int index = cellIndex; index < row.numCells(); index++) {
+            if (!isMergedFollower(row.getCell(index))) {
+                remainingCells++;
+            }
+        }
+        int availableColumns = 0;
+        for (int columnIndex = startColumnIndex; columnIndex < columnCount; columnIndex++) {
+            if (occupiedUntilRowByColumn != null
+                    && columnIndex < occupiedUntilRowByColumn.length
+                    && occupiedUntilRowByColumn[columnIndex] >= rowIndex) {
+                continue;
+            }
+            availableColumns++;
+        }
+        return Math.max(1, availableColumns - Math.max(0, remainingCells - 1));
+    }
+
     private static int resolveVisualColSpan(TableCell cell, List<Integer> visualColumnWidths,
-                                            int startColumnIndex, int totalVisualWidth) {
+                                            int startColumnIndex, int totalVisualWidth, int maxSpan) {
         int width = toWidthUnits(cell.getWidth());
         if (startColumnIndex >= visualColumnWidths.size()) {
             return 1;
         }
         if (width >= Math.max(1, totalVisualWidth * 0.92f)) {
-            return visualColumnWidths.size() - startColumnIndex;
+            return Math.min(maxSpan, visualColumnWidths.size() - startColumnIndex);
         }
         int accumulated = 0;
         int span = 0;
-        for (int columnIndex = startColumnIndex; columnIndex < visualColumnWidths.size(); columnIndex++) {
+        for (int columnIndex = startColumnIndex;
+             columnIndex < visualColumnWidths.size() && span < Math.max(1, maxSpan);
+             columnIndex++) {
             accumulated += visualColumnWidths.get(columnIndex);
             span++;
             if (accumulated >= width * 0.85f) {
                 break;
             }
         }
-        return Math.max(1, Math.min(span, visualColumnWidths.size() - startColumnIndex));
+        return Math.max(1, Math.min(span, Math.min(maxSpan, visualColumnWidths.size() - startColumnIndex)));
     }
 
     private static int findSegmentStart(Table table, String title) {
@@ -408,6 +572,7 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
 
     private static JsonTableShape extractJsonTableShape(JSONObject root) {
         int columnCount = root.getJSONObject("cols").getIntValue("len");
+        JSONArray styles = root.getJSONArray("styles");
         List<Integer> columnWidths = new ArrayList<>();
         for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
             columnWidths.add(root.getJSONObject("cols")
@@ -441,7 +606,8 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                     colSpan = cellObject.getJSONArray("merge").getIntValue(1) + 1;
                 }
                 row.add(new ShapeCell(rowIndex, columnIndex, rowSpan, colSpan,
-                        normalizeCellText(cellObject.getString("text"))));
+                        normalizeCellText(cellObject.getString("text")),
+                        extractBorderShape(styles, cellObject)));
             }
             rows.add(row);
         }
@@ -486,10 +652,24 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                 ShapeCell actualCell = actualRow.get(cellIndex);
                 if (expectedCell.columnIndex() != actualCell.columnIndex()
                         || expectedCell.rowSpan() != actualCell.rowSpan()
-                        || expectedCell.colSpan() != actualCell.colSpan()) {
+                        || expectedCell.colSpan() != actualCell.colSpan()
+                        || !expectedCell.text().equals(actualCell.text())) {
                     diffs.add("row " + rowIndex + " cell " + cellIndex
                             + " expected=" + expectedCell.compact()
                             + ", actual=" + actualCell.compact());
+                }
+                List<String> borderDiffs = diffBorder(expectedCell.border(), actualCell.border());
+                if (!borderDiffs.isEmpty()) {
+                    diffs.add("row " + rowIndex + " cell " + cellIndex
+                            + " border expected=" + expectedCell.border().compact()
+                            + ", actual=" + actualCell.border().compact()
+                            + ", diffs=" + borderDiffs
+                            + ", cell=" + expectedCell.compact());
+                }
+                if (!actualCell.border().isComplete()) {
+                    diffs.add("row " + rowIndex + " cell " + cellIndex
+                            + " rendered border incomplete actual=" + actualCell.border().compact()
+                            + ", cell=" + actualCell.compact());
                 }
             }
         }
@@ -532,6 +712,73 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
             }
         }
         return touchedRows >= Math.max(4, actual.rowCount() / 4) && blankRows == touchedRows;
+    }
+
+    private static BorderShape extractBorderShape(JSONArray styles, JSONObject cellObject) {
+        if (cellObject == null || styles == null) {
+            return BorderShape.empty();
+        }
+        int styleIndex = cellObject.getIntValue("style");
+        if (styleIndex < 0 || styleIndex >= styles.size()) {
+            return BorderShape.empty();
+        }
+        JSONObject style = styles.getJSONObject(styleIndex);
+        if (style == null) {
+            return BorderShape.empty();
+        }
+        JSONObject border = style.getJSONObject("border");
+        if (border == null) {
+            return BorderShape.empty();
+        }
+        return new BorderShape(borderSide(border, "top"), borderSide(border, "bottom"),
+                borderSide(border, "left"), borderSide(border, "right"));
+    }
+
+    private static String borderSide(JSONObject border, String side) {
+        JSONArray value = border.getJSONArray(side);
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        return value.getString(0);
+    }
+
+    private static List<String> diffBorder(BorderShape expected, BorderShape actual) {
+        List<String> diffs = new ArrayList<>();
+        compareBorderSide("top", expected.top(), actual.top(), diffs);
+        compareBorderSide("bottom", expected.bottom(), actual.bottom(), diffs);
+        compareBorderSide("left", expected.left(), actual.left(), diffs);
+        compareBorderSide("right", expected.right(), actual.right(), diffs);
+        return diffs;
+    }
+
+    private static void compareBorderSide(String side, String expected, String actual, List<String> diffs) {
+        if (expected == null) {
+            return;
+        }
+        if (actual == null) {
+            diffs.add(side + " missing");
+            return;
+        }
+        if (!borderWeightAtLeast(actual, expected)) {
+            diffs.add(side + " expectedAtLeast=" + expected + " actual=" + actual);
+        }
+    }
+
+    private static boolean borderWeightAtLeast(String actual, String expected) {
+        return borderWeightRank(actual) >= borderWeightRank(expected);
+    }
+
+    private static int borderWeightRank(String value) {
+        if ("thick".equals(value)) {
+            return 3;
+        }
+        if ("medium".equals(value)) {
+            return 2;
+        }
+        if ("thin".equals(value)) {
+            return 1;
+        }
+        return 0;
     }
 
     private static List<Integer> resolveColumnWidths(int columnCount, List<List<ColumnSpanWidth>> rows) {
@@ -690,14 +937,44 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                 .trim();
     }
 
+    private static String resolveBorderStyle(BorderCode borderCode) {
+        if (borderCode == null || borderCode.isEmpty()) {
+            return null;
+        }
+        int lineWidth = borderCode.getLineWidth();
+        if (lineWidth >= 24) {
+            return "thick";
+        }
+        if (lineWidth >= 12) {
+            return "medium";
+        }
+        return "thin";
+    }
+
     private record ColumnSpanWidth(int columnIndex, int colSpan, int widthPx) {
     }
 
-    private record ShapeCell(int rowIndex, int columnIndex, int rowSpan, int colSpan, String text) {
+    private record ShapeCell(int rowIndex, int columnIndex, int rowSpan, int colSpan, String text,
+                             BorderShape border) {
 
         private String compact() {
             return "r" + rowIndex + "c" + columnIndex + "[rs=" + rowSpan + ",cs=" + colSpan
                     + ",text=" + (text == null || text.isBlank() ? "" : text.replace("\n", "/")) + "]";
+        }
+    }
+
+    private record BorderShape(String top, String bottom, String left, String right) {
+
+        private static BorderShape empty() {
+            return new BorderShape(null, null, null, null);
+        }
+
+        private String compact() {
+            return "top=" + top + ",bottom=" + bottom + ",left=" + left + ",right=" + right;
+        }
+
+        private boolean isComplete() {
+            return top != null && bottom != null && left != null && right != null;
         }
     }
 
@@ -735,7 +1012,7 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                 for (ShapeCell cell : rows.get(rowIndex)) {
                     int clippedRowSpan = Math.min(cell.rowSpan(), endIndex - rowIndex);
                     segmentRow.add(new ShapeCell(targetRowIndex, cell.columnIndex(), clippedRowSpan,
-                            cell.colSpan(), cell.text()));
+                            cell.colSpan(), cell.text(), cell.border()));
                 }
                 segmentRows.add(segmentRow);
                 segmentRowHeights.add(rowHeights.get(rowIndex));

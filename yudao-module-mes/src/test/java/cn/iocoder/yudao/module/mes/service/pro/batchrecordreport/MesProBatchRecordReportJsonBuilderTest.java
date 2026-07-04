@@ -1650,7 +1650,7 @@ class MesProBatchRecordReportJsonBuilderTest {
     }
 
     @Test
-    void build_shouldNotOverCompressFixedRouteADetectionPageIntoLargeBottomWhitespace() throws Exception {
+    void build_shouldKeepSourceHeightForFixedRouteADetectionPage() throws Exception {
         Assumptions.assumeTrue(Files.exists(FIXED_SAMPLE), "fixed route-A source doc is not available on this machine");
         byte[] bytes = Files.readAllBytes(FIXED_SAMPLE);
         MesProBatchRecordParsedTable parsedTable = parser.parse(bytes).stream()
@@ -1665,9 +1665,14 @@ class MesProBatchRecordReportJsonBuilderTest {
                 .map(root.getJSONObject("rows")::getJSONObject)
                 .mapToInt(row -> row.getIntValue("height"))
                 .sum();
+        int sourceTotalHeight = 0;
+        for (int rowIndex = 0; rowIndex < calibrated.getRowCount(); rowIndex++) {
+            sourceTotalHeight += rowHeightAt(calibrated, rowIndex);
+        }
 
+        assertEquals(sourceTotalHeight, totalHeight,
+                "detection page should keep source Word row-height rhythm");
         assertTrue(totalHeight >= 660, "totalHeight=" + totalHeight);
-        assertTrue(totalHeight <= 700, "totalHeight=" + totalHeight);
     }
 
     @Test

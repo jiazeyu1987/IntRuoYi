@@ -21,6 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordRouteCRecognizerTest {
 
+    private static final String SOURCE_DOC_FILE_NAME = "source.doc";
+    private static final int EXPECTED_FIXTURE_TEMPLATE_COUNT = 15;
+
     @Test
     void recognize_normalizedDocx_returnsFifteenBusinessTemplates() throws Exception {
         AtomicReference<String> fileNameRef = new AtomicReference<>();
@@ -30,13 +33,13 @@ class MesProBatchRecordRouteCRecognizerTest {
         });
 
         List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
-                MesProBatchRecordReportConstants.PILOT_FILE_NAME,
+                SOURCE_DOC_FILE_NAME,
                 "fake-doc".getBytes(StandardCharsets.UTF_8));
 
-        assertEquals(MesProBatchRecordRouteCRecognizer.PILOT_TEMPLATE_TARGET, tables.size());
-        assertEquals(MesProBatchRecordReportConstants.PILOT_FILE_NAME, fileNameRef.get());
+        assertEquals(EXPECTED_FIXTURE_TEMPLATE_COUNT, tables.size());
+        assertEquals(SOURCE_DOC_FILE_NAME, fileNameRef.get());
         assertEquals(1, tables.get(0).getSourceTableIndex());
-        assertEquals(15, tables.get(14).getSourceTableIndex());
+        assertEquals(EXPECTED_FIXTURE_TEMPLATE_COUNT, tables.get(14).getSourceTableIndex());
         assertEquals("Product Information", tables.get(0).getTableTitle());
         assertEquals("Outer Packaging Operation Record", tables.get(14).getTableTitle());
         assertTrue(tables.stream().allMatch(table -> !table.getRows().isEmpty()));
@@ -73,24 +76,39 @@ class MesProBatchRecordRouteCRecognizerTest {
                         fifteenTemplateDocxWithCombinedChecklistHeadersAndWideGrid()));
 
         List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
-                MesProBatchRecordReportConstants.PILOT_FILE_NAME,
+                SOURCE_DOC_FILE_NAME,
                 "fake-doc".getBytes(StandardCharsets.UTF_8));
 
         MesProBatchRecordParsedTable firstOperationTable = tables.get(1);
         MesProBatchRecordParsedTable calibrated = new MesProBatchRecordReportLayoutCalibrator().calibrate(firstOperationTable);
+        String expectedHeader = "\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55\n\u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f";
         assertEquals("\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55", firstOperationTable.getTableTitle());
-        assertEquals("\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55\n\u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
-                firstOperationTable.getRows().get(0).get(0).getText());
+        assertEquals(expectedHeader, firstOperationTable.getRows().get(0).get(0).getText());
         assertEquals("\u751f\u4ea7\u6279\u53f7", firstOperationTable.getRows().get(1).get(0).getText());
-        assertEquals("\u7c97\u6d17\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55\n\u25a1\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f \u2611\u975e\u5173\u952e/\u7279\u6b8a\u5de5\u5e8f",
-                calibrated.getRows().get(2).get(0).getText());
-        assertEquals(19, calibrated.getRows().get(2).get(0).getColSpan());
-        assertEquals(6, calibrated.getRows().get(3).size());
-        assertEquals(19, calibrated.getRows().get(3).stream()
+        int headerRowIndex = findFirstRowIndex(calibrated, expectedHeader);
+        int metadataRowIndex = findFirstRowIndex(calibrated, "\u751f\u4ea7\u6279\u53f7");
+        assertEquals(expectedHeader, calibrated.getRows().get(headerRowIndex).get(0).getText());
+        assertEquals(19, calibrated.getRows().get(headerRowIndex).get(0).getColSpan());
+        assertEquals(6, calibrated.getRows().get(metadataRowIndex).size());
+        assertEquals(19, calibrated.getRows().get(metadataRowIndex).stream()
                 .mapToInt(MesProBatchRecordParsedCell::getColSpan)
                 .sum());
-        assertTrue(calibrated.getRows().get(3).get(0).getColSpan() < 6);
-        assertTrue(calibrated.getRows().get(3).get(5).getColSpan() < 8);
+        assertTrue(calibrated.getRows().get(metadataRowIndex).stream().limit(5)
+                        .allMatch(cell -> cell.getColSpan() == 1),
+                "leading metadata fields must stay individually addressable, spans="
+                        + calibrated.getRows().get(metadataRowIndex).stream().map(MesProBatchRecordParsedCell::getColSpan).toList());
+        assertEquals(14, calibrated.getRows().get(metadataRowIndex).get(5).getColSpan(),
+                "the final value cell may absorb the remaining visual grid width without collapsing preceding fields");
+    }
+
+    private static int findFirstRowIndex(MesProBatchRecordParsedTable table, String firstCellText) {
+        for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = table.getRows().get(rowIndex);
+            if (!row.isEmpty() && firstCellText.equals(row.get(0).getText())) {
+                return rowIndex;
+            }
+        }
+        throw new AssertionError("Missing row with first cell text: " + firstCellText);
     }
 
     private static byte[] fifteenTemplateDocx() {

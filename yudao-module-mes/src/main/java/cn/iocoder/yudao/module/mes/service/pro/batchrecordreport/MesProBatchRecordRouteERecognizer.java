@@ -31,7 +31,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRouteRecognizer {
 
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.E;
-    public static final int PILOT_TEMPLATE_TARGET = 15;
 
     private static final int DEFAULT_COLUMN_WIDTH_PX = 160;
     private static final int DEFAULT_ROW_HEIGHT_PX = 28;
@@ -62,9 +61,9 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
                     "route_e_word_bytes_empty");
         }
         List<MesProBatchRecordParsedTable> sourceTables = docParser.parse(sourceBytes);
-        if (sourceTables.size() != PILOT_TEMPLATE_TARGET) {
+        if (sourceTables.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
-                    "route_e_expected_15_source_templates_actual_" + sourceTables.size());
+                    "route_e_source_tables_empty");
         }
         log.info("Route E batch record recognition started, sourcePath={}, fileName={}, sourceTemplateCount={}",
                 sourcePath, originalFileName, sourceTables.size());
@@ -100,9 +99,10 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
                         .build());
             }
         }
-        if (recognizedTables.size() != PILOT_TEMPLATE_TARGET) {
+        if (recognizedTables.size() != sourceTables.size()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID,
-                    "route_e_expected_15_recognized_templates_actual_" + recognizedTables.size());
+                    "route_e_expected_recognized_templates_" + sourceTables.size()
+                            + "_actual_" + recognizedTables.size());
         }
         log.info("Route E batch record recognition finished, fileName={}, recognizedTemplateCount={}",
                 originalFileName, recognizedTables.size());

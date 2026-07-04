@@ -62,6 +62,8 @@ public class MesProBatchRecordParsedCell {
 
     private String backgroundColor;
 
+    private String documentFrameRole;
+
     @Builder.Default
     private String placeholder = "请填写";
 

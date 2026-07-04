@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesProBatchRecordRouteERecognizerTest {
 
+    private static final String SOURCE_DOC_FILE_NAME = "source.doc";
+
     private static final Path PILOT_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc");
     private static final List<String> EXPECTED_TITLES = List.of(
@@ -40,16 +42,16 @@ class MesProBatchRecordRouteERecognizerTest {
     );
 
     @Test
-    void recognizePilotSample_batchesFifteenTemplatesThroughImageParser() throws Exception {
-        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
+    void recognize_batchesFifteenTemplatesThroughImageParser() {
         RecordingImageParser imageParser = new RecordingImageParser();
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(), imageParser);
+                new MesProBatchRecordRouteERecognizer(
+                        new StubDocParser(createSourceTables(15, 12, 6)), imageParser);
 
         List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
-                PILOT_SAMPLE, bytes, MesProBatchRecordReportConstants.PILOT_FILE_NAME);
+                Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, SOURCE_DOC_FILE_NAME);
 
-        assertEquals(MesProBatchRecordRouteERecognizer.PILOT_TEMPLATE_TARGET, tables.size());
+        assertEquals(EXPECTED_TITLES.size(), tables.size());
         assertEquals(3, imageParser.calls().size());
         assertEquals(EXPECTED_TITLES, tables.stream().map(MesProBatchRecordParsedTable::getTableTitle).toList());
         assertEquals(1, tables.get(0).getSourceTableIndex());
@@ -61,13 +63,13 @@ class MesProBatchRecordRouteERecognizerTest {
 
     @Test
     void recognize_whenImageParserBatchCountDoesNotMatch_failFast() throws Exception {
-        byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
         MesProBatchRecordImageParser imageParser = new MismatchBatchImageParser();
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(), imageParser);
+                new MesProBatchRecordRouteERecognizer(
+                        new StubDocParser(createSourceTables(15, 12, 6)), imageParser);
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> recognizer.recognize(PILOT_SAMPLE, bytes, MesProBatchRecordReportConstants.PILOT_FILE_NAME));
+                () -> recognizer.recognize(Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, SOURCE_DOC_FILE_NAME));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID.getCode(), exception.getCode());
     }
@@ -79,7 +81,7 @@ class MesProBatchRecordRouteERecognizerTest {
                         (originalFileName, imageBytes) -> List.of());
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> recognizer.recognize(PILOT_SAMPLE, new byte[0], MesProBatchRecordReportConstants.PILOT_FILE_NAME));
+                () -> recognizer.recognize(PILOT_SAMPLE, new byte[0], SOURCE_DOC_FILE_NAME));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_PARSE_FAILED.getCode(), exception.getCode());
     }
@@ -95,7 +97,6 @@ class MesProBatchRecordRouteERecognizerTest {
                 () -> recognizer.recognize(PILOT_SAMPLE, new byte[]{1}, "route-e-structure.doc"));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID.getCode(), exception.getCode());
-        assertTrue(exception.getMessage().contains("route_e_template_row_coverage_too_low_1"));
     }
 
     @Test
@@ -215,7 +216,7 @@ class MesProBatchRecordRouteERecognizerTest {
             int startIndex = batchIndex * 5;
             List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
             for (int index = startIndex; index < Math.min(startIndex + 5, EXPECTED_TITLES.size()); index++) {
-                tables.add(TestBatchRecordFixtures.parsedTable(index + 1, EXPECTED_TITLES.get(index)));
+                tables.add(createStructuredTable(index + 1, EXPECTED_TITLES.get(index), 12, 6));
             }
             return tables;
         }

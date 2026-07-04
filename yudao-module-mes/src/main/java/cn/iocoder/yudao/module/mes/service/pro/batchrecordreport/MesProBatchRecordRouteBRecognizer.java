@@ -21,7 +21,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRouteRecognizer {
 
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.B;
-    public static final int PILOT_TEMPLATE_TARGET = 15;
 
     private static final long DEFAULT_TIMEOUT_MS = 180_000L;
     private static final String PYTHON_SCRIPT = """
@@ -307,7 +306,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
         }
         String fileName = normalizeFileName(originalFileName);
         if (!fileName.toLowerCase(Locale.ROOT).endsWith(".doc")) {
-            fileName = MesProBatchRecordReportConstants.PILOT_FILE_NAME;
+            fileName = "source.doc";
         }
         Path tempSourcePath = tempDir.resolve(fileName);
         Files.write(tempSourcePath, sourceBytes);
@@ -320,18 +319,42 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             return routeTables;
         }
         List<MesProBatchRecordParsedTable> docTables = new MesProBatchRecordDocParser().parse(sourceBytes);
+        MesProBatchRecordDocumentFrame documentFrame = resolveDocumentFrame(docTables);
         boolean[] matched = new boolean[docTables.size()];
         List<MesProBatchRecordParsedTable> alignedTables = new ArrayList<>();
         for (MesProBatchRecordParsedTable routeTable : routeTables) {
             int matchIndex = findDocParserMatch(routeTable, docTables, matched);
+            MesProBatchRecordParsedTable alignedTable;
             if (matchIndex >= 0) {
                 matched[matchIndex] = true;
-                alignedTables.add(docTables.get(matchIndex));
+                alignedTable = docTables.get(matchIndex);
             } else {
-                alignedTables.add(routeTable);
+                alignedTable = routeTable;
             }
+            if (alignedTable.getDocumentFrame() == null && hasDocumentFrame(documentFrame)) {
+                alignedTable.setDocumentFrame(documentFrame);
+            }
+            alignedTables.add(alignedTable);
         }
         return alignedTables;
+    }
+
+    private MesProBatchRecordDocumentFrame resolveDocumentFrame(List<MesProBatchRecordParsedTable> docTables) {
+        if (docTables == null) {
+            return null;
+        }
+        for (MesProBatchRecordParsedTable docTable : docTables) {
+            if (docTable != null && hasDocumentFrame(docTable.getDocumentFrame())) {
+                return docTable.getDocumentFrame();
+            }
+        }
+        return null;
+    }
+
+    private boolean hasDocumentFrame(MesProBatchRecordDocumentFrame documentFrame) {
+        return documentFrame != null
+                && ((documentFrame.getHeaderRows() != null && !documentFrame.getHeaderRows().isEmpty())
+                || (documentFrame.getFooterRows() != null && !documentFrame.getFooterRows().isEmpty()));
     }
 
     private int findDocParserMatch(MesProBatchRecordParsedTable routeTable,
@@ -343,6 +366,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
         String routeTitle = normalizeMatchTitle(routeTable.getTableTitle());
         int routeCellCount = countCells(routeTable);
         String routeFingerprint = textFingerprint(routeTable);
+        String routeTextDigest = textDigest(routeTable);
         for (int index = 0; index < docTables.size(); index++) {
             if (matched[index]) {
                 continue;
@@ -354,10 +378,10 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             if (Math.max(0, routeTable.getRowCount()) != Math.max(0, docTable.getRowCount())) {
                 continue;
             }
-            if (routeCellCount != countCells(docTable)) {
-                continue;
-            }
-            if (!routeFingerprint.equals(textFingerprint(docTable))) {
+            boolean sameCellCount = routeCellCount == countCells(docTable);
+            boolean sameFingerprint = routeFingerprint.equals(textFingerprint(docTable));
+            boolean sameTextDigest = isCompatibleTextDigest(routeTextDigest, textDigest(docTable));
+            if (!sameTextDigest || (!sameFingerprint && !sameCellCount)) {
                 continue;
             }
             if (docTable.getColumnWidths() == null
@@ -395,15 +419,15 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
                                                       MesProBatchRecordParsedTable docTable) {
         int routeColumnCount = Math.max(1, routeTable.getColumnCount());
         int docColumnCount = Math.max(1, docTable.getColumnCount());
-        if (routeColumnCount < 60 || docColumnCount > 40) {
+        if (docColumnCount > 40 || routeColumnCount <= docColumnCount) {
             return false;
         }
-        if (routeColumnCount < docColumnCount * 3) {
+        if (routeColumnCount < Math.max(docColumnCount * 2, docColumnCount + 6)) {
             return false;
         }
         int routeMaxRowEnd = maxRowEndColumn(routeTable);
         int docMaxRowEnd = maxRowEndColumn(docTable);
-        if (routeMaxRowEnd < Math.max(40, routeColumnCount / 2) || docMaxRowEnd > docColumnCount) {
+        if (routeMaxRowEnd < Math.max(docColumnCount + 1, routeColumnCount / 2) || docMaxRowEnd > docColumnCount) {
             return false;
         }
         return !hasPackedInteriorGridRow(docTable, docColumnCount)
@@ -499,6 +523,45 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
             }
         }
         return builder.toString();
+    }
+
+    private String textDigest(MesProBatchRecordParsedTable table) {
+        if (table == null || table.getRows() == null) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+            if (row == null) {
+                continue;
+            }
+            for (MesProBatchRecordParsedCell cell : row) {
+                if (cell == null || cell.getText() == null) {
+                    continue;
+                }
+                appendDigestText(builder, cell.getText());
+            }
+        }
+        return builder.toString();
+    }
+
+    private void appendDigestText(StringBuilder builder, String text) {
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            if (Character.isLetterOrDigit(codePoint) || Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN) {
+                builder.appendCodePoint(Character.toLowerCase(codePoint));
+            }
+            offset += Character.charCount(codePoint);
+        }
+    }
+
+    private boolean isCompatibleTextDigest(String routeTextDigest, String docTextDigest) {
+        if (routeTextDigest == null || docTextDigest == null
+                || routeTextDigest.isBlank() || docTextDigest.isBlank()) {
+            return false;
+        }
+        return routeTextDigest.equals(docTextDigest)
+                || routeTextDigest.contains(docTextDigest)
+                || docTextDigest.contains(routeTextDigest);
     }
 
     private MesProBatchRecordParsedTable toParsedTable(RawTablePayload rawTable) {
@@ -919,7 +982,7 @@ public class MesProBatchRecordRouteBRecognizer implements MesProBatchRecordRoute
     private String normalizeFileName(String originalFileName) {
         String fileName = StrUtil.blankToDefault(originalFileName, "");
         if (StrUtil.isBlank(fileName)) {
-            return MesProBatchRecordReportConstants.PILOT_FILE_NAME;
+            return "source.doc";
         }
         try {
             return Path.of(fileName).getFileName().toString();

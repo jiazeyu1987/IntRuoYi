@@ -15,6 +15,10 @@ public class MesProBatchRecordParsedTable {
 
     private Integer sourceTableIndex;
 
+    private Integer sourceTopLevelTableIndex;
+
+    private Integer sourceSplitIndex;
+
     private String tableTitle;
 
     private Integer rowCount;
@@ -26,6 +30,8 @@ public class MesProBatchRecordParsedTable {
     private Boolean preserveSourceGrid;
 
     private Boolean routeBSource;
+
+    private MesProBatchRecordDocumentFrame documentFrame;
 
     private List<List<MesProBatchRecordParsedCell>> rows;
 }

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 import org.apache.poi.hwpf.HWPFDocument;
 import org.apache.poi.hwpf.usermodel.BorderCode;
 import org.apache.poi.hwpf.usermodel.CharacterRun;
+import org.apache.poi.hwpf.usermodel.HeaderStories;
 import org.apache.poi.hwpf.usermodel.Paragraph;
 import org.apache.poi.hwpf.usermodel.Range;
 import org.apache.poi.hwpf.usermodel.Table;
@@ -25,18 +26,90 @@ public class MesProBatchRecordDocParser {
     public List<MesProBatchRecordParsedTable> parse(byte[] bytes) {
         try (HWPFDocument document = new HWPFDocument(new ByteArrayInputStream(bytes))) {
             Range range = document.getRange();
+            MesProBatchRecordDocumentFrame documentFrame = extractDocumentFrame(document);
             List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
+            int sourceTopLevelTableIndex = 1;
             for (Table table : collectTopLevelTables(range)) {
-                tables.addAll(splitTemplates(parseTable(table)));
+                List<MesProBatchRecordParsedTable> splitTables = splitTemplates(parseTable(table));
+                for (int splitIndex = 0; splitIndex < splitTables.size(); splitIndex++) {
+                    splitTables.get(splitIndex).setSourceTopLevelTableIndex(sourceTopLevelTableIndex);
+                    splitTables.get(splitIndex).setSourceSplitIndex(splitIndex + 1);
+                }
+                tables.addAll(splitTables);
+                sourceTopLevelTableIndex++;
             }
             for (int index = 0; index < tables.size(); index++) {
                 tables.get(index).setSourceTableIndex(index + 1);
+                tables.get(index).setDocumentFrame(documentFrame);
             }
             return tables;
         } catch (Exception ex) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
                     ex.getMessage());
         }
+    }
+
+    public MesProBatchRecordDocumentFrame extractDocumentFrame(byte[] bytes) {
+        try (HWPFDocument document = new HWPFDocument(new ByteArrayInputStream(bytes))) {
+            return extractDocumentFrame(document);
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    ex.getMessage());
+        }
+    }
+
+    private MesProBatchRecordDocumentFrame extractDocumentFrame(HWPFDocument document) throws Exception {
+        HeaderStories stories = new HeaderStories(document);
+        return MesProBatchRecordDocumentFrame.builder()
+                .headerRows(firstNonEmptyStoryRows(
+                        stories.getFirstHeaderSubrange(),
+                        stories.getOddHeaderSubrange(),
+                        stories.getEvenHeaderSubrange()))
+                .footerRows(firstNonEmptyStoryRows(
+                        stories.getFirstFooterSubrange(),
+                        stories.getOddFooterSubrange(),
+                        stories.getEvenFooterSubrange()))
+                .build();
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> firstNonEmptyStoryRows(Range... ranges) throws Exception {
+        for (Range range : ranges) {
+            List<List<MesProBatchRecordParsedCell>> rows = storyRows(range);
+            if (!rows.isEmpty()) {
+                return rows;
+            }
+        }
+        return List.of();
+    }
+
+    private List<List<MesProBatchRecordParsedCell>> storyRows(Range range) throws Exception {
+        if (range == null || range.numParagraphs() == 0) {
+            return List.of();
+        }
+        for (Table table : collectTopLevelTables(range)) {
+            MesProBatchRecordParsedTable parsed = parseTable(table);
+            if (parsed.getRows() != null && !parsed.getRows().isEmpty()) {
+                return parsed.getRows();
+            }
+        }
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        for (int index = 0; index < range.numParagraphs(); index++) {
+            String text = normalizeCellText(range.getParagraph(index).text());
+            if (text.isBlank()) {
+                continue;
+            }
+            rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                    .text(text)
+                    .rowSpan(1)
+                    .colSpan(1)
+                    .bold(index == 0)
+                    .fontSize(index == 0 ? 10 : 8)
+                    .horizontalAlign(index == 0 ? "center" : "left")
+                    .verticalAlign("middle")
+                    .heightPx(index == 0 ? 30 : 20)
+                    .build()));
+        }
+        return rows;
     }
 
     private List<Table> collectTopLevelTables(Range range) throws Exception {
@@ -656,6 +729,7 @@ public class MesProBatchRecordDocParser {
                 .leftBorderStyle(source.getLeftBorderStyle())
                 .rightBorderStyle(source.getRightBorderStyle())
                 .backgroundColor(source.getBackgroundColor())
+                .documentFrameRole(source.getDocumentFrameRole())
                 .placeholder(source.getPlaceholder())
                 .inputType(source.getInputType())
                 .build();

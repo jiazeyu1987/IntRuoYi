@@ -37,7 +37,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class MesProBatchRecordRouteFRecognizer implements MesProBatchRecordRouteRecognizer {
 
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.F;
-    public static final int PILOT_TEMPLATE_TARGET = 15;
 
     private static final int DEFAULT_WIDTH_PX = 120;
     private static final int DEFAULT_HEIGHT_PX = 36;
@@ -75,9 +74,10 @@ public class MesProBatchRecordRouteFRecognizer implements MesProBatchRecordRoute
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
                     "route_f_excel_intermediate_invalid");
         }
-        if (recognizedTables.size() != PILOT_TEMPLATE_TARGET) {
+        if (recognizedTables.size() != sourceTables.size()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
-                    "route_f_expected_15_templates_actual_" + recognizedTables.size());
+                    "route_f_expected_recognized_tables_" + sourceTables.size()
+                            + "_actual_" + recognizedTables.size());
         }
         return recognizedTables;
     }

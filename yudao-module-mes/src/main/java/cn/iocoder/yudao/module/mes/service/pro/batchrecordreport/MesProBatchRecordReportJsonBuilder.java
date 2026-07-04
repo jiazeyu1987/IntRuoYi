@@ -19,8 +19,6 @@ public class MesProBatchRecordReportJsonBuilder {
     private static final int A4_LANDSCAPE_WIDTH_MM = 297;
     private static final int A4_LANDSCAPE_HEIGHT_MM = 210;
     private static final int LANDSCAPE_TABLE_WIDTH_THRESHOLD_PX = 1000;
-    private static final List<String> REPEATED_EQUIPMENT_MATRIX_LABELS = List.of(
-            "封口热合机", "热合机", "自动热合机", "□是", "□否");
     private static final int DEFAULT_PARSED_CELL_HEIGHT_PX = 36;
     private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
 
@@ -749,13 +747,28 @@ public class MesProBatchRecordReportJsonBuilder {
     private int[] resolveContentColumnBounds(boolean[] occupied, JSONObject cellsObject, int columnCount) {
         int first = columnCount;
         int last = -1;
-        for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
-            boolean hasContent = occupied[columnIndex] || cellsObject.containsKey(String.valueOf(columnIndex));
-            if (!hasContent) {
-                continue;
+        if (cellsObject != null && !cellsObject.isEmpty()) {
+            for (String key : cellsObject.keySet()) {
+                if (key == null || !key.chars().allMatch(Character::isDigit)) {
+                    continue;
+                }
+                int columnIndex = Integer.parseInt(key);
+                JSONObject cellObject = cellsObject.getJSONObject(key);
+                int colSpan = 1;
+                if (cellObject != null && cellObject.getJSONArray("merge") != null) {
+                    colSpan = Math.max(1, cellObject.getJSONArray("merge").getIntValue(1) + 1);
+                }
+                first = Math.min(first, columnIndex);
+                last = Math.max(last, columnIndex + colSpan - 1);
             }
-            first = Math.min(first, columnIndex);
-            last = Math.max(last, columnIndex);
+        } else {
+            for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
+                if (!occupied[columnIndex]) {
+                    continue;
+                }
+                first = Math.min(first, columnIndex);
+                last = Math.max(last, columnIndex);
+            }
         }
         if (last < 0) {
             return new int[]{0, -1};
@@ -953,8 +966,10 @@ public class MesProBatchRecordReportJsonBuilder {
             return false;
         }
         int blankCells = 0;
-        int cueCells = 0;
+        int nonBlankCells = 0;
         int slashOnlyCells = 0;
+        int shortLabelCells = 0;
+        int compactCodeCells = 0;
         for (MesProBatchRecordParsedCell cell : sourceRow) {
             String text = compactText(cell == null ? null : cell.getText());
             if (text.isEmpty()) {
@@ -965,33 +980,41 @@ public class MesProBatchRecordReportJsonBuilder {
                 slashOnlyCells++;
                 continue;
             }
-            if (containsStructuredEntryCue(text)) {
-                cueCells++;
+            nonBlankCells++;
+            if (looksLikeShortStructuredToken(text)) {
+                shortLabelCells++;
+            }
+            if (looksLikeCompactStructuredCode(text)) {
+                compactCodeCells++;
             }
         }
-        if (blankCells == 0 || cueCells == 0) {
+        if (blankCells == 0 || nonBlankCells == 0) {
             return false;
         }
-        return cueCells > slashOnlyCells;
+        return shortLabelCells >= Math.max(2, nonBlankCells - compactCodeCells)
+                && nonBlankCells > slashOnlyCells;
     }
 
-    private boolean containsStructuredEntryCue(String text) {
-        return text.contains("日期")
-                || text.contains("时间")
-                || text.contains("时刻")
-                || text.contains("操作人")
-                || text.contains("复核人")
-                || text.contains("签名")
-                || text.contains("签字")
-                || text.contains("是否")
-                || text.contains("结果")
-                || text.contains("编号")
-                || text.contains("批号")
-                || text.contains("数量")
-                || text.contains("重量")
-                || text.contains("温度")
-                || text.contains("压力")
-                || text.contains("效期");
+    private boolean looksLikeShortStructuredToken(String text) {
+        return text != null
+                && !text.isBlank()
+                && text.length() <= 12
+                && !MesProBatchRecordReportShapeRules.isNarrativeText(text);
+    }
+
+    private boolean looksLikeCompactStructuredCode(String text) {
+        if (text == null || text.isBlank() || text.length() > 20) {
+            return false;
+        }
+        boolean hasLetter = false;
+        boolean hasDigit = false;
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            hasLetter = hasLetter || Character.isLetter(codePoint);
+            hasDigit = hasDigit || Character.isDigit(codePoint);
+            offset += Character.charCount(codePoint);
+        }
+        return hasLetter && hasDigit;
     }
 
     private PageDecorationPlan resolvePageDecorationPlan(MesProBatchRecordParsedTable parsedTable) {
@@ -1109,18 +1132,53 @@ public class MesProBatchRecordReportJsonBuilder {
         if (row == null || row.isEmpty()) {
             return false;
         }
-        StringBuilder combinedText = new StringBuilder();
+        int nonBlankCells = 0;
+        int blankCells = 0;
+        int checklistChoiceCells = 0;
+        int shortStructuredCells = 0;
+        int longStructuredCells = 0;
+        int totalColSpan = 0;
         for (MesProBatchRecordParsedCell cell : row) {
-            combinedText.append(compactText(cell == null ? null : cell.getText()));
-        }
-        int matchedLabelCount = 0;
-        String text = combinedText.toString();
-        for (String label : REPEATED_EQUIPMENT_MATRIX_LABELS) {
-            if (text.contains(compactText(label))) {
-                matchedLabelCount++;
+            if (cell == null) {
+                continue;
+            }
+            totalColSpan += Math.max(1, cell.getColSpan());
+            String text = compactText(cell.getText());
+            if (text.isBlank() || cell.isVisualBlank()) {
+                blankCells++;
+                continue;
+            }
+            nonBlankCells++;
+            if (containsBinaryChoiceGlyphPair(text)) {
+                checklistChoiceCells++;
+            }
+            if (looksLikeShortStructuredToken(text)) {
+                shortStructuredCells++;
+            } else if (!MesProBatchRecordReportShapeRules.isNarrativeText(text)) {
+                longStructuredCells++;
             }
         }
-        return matchedLabelCount >= 3;
+        return row.size() >= 5
+                && totalColSpan >= Math.max(10, row.size())
+                && nonBlankCells >= 3
+                && blankCells >= 1
+                && checklistChoiceCells >= 1
+                && shortStructuredCells + longStructuredCells >= 3;
+    }
+
+    private boolean containsBinaryChoiceGlyphPair(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        int checkboxCount = 0;
+        for (int offset = 0; offset < text.length(); ) {
+            int codePoint = text.codePointAt(offset);
+            if (codePoint == '□' || codePoint == '☑' || codePoint == '☒') {
+                checkboxCount++;
+            }
+            offset += Character.charCount(codePoint);
+        }
+        return checkboxCount >= 2;
     }
 
     private boolean isDocumentHeaderBlockStart(List<List<MesProBatchRecordParsedCell>> rows, int startRowIndex,

@@ -9,7 +9,7 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID = new ErrorCode(1_040_509_002, "电子批记录仅支持导入 .doc 文件");
     ErrorCode PRO_BATCH_RECORD_REPORT_FILE_NAME_INVALID = new ErrorCode(1_040_509_003, "电子批记录导入文件名不符合当前试点样本要求：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_PARSE_FAILED = new ErrorCode(1_040_509_004, "电子批记录 Word 解析失败：{}");
-    ErrorCode PRO_BATCH_RECORD_REPORT_TABLE_COUNT_INVALID = new ErrorCode(1_040_509_005, "电子批记录试点样本应解析出 10 个顶层表，当前为：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_TABLE_COUNT_INVALID = new ErrorCode(1_040_509_005, "电子批记录 Word 未解析出可用表格，当前为：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_LINKED_REPORT_MISSING = new ErrorCode(1_040_509_006, "电子批记录绑定的积木报表不存在：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID = new ErrorCode(1_040_509_007, "电子批记录图片仅支持 .png/.jpg/.jpeg/.bmp");
     ErrorCode PRO_BATCH_RECORD_REPORT_IMAGE_PARSE_FAILED = new ErrorCode(1_040_509_008, "电子批记录图片解析失败：{}");
@@ -20,7 +20,7 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_FIXED_SAMPLE_MISSING = new ErrorCode(1_040_509_013, "电子批记录固定样本文件不存在：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_FIXED_SAMPLE_READ_FAILED = new ErrorCode(1_040_509_014, "电子批记录固定样本文件读取失败：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RECOGNIZER_MISSING = new ErrorCode(1_040_509_015, "电子批记录识别路线未配置实现：{}");
-    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID = new ErrorCode(1_040_509_016, "电子批记录识别路线 {} 未能生成 15 份报表，当前为：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_RESULT_COUNT_INVALID = new ErrorCode(1_040_509_016, "电子批记录识别路线 {} 生成报表数量与源 Word 表格数量不一致，源表格数：{}，当前为：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_CATEGORY_NOT_EXISTS = new ErrorCode(1_040_509_017, "电子批记录报表目录不存在");
     ErrorCode PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS = new ErrorCode(1_040_509_018, "电子批记录报表已被工艺路线工序绑定，不能删除：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_NAME_EMPTY = new ErrorCode(1_040_509_020, "电子批记录报表名称不能为空");

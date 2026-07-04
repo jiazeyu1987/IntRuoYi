@@ -29,7 +29,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRouteRecognizer {
 
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.C;
-    public static final int PILOT_TEMPLATE_TARGET = 15;
 
     private static final String DOCX_FORMAT = "docx";
     private static final String CN_OPERATION_RECORD = "\u5de5\u5e8f\u751f\u4ea7\u8bb0\u5f55";
@@ -77,7 +76,7 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
     }
 
     public List<MesProBatchRecordParsedTable> recognize(byte[] bytes) {
-        return recognize(MesProBatchRecordReportConstants.PILOT_FILE_NAME, bytes);
+        return recognize("source.doc", bytes);
     }
 
     public List<MesProBatchRecordParsedTable> recognize(String originalFileName, byte[] bytes) {
@@ -95,9 +94,9 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
             NormalizedDocument normalizedDocument = normalizer.normalize(normalizedFileName, sourceBytes);
             validateNormalizedDocument(normalizedDocument);
             List<MesProBatchRecordParsedTable> tables = parseNormalizedDocx(normalizedDocument.bytes());
-            if (tables.size() != PILOT_TEMPLATE_TARGET) {
+            if (tables.isEmpty()) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
-                        "route_c_template_count_invalid:" + tables.size());
+                        "route_c_no_tables_recognized");
             }
             return tables;
         } catch (RuntimeException ex) {
@@ -565,7 +564,7 @@ public class MesProBatchRecordRouteCRecognizer implements MesProBatchRecordRoute
             fileName = sourcePath.getFileName().toString();
         }
         if (StrUtil.isBlank(fileName)) {
-            return MesProBatchRecordReportConstants.PILOT_FILE_NAME;
+            return "source.doc";
         }
         try {
             return Path.of(fileName).getFileName().toString();

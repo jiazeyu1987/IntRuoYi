@@ -24,7 +24,6 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRouteRecognizer {
 
     public static final String ROUTE_KEY = MesProBatchRecordRecognitionRouteKeys.D;
-    public static final int PILOT_TEMPLATE_TARGET = 15;
 
     private static final long DEFAULT_TIMEOUT_MS = 600_000L;
     private static final int PDF_EXPORT_FORMAT = 17;
@@ -98,24 +97,6 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
             "                tables.append({'rows': rows})",
             "with open(output_path, 'w', encoding='utf-8') as fp:",
             "    json.dump({'tables': tables}, fp, ensure_ascii=False)");
-    private static final List<String> PILOT_TEMPLATE_TITLES = List.of(
-            "产品信息",
-            "粗洗工序生产记录",
-            "精洗工序生产记录",
-            "清洗工序生产记录",
-            "清洁工序生产记录",
-            "组装Ⅰ工序生产记录",
-            "光固Ⅰ工序生产记录",
-            "硅化Ⅰ工序生产记录",
-            "硅化Ⅱ工序生产记录",
-            "组装Ⅱ工序生产记录",
-            "检测工序生产记录",
-            "光固Ⅱ工序生产记录",
-            "单包装工序生产记录",
-            "中包装工序生产记录",
-            "大包装工序生产记录"
-    );
-
     @Value("${yudao.mes.batch-record-report.route-d.python-command:python}")
     private String pythonCommand;
     @Value("${yudao.mes.batch-record-report.route-d.python-working-directory:#{systemProperties['user.dir']}}")
@@ -149,8 +130,8 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
             ensureNonEmptyFile(pdfPath, "route_d_pdf_missing");
             List<RawPdfTable> pdfTables = extractPdfTables(pdfPath);
             List<MesProBatchRecordParsedTable> parsedTables = parsePdfTables(pdfTables);
-            if (parsedTables.size() != PILOT_TEMPLATE_TARGET) {
-                throw new IOException("route_d_expected_15_templates_actual_" + parsedTables.size());
+            if (parsedTables.isEmpty()) {
+                throw new IOException("route_d_no_tables_recognized");
             }
             for (int index = 0; index < parsedTables.size(); index++) {
                 parsedTables.get(index).setSourceTableIndex(index + 1);
@@ -261,8 +242,8 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         if (table == null || table.getRows() == null || table.getRows().isEmpty()) {
             return true;
         }
-        String firstText = firstNonBlankRowText(mapRows(table).get(0));
-        return firstText.contains("球囊扩张压力泵生产记录") && firstText.contains("记录编号");
+        List<List<MesProBatchRecordParsedCell>> rows = mapRows(table);
+        return isDocumentMetadataTable(rows);
     }
 
     private List<List<MesProBatchRecordParsedCell>> mapRows(RawPdfTable table) {
@@ -392,10 +373,6 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         for (int index = 0; index < rows.size(); index++) {
             MesProBatchRecordSharedPageTitleRules.SharedPageTitleType titleType =
                     MesProBatchRecordSharedPageTitleRules.detectTitleType(rows.get(index));
-            if (PILOT_TEMPLATE_TITLES.contains(normalizeCellText(firstNonBlankRowText(rows.get(index))))) {
-                headerIndexes.add(index);
-                continue;
-            }
             if (MesProBatchRecordSharedPageTitleRules.shouldStartNewTemplate(titleType, !headerIndexes.isEmpty())) {
                 headerIndexes.add(index);
             }
@@ -408,21 +385,40 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
         if (normalized.isBlank()) {
             return false;
         }
-        return PILOT_TEMPLATE_TITLES.contains(normalized)
-                || MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(row);
+        return MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(row);
     }
 
     private String resolveTemplateTitle(String rawText) {
         String normalized = normalizeCellText(rawText);
-        for (String title : PILOT_TEMPLATE_TITLES) {
-            if (normalized.contains(title)) {
-                return title;
-            }
-        }
         if (MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(buildHeaderProbeRow(normalized))) {
             return MesProBatchRecordSharedPageTitleRules.normalizeSharedTitle(normalized);
         }
         return normalized;
+    }
+
+    private boolean isDocumentMetadataTable(List<List<MesProBatchRecordParsedCell>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return true;
+        }
+        int rowsToInspect = Math.min(3, rows.size());
+        boolean hasTitleLikeCell = false;
+        boolean hasTemplateHeader = false;
+        boolean hasMultiCellMetadataRows = false;
+        for (int index = 0; index < rowsToInspect; index++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(index);
+            String rowText = firstNonBlankRowText(row);
+            if (MesProBatchRecordSharedPageTitleRules.detectTitleType(row)
+                    != MesProBatchRecordSharedPageTitleRules.SharedPageTitleType.NONE) {
+                hasTemplateHeader = true;
+            }
+            if (rowText.length() >= 8 && !MesProBatchRecordSharedPageTitleRules.isSharedPageTitleRow(row)) {
+                hasTitleLikeCell = true;
+            }
+            if (row != null && row.size() >= 2 && countNonBlankCells(row) >= 2) {
+                hasMultiCellMetadataRows = true;
+            }
+        }
+        return !hasTemplateHeader && hasTitleLikeCell && hasMultiCellMetadataRows;
     }
 
     private List<MesProBatchRecordParsedCell> buildHeaderProbeRow(String text) {
@@ -444,6 +440,19 @@ public class MesProBatchRecordRouteDRecognizer implements MesProBatchRecordRoute
             }
         }
         return "";
+    }
+
+    private int countNonBlankCells(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell != null && StrUtil.isNotBlank(cell.getText())) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private List<List<MesProBatchRecordParsedCell>> copyRows(List<List<MesProBatchRecordParsedCell>> rows,
