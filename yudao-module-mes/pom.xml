@@ -116,6 +116,7 @@
                                 <testInclude>**/MesProSchedulerWorkbenchServiceImplTest.java</testInclude>
                                 <testInclude>**/MesProSchedulerWorkbenchSmokeTestServiceImplTest.java</testInclude>
                                 <testInclude>**/MesKingdeeProductionMaterialListQueryServiceImplTest.java</testInclude>
+                                <testInclude>**/MesProRouteProcessControllerTest.java</testInclude>
                                 <testInclude>**/MesProRouteScheduleConfigServiceTest.java</testInclude>
                             </testIncludes>
                             <testExcludes>
@@ -144,6 +145,7 @@
                                 <include>**/MesProSchedulerWorkbenchServiceImplTest.java</include>
                                 <include>**/MesProSchedulerWorkbenchSmokeTestServiceImplTest.java</include>
                                 <include>**/MesKingdeeProductionMaterialListQueryServiceImplTest.java</include>
+                                <include>**/MesProRouteProcessControllerTest.java</include>
                                 <include>**/MesProRouteScheduleConfigServiceTest.java</include>
                             </includes>
                             <excludes>

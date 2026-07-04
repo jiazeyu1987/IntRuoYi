@@ -65,9 +65,11 @@ import java.util.Map;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertMultiMap;
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED;
 
 @Tag(name = "管理后台 - MES 工艺路线工序")
 @RestController
@@ -302,8 +304,7 @@ public class MesProRouteProcessController {
             return;
         }
         if (config.getHourlyCapacity() == null || config.getHourlyCapacity().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalStateException("Invalid finite route schedule hourly capacity: routeProcessId="
-                    + config.getRouteProcessId());
+            throw exception(PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED, config.getRouteProcessId());
         }
         if (vo.getShiftHours() == null) {
             vo.setResourceStatus(RESOURCE_STATUS_CAPACITY_MISSING);
