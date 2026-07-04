@@ -1,18 +1,26 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportRowRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionMigrationExportExcelVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionMigrationImportPreviewRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionMigrationImportRowRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionRecordExportExcelVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
@@ -46,9 +54,16 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
             "命中别名ID", "命中别名文本", "命中别名来源", "匹配方式", "匹配文本", "失败原因",
             "文件类型1", "文件类型2", "文件类型3", "文件类型4", "文件类型5",
             "识别版本", "批量任务ID", "识别人", "识别时间");
+    private static final List<String> RECOGNITION_MIGRATION_HEADERS = List.of(
+            "目录路径", "文件名称", "文件编号", "测试服受控文件ID", "识别状态", "产品名称", "产品编码",
+            "项目名称", "项目编码", "测试服项目ID", "命中别名ID", "命中别名文本", "命中别名来源",
+            "匹配方式", "匹配文本", "失败原因", "文件类型1", "文件类型2", "文件类型3", "文件类型4",
+            "文件类型5", "识别版本", "批量任务ID", "识别人", "识别时间");
     private static final String ACTION_UPDATE = "UPDATE";
     private static final String ACTION_UNCHANGED = "UNCHANGED";
     private static final String ACTION_INVALID = "INVALID";
+    private static final String ACTION_APPLICABLE = "APPLICABLE";
+    private static final String ACTION_BLOCKED = "BLOCKED";
 
     @Resource
     private DccControlledFileQueryService controlledFileQueryService;
@@ -58,6 +73,10 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
     private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
     @Resource
     private DccFileDirectoryMapper directoryMapper;
+    @Resource
+    private DccProjectCodeMapper projectCodeMapper;
+    @Resource
+    private MdmProductApi productApi;
     @Resource
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Resource
@@ -127,6 +146,27 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         return writeRecognitionRecordWorkbook(rows);
     }
 
+    @Override
+    public byte[] buildRecognitionMigrationExportExcel(Long userId, DccControlledFilePageReqVO reqVO) {
+        validateDocControlRole(userId);
+        List<DccControlledFileDO> files = controlledFileQueryService.listControlledFileBrowserCandidates(userId, reqVO);
+        String recognitionStatus = StrUtil.trimToNull(reqVO.getRecognitionStatus());
+        List<DccControlledFileRecognitionRecordDO> records;
+        if (reqVO.getBatchRecognitionTaskId() != null) {
+            records = recognitionRecordMapper.selectListByBatchTaskId(reqVO.getBatchRecognitionTaskId(), recognitionStatus);
+        } else {
+            List<Long> fileIds = files.stream()
+                    .map(DccControlledFileDO::getId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            records = fileIds.isEmpty()
+                    ? List.of()
+                    : recognitionRecordMapper.selectListByFileIds(fileIds, recognitionStatus, reqVO.getBatchRecognitionTaskId());
+        }
+        return writeRecognitionMigrationWorkbook(buildRecognitionMigrationExportRows(records, files));
+    }
+
     private List<DccControlledFileRecognitionRecordExportExcelVO> buildRecognitionRecordExportRows(
             List<DccControlledFileRecognitionRecordDO> records,
             List<DccControlledFileDO> browserCandidates) {
@@ -163,6 +203,70 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
                 .toList();
     }
 
+    private List<DccControlledFileRecognitionMigrationExportExcelVO> buildRecognitionMigrationExportRows(
+            List<DccControlledFileRecognitionRecordDO> records,
+            List<DccControlledFileDO> browserCandidates) {
+        if (records.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, DccControlledFileDO> fileById = buildFileMapForRecords(records, browserCandidates);
+        Map<Long, String> directoryPathById = buildDirectoryPathById();
+        Map<Long, DccProjectCodeDO> projectCodeById = buildProjectCodeById(records);
+        return records.stream()
+                .filter(record -> fileById.containsKey(record.getControlledFileId()))
+                .map(record -> {
+                    DccControlledFileDO file = fileById.get(record.getControlledFileId());
+                    return DccControlledFileRecognitionMigrationExportExcelVO.from(
+                            file,
+                            directoryPathById.get(file.getDirectoryId()),
+                            record,
+                            projectCodeById.get(record.getMatchedProjectCodeId()));
+                })
+                .toList();
+    }
+
+    private Map<Long, DccControlledFileDO> buildFileMapForRecords(List<DccControlledFileRecognitionRecordDO> records,
+                                                                  List<DccControlledFileDO> browserCandidates) {
+        Map<Long, DccControlledFileDO> fileById = new LinkedHashMap<>();
+        browserCandidates.forEach(file -> {
+            if (file.getId() != null) {
+                fileById.putIfAbsent(file.getId(), file);
+            }
+        });
+        List<Long> missingFileIds = records.stream()
+                .map(DccControlledFileRecognitionRecordDO::getControlledFileId)
+                .filter(Objects::nonNull)
+                .filter(controlledFileId -> !fileById.containsKey(controlledFileId))
+                .distinct()
+                .toList();
+        if (!missingFileIds.isEmpty()) {
+            controlledFileMapper.selectBatchIds(missingFileIds).forEach(file -> {
+                if (file.getId() != null) {
+                    fileById.putIfAbsent(file.getId(), file);
+                }
+            });
+        }
+        return fileById;
+    }
+
+    private Map<Long, DccProjectCodeDO> buildProjectCodeById(List<DccControlledFileRecognitionRecordDO> records) {
+        List<Long> projectCodeIds = records.stream()
+                .map(DccControlledFileRecognitionRecordDO::getMatchedProjectCodeId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (projectCodeIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, DccProjectCodeDO> projectCodeById = new HashMap<>();
+        projectCodeMapper.selectBatchIds(projectCodeIds).forEach(projectCode -> {
+            if (projectCode.getId() != null) {
+                projectCodeById.put(projectCode.getId(), projectCode);
+            }
+        });
+        return projectCodeById;
+    }
+
     @Override
     public DccControlledFileMetadataImportPreviewRespVO previewImport(Long userId, MultipartFile file) {
         validateDocControlRole(userId);
@@ -178,6 +282,21 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
             throw new IllegalStateException("受控文件基础信息导入存在失败行，请先修正后再确认。");
         }
         return preview;
+    }
+
+    @Override
+    public DccControlledFileRecognitionMigrationImportPreviewRespVO previewRecognitionMigrationImport(Long userId,
+                                                                                                      MultipartFile file) {
+        validateDocControlRole(userId);
+        return evaluateRecognitionMigrationRows(file, false, userId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DccControlledFileRecognitionMigrationImportPreviewRespVO confirmRecognitionMigrationImport(Long userId,
+                                                                                                      MultipartFile file) {
+        validateDocControlRole(userId);
+        return evaluateRecognitionMigrationRows(file, true, userId);
     }
 
     private DccControlledFileMetadataImportPreviewRespVO evaluateImportRows(MultipartFile file, boolean applyUpdate,
@@ -204,6 +323,134 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
                 .unchangedCount(unchangedCount)
                 .failureCount(failureCount)
                 .rows(rows)
+                .build();
+    }
+
+    private DccControlledFileRecognitionMigrationImportPreviewRespVO evaluateRecognitionMigrationRows(
+            MultipartFile file, boolean applyUpdate, Long userId) {
+        List<RecognitionMigrationRowDraft> drafts = parseRecognitionMigrationWorkbook(file);
+        List<DccControlledFileRecognitionMigrationImportRowRespVO> rows = new ArrayList<>();
+        int applicableCount = 0;
+        int blockedCount = 0;
+        int failedRecognitionCount = 0;
+        int appliedCount = 0;
+        for (RecognitionMigrationRowDraft draft : drafts) {
+            DccControlledFileRecognitionMigrationImportRowRespVO row =
+                    evaluateRecognitionMigrationRow(userId, draft, applyUpdate);
+            rows.add(row);
+            if (ACTION_APPLICABLE.equals(row.getImportAction())) {
+                applicableCount++;
+                if (applyUpdate) {
+                    appliedCount++;
+                }
+            } else {
+                blockedCount++;
+            }
+            if (!isRecognitionSuccess(draft.recognitionStatus())) {
+                failedRecognitionCount++;
+            }
+        }
+        return DccControlledFileRecognitionMigrationImportPreviewRespVO.builder()
+                .totalCount(rows.size())
+                .applicableCount(applicableCount)
+                .blockedCount(blockedCount)
+                .failedRecognitionCount(failedRecognitionCount)
+                .appliedCount(appliedCount)
+                .rows(rows)
+                .build();
+    }
+
+    private DccControlledFileRecognitionMigrationImportRowRespVO evaluateRecognitionMigrationRow(
+            Long userId, RecognitionMigrationRowDraft draft, boolean applyUpdate) {
+        String directoryPath = normalizePath(draft.directoryPath());
+        String fileName = StrUtil.trim(draft.fileName());
+        String fileNumber = StrUtil.trim(draft.fileNumber());
+        if (StrUtil.isBlank(directoryPath)) {
+            return blockedMigrationRow(draft, null, null, "目录路径不能为空");
+        }
+        if (StrUtil.isBlank(fileName)) {
+            return blockedMigrationRow(draft, null, null, "文件名称不能为空");
+        }
+        DccFileDirectoryDO directory = findDirectoryByPath(directoryPath);
+        if (directory == null) {
+            return blockedMigrationRow(draft, null, null, "正式服目录不存在: " + directoryPath);
+        }
+        List<DccControlledFileDO> matchedFiles = findMigrationTargetFiles(directory.getId(), fileName, fileNumber);
+        if (matchedFiles.isEmpty()) {
+            return blockedMigrationRow(draft, null, null, "正式服文件不存在");
+        }
+        if (matchedFiles.size() > 1) {
+            return blockedMigrationRow(draft, null, null, "正式服文件匹配到多条");
+        }
+        DccControlledFileDO targetFile = matchedFiles.get(0);
+        if (!isRecognitionSuccess(draft.recognitionStatus())) {
+            return blockedMigrationRow(draft, targetFile, null,
+                    "测试服识别失败: " + StrUtil.blankToDefault(StrUtil.trim(draft.failureMessage()), "未提供失败原因"));
+        }
+        ProductResolution productResolution = resolveMigrationProduct(draft);
+        MdmProductRespDTO product = productResolution.product();
+        if (product == null) {
+            return blockedMigrationRow(draft, targetFile, null, productResolution.failureReason());
+        }
+        DccProjectCodeDO projectCode = resolveMigrationProjectCode(draft);
+        if (projectCode == null) {
+            return blockedMigrationRow(draft, targetFile, product, "正式服项目编码不存在: "
+                    + StrUtil.blankToDefault(StrUtil.trim(draft.projectName()), "-") + "/"
+                    + StrUtil.blankToDefault(StrUtil.trim(draft.projectCode()), "-"));
+        }
+        if (applyUpdate) {
+            metadataUpdateService.updateMetadata(userId, targetFile.getId(),
+                    buildMigrationUpdateReq(targetFile, draft, product, projectCode));
+        }
+        return DccControlledFileRecognitionMigrationImportRowRespVO.builder()
+                .rowNo(draft.rowNo())
+                .directoryPath(directoryPath)
+                .fileName(fileName)
+                .fileNumber(fileNumber)
+                .testControlledFileId(draft.testControlledFileId())
+                .targetControlledFileId(targetFile.getId())
+                .targetFileName(targetFile.getFileName())
+                .targetFileNumber(targetFile.getFileNumber())
+                .recognitionStatus(StrUtil.trim(draft.recognitionStatus()))
+                .importAction(ACTION_APPLICABLE)
+                .productName(product.getNameCn())
+                .productCode(product.getDccProductCode())
+                .productMasterId(product.getId())
+                .projectName(projectCode.getProjectName())
+                .projectCode(projectCode.getProjectCode())
+                .dccProjectCodeId(projectCode.getId())
+                .fileTypeLevel1(StrUtil.trimToNull(draft.fileTypeLevel1()))
+                .fileTypeLevel2(StrUtil.trimToNull(draft.fileTypeLevel2()))
+                .fileTypeLevel3(StrUtil.trimToNull(draft.fileTypeLevel3()))
+                .fileTypeLevel4(StrUtil.trimToNull(draft.fileTypeLevel4()))
+                .fileTypeLevel5(StrUtil.trimToNull(draft.fileTypeLevel5()))
+                .build();
+    }
+
+    private DccControlledFileRecognitionMigrationImportRowRespVO blockedMigrationRow(
+            RecognitionMigrationRowDraft draft, DccControlledFileDO targetFile, MdmProductRespDTO product, String reason) {
+        return DccControlledFileRecognitionMigrationImportRowRespVO.builder()
+                .rowNo(draft.rowNo())
+                .directoryPath(normalizePath(draft.directoryPath()))
+                .fileName(StrUtil.trim(draft.fileName()))
+                .fileNumber(StrUtil.trim(draft.fileNumber()))
+                .testControlledFileId(draft.testControlledFileId())
+                .targetControlledFileId(targetFile == null ? null : targetFile.getId())
+                .targetFileName(targetFile == null ? null : targetFile.getFileName())
+                .targetFileNumber(targetFile == null ? null : targetFile.getFileNumber())
+                .recognitionStatus(StrUtil.trim(draft.recognitionStatus()))
+                .importAction(ACTION_BLOCKED)
+                .failureReason(reason)
+                .productName(product == null ? StrUtil.trim(draft.productName()) : product.getNameCn())
+                .productCode(product == null ? StrUtil.trim(draft.productCode()) : product.getDccProductCode())
+                .productMasterId(product == null ? null : product.getId())
+                .projectName(StrUtil.trim(draft.projectName()))
+                .projectCode(StrUtil.trim(draft.projectCode()))
+                .fileTypeLevel1(StrUtil.trimToNull(draft.fileTypeLevel1()))
+                .fileTypeLevel2(StrUtil.trimToNull(draft.fileTypeLevel2()))
+                .fileTypeLevel3(StrUtil.trimToNull(draft.fileTypeLevel3()))
+                .fileTypeLevel4(StrUtil.trimToNull(draft.fileTypeLevel4()))
+                .fileTypeLevel5(StrUtil.trimToNull(draft.fileTypeLevel5()))
                 .build();
     }
 
@@ -266,6 +513,28 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         return reqVO;
     }
 
+    private DccControlledFileMetadataUpdateReqVO buildMigrationUpdateReq(DccControlledFileDO file,
+                                                                         RecognitionMigrationRowDraft draft,
+                                                                         MdmProductRespDTO product,
+                                                                         DccProjectCodeDO projectCode) {
+        DccControlledFileMetadataUpdateReqVO reqVO = new DccControlledFileMetadataUpdateReqVO();
+        reqVO.setProductMasterId(product.getId());
+        reqVO.setProductCode(product.getDccProductCode());
+        reqVO.setProductName(product.getNameCn());
+        reqVO.setDccProjectCodeId(projectCode.getId());
+        reqVO.setNeedTraining(file.getNeedTraining());
+        reqVO.setFileTypeLevel1(StrUtil.trimToNull(draft.fileTypeLevel1()));
+        reqVO.setFileTypeLevel2(StrUtil.trimToNull(draft.fileTypeLevel2()));
+        reqVO.setFileTypeLevel3(StrUtil.trimToNull(draft.fileTypeLevel3()));
+        reqVO.setFileTypeLevel4(StrUtil.trimToNull(draft.fileTypeLevel4()));
+        reqVO.setFileTypeLevel5(StrUtil.trimToNull(draft.fileTypeLevel5()));
+        reqVO.setFileName(file.getFileName());
+        reqVO.setFileNumber(file.getFileNumber());
+        reqVO.setCategoryId(file.getCategoryId());
+        reqVO.setDirectoryId(file.getDirectoryId());
+        return reqVO;
+    }
+
     private List<ImportRowDraft> parseWorkbook(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new IllegalStateException("受控文件基础信息导入文件不能为空");
@@ -299,6 +568,61 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         }
     }
 
+    private List<RecognitionMigrationRowDraft> parseRecognitionMigrationWorkbook(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalStateException("识别结果迁移包不能为空");
+        }
+        try (InputStream inputStream = file.getInputStream();
+             Workbook workbook = WorkbookFactory.create(inputStream)) {
+            if (workbook.getNumberOfSheets() == 0) {
+                throw new IllegalStateException("识别结果迁移包不能为空");
+            }
+            Sheet sheet = workbook.getSheetAt(0);
+            DataFormatter formatter = new DataFormatter();
+            validateRecognitionMigrationHeader(sheet.getRow(0), formatter);
+            List<RecognitionMigrationRowDraft> rows = new ArrayList<>();
+            for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+                Row row = sheet.getRow(rowIndex);
+                if (isEmptyRecognitionMigrationRow(row, formatter)) {
+                    continue;
+                }
+                rows.add(new RecognitionMigrationRowDraft(
+                        rowIndex + 1,
+                        readCell(row, 0, formatter),
+                        readCell(row, 1, formatter),
+                        readCell(row, 2, formatter),
+                        parseLong(readCell(row, 3, formatter)),
+                        readCell(row, 4, formatter),
+                        readCell(row, 5, formatter),
+                        readCell(row, 6, formatter),
+                        readCell(row, 7, formatter),
+                        readCell(row, 8, formatter),
+                        parseLong(readCell(row, 9, formatter)),
+                        parseLong(readCell(row, 10, formatter)),
+                        readCell(row, 11, formatter),
+                        readCell(row, 12, formatter),
+                        readCell(row, 13, formatter),
+                        readCell(row, 14, formatter),
+                        readCell(row, 15, formatter),
+                        readCell(row, 16, formatter),
+                        readCell(row, 17, formatter),
+                        readCell(row, 18, formatter),
+                        readCell(row, 19, formatter),
+                        readCell(row, 20, formatter),
+                        readCell(row, 21, formatter),
+                        parseLong(readCell(row, 22, formatter)),
+                        parseLong(readCell(row, 23, formatter)),
+                        readCell(row, 24, formatter)));
+            }
+            return rows;
+        } catch (Exception ex) {
+            if (ex instanceof IllegalStateException illegalStateException) {
+                throw illegalStateException;
+            }
+            throw new IllegalStateException("识别结果迁移包解析失败", ex);
+        }
+    }
+
     private void validateHeader(Row headerRow, DataFormatter formatter) {
         if (headerRow == null) {
             throw new IllegalStateException("受控文件基础信息导入缺少表头行");
@@ -313,11 +637,37 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         }
     }
 
+    private void validateRecognitionMigrationHeader(Row headerRow, DataFormatter formatter) {
+        if (headerRow == null) {
+            throw new IllegalStateException("识别结果迁移包缺少表头行");
+        }
+        List<String> actualHeaders = new ArrayList<>();
+        for (int columnIndex = 0; columnIndex < RECOGNITION_MIGRATION_HEADERS.size(); columnIndex++) {
+            actualHeaders.add(readCell(headerRow, columnIndex, formatter));
+        }
+        if (!RECOGNITION_MIGRATION_HEADERS.equals(actualHeaders)) {
+            throw new IllegalStateException("识别结果迁移包表头不正确，期望表头=" + RECOGNITION_MIGRATION_HEADERS
+                    + "，实际表头=" + actualHeaders);
+        }
+    }
+
     private boolean isEmptyRow(Row row, DataFormatter formatter) {
         if (row == null) {
             return true;
         }
         for (int columnIndex = 0; columnIndex < EXPECTED_HEADERS.size(); columnIndex++) {
+            if (StrUtil.isNotBlank(readCell(row, columnIndex, formatter))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isEmptyRecognitionMigrationRow(Row row, DataFormatter formatter) {
+        if (row == null) {
+            return true;
+        }
+        for (int columnIndex = 0; columnIndex < RECOGNITION_MIGRATION_HEADERS.size(); columnIndex++) {
             if (StrUtil.isNotBlank(readCell(row, columnIndex, formatter))) {
                 return false;
             }
@@ -359,6 +709,75 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
     private boolean hasRecognizedMetadata(DccControlledFileDO file) {
         return StrUtil.isNotBlank(StrUtil.trim(file.getFileName()))
                 && StrUtil.isNotBlank(StrUtil.trim(file.getFileNumber()));
+    }
+
+    private boolean isRecognitionSuccess(String status) {
+        return "SUCCESS".equalsIgnoreCase(StrUtil.trim(status));
+    }
+
+    private String normalizePath(String path) {
+        String normalized = StrUtil.trimToNull(path);
+        if (normalized == null) {
+            return "";
+        }
+        return normalized.replace("\\", "/")
+                .replaceAll("/+", "/")
+                .replaceAll("^/", "")
+                .replaceAll("/$", "");
+    }
+
+    private DccFileDirectoryDO findDirectoryByPath(String directoryPath) {
+        String normalizedPath = normalizePath(directoryPath);
+        List<DccFileDirectoryDO> directories = directoryMapper.selectList();
+        Map<Long, DccFileDirectoryDO> directoryById = new HashMap<>();
+        for (DccFileDirectoryDO directory : directories) {
+            if (directory.getId() != null) {
+                directoryById.put(directory.getId(), directory);
+            }
+        }
+        for (DccFileDirectoryDO directory : directories) {
+            if (Objects.equals(normalizedPath, normalizePath(buildDirectoryPath(directory.getId(), directoryById)))) {
+                return directory;
+            }
+        }
+        return null;
+    }
+
+    private List<DccControlledFileDO> findMigrationTargetFiles(Long directoryId, String fileName, String fileNumber) {
+        LambdaQueryWrapperX<DccControlledFileDO> query = new LambdaQueryWrapperX<DccControlledFileDO>()
+                .eq(DccControlledFileDO::getDirectoryId, directoryId);
+        String normalizedFileNumber = StrUtil.trimToNull(fileNumber);
+        if (normalizedFileNumber != null) {
+            query.eq(DccControlledFileDO::getFileNumber, normalizedFileNumber);
+        } else {
+            query.eq(DccControlledFileDO::getFileName, StrUtil.trim(fileName));
+        }
+        return controlledFileMapper.selectList(query);
+    }
+
+    private ProductResolution resolveMigrationProduct(RecognitionMigrationRowDraft draft) {
+        String productCode = StrUtil.trimToNull(draft.productCode());
+        if (productCode == null) {
+            return new ProductResolution(null, "迁移包产品编码不能为空");
+        }
+        try {
+            MdmProductRespDTO product = productApi.getEnabledDccProductByDccProductCode(productCode);
+            if (product == null || product.getId() == null) {
+                return new ProductResolution(null, "正式服产品不存在或不可用: " + productCode);
+            }
+            return new ProductResolution(product, null);
+        } catch (IllegalStateException ex) {
+            return new ProductResolution(null, "正式服产品校验失败: " + ex.getMessage());
+        }
+    }
+
+    private DccProjectCodeDO resolveMigrationProjectCode(RecognitionMigrationRowDraft draft) {
+        String projectName = StrUtil.trimToNull(draft.projectName());
+        String projectCode = StrUtil.trimToNull(draft.projectCode());
+        if (projectName == null || projectCode == null) {
+            return null;
+        }
+        return projectCodeMapper.selectByProjectNameAndProjectCode(projectName, projectCode);
     }
 
     private void validateDocControlRole(Long userId) {
@@ -430,6 +849,53 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         }
     }
 
+    private byte[] writeRecognitionMigrationWorkbook(List<DccControlledFileRecognitionMigrationExportExcelVO> rows) {
+        try (org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("识别迁移包");
+            Row header = sheet.createRow(0);
+            for (int columnIndex = 0; columnIndex < RECOGNITION_MIGRATION_HEADERS.size(); columnIndex++) {
+                header.createCell(columnIndex).setCellValue(RECOGNITION_MIGRATION_HEADERS.get(columnIndex));
+            }
+            for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+                DccControlledFileRecognitionMigrationExportExcelVO item = rows.get(rowIndex);
+                Row row = sheet.createRow(rowIndex + 1);
+                row.createCell(0).setCellValue(StrUtil.nullToEmpty(item.getDirectoryPath()));
+                row.createCell(1).setCellValue(StrUtil.nullToEmpty(item.getFileName()));
+                row.createCell(2).setCellValue(StrUtil.nullToEmpty(item.getFileNumber()));
+                row.createCell(3).setCellValue(item.getTestControlledFileId() == null ? ""
+                        : String.valueOf(item.getTestControlledFileId()));
+                row.createCell(4).setCellValue(StrUtil.nullToEmpty(item.getRecognitionStatus()));
+                row.createCell(5).setCellValue(StrUtil.nullToEmpty(item.getProductName()));
+                row.createCell(6).setCellValue(StrUtil.nullToEmpty(item.getProductCode()));
+                row.createCell(7).setCellValue(StrUtil.nullToEmpty(item.getProjectName()));
+                row.createCell(8).setCellValue(StrUtil.nullToEmpty(item.getProjectCode()));
+                row.createCell(9).setCellValue(item.getTestProjectCodeId() == null ? ""
+                        : String.valueOf(item.getTestProjectCodeId()));
+                row.createCell(10).setCellValue(item.getMatchedProjectAliasId() == null ? ""
+                        : String.valueOf(item.getMatchedProjectAliasId()));
+                row.createCell(11).setCellValue(StrUtil.nullToEmpty(item.getMatchedProjectAliasText()));
+                row.createCell(12).setCellValue(StrUtil.nullToEmpty(item.getMatchedProjectAliasSource()));
+                row.createCell(13).setCellValue(StrUtil.nullToEmpty(item.getMatchType()));
+                row.createCell(14).setCellValue(StrUtil.nullToEmpty(item.getMatchText()));
+                row.createCell(15).setCellValue(StrUtil.nullToEmpty(item.getFailureMessage()));
+                row.createCell(16).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel1()));
+                row.createCell(17).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel2()));
+                row.createCell(18).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel3()));
+                row.createCell(19).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel4()));
+                row.createCell(20).setCellValue(StrUtil.nullToEmpty(item.getFileTypeLevel5()));
+                row.createCell(21).setCellValue(StrUtil.nullToEmpty(item.getRecognitionVersion()));
+                row.createCell(22).setCellValue(item.getBatchTaskId() == null ? "" : String.valueOf(item.getBatchTaskId()));
+                row.createCell(23).setCellValue(item.getRecognizedBy() == null ? "" : String.valueOf(item.getRecognizedBy()));
+                row.createCell(24).setCellValue(item.getRecognizedTime() == null ? "" : String.valueOf(item.getRecognizedTime()));
+            }
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        } catch (Exception ex) {
+            throw new IllegalStateException("受控文件识别结果迁移包 Excel 生成失败", ex);
+        }
+    }
+
     private Map<Long, String> buildDirectoryPathById() {
         List<DccFileDirectoryDO> directories = directoryMapper.selectList();
         Map<Long, DccFileDirectoryDO> directoryById = new HashMap<>();
@@ -463,5 +929,37 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
     }
 
     private record ImportRowDraft(int rowNo, Long controlledFileId, String fileName, String fileNumber) {
+    }
+
+    private record ProductResolution(MdmProductRespDTO product, String failureReason) {
+    }
+
+    private record RecognitionMigrationRowDraft(
+            int rowNo,
+            String directoryPath,
+            String fileName,
+            String fileNumber,
+            Long testControlledFileId,
+            String recognitionStatus,
+            String productName,
+            String productCode,
+            String projectName,
+            String projectCode,
+            Long testProjectCodeId,
+            Long matchedProjectAliasId,
+            String matchedProjectAliasText,
+            String matchedProjectAliasSource,
+            String matchType,
+            String matchText,
+            String failureMessage,
+            String fileTypeLevel1,
+            String fileTypeLevel2,
+            String fileTypeLevel3,
+            String fileTypeLevel4,
+            String fileTypeLevel5,
+            String recognitionVersion,
+            Long batchTaskId,
+            Long recognizedBy,
+            String recognizedTime) {
     }
 }

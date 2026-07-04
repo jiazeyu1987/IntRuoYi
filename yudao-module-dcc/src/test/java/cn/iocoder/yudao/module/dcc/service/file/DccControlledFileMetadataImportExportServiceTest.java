@@ -3,13 +3,18 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataImportPreviewRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionMigrationImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.junit.jupiter.api.Test;
@@ -41,6 +46,10 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
     private DccControlledFileRecognitionRecordMapper recognitionRecordMapper;
     @Mock
     private DccFileDirectoryMapper directoryMapper;
+    @Mock
+    private DccProjectCodeMapper projectCodeMapper;
+    @Mock
+    private MdmProductApi productApi;
     @Mock
     private DccControlledFileMetadataUpdateService metadataUpdateService;
     @Mock
@@ -169,6 +178,131 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
     }
 
     @Test
+    void recognitionMigrationExport_containsStableKeysAndProjectFields() throws Exception {
+        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+                .thenReturn(true);
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setBatchRecognitionTaskId(300L);
+        when(controlledFileQueryService.listControlledFileBrowserCandidates(99L, reqVO)).thenReturn(List.of());
+        when(controlledFileMapper.selectBatchIds(List.of(900L, 901L))).thenReturn(List.of(
+                controlledFile(900L, "SOP-A", "DOC-001"),
+                controlledFile(901L, "SOP-B", "DOC-002")));
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(30L).name("父目录").build(),
+                DccFileDirectoryDO.builder().id(31L).parentId(30L).name("子目录").build()));
+        when(projectCodeMapper.selectBatchIds(List.of(600L))).thenReturn(List.of(projectCode(600L, "离心泵项目", "P-001")));
+        when(recognitionRecordMapper.selectListByBatchTaskId(300L, null)).thenReturn(List.of(
+                DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(900L)
+                        .status("SUCCESS")
+                        .recognizedProductName("离心泵")
+                        .recognizedProductCode("PRD20260604001")
+                        .matchedProjectCodeId(600L)
+                        .matchedProjectAliasText("离心泵别名")
+                        .matchType("PROJECT_NAME")
+                        .fileTypeLevel1("质量文件")
+                        .fileTypeLevel2("SOP")
+                        .recognitionVersion("project-code-v1")
+                        .batchTaskId(300L)
+                        .recognizedBy(99L)
+                        .build(),
+                DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(901L)
+                        .status("FAILED")
+                        .failureMessage("未识别到项目")
+                        .recognitionVersion("project-code-v1")
+                        .batchTaskId(300L)
+                        .recognizedBy(99L)
+                        .build()));
+
+        byte[] bytes = metadataImportExportService.buildRecognitionMigrationExportExcel(99L, reqVO);
+
+        try (org.apache.poi.ss.usermodel.Workbook workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+            DataFormatter formatter = new DataFormatter();
+            assertEquals("目录路径", formatter.formatCellValue(sheet.getRow(0).getCell(0)));
+            assertEquals("文件编号", formatter.formatCellValue(sheet.getRow(0).getCell(2)));
+            assertEquals("测试服受控文件ID", formatter.formatCellValue(sheet.getRow(0).getCell(3)));
+            assertEquals("项目名称", formatter.formatCellValue(sheet.getRow(0).getCell(7)));
+            assertEquals("项目编码", formatter.formatCellValue(sheet.getRow(0).getCell(8)));
+            assertEquals("父目录/子目录", formatter.formatCellValue(sheet.getRow(1).getCell(0)));
+            assertEquals("DOC-001", formatter.formatCellValue(sheet.getRow(1).getCell(2)));
+            assertEquals("900", formatter.formatCellValue(sheet.getRow(1).getCell(3)));
+            assertEquals("SUCCESS", formatter.formatCellValue(sheet.getRow(1).getCell(4)));
+            assertEquals("离心泵项目", formatter.formatCellValue(sheet.getRow(1).getCell(7)));
+            assertEquals("P-001", formatter.formatCellValue(sheet.getRow(1).getCell(8)));
+            assertEquals("质量文件", formatter.formatCellValue(sheet.getRow(1).getCell(16)));
+            assertEquals("FAILED", formatter.formatCellValue(sheet.getRow(2).getCell(4)));
+            assertEquals("未识别到项目", formatter.formatCellValue(sheet.getRow(2).getCell(15)));
+        }
+    }
+
+    @Test
+    void recognitionMigrationPreview_matchesByDirectoryAndFileNumberInsteadOfTestServerId() {
+        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+                .thenReturn(true);
+        MockMultipartFile file = recognitionMigrationWorkbook(
+                new String[] {"父目录/子目录", "SOP-A", "DOC-001", "900", "SUCCESS", "离心泵",
+                        "PRD20260604001", "离心泵项目", "P-001", "600", "", "离心泵别名", "ALIAS",
+                        "PROJECT_NAME", "离心泵", "", "质量文件", "SOP", "", "", "", "project-code-v1",
+                        "300", "99", ""});
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(30L).name("父目录").build(),
+                DccFileDirectoryDO.builder().id(31L).parentId(30L).name("子目录").build()));
+        when(controlledFileMapper.selectList(any())).thenReturn(List.of(controlledFile(901L, "SOP-A", "DOC-001")));
+        when(productApi.getEnabledDccProductByDccProductCode("PRD20260604001")).thenReturn(product(7000L));
+        when(projectCodeMapper.selectByProjectNameAndProjectCode("离心泵项目", "P-001"))
+                .thenReturn(projectCode(6000L, "离心泵项目", "P-001"));
+
+        DccControlledFileRecognitionMigrationImportPreviewRespVO respVO =
+                metadataImportExportService.previewRecognitionMigrationImport(99L, file);
+
+        assertEquals(1, respVO.getTotalCount());
+        assertEquals(1, respVO.getApplicableCount());
+        assertEquals(0, respVO.getBlockedCount());
+        assertEquals(901L, respVO.getRows().get(0).getTargetControlledFileId());
+        assertEquals("APPLICABLE", respVO.getRows().get(0).getImportAction());
+    }
+
+    @Test
+    void recognitionMigrationConfirm_appliesOnlyApplicableSuccessRows() {
+        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+                .thenReturn(true);
+        MockMultipartFile file = recognitionMigrationWorkbook(
+                new String[] {"父目录/子目录", "SOP-A", "DOC-001", "900", "SUCCESS", "离心泵",
+                        "PRD20260604001", "离心泵项目", "P-001", "600", "", "离心泵别名", "ALIAS",
+                        "PROJECT_NAME", "离心泵", "", "质量文件", "SOP", "", "", "", "project-code-v1",
+                        "300", "99", ""},
+                new String[] {"父目录/子目录", "SOP-B", "DOC-002", "901", "FAILED", "",
+                        "", "", "", "", "", "", "", "", "", "未识别到项目", "", "", "", "", "",
+                        "project-code-v1", "300", "99", ""});
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(30L).name("父目录").build(),
+                DccFileDirectoryDO.builder().id(31L).parentId(30L).name("子目录").build()));
+        when(controlledFileMapper.selectList(any()))
+                .thenReturn(List.of(controlledFile(1900L, "SOP-A", "DOC-001")))
+                .thenReturn(List.of(controlledFile(1901L, "SOP-B", "DOC-002")));
+        when(productApi.getEnabledDccProductByDccProductCode("PRD20260604001")).thenReturn(product(7000L));
+        when(projectCodeMapper.selectByProjectNameAndProjectCode("离心泵项目", "P-001"))
+                .thenReturn(projectCode(6000L, "离心泵项目", "P-001"));
+
+        DccControlledFileRecognitionMigrationImportPreviewRespVO respVO =
+                metadataImportExportService.confirmRecognitionMigrationImport(99L, file);
+
+        assertEquals(2, respVO.getTotalCount());
+        assertEquals(1, respVO.getAppliedCount());
+        assertEquals(1, respVO.getFailedRecognitionCount());
+        ArgumentCaptor<cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO> captor =
+                ArgumentCaptor.forClass(cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileMetadataUpdateReqVO.class);
+        verify(metadataUpdateService).updateMetadata(any(), any(), captor.capture());
+        assertEquals(7000L, captor.getValue().getProductMasterId());
+        assertEquals(6000L, captor.getValue().getDccProjectCodeId());
+        assertEquals("质量文件", captor.getValue().getFileTypeLevel1());
+        assertEquals("SOP", captor.getValue().getFileTypeLevel2());
+        assertEquals("DOC-001", captor.getValue().getFileNumber());
+    }
+
+    @Test
     void previewImport_returnsFailureForMissingFileAndBlankFields() {
         when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
                 .thenReturn(true);
@@ -266,7 +400,39 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
                 .fileName(fileName)
                 .title(fileName)
                 .fileNumber(fileNumber)
+                .needTraining(false)
                 .build();
+    }
+
+    private DccProjectCodeDO projectCode(Long id, String projectName, String projectCode) {
+        return DccProjectCodeDO.builder()
+                .id(id)
+                .projectName(projectName)
+                .projectCode(projectCode)
+                .build();
+    }
+
+    private MdmProductRespDTO product(Long id) {
+        return MdmProductRespDTO.builder()
+                .id(id)
+                .dccProductCode("PRD20260604001")
+                .nameCn("离心泵")
+                .build();
+    }
+
+    private MockMultipartFile recognitionMigrationWorkbook(String[]... dataRows) {
+        List<String[]> rows = new java.util.ArrayList<>();
+        rows.add(new String[] {"目录路径", "文件名称", "文件编号", "测试服受控文件ID", "识别状态",
+                "产品名称", "产品编码", "项目名称", "项目编码", "测试服项目ID", "命中别名ID",
+                "命中别名文本", "命中别名来源", "匹配方式", "匹配文本", "失败原因", "文件类型1",
+                "文件类型2", "文件类型3", "文件类型4", "文件类型5", "识别版本", "批量任务ID",
+                "识别人", "识别时间"});
+        rows.addAll(List.of(dataRows));
+        return new MockMultipartFile(
+                "file",
+                "recognition-migration.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                workbookBytes(rows));
     }
 
     private byte[] workbookBytes(List<String[]> rows) {

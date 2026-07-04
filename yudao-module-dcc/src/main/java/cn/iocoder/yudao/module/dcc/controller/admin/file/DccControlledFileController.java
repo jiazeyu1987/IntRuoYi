@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProductOptionRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionMigrationImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRejectTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileReturnTaskReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
@@ -406,6 +407,21 @@ public class DccControlledFileController {
                 .body(metadataImportExportService.buildRecognitionRecordExportExcel(getLoginUserId(), reqVO));
     }
 
+    @GetMapping("/recognition-records/migration-export-excel")
+    @Operation(summary = "Export controlled file recognition migration package")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public ResponseEntity<byte[]> exportRecognitionMigrationExcel(@Valid DccControlledFilePageReqVO reqVO) {
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename("受控文件识别结果迁移包.xlsx", StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(metadataImportExportService.buildRecognitionMigrationExportExcel(getLoginUserId(), reqVO));
+    }
+
     @GetMapping("/metadata/import-template")
     @Operation(summary = "Download controlled file metadata import template")
     @PreAuthorize("@ss.hasRole('doc_control')")
@@ -435,6 +451,22 @@ public class DccControlledFileController {
     public CommonResult<DccControlledFileMetadataImportPreviewRespVO> confirmMetadataImport(
             @RequestParam("file") MultipartFile file) {
         return success(metadataImportExportService.confirmImport(getLoginUserId(), file));
+    }
+
+    @PostMapping("/recognition-records/migration-import-preview")
+    @Operation(summary = "Preview controlled file recognition migration import")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileRecognitionMigrationImportPreviewRespVO> previewRecognitionMigrationImport(
+            @RequestParam("file") MultipartFile file) {
+        return success(metadataImportExportService.previewRecognitionMigrationImport(getLoginUserId(), file));
+    }
+
+    @PostMapping("/recognition-records/migration-import-confirm")
+    @Operation(summary = "Confirm controlled file recognition migration import")
+    @PreAuthorize("@ss.hasRole('doc_control')")
+    public CommonResult<DccControlledFileRecognitionMigrationImportPreviewRespVO> confirmRecognitionMigrationImport(
+            @RequestParam("file") MultipartFile file) {
+        return success(metadataImportExportService.confirmRecognitionMigrationImport(getLoginUserId(), file));
     }
 
     @PostMapping("/{id:\\d+}/recognize-project-code")
