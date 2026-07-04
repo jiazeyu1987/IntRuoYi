@@ -10,7 +10,7 @@ def test_showroom_product_target_market_release_migration_is_publishable() -> No
 
     assert sql.startswith(
         "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260519_showroom_v1_schema; type=schema; riskLevel=medium"
+        "dependsOn=; type=schema; riskLevel=medium"
     )
     assert "ALTER TABLE `showroom_product_revision`" in sql
     assert "MODIFY COLUMN `target_market` text DEFAULT NULL" in sql
