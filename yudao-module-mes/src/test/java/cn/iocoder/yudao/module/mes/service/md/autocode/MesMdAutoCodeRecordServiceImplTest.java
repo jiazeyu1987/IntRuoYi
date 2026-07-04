@@ -126,6 +126,38 @@ public class MesMdAutoCodeRecordServiceImplTest {
     }
 
     @Test
+    public void testGenerateAutoCode_shouldNotTruncateOverflowSerialNumber() {
+        // 准备参数：流水号长度 4 表示最小补零宽度，超过 9999 后不能截断为 1000
+        String ruleCode = "PRO_TASK_CODE";
+        MesMdAutoCodeRuleDO rule = new MesMdAutoCodeRuleDO().setId(5L).setCode(ruleCode).setPadded(false);
+        MesMdAutoCodePartDO part1 = new MesMdAutoCodePartDO().setType(MesMdAutoCodePartTypeEnum.FIXED_CHAR.getType())
+                .setFixCharacter("PT-").setLength(3).setSort(1);
+        MesMdAutoCodePartDO part2 = new MesMdAutoCodePartDO().setType(MesMdAutoCodePartTypeEnum.SERIAL_NUMBER.getType())
+                .setSerialStartNo(1).setSerialStep(1).setLength(4).setSort(2).setCycleFlag(false);
+        // mock
+        when(ruleService.getAutoCodeRuleByCode(ruleCode)).thenReturn(rule);
+        when(partService.getAutoCodePartListByRuleId(5L)).thenReturn(Arrays.asList(part1, part2));
+        when(fixedCharStrategy.generate(eq(part1), any(MesMdAutoCodeContext.class))).thenReturn("PT-");
+        when(serialNumberStrategy.generate(eq(part2), any(MesMdAutoCodeContext.class))).thenAnswer(invocation -> {
+            MesMdAutoCodeContext context = invocation.getArgument(1);
+            context.setSerialNo(10000L);
+            return "10000";
+        });
+        when(recordMapper.selectByResult("PT-10000")).thenReturn(null);
+
+        // 调用
+        String result = recordService.generateAutoCode(ruleCode, null);
+        // 断言：不能把 10000 截断为 1000，否则会和历史 PT-1000 冲突
+        assertEquals("PT-10000", result);
+        ArgumentCaptor<MesMdAutoCodeRecordDO> captor = ArgumentCaptor.forClass(MesMdAutoCodeRecordDO.class);
+        verify(recordMapper).insert(captor.capture());
+        MesMdAutoCodeRecordDO record = captor.getValue();
+        assertEquals("PT-10000", record.getResult());
+        assertEquals(10000L, record.getSerialNo());
+        verify(recordMapper, never()).selectByResult("PT-1000");
+    }
+
+    @Test
     public void testGenerateAutoCode_withInputChar() {
         // 准备参数
         String ruleCode = "CLIENT_CODE";

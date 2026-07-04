@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.autocode.MesMdAutoCodeRecor
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.autocode.MesMdAutoCodeRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.autocode.MesMdAutoCodeRecordMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodePaddedMethodEnum;
+import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodePartTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.strategy.MesMdAutoCodeContext;
 import cn.iocoder.yudao.module.mes.service.md.autocode.strategy.MesMdAutoCodePartStrategy;
 import jakarta.annotation.PostConstruct;
@@ -73,8 +74,8 @@ public class MesMdAutoCodeRecordServiceImpl implements MesMdAutoCodeRecordServic
             Assert.notNull(strategy, () -> exception(AUTO_CODE_GENERATE_FAILED));
             // 生成分段编码
             String partCode = strategy.generate(part, context);
-            // 统一截取指定长度
-            partCode = StrUtil.sub(partCode, 0, part.getLength());
+            // 统一截取指定长度；流水号长度表示最小补零宽度，超过后不能截断回旧编码
+            partCode = normalizePartCode(part, partCode);
             // 拼接分段编码
             codeBuilder.append(partCode);
         }
@@ -95,6 +96,14 @@ public class MesMdAutoCodeRecordServiceImpl implements MesMdAutoCodeRecordServic
                 .setSerialNo(context.getSerialNo()).setInputChar(inputChar);
         recordMapper.insert(record);
         return result;
+    }
+
+    private String normalizePartCode(MesMdAutoCodePartDO part, String partCode) {
+        if (MesMdAutoCodePartTypeEnum.SERIAL_NUMBER.getType().equals(part.getType())
+                && partCode != null && partCode.length() > part.getLength()) {
+            return partCode;
+        }
+        return StrUtil.sub(partCode, 0, part.getLength());
     }
 
     /**
