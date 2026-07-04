@@ -470,6 +470,7 @@ public class ShowroomAdminController {
         List<ShowroomNarrationExcelImportRow> narrationRows = ShowroomNarrationExcelImportExtras.read(content,
                 importMode);
         if (parsedPackage != null) {
+            ShowroomProductResourcePackage.validateImportProductNarrationAlignment(rows, narrationRows, parsedPackage);
             narrationRows = ShowroomProductResourcePackage.applyPackageAudioAssets(narrationRows, parsedPackage);
         }
         List<ShowroomKeywordExcelImportRow> keywordRows = ShowroomKeywordExcelImportExtras.read(content,

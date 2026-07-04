@@ -521,6 +521,46 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void exportProductExcelShouldFailWhenIntProductNarrationIncomplete() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/int-12.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "INT-12", "球囊扩张压力泵", "Balloon Inflation Device",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/product/int-12.png")))
+                .revisionId(), 908L);
+        mockAwardPublishNarrations(contentService.listAwards().get(0).awardId(),
+                contentService.getCurrentOrLatestAwardRevision(contentService.listAwards().get(0).awardId()).revisionId());
+        var importHall = contentService.listHalls().stream()
+                .filter(hall -> "创新展柜".equals(hall.name()))
+                .findFirst()
+                .orElseThrow();
+        contentService.replaceHallProductMappings(importHall.hallId(), List.of(
+                new ShowroomHallProductMapping(product.productId(), 1)));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                withLoginUser(300L, () -> {
+                    adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                            "INT-12", 1, 10, null, null, null, null, null, null), response);
+                    return null;
+                }));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_MISSING"));
+        assertTrue(exception.getMessage().contains("INT-12"));
+        assertTrue(exception.getMessage().contains("ZH"));
+        assertTrue(exception.getMessage().contains("EN"));
+    }
+
+    @Test
     void getProductImportTemplateShouldExposeTextOnlyExcelContract() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -779,10 +819,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void importProductResourcePackageShouldAllowProductWithoutNarrationAssets() throws Exception {
+    void importProductResourcePackageShouldRejectIntProductWithoutNarrationAssets() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
-                null, "PACKAGE-NO-AUDIO", "导入前无音频产品", "Package No Audio",
+                null, "INT-12", "导入前无音频产品", "Package No Audio",
                 Map.of(
                         "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
@@ -790,7 +830,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         "pipeline_layout", "旧BU")))
                 .revisionId(), 901L);
         byte[] workbook = buildImportExcel(List.of(ShowroomProductExcelVO.builder()
-                .productCode("PACKAGE-NO-AUDIO")
+                .productCode("INT-12")
                 .nameCn("导入后无音频产品")
                 .nameEn("Package No Audio")
                 .hallName("创新展柜")
@@ -808,13 +848,60 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 .build()));
         byte[] packageBytes = buildResourcePackage(workbook);
 
-        ShowroomAdminController.ShowroomProductImportRespVO response = importPackage(packageBytes, "OVERWRITE");
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> importPackage(packageBytes, "OVERWRITE"));
         ShowroomProductRevision current = contentService.requireCurrentProductRevision(product.productId());
 
-        assertEquals(1, response.successCount(), response.failures().toString());
-        assertEquals(0, response.failureCount());
-        assertEquals("导入后无音频产品", current.nameCn());
-        assertEquals("新BU", current.fields().get("pipeline_layout"));
+        assertTrue(exception.getMessage().contains("SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_MISSING"));
+        assertTrue(exception.getMessage().contains("INT-12"));
+        assertTrue(exception.getMessage().contains("ZH"));
+        assertTrue(exception.getMessage().contains("EN"));
+        assertEquals("导入前无音频产品", current.nameCn());
+    }
+
+    @Test
+    void importProductResourcePackageShouldRejectProductNarrationCodeOutsideProductList() throws Exception {
+        seedOwnerCompany();
+        byte[] workbook = buildImportExcel(List.of(ShowroomProductExcelVO.builder()
+                .productCode("INT-12")
+                .nameCn("球囊扩张压力泵")
+                .nameEn("Balloon Inflation Device")
+                .hallName("创新展柜")
+                .ownerCompanyName("瑛泰")
+                .lifecycleStage("已注册")
+                .pipelineLayout("新BU")
+                .coreSellingPoints("")
+                .indicationContent("")
+                .modelSpecification("")
+                .registrationCertificate("")
+                .sellingPointsCopy("")
+                .productImage("")
+                .awards("")
+                .rawMaterialSheet("")
+                .build()));
+        workbook = addNarrationAndKeywordSheets(workbook, List.of(
+                new NarrationSheetRow("PRODUCT", "product_049", "旧产品", "ZH",
+                        "旧产品中文讲解", null, "package://assets/narration/product/product_049/001-zh.wav", 30,
+                        "xiaoyun"),
+                new NarrationSheetRow("PRODUCT", "product_049", "旧产品", "EN",
+                        "Legacy product English narration", null,
+                        "package://assets/narration/product/product_049/002-en.wav", 30, "jenny")
+        ), List.of());
+        byte[] packageBytes = buildResourcePackage(workbook, """
+                {"schemaVersion":"showroom-product-resource-package.v1","workbookPath":"product-data.xlsx","narrations":[
+                  {"targetType":"PRODUCT","targetCode":"product_049","targetName":"旧产品","language":"ZH","scriptText":"旧产品中文讲解","audioDurationSeconds":30,"voice":"xiaoyun","audioAssetPath":"assets/narration/product/product_049/001-zh.wav"},
+                  {"targetType":"PRODUCT","targetCode":"product_049","targetName":"旧产品","language":"EN","scriptText":"Legacy product English narration","audioDurationSeconds":30,"voice":"jenny","audioAssetPath":"assets/narration/product/product_049/002-en.wav"}
+                ]}
+                """, Map.of(
+                "assets/narration/product/product_049/001-zh.wav", TEST_WAV_BYTES,
+                "assets/narration/product/product_049/002-en.wav", TEST_WAV_BYTES));
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> importPackage(packageBytes, "OVERWRITE"));
+
+        assertTrue(exception.getMessage().contains("SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_TARGET_MISMATCH"));
+        assertTrue(exception.getMessage().contains("product_049"));
+        assertTrue(exception.getMessage().contains("INT-12"));
     }
 
     @Test
@@ -2460,16 +2547,27 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     private static byte[] buildResourcePackage(byte[] workbookBytes) throws IOException {
+        return buildResourcePackage(workbookBytes, """
+                {"schemaVersion":"showroom-product-resource-package.v1","workbookPath":"product-data.xlsx","narrations":[]}
+                """, Map.of());
+    }
+
+    private static byte[] buildResourcePackage(byte[] workbookBytes,
+                                               String manifestJson,
+                                               Map<String, byte[]> assets) throws IOException {
         try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
              ZipOutputStream zip = new ZipOutputStream(outputStream, StandardCharsets.UTF_8)) {
             zip.putNextEntry(new ZipEntry("manifest.json"));
-            zip.write("""
-                    {"schemaVersion":"showroom-product-resource-package.v1","workbookPath":"product-data.xlsx","narrations":[]}
-                    """.getBytes(StandardCharsets.UTF_8));
+            zip.write(manifestJson.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
             zip.putNextEntry(new ZipEntry("product-data.xlsx"));
             zip.write(workbookBytes);
             zip.closeEntry();
+            for (Map.Entry<String, byte[]> asset : assets.entrySet()) {
+                zip.putNextEntry(new ZipEntry(asset.getKey()));
+                zip.write(asset.getValue());
+                zip.closeEntry();
+            }
             zip.finish();
             return outputStream.toByteArray();
         }

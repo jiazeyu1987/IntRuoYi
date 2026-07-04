@@ -11,10 +11,12 @@ import java.io.IOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -45,6 +47,7 @@ public final class ShowroomProductResourcePackage {
         List<ManifestNarration> manifestNarrations = new ArrayList<>();
         List<ShowroomNarrationExcelRow> packageNarrationRows = new ArrayList<>();
         Map<String, byte[]> assets = new LinkedHashMap<>();
+        validateExportProductNarrationAlignment(productRows, narrationRows);
         int sequence = 1;
         for (ShowroomNarrationExcelRow row : narrationRows == null ? List.<ShowroomNarrationExcelRow>of() : narrationRows) {
             ManifestNarration manifestNarration = exportNarration(row, fileService, sequence++);
@@ -117,6 +120,25 @@ public final class ShowroomProductResourcePackage {
         return new ParsedPackage(workbook, assets, manifest);
     }
 
+    public static void validateImportProductNarrationAlignment(List<ShowroomProductExcelVO> productRows,
+                                                               List<ShowroomNarrationExcelImportRow> narrationRows,
+                                                               ParsedPackage parsedPackage) {
+        Set<String> productCodes = intProductCodes(productRows);
+        if (productCodes.isEmpty()) {
+            return;
+        }
+        Map<String, Set<String>> workbookLanguagesByCode = importProductNarrationLanguages(narrationRows);
+        validateProductNarrationCodesInProductList(workbookLanguagesByCode.keySet(), productCodes,
+                "SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_TARGET_MISMATCH");
+        Map<String, Set<String>> manifestLanguagesByCode = manifestProductNarrationLanguages(parsedPackage);
+        validateProductNarrationCodesInProductList(manifestLanguagesByCode.keySet(), productCodes,
+                "SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_TARGET_MISMATCH");
+        requireIntProductNarrationLanguages(productCodes, workbookLanguagesByCode,
+                "SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_MISSING");
+        requireIntProductNarrationLanguages(productCodes, manifestLanguagesByCode,
+                "SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_MISSING");
+    }
+
     public static List<ShowroomNarrationExcelImportRow> applyPackageAudioAssets(
             List<ShowroomNarrationExcelImportRow> rows, ParsedPackage parsedPackage) {
         Map<String, ManifestNarration> manifestByKey = new LinkedHashMap<>();
@@ -140,6 +162,117 @@ public final class ShowroomProductResourcePackage {
                     audioContent));
         }
         return result;
+    }
+
+    private static void validateExportProductNarrationAlignment(List<ShowroomProductExcelVO> productRows,
+                                                                List<ShowroomNarrationExcelRow> narrationRows) {
+        Set<String> productCodes = intProductCodes(productRows);
+        if (productCodes.isEmpty()) {
+            return;
+        }
+        Map<String, Set<String>> languagesByCode = exportProductNarrationLanguages(narrationRows);
+        validateProductNarrationCodesInProductList(languagesByCode.keySet(), productCodes,
+                "SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_TARGET_MISMATCH");
+        requireIntProductNarrationLanguages(productCodes, languagesByCode,
+                "SHOWROOM_PRODUCT_RESOURCE_PACKAGE_NARRATION_MISSING");
+    }
+
+    private static Set<String> intProductCodes(List<ShowroomProductExcelVO> productRows) {
+        Set<String> productCodes = new LinkedHashSet<>();
+        for (ShowroomProductExcelVO row : productRows == null ? List.<ShowroomProductExcelVO>of() : productRows) {
+            String productCode = normalizeOptional(row == null ? null : row.getProductCode());
+            if (isIntProductCode(productCode)) {
+                productCodes.add(productCode);
+            }
+        }
+        return productCodes;
+    }
+
+    private static Map<String, Set<String>> exportProductNarrationLanguages(List<ShowroomNarrationExcelRow> narrationRows) {
+        Map<String, Set<String>> languagesByCode = new LinkedHashMap<>();
+        for (ShowroomNarrationExcelRow row : narrationRows == null ? List.<ShowroomNarrationExcelRow>of() : narrationRows) {
+            String targetType = normalizeOptional(row == null ? null : row.targetType());
+            if (!"PRODUCT".equalsIgnoreCase(targetType)) {
+                continue;
+            }
+            String targetCode = normalizeOptional(row.targetCode());
+            String language = normalizeLanguage(row.language());
+            if (!targetCode.isEmpty() && !language.isEmpty()) {
+                languagesByCode.computeIfAbsent(targetCode, key -> new LinkedHashSet<>()).add(language);
+            }
+        }
+        return languagesByCode;
+    }
+
+    private static Map<String, Set<String>> importProductNarrationLanguages(List<ShowroomNarrationExcelImportRow> narrationRows) {
+        Map<String, Set<String>> languagesByCode = new LinkedHashMap<>();
+        for (ShowroomNarrationExcelImportRow row : narrationRows == null ? List.<ShowroomNarrationExcelImportRow>of() : narrationRows) {
+            String targetType = normalizeOptional(row == null ? null : row.targetType());
+            if (!"PRODUCT".equalsIgnoreCase(targetType)) {
+                continue;
+            }
+            String targetCode = normalizeOptional(row.targetCode());
+            String language = normalizeLanguage(row.language());
+            if (!targetCode.isEmpty() && !language.isEmpty()) {
+                languagesByCode.computeIfAbsent(targetCode, key -> new LinkedHashSet<>()).add(language);
+            }
+        }
+        return languagesByCode;
+    }
+
+    private static Map<String, Set<String>> manifestProductNarrationLanguages(ParsedPackage parsedPackage) {
+        Map<String, Set<String>> languagesByCode = new LinkedHashMap<>();
+        List<ManifestNarration> narrations = parsedPackage == null || parsedPackage.manifest() == null
+                || parsedPackage.manifest().narrations() == null
+                ? List.of()
+                : parsedPackage.manifest().narrations();
+        for (ManifestNarration narration : narrations) {
+            String targetType = normalizeOptional(narration == null ? null : narration.targetType());
+            if (!"PRODUCT".equalsIgnoreCase(targetType)) {
+                continue;
+            }
+            String targetCode = normalizeOptional(narration.targetCode());
+            String language = normalizeLanguage(narration.language());
+            if (!targetCode.isEmpty() && !language.isEmpty()) {
+                languagesByCode.computeIfAbsent(targetCode, key -> new LinkedHashSet<>()).add(language);
+            }
+        }
+        return languagesByCode;
+    }
+
+    private static void validateProductNarrationCodesInProductList(Set<String> narrationCodes,
+                                                                   Set<String> productCodes,
+                                                                   String errorCode) {
+        List<String> mismatchedCodes = narrationCodes.stream()
+                .filter(code -> !productCodes.contains(code))
+                .toList();
+        if (!mismatchedCodes.isEmpty()) {
+            throw new IllegalStateException(errorCode + ": PRODUCT narration targetCode not in product list, actual="
+                    + String.join(",", mismatchedCodes) + ", expectedOneOf=" + String.join(",", productCodes));
+        }
+    }
+
+    private static void requireIntProductNarrationLanguages(Set<String> productCodes,
+                                                           Map<String, Set<String>> languagesByCode,
+                                                           String errorCode) {
+        List<String> missing = new ArrayList<>();
+        for (String productCode : productCodes) {
+            Set<String> languages = languagesByCode.getOrDefault(productCode, Set.of());
+            List<String> missingLanguages = new ArrayList<>();
+            if (!languages.contains("ZH")) {
+                missingLanguages.add("ZH");
+            }
+            if (!languages.contains("EN")) {
+                missingLanguages.add("EN");
+            }
+            if (!missingLanguages.isEmpty()) {
+                missing.add(productCode + "[" + String.join("/", missingLanguages) + "]");
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(errorCode + ": INT product narration incomplete, missing="
+                    + String.join(",", missing));
+        }
     }
 
     public static boolean isPackageUrl(String audioUrl) {
@@ -218,6 +351,18 @@ public final class ShowroomProductResourcePackage {
 
     private static String normalizeKeyPart(String value) {
         return value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static String normalizeOptional(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private static String normalizeLanguage(String value) {
+        return normalizeOptional(value).toUpperCase(Locale.ROOT);
+    }
+
+    private static boolean isIntProductCode(String value) {
+        return normalizeOptional(value).toUpperCase(Locale.ROOT).startsWith("INT-");
     }
 
     private static String normalizeRequired(String value, String message) {
