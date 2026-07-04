@@ -289,6 +289,58 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         }
     }
 
+    @Test
+    void routeBOperationRecordTail_shouldNotExposeSourceMicroGridColumns() throws Exception {
+        byte[] bytes = realDocBytes();
+        for (String tableTitle : List.of(
+                ASSEMBLY_ONE_TABLE_TITLE,
+                LIGHT_CURE_ONE_TABLE_TITLE,
+                SILICONIZE_ONE_TABLE_TITLE,
+                ASSEMBLY_TWO_TABLE_TITLE,
+                INSPECTION_TABLE_TITLE,
+                LIGHT_CURE_TWO_TABLE_TITLE,
+                SINGLE_PACK_TABLE_TITLE,
+                MIDDLE_PACK_TABLE_TITLE,
+                OUTER_PACK_TABLE_TITLE)) {
+            MesProBatchRecordParsedTable parsed = routeBTables(bytes).stream()
+                    .filter(table -> tableTitle.equals(table.getTableTitle()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+            JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+            assertTrue(jsonOperationRecordTailHasStableVisualColumns(actualJson),
+                    () -> tableTitle + " operation record tail should render semantic record columns instead of source micro-grid columns, actual="
+                            + describeOperationRecordTail(actualJson));
+        }
+    }
+
+    @Test
+    void routeAOperationRecordTail_shouldNotExposeSourceMicroGridColumns() throws Exception {
+        byte[] bytes = realDocBytes();
+        for (String tableTitle : List.of(
+                ASSEMBLY_ONE_TABLE_TITLE,
+                LIGHT_CURE_ONE_TABLE_TITLE,
+                SILICONIZE_ONE_TABLE_TITLE,
+                ASSEMBLY_TWO_TABLE_TITLE,
+                INSPECTION_TABLE_TITLE,
+                LIGHT_CURE_TWO_TABLE_TITLE,
+                SINGLE_PACK_TABLE_TITLE,
+                MIDDLE_PACK_TABLE_TITLE,
+                OUTER_PACK_TABLE_TITLE)) {
+            MesProBatchRecordParsedTable parsed = routeATables(bytes).stream()
+                    .filter(table -> tableTitle.equals(table.getTableTitle()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+            JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+            assertTrue(jsonOperationRecordTailHasStableVisualColumns(actualJson),
+                    () -> tableTitle + " operation record tail should render semantic record columns instead of source micro-grid columns, actual="
+                            + describeOperationRecordTail(actualJson));
+        }
+    }
+
     private void assertRouteAJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
         byte[] bytes = realDocBytes();
 
@@ -1503,6 +1555,174 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                     ? "[]"
                     : cell.getJSONArray("merge").toJSONString())
                     + ",text=" + text.replace("\n", "/") + "]");
+        }
+        return descriptions.toString();
+    }
+
+    private static boolean jsonOperationRecordTailHasStableVisualColumns(JSONObject root) {
+        Integer headerRowIndex = findJsonOperationRecordTailHeaderRowIndex(root);
+        if (headerRowIndex == null) {
+            return false;
+        }
+        JSONObject rowsObject = root.getJSONObject("rows");
+        JSONObject row = rowsObject.getJSONObject(String.valueOf(headerRowIndex));
+        JSONObject bodyRow = rowsObject.getJSONObject(String.valueOf(headerRowIndex + 1));
+        JSONObject cells = row.getJSONObject("cells");
+        JSONObject bodyCells = bodyRow == null ? null : bodyRow.getJSONObject("cells");
+        if (cells == null || bodyCells == null) {
+            return false;
+        }
+        for (String key : cells.keySet().stream()
+                .filter(item -> item != null && item.chars().allMatch(Character::isDigit))
+                .sorted(Comparator.comparingInt(Integer::parseInt))
+                .toList()) {
+            JSONObject cell = cells.getJSONObject(key);
+            String text = normalizeParsedText(cell == null ? "" : cell.getString("text"));
+            if (!isOperationRecordTailHeader(text)) {
+                continue;
+            }
+            int columnIndex = Integer.parseInt(key);
+            int colSpan = jsonColSpan(cell);
+            if (colSpan <= 1) {
+                continue;
+            }
+            if (!bodyBlankRangeIsSingleMergedCell(bodyCells, columnIndex, colSpan)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static JSONObject findJsonOperationRecordTailHeaderRow(JSONObject root) {
+        Integer rowIndex = findJsonOperationRecordTailHeaderRowIndex(root);
+        if (rowIndex == null || root == null || root.getJSONObject("rows") == null) {
+            return null;
+        }
+        return root.getJSONObject("rows").getJSONObject(String.valueOf(rowIndex));
+    }
+
+    private static Integer findJsonOperationRecordTailHeaderRowIndex(JSONObject root) {
+        if (root == null) {
+            return null;
+        }
+        JSONObject rowsObject = root.getJSONObject("rows");
+        if (rowsObject == null) {
+            return null;
+        }
+        for (Integer rowIndex : rowsObject.keySet().stream()
+                .filter(key -> key != null && key.chars().allMatch(Character::isDigit))
+                .map(Integer::parseInt)
+                .sorted()
+                .toList()) {
+            JSONObject rowObject = rowsObject.getJSONObject(String.valueOf(rowIndex));
+            JSONObject cells = rowObject == null ? null : rowObject.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            List<String> texts = cells.keySet().stream()
+                    .filter(key -> key != null && key.chars().allMatch(Character::isDigit))
+                    .map(key -> normalizeParsedText(cells.getJSONObject(key).getString("text")))
+                    .toList();
+            long tailHeaders = texts.stream()
+                    .filter(MesProBatchRecordJingxiTableStructureVerificationTest::isOperationRecordTailHeader)
+                    .count();
+            boolean hasRunningOrProduction = texts.stream().anyMatch(text -> text.contains("运行次数"))
+                    || texts.stream().anyMatch(text -> text.contains("生产数量"));
+            if (tailHeaders >= 4 && hasRunningOrProduction) {
+                return rowIndex;
+            }
+        }
+        return null;
+    }
+
+    private static boolean bodyBlankRangeIsSingleMergedCell(JSONObject bodyCells, int startColumn, int colSpan) {
+        if (bodyRangeHasVisibleCell(bodyCells, startColumn, colSpan) || bodyRangeHasNoCells(bodyCells, startColumn, colSpan)) {
+            return true;
+        }
+        JSONObject startCell = bodyCells.getJSONObject(String.valueOf(startColumn));
+        if (startCell == null || !normalizeParsedText(startCell.getString("text")).isBlank()
+                || jsonColSpan(startCell) != colSpan) {
+            return false;
+        }
+        for (int offset = 1; offset < colSpan; offset++) {
+            JSONObject internalCell = bodyCells.getJSONObject(String.valueOf(startColumn + offset));
+            if (internalCell != null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean bodyRangeHasVisibleCell(JSONObject bodyCells, int startColumn, int colSpan) {
+        for (int offset = 0; offset < colSpan; offset++) {
+            JSONObject cell = bodyCells.getJSONObject(String.valueOf(startColumn + offset));
+            if (cell != null && !normalizeParsedText(cell.getString("text")).isBlank()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean bodyRangeHasNoCells(JSONObject bodyCells, int startColumn, int colSpan) {
+        for (int offset = 0; offset < colSpan; offset++) {
+            if (bodyCells.getJSONObject(String.valueOf(startColumn + offset)) != null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int jsonColSpan(JSONObject cell) {
+        if (cell == null || cell.getJSONArray("merge") == null) {
+            return 1;
+        }
+        return Math.max(1, cell.getJSONArray("merge").getIntValue(1) + 1);
+    }
+
+    private static boolean isOperationRecordTailHeader(String text) {
+        String normalized = normalizeParsedText(text);
+        return normalized.contains("生产数量")
+                || normalized.contains("自检合格数量")
+                || normalized.contains("不合格数量")
+                || normalized.equals("操作人")
+                || normalized.equals("复核人")
+                || normalized.contains("运行次数");
+    }
+
+    private static String describeOperationRecordTail(JSONObject root) {
+        JSONObject row = findJsonOperationRecordTailHeaderRow(root);
+        if (row == null) {
+            return "operation record tail header row not found";
+        }
+        JSONObject cols = root == null ? null : root.getJSONObject("cols");
+        JSONObject rowsObject = root == null ? null : root.getJSONObject("rows");
+        Integer headerRowIndex = findJsonOperationRecordTailHeaderRowIndex(root);
+        JSONObject bodyCells = rowsObject == null || headerRowIndex == null
+                ? null
+                : rowsObject.getJSONObject(String.valueOf(headerRowIndex + 1)).getJSONObject("cells");
+        JSONObject cells = row.getJSONObject("cells");
+        List<String> descriptions = new ArrayList<>();
+        for (String key : cells.keySet().stream()
+                .filter(item -> item != null && item.chars().allMatch(Character::isDigit))
+                .sorted(Comparator.comparingInt(Integer::parseInt))
+                .toList()) {
+            JSONObject cell = cells.getJSONObject(key);
+            String text = normalizeParsedText(cell == null ? "" : cell.getString("text"));
+            if (!isOperationRecordTailHeader(text)) {
+                continue;
+            }
+            int columnIndex = Integer.parseInt(key);
+            int colSpan = jsonColSpan(cell);
+            List<Integer> widths = new ArrayList<>();
+            for (int offset = 0; offset < colSpan; offset++) {
+                JSONObject col = cols == null ? null : cols.getJSONObject(String.valueOf(columnIndex + offset));
+                widths.add(col == null ? 0 : col.getIntValue("width"));
+            }
+            JSONObject bodyCell = bodyCells == null ? null : bodyCells.getJSONObject(String.valueOf(columnIndex));
+            descriptions.add("c" + key + "[cs=" + colSpan + ",widths=" + widths
+                    + ",bodyCs=" + jsonColSpan(bodyCell)
+                    + ",bodyText=" + (bodyCell == null ? "<missing>" : normalizeParsedText(bodyCell.getString("text")))
+                    + ",text=" + text + "]");
         }
         return descriptions.toString();
     }

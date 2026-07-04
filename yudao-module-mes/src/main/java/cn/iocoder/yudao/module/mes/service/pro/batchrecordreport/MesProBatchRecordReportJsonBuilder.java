@@ -128,6 +128,8 @@ public class MesProBatchRecordReportJsonBuilder {
         int renderedColumnCount = resolveRenderedColumnCount(renderedColumnWidthMap, effectiveColumnCount);
         int dataRectWidth = resolveRenderedTableWidth(renderedColumnWidthMap, renderedColumnCount);
         FillFormLayoutSpec fillFormLayoutSpec = resolveFillFormLayoutSpec(placedCells, renderedColumnWidthMap);
+        Map<Integer, List<CoveredBlankSpan>> coveredBlankSpansByRow =
+                resolveCoveredBlankSpansByRow(parsedTable, cellsByRow, rowTypes, renderedColumnCount);
         boolean authoritativeSourceGrid = Boolean.TRUE.equals(parsedTable.getPreserveSourceGrid())
                 && hasAuthoritativeSourceColumnWidths(parsedTable, columnWidthMap,
                 sumWidths(columnWidthMap), effectiveColumnCount);
@@ -201,7 +203,8 @@ public class MesProBatchRecordReportJsonBuilder {
                 cellsObject.put(String.valueOf(cell.columnIndex()), cellObject);
             }
             fillBlankCells(parsedTable, rowIndex, renderedColumnCount, occupiedColumnsByRow, cellsObject, styles, styleIndexes,
-                    reportCode, sectionRow, renderedColumnWidthMap, fillFormLayoutSpec.compact(), rowType);
+                    reportCode, sectionRow, renderedColumnWidthMap, fillFormLayoutSpec.compact(), rowType,
+                    coveredBlankSpansByRow.getOrDefault(rowIndex, List.of()));
             applyDefaultSignatureMarkers(cellsObject);
             rowObject.put("cells", cellsObject);
             int rowHeightFloor = Math.max(compactRowHeightFloor,
@@ -756,7 +759,8 @@ public class MesProBatchRecordReportJsonBuilder {
                                 JSONObject cellsObject, JSONArray styles, Map<String, Integer> styleIndexes,
                                 String reportCode, boolean sectionRow, Map<Integer, Integer> columnWidthMap,
                                 boolean compactFillLayout,
-                                MesProBatchRecordSharedRowTypeRules.RowType rowType) {
+                                MesProBatchRecordSharedRowTypeRules.RowType rowType,
+                                List<CoveredBlankSpan> coveredBlankSpans) {
         int columnCount = effectiveColumnCount;
         boolean[] occupied = occupiedColumnsByRow.getOrDefault(rowIndex, new boolean[columnCount]);
         boolean populatedRow = hasVisibleContentRow(occupied, cellsObject);
@@ -790,6 +794,7 @@ public class MesProBatchRecordReportJsonBuilder {
                 .heightPx(MesProBatchRecordReportShapeRules.DEFAULT_ROW_HEIGHT)
                 .fillable(false)
                 .build();
+        markCoveredBlankSpans(occupied, cellsObject, coveredBlankSpans);
         for (int columnIndex = 0; columnIndex < columnCount; columnIndex++) {
             if (occupied[columnIndex] || cellsObject.containsKey(String.valueOf(columnIndex))) {
                 continue;
@@ -814,6 +819,108 @@ public class MesProBatchRecordReportJsonBuilder {
             }
             cellsObject.put(String.valueOf(columnIndex), blankObject);
         }
+    }
+
+    private void markCoveredBlankSpans(boolean[] occupied,
+                                       JSONObject cellsObject,
+                                       List<CoveredBlankSpan> coveredBlankSpans) {
+        if (coveredBlankSpans == null || coveredBlankSpans.isEmpty()) {
+            return;
+        }
+        for (CoveredBlankSpan span : coveredBlankSpans) {
+            int startColumn = Math.max(0, span.startColumn());
+            int colSpan = Math.max(1, Math.min(span.colSpan(), occupied.length - startColumn));
+            if (colSpan <= 1 || startColumn >= occupied.length
+                    || hasOccupiedOrRenderedCellInRange(occupied, cellsObject, startColumn, colSpan)) {
+                continue;
+            }
+            for (int offset = 0; offset < colSpan && startColumn + offset < occupied.length; offset++) {
+                occupied[startColumn + offset] = true;
+            }
+        }
+    }
+
+    private boolean hasOccupiedOrRenderedCellInRange(boolean[] occupied,
+                                                     JSONObject cellsObject,
+                                                     int startColumn,
+                                                     int colSpan) {
+        for (int offset = 0; offset < colSpan; offset++) {
+            int columnIndex = startColumn + offset;
+            if (columnIndex < occupied.length && occupied[columnIndex]) {
+                return true;
+            }
+            if (cellsObject.containsKey(String.valueOf(columnIndex))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<Integer, List<CoveredBlankSpan>> resolveCoveredBlankSpansByRow(
+            MesProBatchRecordParsedTable parsedTable,
+            Map<Integer, List<PlacedCell>> cellsByRow,
+            List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes,
+            int columnCount) {
+        Map<Integer, List<CoveredBlankSpan>> spansByRow = new HashMap<>();
+        if (parsedTable == null || parsedTable.getRows() == null || cellsByRow == null || columnCount <= 1) {
+            return spansByRow;
+        }
+        for (int rowIndex = 0; rowIndex + 1 < parsedTable.getRowCount(); rowIndex++) {
+            List<PlacedCell> rowCells = cellsByRow.getOrDefault(rowIndex, List.of());
+            if (rowCells.isEmpty() || !isStructuredHeaderLikeRow(rowTypes, rowIndex)) {
+                continue;
+            }
+            List<CoveredBlankSpan> candidates = rowCells.stream()
+                    .filter(cell -> shouldCoverBlankSpan(cell, columnCount))
+                    .map(cell -> new CoveredBlankSpan(cell.columnIndex(), Math.max(1, cell.cell().getColSpan())))
+                    .toList();
+            if (candidates.size() < 3) {
+                continue;
+            }
+            List<PlacedCell> nextRowCells = cellsByRow.getOrDefault(rowIndex + 1, List.of());
+            List<CoveredBlankSpan> inherited = new ArrayList<>();
+            for (CoveredBlankSpan span : candidates) {
+                if (!hasVisiblePlacedCellInRange(nextRowCells, span.startColumn(), span.colSpan())) {
+                    inherited.add(span);
+                }
+            }
+            if (!inherited.isEmpty()) {
+                spansByRow.put(rowIndex + 1, inherited);
+            }
+        }
+        return spansByRow;
+    }
+
+    private boolean isStructuredHeaderLikeRow(List<MesProBatchRecordSharedRowTypeRules.RowType> rowTypes, int rowIndex) {
+        MesProBatchRecordSharedRowTypeRules.RowType rowType = rowTypeAt(rowTypes, rowIndex);
+        return rowType == MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER
+                || rowType == MesProBatchRecordSharedRowTypeRules.RowType.FIELD;
+    }
+
+    private boolean shouldCoverBlankSpan(PlacedCell cell, int columnCount) {
+        if (cell == null || cell.cell() == null || Math.max(1, cell.cell().getColSpan()) <= 1) {
+            return false;
+        }
+        String text = resolveVisibleText(cell.cell());
+        int floor = MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                text, cell.columnIndex(), columnCount);
+        return floor > 0;
+    }
+
+    private boolean hasVisiblePlacedCellInRange(List<PlacedCell> rowCells, int startColumn, int colSpan) {
+        int endColumn = startColumn + Math.max(1, colSpan);
+        for (PlacedCell cell : rowCells) {
+            int cellStart = cell.columnIndex();
+            int cellEnd = cellStart + Math.max(1, cell.cell().getColSpan());
+            if (cellStart >= endColumn || cellEnd <= startColumn) {
+                continue;
+            }
+            String text = MesProBatchRecordReportShapeRules.normalizeRecognizedText(resolveVisibleText(cell.cell()));
+            if (!text.isBlank()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private int[] resolveContentColumnBounds(boolean[] occupied, JSONObject cellsObject, int columnCount) {
@@ -2420,5 +2527,8 @@ public class MesProBatchRecordReportJsonBuilder {
     }
 
     private record PlacedCell(int rowIndex, int columnIndex, MesProBatchRecordParsedCell cell) {
+    }
+
+    private record CoveredBlankSpan(int startColumn, int colSpan) {
     }
 }
