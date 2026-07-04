@@ -27,6 +27,8 @@ public class MesProScheduleCalendarDayDetailRespVO {
 
     private MaterialShortageSummary materialShortageSummary;
 
+    private MaterialDemandSummary materialDemandSummary;
+
     private ScheduleIssueSummary scheduleIssueSummary;
 
     @Data
@@ -103,6 +105,40 @@ public class MesProScheduleCalendarDayDetailRespVO {
         private BigDecimal availableQty;
         private BigDecimal shortageQty;
         private String message;
+    }
+
+    @Data
+    @Builder
+    public static class MaterialDemandSummary {
+        private Integer materialCount;
+        private Integer workOrderCount;
+        private List<MaterialDemandTotalItem> totalItems;
+        private List<MaterialDemandWorkOrderItem> workOrderItems;
+    }
+
+    @Data
+    @Builder
+    public static class MaterialDemandTotalItem {
+        private Long materialId;
+        private String materialCode;
+        private String materialName;
+        private BigDecimal requiredQty;
+        private BigDecimal availableQty;
+        private BigDecimal shortageQty;
+        private Integer affectedWorkOrderCount;
+    }
+
+    @Data
+    @Builder
+    public static class MaterialDemandWorkOrderItem {
+        private Long workOrderId;
+        private String workOrderCode;
+        private Long materialId;
+        private String materialCode;
+        private String materialName;
+        private BigDecimal requiredQty;
+        private BigDecimal availableQty;
+        private BigDecimal shortageQty;
     }
 
     @Data

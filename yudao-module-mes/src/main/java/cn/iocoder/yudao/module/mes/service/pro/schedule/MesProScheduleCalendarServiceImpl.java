@@ -490,8 +490,97 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                         .reduce(BigDecimal.ZERO, BigDecimal::add))
                 .items(materialIssues)
                 .build());
+        response.setMaterialDemandSummary(buildMaterialDemandSummary(
+                selectedDate, context.workOrderMap, context.itemMap, context.materialDemandByWorkOrderId,
+                context.availableStockByItemId, context.firstStartDateByWorkOrderId));
         response.setScheduleIssueSummary(buildScheduleIssueSummary(dailyIssues, context.workOrderMap));
         return response;
+    }
+
+    private MesProScheduleCalendarDayDetailRespVO.MaterialDemandSummary buildMaterialDemandSummary(
+            LocalDate selectedDate,
+            Map<Long, MesProWorkOrderDO> workOrderMap,
+            Map<Long, MesMdItemDO> itemMap,
+            Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId,
+            Map<Long, BigDecimal> availableStockByItemId,
+            Map<Long, LocalDate> firstStartDateByWorkOrderId) {
+        if (selectedDate == null || CollUtil.isEmpty(materialDemandByWorkOrderId)) {
+            return emptyMaterialDemandSummary();
+        }
+        List<MesProScheduleCalendarDayDetailRespVO.MaterialDemandWorkOrderItem> workOrderItems = new ArrayList<>();
+        Map<Long, BigDecimal> totalRequiredByMaterialId = new LinkedHashMap<>();
+        Map<Long, Set<Long>> workOrderIdsByMaterialId = new LinkedHashMap<>();
+        for (Map.Entry<Long, Map<Long, BigDecimal>> workOrderEntry : materialDemandByWorkOrderId.entrySet()) {
+            Long workOrderId = workOrderEntry.getKey();
+            LocalDate firstStartDate = firstStartDateByWorkOrderId.get(workOrderId);
+            if (firstStartDate == null || firstStartDate.isAfter(selectedDate)) {
+                continue;
+            }
+            MesProWorkOrderDO workOrder = workOrderMap.get(workOrderId);
+            for (Map.Entry<Long, BigDecimal> demandEntry : workOrderEntry.getValue().entrySet()) {
+                Long materialId = demandEntry.getKey();
+                BigDecimal requiredQty = ObjUtil.defaultIfNull(demandEntry.getValue(), BigDecimal.ZERO);
+                totalRequiredByMaterialId.merge(materialId, requiredQty, BigDecimal::add);
+                workOrderIdsByMaterialId.computeIfAbsent(materialId, ignored -> new LinkedHashSet<>()).add(workOrderId);
+                BigDecimal availableQty = ObjUtil.defaultIfNull(availableStockByItemId.get(materialId), BigDecimal.ZERO);
+                BigDecimal shortageQty = requiredQty.subtract(availableQty);
+                if (shortageQty.compareTo(BigDecimal.ZERO) < 0) {
+                    shortageQty = BigDecimal.ZERO;
+                }
+                MesMdItemDO material = itemMap.get(materialId);
+                workOrderItems.add(MesProScheduleCalendarDayDetailRespVO.MaterialDemandWorkOrderItem.builder()
+                        .workOrderId(workOrderId)
+                        .workOrderCode(workOrder != null ? workOrder.getCode() : "")
+                        .materialId(materialId)
+                        .materialCode(material != null ? material.getCode() : "")
+                        .materialName(material != null ? material.getName() : "物料不存在")
+                        .requiredQty(requiredQty)
+                        .availableQty(availableQty)
+                        .shortageQty(shortageQty)
+                        .build());
+            }
+        }
+        List<MesProScheduleCalendarDayDetailRespVO.MaterialDemandTotalItem> totalItems = totalRequiredByMaterialId.entrySet()
+                .stream()
+                .map(entry -> {
+                    Long materialId = entry.getKey();
+                    BigDecimal requiredQty = entry.getValue();
+                    BigDecimal availableQty = ObjUtil.defaultIfNull(availableStockByItemId.get(materialId), BigDecimal.ZERO);
+                    BigDecimal shortageQty = requiredQty.subtract(availableQty);
+                    if (shortageQty.compareTo(BigDecimal.ZERO) < 0) {
+                        shortageQty = BigDecimal.ZERO;
+                    }
+                    MesMdItemDO material = itemMap.get(materialId);
+                    return MesProScheduleCalendarDayDetailRespVO.MaterialDemandTotalItem.builder()
+                            .materialId(materialId)
+                            .materialCode(material != null ? material.getCode() : "")
+                            .materialName(material != null ? material.getName() : "物料不存在")
+                            .requiredQty(requiredQty)
+                            .availableQty(availableQty)
+                            .shortageQty(shortageQty)
+                            .affectedWorkOrderCount(workOrderIdsByMaterialId.getOrDefault(materialId, Collections.emptySet()).size())
+                            .build();
+                })
+                .toList();
+        return MesProScheduleCalendarDayDetailRespVO.MaterialDemandSummary.builder()
+                .materialCount(totalItems.size())
+                .workOrderCount((int) workOrderItems.stream()
+                        .map(MesProScheduleCalendarDayDetailRespVO.MaterialDemandWorkOrderItem::getWorkOrderId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .count())
+                .totalItems(totalItems)
+                .workOrderItems(workOrderItems)
+                .build();
+    }
+
+    private MesProScheduleCalendarDayDetailRespVO.MaterialDemandSummary emptyMaterialDemandSummary() {
+        return MesProScheduleCalendarDayDetailRespVO.MaterialDemandSummary.builder()
+                .materialCount(0)
+                .workOrderCount(0)
+                .totalItems(Collections.emptyList())
+                .workOrderItems(Collections.emptyList())
+                .build();
     }
 
     private MesProScheduleCalendarDayDetailRespVO.ScheduleIssueSummary buildScheduleIssueSummary(
@@ -676,6 +765,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
                     Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                     Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
+                    Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                     currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, true);
         }
         List<MesProScheduleOrderDO> activeScheduleOrders = scheduleOrderMapper.selectEffectiveListByWorkOrderIds(historicalWorkOrderIds);
@@ -719,6 +809,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.groupingBy(MesWmMaterialStockDO::getItemId,
                         LinkedHashMap::new,
                         Collectors.reducing(BigDecimal.ZERO, MesWmMaterialStockDO::getQuantity, BigDecimal::add)));
+        Map<Long, LocalDate> firstStartDateByWorkOrderId = buildFirstStartDateByWorkOrder(activeTasksBeforeEnd);
         Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate = buildMaterialRowsByDate(
                 startDate, endDate, activeTasksBeforeEnd, workOrderMap, materialDemandByWorkOrderId, availableStockByItemId);
 
@@ -729,6 +820,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
                     Collections.emptyMap(), Collections.emptyMap(), workOrderMap,
                     Collections.emptyMap(), Collections.emptyMap(), itemMap, materialRowsByDate, scheduleOrderMapByWorkOrderId,
+                    materialDemandByWorkOrderId, availableStockByItemId, firstStartDateByWorkOrderId,
                     currentTaskCount.intValue(), latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, currentTaskCount > 0);
         }
 
@@ -813,7 +905,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         Map<String, List<TaskCalendarRow>> tasksByDate = buildTasksByDate(startDate, endDate, taskRows);
 
         return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, taskRows, tasksByDate, issuesByDate,
-                workOrderMap, lineMap, workshopMap, itemMap, materialRowsByDate, scheduleOrderMapByWorkOrderId, currentTaskCount.intValue(),
+                workOrderMap, lineMap, workshopMap, itemMap, materialRowsByDate, scheduleOrderMapByWorkOrderId,
+                materialDemandByWorkOrderId, availableStockByItemId, firstStartDateByWorkOrderId, currentTaskCount.intValue(),
                 latestUpdatedTask != null ? latestUpdatedTask.getUpdateTime() : null, currentTaskCount > 0);
     }
 
@@ -824,7 +917,21 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         return new CalendarContext(rule, simulation, ruleMap, holidayDateSet, Collections.emptyList(),
                 Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                 Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
+                Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                 0, null, false);
+    }
+
+    private Map<Long, LocalDate> buildFirstStartDateByWorkOrder(List<MesProTaskDO> tasksBeforeEnd) {
+        Map<Long, LocalDate> firstStartDateByWorkOrder = new LinkedHashMap<>();
+        for (MesProTaskDO task : ObjUtil.defaultIfNull(tasksBeforeEnd, Collections.<MesProTaskDO>emptyList())) {
+            if (task.getWorkOrderId() == null || task.getStartTime() == null) {
+                continue;
+            }
+            LocalDate taskDate = task.getStartTime().toLocalDate();
+            firstStartDateByWorkOrder.merge(task.getWorkOrderId(), taskDate,
+                    (oldDate, newDate) -> oldDate.isAfter(newDate) ? newDate : oldDate);
+        }
+        return firstStartDateByWorkOrder;
     }
 
     private TaskCalendarRow toTaskRow(MesProTaskDO task,
@@ -1506,6 +1613,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private final Map<Long, MesMdItemDO> itemMap;
         private final Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate;
         private final Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId;
+        private final Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId;
+        private final Map<Long, BigDecimal> availableStockByItemId;
+        private final Map<Long, LocalDate> firstStartDateByWorkOrderId;
         private final Integer totalCurrentTaskCount;
         private final LocalDateTime latestUpdatedAt;
         private final Boolean hasCurrentSchedule;
@@ -1523,6 +1633,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                                 Map<Long, MesMdItemDO> itemMap,
                                 Map<String, List<DailyMaterialSummaryRow>> materialRowsByDate,
                                 Map<Long, MesProScheduleOrderDO> scheduleOrderMapByWorkOrderId,
+                                Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId,
+                                Map<Long, BigDecimal> availableStockByItemId,
+                                Map<Long, LocalDate> firstStartDateByWorkOrderId,
                                 Integer totalCurrentTaskCount,
                                 LocalDateTime latestUpdatedAt,
                                 Boolean hasCurrentSchedule) {
@@ -1539,6 +1652,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             this.itemMap = itemMap;
             this.materialRowsByDate = materialRowsByDate;
             this.scheduleOrderMapByWorkOrderId = scheduleOrderMapByWorkOrderId;
+            this.materialDemandByWorkOrderId = materialDemandByWorkOrderId;
+            this.availableStockByItemId = availableStockByItemId;
+            this.firstStartDateByWorkOrderId = firstStartDateByWorkOrderId;
             this.totalCurrentTaskCount = totalCurrentTaskCount;
             this.latestUpdatedAt = latestUpdatedAt;
             this.hasCurrentSchedule = hasCurrentSchedule;
