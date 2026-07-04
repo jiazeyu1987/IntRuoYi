@@ -132,6 +132,22 @@ public interface DccControlledFileRecognitionRecordMapper extends BaseMapperX<Dc
 
     @Select("""
             <script>
+            SELECT *
+            FROM dcc_controlled_file_recognition_record
+            WHERE deleted = 0
+              AND batch_task_id = #{batchTaskId}
+              <if test="recognitionStatus != null and recognitionStatus != ''">
+              AND status = #{recognitionStatus}
+              </if>
+            ORDER BY controlled_file_id ASC, recognized_time DESC, id DESC
+            </script>
+            """)
+    List<DccControlledFileRecognitionRecordDO> selectListByBatchTaskId(
+            @Param("batchTaskId") Long batchTaskId,
+            @Param("recognitionStatus") String recognitionStatus);
+
+    @Select("""
+            <script>
             SELECT COUNT(DISTINCT controlled_file_id)
             FROM dcc_controlled_file_recognition_record
             WHERE deleted = 0

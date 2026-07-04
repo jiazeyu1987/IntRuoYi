@@ -129,6 +129,46 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
     }
 
     @Test
+    void recognitionRecordExport_batchTaskRowsDoNotDisappearWhenBrowserCandidatesAreEmpty() throws Exception {
+        when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
+                .thenReturn(true);
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setDirectoryId(31L);
+        reqVO.setIncludeDescendantDirectories(true);
+        reqVO.setBatchRecognitionTaskId(300L);
+        when(controlledFileQueryService.listControlledFileBrowserCandidates(99L, reqVO)).thenReturn(List.of());
+        when(controlledFileMapper.selectBatchIds(List.of(900L))).thenReturn(List.of(
+                controlledFile(900L, "SOP-A", "DOC-001")));
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(30L).name("父目录").build(),
+                DccFileDirectoryDO.builder().id(31L).parentId(30L).name("子目录").build()));
+        when(recognitionRecordMapper.selectListByBatchTaskId(300L, null)).thenReturn(List.of(
+                DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(900L)
+                        .status("SUCCESS")
+                        .recognizedProductName("离心泵")
+                        .recognizedProductCode("PRD20260604001")
+                        .recognitionVersion("project-code-v1")
+                        .batchTaskId(300L)
+                        .recognizedBy(99L)
+                        .build()));
+
+        byte[] bytes = metadataImportExportService.buildRecognitionRecordExportExcel(99L, reqVO);
+
+        try (org.apache.poi.ss.usermodel.Workbook workbook = org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+            DataFormatter formatter = new DataFormatter();
+            assertEquals("目录路径", formatter.formatCellValue(sheet.getRow(0).getCell(0)));
+            assertNotNull(sheet.getRow(1), "batch task recognition record row must be exported");
+            assertEquals("父目录/子目录", formatter.formatCellValue(sheet.getRow(1).getCell(0)));
+            assertEquals("SOP-A", formatter.formatCellValue(sheet.getRow(1).getCell(1)));
+            assertEquals("SUCCESS", formatter.formatCellValue(sheet.getRow(1).getCell(3)));
+            assertEquals("离心泵", formatter.formatCellValue(sheet.getRow(1).getCell(4)));
+            assertEquals("300", formatter.formatCellValue(sheet.getRow(1).getCell(18)));
+        }
+    }
+
+    @Test
     void previewImport_returnsFailureForMissingFileAndBlankFields() {
         when(permissionApi.hasAnyRoles(99L, DccControlledFileMetadataUpdateService.DOC_CONTROL_ROLE_CODE))
                 .thenReturn(true);

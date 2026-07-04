@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePag
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRecognitionRecordExportExcelVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionRecordDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.directory.DccFileDirectoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
@@ -89,6 +90,13 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
     public byte[] buildRecognitionRecordExportExcel(Long userId, DccControlledFilePageReqVO reqVO) {
         validateDocControlRole(userId);
         List<DccControlledFileDO> files = controlledFileQueryService.listControlledFileBrowserCandidates(userId, reqVO);
+        String recognitionStatus = StrUtil.trimToNull(reqVO.getRecognitionStatus());
+        if (reqVO.getBatchRecognitionTaskId() != null) {
+            List<DccControlledFileRecognitionRecordExportExcelVO> taskRows = buildRecognitionRecordExportRows(
+                    recognitionRecordMapper.selectListByBatchTaskId(reqVO.getBatchRecognitionTaskId(), recognitionStatus),
+                    files);
+            return writeRecognitionRecordWorkbook(taskRows);
+        }
         List<Long> fileIds = files.stream()
                 .map(DccControlledFileDO::getId)
                 .filter(Objects::nonNull)
@@ -106,7 +114,7 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         Map<Long, String> directoryPathById = buildDirectoryPathById();
         List<DccControlledFileRecognitionRecordExportExcelVO> rows = recognitionRecordMapper.selectListByFileIds(
                         fileIds,
-                        StrUtil.trimToNull(reqVO.getRecognitionStatus()),
+                        recognitionStatus,
                         reqVO.getBatchRecognitionTaskId())
                 .stream()
                 .filter(record -> fileById.containsKey(record.getControlledFileId()))
@@ -117,6 +125,42 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
                 })
                 .toList();
         return writeRecognitionRecordWorkbook(rows);
+    }
+
+    private List<DccControlledFileRecognitionRecordExportExcelVO> buildRecognitionRecordExportRows(
+            List<DccControlledFileRecognitionRecordDO> records,
+            List<DccControlledFileDO> browserCandidates) {
+        if (records.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, DccControlledFileDO> fileById = new LinkedHashMap<>();
+        browserCandidates.forEach(file -> {
+            if (file.getId() != null) {
+                fileById.putIfAbsent(file.getId(), file);
+            }
+        });
+        List<Long> missingFileIds = records.stream()
+                .map(DccControlledFileRecognitionRecordDO::getControlledFileId)
+                .filter(Objects::nonNull)
+                .filter(controlledFileId -> !fileById.containsKey(controlledFileId))
+                .distinct()
+                .toList();
+        if (!missingFileIds.isEmpty()) {
+            controlledFileMapper.selectBatchIds(missingFileIds).forEach(file -> {
+                if (file.getId() != null) {
+                    fileById.putIfAbsent(file.getId(), file);
+                }
+            });
+        }
+        Map<Long, String> directoryPathById = buildDirectoryPathById();
+        return records.stream()
+                .filter(record -> fileById.containsKey(record.getControlledFileId()))
+                .map(record -> {
+                    DccControlledFileDO file = fileById.get(record.getControlledFileId());
+                    return DccControlledFileRecognitionRecordExportExcelVO.from(
+                            file, directoryPathById.get(file.getDirectoryId()), record);
+                })
+                .toList();
     }
 
     @Override
