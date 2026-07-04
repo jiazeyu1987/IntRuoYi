@@ -121,6 +121,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Component
 public class ShowroomApiRuntime {
@@ -1356,10 +1357,21 @@ public class ShowroomApiRuntime {
     }
 
     public List<ShowroomNarrationExcelRow> listNarrationExcelRows(ShowroomAdminController.PageQueryReqVO req) {
+        return listNarrationExcelRows(req, null);
+    }
+
+    public List<ShowroomNarrationExcelRow> listNarrationExcelRows(ShowroomAdminController.PageQueryReqVO req,
+                                                                  List<ShowroomProductExcelVO> productRows) {
         List<ShowroomNarrationExcelRow> rows = new ArrayList<>();
+        Set<String> exportedProductCodes = productRows == null ? null : productRows.stream()
+                .map(ShowroomProductExcelVO::getProductCode)
+                .map(ShowroomApiRuntime::trimText)
+                .filter(code -> !code.isEmpty())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         contentService.listProducts().stream()
                 .map(snapshot -> toProductPageRow(snapshot, true))
                 .filter(row -> matchesProduct(row, req))
+                .filter(row -> exportedProductCodes == null || exportedProductCodes.contains(trimText(row.productCode())))
                 .forEach(row -> rows.addAll(productNarrationExcelRows(row)));
         contentService.listAwards().stream()
                 .forEach(snapshot -> rows.addAll(awardNarrationExcelRows(snapshot)));

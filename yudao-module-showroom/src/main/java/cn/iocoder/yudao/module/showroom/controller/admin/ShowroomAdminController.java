@@ -358,7 +358,7 @@ public class ShowroomAdminController {
                 : runtime.listProductExcelRows(reqVO, resolveVisibleProductScope(operatorUserId),
                 resolveEditableProductScope(operatorUserId));
         List<ShowroomAwardExcelExportRow> awardRows = runtime.listAwardExcelRows();
-        List<ShowroomNarrationExcelRow> narrationRows = runtime.listNarrationExcelRows(reqVO);
+        List<ShowroomNarrationExcelRow> narrationRows = runtime.listNarrationExcelRows(reqVO, rows);
         List<ShowroomKeywordExcelRow> keywordRows = runtime.listKeywordExcelRows();
         byte[] content = ShowroomProductResourcePackage.build("产品列表", rows, awardRows, narrationRows,
                 keywordRows, fileService);

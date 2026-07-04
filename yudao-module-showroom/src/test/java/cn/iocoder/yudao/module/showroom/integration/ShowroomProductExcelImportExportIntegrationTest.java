@@ -561,6 +561,56 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void exportProductExcelShouldScopeProductNarrationsToExportedProductRows() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        ShowroomAwardRevision currentAward = contentService.getCurrentOrLatestAwardRevision(
+                contentService.listAwards().get(0).awardId());
+        mockAwardPublishNarrations(currentAward.awardId(), currentAward.revisionId());
+        var included = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "INT-12", "球囊扩张压力泵", "Balloon Inflation Device",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/product/int-12.png")))
+                .revisionId(), 908L);
+        var orphan = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "INT-99", "未入展柜产品", "Orphan Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED",
+                        "cover_image", "/admin-api/infra/file/28/get/showroom/product/int-99.png")))
+                .revisionId(), 908L);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/int-12.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/int-99.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        contentService.replaceHallProductMappings(contentService.listHalls().get(0).hallId(),
+                List.of(new ShowroomHallProductMapping(included.productId(), 1)));
+        mockProductPublishNarrations(included.productId(), included.revisionId());
+        mockProductPublishNarrations(orphan.productId(), orphan.revisionId());
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        withLoginUser(300L, () -> {
+            adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                    "INT-", 1, 10, null, null, null, null, null, null), response);
+            return null;
+        });
+
+        byte[] workbookBytes = unzipPackage(response.getContentAsByteArray()).get(ShowroomProductResourcePackage.WORKBOOK_PATH);
+        List<Map<String, String>> narrationRows = readSheetRowsByHeader(workbookBytes, "讲解音频");
+        assertTrue(narrationRows.stream().anyMatch(row ->
+                "PRODUCT".equals(row.get("目标类型")) && "INT-12".equals(row.get("目标编码"))));
+        assertFalse(narrationRows.stream().anyMatch(row ->
+                "PRODUCT".equals(row.get("目标类型")) && "INT-99".equals(row.get("目标编码"))));
+    }
+
+    @Test
     void getProductImportTemplateShouldExposeTextOnlyExcelContract() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
