@@ -97,11 +97,11 @@ public class MesProBatchRecordReportLayoutCalibrator {
             normalizeOperationInstructionBands(rows, columnCount, renderWidth, processTemplate);
         }
         restoreOperationInstructionVerticalMainCells(rows);
+        expandPackedMaterialMatrixRows(rows, columnCount, renderWidth, processTemplate);
         if (preserveSourceGrid) {
             insertContinuationHeadersForLongRepeatedEquipmentMatrix(rows, columnCount, renderWidth, processTemplate,
                     documentHeaderRows);
         } else if (!keepCompleteSourceGrid) {
-            expandPackedMaterialMatrixRows(rows, columnCount, renderWidth, processTemplate);
             normalizeChecklistNarrativeBands(rows, columnCount, renderWidth, processTemplate);
             insertContinuationHeadersForLongRepeatedOperationSegments(rows, columnCount, renderWidth, processTemplate,
                     documentHeaderRows);
@@ -4637,7 +4637,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
                                                 int columnCount,
                                                 int renderWidth,
                                                 boolean processTemplate) {
-        if (!processTemplate || columnCount < PACKED_MATERIAL_MATRIX_HEADER_COUNT + 1) {
+        if (columnCount < PACKED_MATERIAL_MATRIX_HEADER_COUNT + 1) {
             return;
         }
         for (int rowIndex = resolveLeadingDocumentHeaderRowCount(rows); rowIndex < rows.size(); rowIndex++) {

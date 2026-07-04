@@ -194,6 +194,31 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         assertRouteBJsonShouldMatchOriginalWordTableStructure(OUTER_PACK_TABLE_TITLE);
     }
 
+    @Test
+    void routeBPackedMaterialMatrix_shouldRenderAsGridInsteadOfCollapsedWideCell() throws Exception {
+        byte[] bytes = realDocBytes();
+        for (String tableTitle : List.of(
+                ASSEMBLY_ONE_TABLE_TITLE,
+                LIGHT_CURE_ONE_TABLE_TITLE,
+                SILICONIZE_ONE_TABLE_TITLE,
+                SINGLE_PACK_TABLE_TITLE,
+                MIDDLE_PACK_TABLE_TITLE,
+                OUTER_PACK_TABLE_TITLE)) {
+            MesProBatchRecordParsedTable parsed = routeBTables(bytes).stream()
+                    .filter(table -> tableTitle.equals(table.getTableTitle()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+
+            assertTrue(hasExpandedTopMaterialMatrix(calibrated),
+                    () -> tableTitle + " top material matrix should be expanded into visible grid rows, actual="
+                            + describeParsedRows(calibrated.getRows()));
+            assertTrue(!hasCollapsedPackedMaterialMatrixCell(calibrated),
+                    () -> tableTitle + " top material matrix collapsed into a wide text cell, actual="
+                            + describeParsedRows(calibrated.getRows()));
+        }
+    }
+
     private void assertRouteAJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
         byte[] bytes = realDocBytes();
 
@@ -347,9 +372,10 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
             rowHeights.add(rowHeight);
             rowColumnWidths.add(widths);
         }
-        int tableWidth = visualColumnWidths.stream().mapToInt(Integer::intValue).sum();
-        List<Integer> columnWidths = normalizeWidthVector(visualColumnWidths);
-        return new WordTableShape(rows.size(), columnCount, tableWidth, columnWidths, rowHeights, rows);
+        WordTableShape rawShape = new WordTableShape(rows.size(), columnCount,
+                visualColumnWidths.stream().mapToInt(Integer::intValue).sum(),
+                normalizeWidthVector(visualColumnWidths), rowHeights, rows);
+        return expandPackedMaterialMatrixRows(rawShape);
     }
 
     private static int resolveLogicalVisualColumnCount(Table table, int segmentStart, int segmentEnd) {
@@ -851,6 +877,274 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         return cells.stream().map(ShapeCell::compact).toList().toString();
     }
 
+    private static WordTableShape expandPackedMaterialMatrixRows(WordTableShape source) {
+        List<List<ShapeCell>> expandedRows = new ArrayList<>();
+        List<Integer> expandedHeights = new ArrayList<>();
+        boolean expanded = false;
+        for (int rowIndex = 0; rowIndex < source.rows().size(); rowIndex++) {
+            List<ShapeCell> row = source.rows().get(rowIndex);
+            PackedShapeMatrix packed = parsePackedMaterialMatrixRow(row, source.columnCount());
+            if (packed == null) {
+                expandedRows.add(row);
+                expandedHeights.add(source.rowHeights().get(rowIndex));
+                continue;
+            }
+            List<List<ShapeCell>> materialRows = buildPackedMaterialMatrixRows(
+                    packed, source.columnCount(), rowIndex);
+            expandedRows.addAll(materialRows);
+            for (int index = 0; index < materialRows.size(); index++) {
+                expandedHeights.add(24);
+            }
+            expanded = true;
+        }
+        if (!expanded) {
+            return source;
+        }
+        return new WordTableShape(expandedRows.size(), source.columnCount(), source.tableWidth(),
+                source.columnWidths(), expandedHeights, reindexRows(expandedRows));
+    }
+
+    private static PackedShapeMatrix parsePackedMaterialMatrixRow(List<ShapeCell> row, int columnCount) {
+        if (row == null || row.size() != 2 || columnCount < 7) {
+            return null;
+        }
+        ShapeCell sideCell = row.get(0);
+        ShapeCell packedCell = row.get(1);
+        if (sideCell == null || packedCell == null
+                || sideCell.text().isBlank()
+                || sideCell.rowSpan() < 4
+                || sideCell.colSpan() > Math.max(4, columnCount / 20)
+                || packedCell.colSpan() < columnCount - Math.max(8, sideCell.colSpan() + 2)) {
+            return null;
+        }
+        List<String> lines = packedCell.text().lines()
+                .map(String::trim)
+                .filter(line -> !line.isBlank())
+                .toList();
+        if (lines.size() < 8) {
+            return null;
+        }
+        List<String> headerTexts = new ArrayList<>(lines.subList(0, 6));
+        if (!isRepeatedHeaderTextPattern(headerTexts)) {
+            return null;
+        }
+        List<String> itemNames = new ArrayList<>();
+        for (int index = 6; index < lines.size(); index++) {
+            String line = lines.get(index);
+            if (!"/".equals(line)) {
+                itemNames.add(line);
+            }
+        }
+        if (itemNames.size() < 2) {
+            return null;
+        }
+        return new PackedShapeMatrix(sideCell, packedCell, headerTexts, itemNames);
+    }
+
+    private static List<List<ShapeCell>> buildPackedMaterialMatrixRows(PackedShapeMatrix packed,
+                                                                       int columnCount,
+                                                                       int rowIndex) {
+        int sideColSpan = Math.max(1, packed.sideCell().colSpan());
+        int availableColumns = Math.max(1, columnCount - sideColSpan);
+        int[] colSpans = distributeAdaptiveColSpans(packed.headerTexts(), availableColumns);
+        int detailRowCount = (int) Math.ceil(packed.itemNames().size() / 2.0d);
+        List<List<ShapeCell>> rows = new ArrayList<>();
+        ShapeCell sideCell = new ShapeCell(rowIndex, packed.sideCell().columnIndex(),
+                packed.sideCell().rowSpan() + detailRowCount, sideColSpan,
+                packed.sideCell().text(), packed.sideCell().border());
+
+        List<ShapeCell> headerRow = new ArrayList<>();
+        headerRow.add(sideCell);
+        headerRow.addAll(buildPackedMaterialMatrixCells(rowIndex, sideColSpan,
+                packed.headerTexts(), colSpans, packed.packedCell().border()));
+        rows.add(headerRow);
+
+        for (int pairIndex = 0; pairIndex < detailRowCount; pairIndex++) {
+            int leftIndex = pairIndex * 2;
+            String leftItem = packed.itemNames().get(leftIndex);
+            String rightItem = leftIndex + 1 < packed.itemNames().size() ? packed.itemNames().get(leftIndex + 1) : "";
+            List<String> detailTexts = List.of("/", leftItem, "", "/", rightItem, "");
+            rows.add(buildPackedMaterialMatrixCells(rowIndex + pairIndex + 1, sideColSpan,
+                    detailTexts, colSpans, packed.packedCell().border()));
+        }
+        return rows;
+    }
+
+    private static List<ShapeCell> buildPackedMaterialMatrixCells(int rowIndex,
+                                                                  int startColumn,
+                                                                  List<String> texts,
+                                                                  int[] colSpans,
+                                                                  BorderShape border) {
+        List<ShapeCell> cells = new ArrayList<>();
+        int columnIndex = startColumn;
+        for (int index = 0; index < texts.size(); index++) {
+            int colSpan = colSpans[index];
+            cells.add(new ShapeCell(rowIndex, columnIndex, 1, colSpan, texts.get(index), border));
+            columnIndex += colSpan;
+        }
+        return cells;
+    }
+
+    private static List<List<ShapeCell>> reindexRows(List<List<ShapeCell>> rows) {
+        List<List<ShapeCell>> reindexed = new ArrayList<>();
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            List<ShapeCell> row = rows.get(rowIndex);
+            List<ShapeCell> reindexedRow = new ArrayList<>();
+            for (ShapeCell cell : row) {
+                reindexedRow.add(new ShapeCell(rowIndex, cell.columnIndex(), cell.rowSpan(),
+                        cell.colSpan(), cell.text(), cell.border()));
+            }
+            reindexed.add(reindexedRow);
+        }
+        return reindexed;
+    }
+
+    private static int[] distributeAdaptiveColSpans(List<String> texts, int totalColSpan) {
+        int size = texts.size();
+        int[] colSpans = new int[size];
+        int[] weights = new int[size];
+        int totalWeight = 0;
+        for (int index = 0; index < size; index++) {
+            weights[index] = estimateCellWeight(texts.get(index), index, totalColSpan);
+            totalWeight += weights[index];
+            colSpans[index] = 1;
+        }
+        int remaining = totalColSpan - size;
+        while (remaining > 0) {
+            int bestIndex = 0;
+            int bestScore = Integer.MIN_VALUE;
+            for (int index = 0; index < size; index++) {
+                int score = weights[index] * 100 - colSpans[index] * totalWeight;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestIndex = index;
+                }
+            }
+            colSpans[bestIndex]++;
+            remaining--;
+        }
+        return colSpans;
+    }
+
+    private static int estimateCellWeight(String text, int index, int totalColSpan) {
+        String normalized = normalizeCellText(text).replaceAll("\\s+", "");
+        if (normalized.isBlank()) {
+            return 1;
+        }
+        int weight = Math.max(1, Math.min(6, normalized.length() / 3 + 1));
+        if (normalized.endsWith("人") || normalized.endsWith("数量") || normalized.endsWith("日期")
+                || normalized.contains("pcs")) {
+            weight += totalColSpan >= 20 ? 2 : 1;
+        }
+        return Math.min(8, weight);
+    }
+
+    private static boolean hasExpandedTopMaterialMatrix(MesProBatchRecordParsedTable table) {
+        if (table == null || table.getRows() == null) {
+            return false;
+        }
+        int titleRowIndex = findParsedTitleRowIndex(table);
+        int endRowIndex = Math.min(table.getRows().size(), Math.max(0, titleRowIndex) + 12);
+        for (int rowIndex = Math.max(0, titleRowIndex); rowIndex < endRowIndex; rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = table.getRows().get(rowIndex);
+            if (row == null || row.size() < 7) {
+                continue;
+            }
+            List<String> texts = row.stream()
+                    .map(MesProBatchRecordJingxiTableStructureVerificationTest::parsedText)
+                    .filter(text -> !text.isBlank())
+                    .toList();
+            if (texts.size() >= 6 && isRepeatedHeaderTextPattern(texts.subList(Math.max(0, texts.size() - 6), texts.size()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasCollapsedPackedMaterialMatrixCell(MesProBatchRecordParsedTable table) {
+        if (table == null || table.getRows() == null) {
+            return false;
+        }
+        int titleRowIndex = findParsedTitleRowIndex(table);
+        int endRowIndex = Math.min(table.getRows().size(), Math.max(0, titleRowIndex) + 12);
+        int columnCount = Math.max(1, table.getColumnCount());
+        for (int rowIndex = Math.max(0, titleRowIndex); rowIndex < endRowIndex; rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = table.getRows().get(rowIndex);
+            if (row == null || row.size() != 2) {
+                continue;
+            }
+            MesProBatchRecordParsedCell sideCell = row.get(0);
+            MesProBatchRecordParsedCell wideCell = row.get(1);
+            String wideText = parsedText(wideCell);
+            List<String> lines = wideText.lines()
+                    .map(String::trim)
+                    .filter(line -> !line.isBlank())
+                    .toList();
+            if (Math.max(1, sideCell.getRowSpan()) >= 4
+                    && Math.max(1, wideCell.getColSpan()) >= columnCount - Math.max(8, columnCount / 20)
+                    && lines.size() >= 10
+                    && isRepeatedHeaderTextPattern(lines.subList(0, Math.min(6, lines.size())))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int findParsedTitleRowIndex(MesProBatchRecordParsedTable table) {
+        String title = table.getTableTitle();
+        if (title == null || title.isBlank() || table.getRows() == null) {
+            return 0;
+        }
+        for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = table.getRows().get(rowIndex);
+            if (row != null && row.stream().anyMatch(cell -> parsedText(cell).contains(title))) {
+                return rowIndex;
+            }
+        }
+        return 0;
+    }
+
+    private static String parsedText(MesProBatchRecordParsedCell cell) {
+        return cell == null || cell.getText() == null ? "" : cell.getText().trim();
+    }
+
+    private static boolean isRepeatedHeaderTextPattern(List<String> texts) {
+        if (texts == null || texts.size() < 6) {
+            return false;
+        }
+        List<String> normalized = texts.stream()
+                .limit(6)
+                .map(text -> text == null ? "" : text.replaceAll("\\s+", ""))
+                .toList();
+        return !normalized.get(0).isBlank()
+                && !normalized.get(1).isBlank()
+                && !normalized.get(2).isBlank()
+                && normalized.get(0).equals(normalized.get(3))
+                && normalized.get(1).equals(normalized.get(4))
+                && normalized.get(2).equals(normalized.get(5));
+    }
+
+    private static String describeParsedRows(List<List<MesProBatchRecordParsedCell>> rows) {
+        if (rows == null) {
+            return "[]";
+        }
+        int maxRows = Math.min(rows.size(), 14);
+        List<String> descriptions = new ArrayList<>();
+        for (int rowIndex = 0; rowIndex < maxRows; rowIndex++) {
+            List<MesProBatchRecordParsedCell> row = rows.get(rowIndex);
+            if (row == null) {
+                descriptions.add("r" + rowIndex + "=[]");
+                continue;
+            }
+            descriptions.add("r" + rowIndex + "=" + row.stream()
+                    .map(cell -> "[rs=" + Math.max(1, cell.getRowSpan())
+                            + ",cs=" + Math.max(1, cell.getColSpan())
+                            + ",text=" + parsedText(cell).replace("\n", "/") + "]")
+                    .toList());
+        }
+        return descriptions.toString();
+    }
+
     private static String tableText(Table table) {
         StringBuilder builder = new StringBuilder();
         for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
@@ -952,6 +1246,10 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     }
 
     private record ColumnSpanWidth(int columnIndex, int colSpan, int widthPx) {
+    }
+
+    private record PackedShapeMatrix(ShapeCell sideCell, ShapeCell packedCell, List<String> headerTexts,
+                                     List<String> itemNames) {
     }
 
     private record ShapeCell(int rowIndex, int columnIndex, int rowSpan, int colSpan, String text,
