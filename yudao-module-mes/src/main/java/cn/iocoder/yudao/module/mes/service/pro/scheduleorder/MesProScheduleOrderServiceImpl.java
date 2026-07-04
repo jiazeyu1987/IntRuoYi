@@ -1369,11 +1369,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (left, right) -> left));
         Map<Long, List<Long>> scheduleOrderIdsByProcessId = new LinkedHashMap<>();
         allProcesses.stream()
-                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getScheduleOrderId))
-                .forEach((scheduleOrderId, processes) -> resolveCurrentProcess(processes)
-                        .ifPresent(process -> scheduleOrderIdsByProcessId
-                                .computeIfAbsent(process.getProcessId(), key -> new ArrayList<>())
-                                .add(scheduleOrderId)));
+                .filter(this::isProcessWip)
+                .forEach(process -> scheduleOrderIdsByProcessId
+                        .computeIfAbsent(process.getProcessId(), key -> new ArrayList<>())
+                        .add(process.getScheduleOrderId()));
         return scheduleOrderIdsByProcessId.entrySet().stream()
                 .map(entry -> {
                     MesProProcessDO process = processMap.get(entry.getKey());
@@ -1391,13 +1390,17 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .toList();
     }
 
+    private boolean isProcessWip(MesProScheduleOrderProcessDO process) {
+        return Boolean.TRUE.equals(process.getEnabled())
+                && (process.getProgressPercent() == null
+                || process.getProgressPercent().compareTo(new BigDecimal("100")) < 0);
+    }
+
     private java.util.Optional<MesProScheduleOrderProcessDO> resolveCurrentProcess(List<MesProScheduleOrderProcessDO> processes) {
         return processes.stream()
-                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
                 .sorted(Comparator.comparing(MesProScheduleOrderProcessDO::getSort,
                         Comparator.nullsLast(Integer::compareTo)))
-                .filter(process -> process.getProgressPercent() == null
-                        || process.getProgressPercent().compareTo(new BigDecimal("100")) < 0)
+                .filter(this::isProcessWip)
                 .findFirst();
     }
 

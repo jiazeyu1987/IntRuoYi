@@ -182,6 +182,79 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void getProcessWipStatistics_shouldAggregateEveryUnfinishedEnabledProcess() {
+        MesProScheduleOrderDO firstOrder = MesProScheduleOrderDO.builder()
+                .id(900401L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderDO secondOrder = MesProScheduleOrderDO.builder()
+                .id(900402L)
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO firstOrderBlow = MesProScheduleOrderProcessDO.builder()
+                .id(800401L)
+                .scheduleOrderId(900401L)
+                .processId(700401L)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("35"))
+                .remainingQuantity(new BigDecimal("65"))
+                .build();
+        MesProScheduleOrderProcessDO firstOrderAssembly = MesProScheduleOrderProcessDO.builder()
+                .id(800402L)
+                .scheduleOrderId(900401L)
+                .processId(700402L)
+                .sort(2)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("20"))
+                .remainingQuantity(new BigDecimal("80"))
+                .build();
+        MesProScheduleOrderProcessDO secondOrderAssembly = MesProScheduleOrderProcessDO.builder()
+                .id(800403L)
+                .scheduleOrderId(900402L)
+                .processId(700402L)
+                .sort(2)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("10"))
+                .remainingQuantity(new BigDecimal("90"))
+                .build();
+        MesProProcessDO blowProcess = MesProProcessDO.builder()
+                .id(700401L)
+                .code("B010")
+                .name("吹球囊成型")
+                .build();
+        MesProProcessDO assemblyProcess = MesProProcessDO.builder()
+                .id(700402L)
+                .code("A020")
+                .name("组装")
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900401L, 900402L)))
+                .thenReturn(List.of(firstOrderBlow, firstOrderAssembly, secondOrderAssembly));
+        when(processMapper.selectListByIds(Set.of(700401L, 700402L)))
+                .thenReturn(List.of(blowProcess, assemblyProcess));
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(2, result.size());
+        MesProScheduleOrderProcessWipRespVO assemblyWip = result.get(0);
+        assertEquals(700402L, assemblyWip.getProcessId());
+        assertEquals("A020", assemblyWip.getProcessCode());
+        assertEquals("组装", assemblyWip.getProcessName());
+        assertEquals(2L, assemblyWip.getWipOrderCount());
+        assertEquals(List.of(900401L, 900402L), assemblyWip.getScheduleOrderIds());
+        MesProScheduleOrderProcessWipRespVO blowWip = result.get(1);
+        assertEquals(700401L, blowWip.getProcessId());
+        assertEquals("B010", blowWip.getProcessCode());
+        assertEquals("吹球囊成型", blowWip.getProcessName());
+        assertEquals(1L, blowWip.getWipOrderCount());
+        assertEquals(List.of(900401L), blowWip.getScheduleOrderIds());
+    }
+
+    @Test
     void getAdmissionDiff_shouldFilterComputedAdmissionStatusBeforePagination() {
         MesProWorkOrderDO alreadyAdmitted = workOrder(100L, "MO-100", 20L);
         MesProWorkOrderDO missingRoute = workOrder(101L, "MO-101", 21L);
