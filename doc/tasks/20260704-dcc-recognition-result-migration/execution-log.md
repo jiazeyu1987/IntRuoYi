@@ -11,3 +11,7 @@
 - GREEN: `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileMetadataImportExportServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 10 tests。
 - GREEN: `mvn.cmd -pl yudao-module-dcc -am "-Dtest=*Recognition*Migration*,DccControlledFileMetadataImportExportServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 10 tests。
 - TASK: backend-implementation -> DONE, 已实现识别结果迁移包导出、预览和确认应用。
+- BUG: migration package exported recognition short code as product code -> 本地导出包可加载但预览被阻塞，原因是迁移包产品编码列导出 `PTCABC`，导入端按 MDM 14 位 `dcc_product_code` 校验失败。
+- RED: local migration export/import-preview -> FAIL，本机导出 `recognition-migration-20260704-230109.xlsx` 后回传预览，total=1、applicable=0、blocked=1，失败原因 `MDM_PRODUCT_DCC_CODE_INVALID`。
+- GREEN: `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileMetadataImportExportServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS, 10 tests；回归断言迁移包产品编码列导出 MDM 14 位 DCC 产品编号。
+- GREEN: local migration export/import-preview after fix -> PASS，本机后端重启后重新导出 `outputs/dcc-recognition-migration-local-check/recognition-migration-after-fix-20260704-231853.xlsx` 并回传预览，total=1、applicable=1、blocked=0、failedRecognition=0。

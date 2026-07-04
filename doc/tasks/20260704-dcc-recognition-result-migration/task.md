@@ -33,3 +33,5 @@
 - 状态：已完成。
 - 已完成：迁移包 Excel VO、导出接口、导入预览、确认应用、稳定键匹配、产品/项目解析、后端单测。
 - 最终结果：后端支持 `/recognition-records/migration-export-excel`、`/recognition-records/migration-import-preview`、`/recognition-records/migration-import-confirm`。
+- 追加修复：迁移包产品编码列已改为优先导出 MDM 产品主数据 `dccProductCode`，避免把识别记录中的项目短码写入迁移包导致正式服导入校验失败。
+- 本地运行态验证：`recognition-migration-after-fix-20260704-231853.xlsx` 可成功回传导入预览，结果 total=1、applicable=1、blocked=0。

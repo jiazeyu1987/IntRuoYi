@@ -191,12 +191,13 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
                 DccFileDirectoryDO.builder().id(30L).name("父目录").build(),
                 DccFileDirectoryDO.builder().id(31L).parentId(30L).name("子目录").build()));
         when(projectCodeMapper.selectBatchIds(List.of(600L))).thenReturn(List.of(projectCode(600L, "离心泵项目", "P-001")));
+        when(productApi.getProduct(5000L)).thenReturn(product(7000L));
         when(recognitionRecordMapper.selectListByBatchTaskId(300L, null)).thenReturn(List.of(
                 DccControlledFileRecognitionRecordDO.builder()
                         .controlledFileId(900L)
                         .status("SUCCESS")
                         .recognizedProductName("离心泵")
-                        .recognizedProductCode("PRD20260604001")
+                        .recognizedProductCode("P-001")
                         .matchedProjectCodeId(600L)
                         .matchedProjectAliasText("离心泵别名")
                         .matchType("PROJECT_NAME")
@@ -229,6 +230,7 @@ class DccControlledFileMetadataImportExportServiceTest extends BaseMockitoUnitTe
             assertEquals("DOC-001", formatter.formatCellValue(sheet.getRow(1).getCell(2)));
             assertEquals("900", formatter.formatCellValue(sheet.getRow(1).getCell(3)));
             assertEquals("SUCCESS", formatter.formatCellValue(sheet.getRow(1).getCell(4)));
+            assertEquals("PRD20260604001", formatter.formatCellValue(sheet.getRow(1).getCell(6)));
             assertEquals("离心泵项目", formatter.formatCellValue(sheet.getRow(1).getCell(7)));
             assertEquals("P-001", formatter.formatCellValue(sheet.getRow(1).getCell(8)));
             assertEquals("质量文件", formatter.formatCellValue(sheet.getRow(1).getCell(16)));

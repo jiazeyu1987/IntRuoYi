@@ -212,6 +212,7 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
         Map<Long, DccControlledFileDO> fileById = buildFileMapForRecords(records, browserCandidates);
         Map<Long, String> directoryPathById = buildDirectoryPathById();
         Map<Long, DccProjectCodeDO> projectCodeById = buildProjectCodeById(records);
+        Map<Long, MdmProductRespDTO> productById = buildProductById(fileById.values());
         return records.stream()
                 .filter(record -> fileById.containsKey(record.getControlledFileId()))
                 .map(record -> {
@@ -220,9 +221,25 @@ public class DccControlledFileMetadataImportExportServiceImpl implements DccCont
                             file,
                             directoryPathById.get(file.getDirectoryId()),
                             record,
-                            projectCodeById.get(record.getMatchedProjectCodeId()));
+                            projectCodeById.get(record.getMatchedProjectCodeId()),
+                            productById.get(file.getProductMasterId()));
                 })
                 .toList();
+    }
+
+    private Map<Long, MdmProductRespDTO> buildProductById(Iterable<DccControlledFileDO> files) {
+        Map<Long, MdmProductRespDTO> productById = new HashMap<>();
+        for (DccControlledFileDO file : files) {
+            Long productMasterId = file.getProductMasterId();
+            if (productMasterId == null || productById.containsKey(productMasterId)) {
+                continue;
+            }
+            MdmProductRespDTO product = productApi.getProduct(productMasterId);
+            if (product != null) {
+                productById.put(productMasterId, product);
+            }
+        }
+        return productById;
     }
 
     private Map<Long, DccControlledFileDO> buildFileMapForRecords(List<DccControlledFileRecognitionRecordDO> records,
