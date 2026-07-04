@@ -43,6 +43,22 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     private static final String SINGLE_PACK_TABLE_TITLE = "单包装工序生产记录";
     private static final String MIDDLE_PACK_TABLE_TITLE = "中包装工序生产记录";
     private static final String OUTER_PACK_TABLE_TITLE = "大包装工序生产记录";
+    private static final List<String> PROCESS_TABLE_TITLES = List.of(
+            ROUGH_WASH_TABLE_TITLE,
+            TABLE_TITLE,
+            WASH_TABLE_TITLE,
+            CLEAN_TABLE_TITLE,
+            ASSEMBLY_ONE_TABLE_TITLE,
+            LIGHT_CURE_ONE_TABLE_TITLE,
+            SILICONIZE_ONE_TABLE_TITLE,
+            SILICONIZE_TWO_TABLE_TITLE,
+            ASSEMBLY_TWO_TABLE_TITLE,
+            INSPECTION_TABLE_TITLE,
+            LIGHT_CURE_TWO_TABLE_TITLE,
+            SINGLE_PACK_TABLE_TITLE,
+            MIDDLE_PACK_TABLE_TITLE,
+            OUTER_PACK_TABLE_TITLE
+    );
     private static final String REPORT_CODE = "EBR_JINGXI_VERIFY";
 
     private static byte[] cachedRealDocBytes;
@@ -192,6 +208,18 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     @Test
     void routeBJson_shouldMatchOriginalOuterPackWordTableStructure() throws Exception {
         assertRouteBJsonShouldMatchOriginalWordTableStructure(OUTER_PACK_TABLE_TITLE);
+    }
+
+    @Test
+    void routeAJson_shouldMatchFullWordProcessVisualGroundTruthForEveryRenderedTable() throws Exception {
+        assertRouteJsonShouldMatchFullWordProcessVisualGroundTruth(
+                "routeA", routeATables(realDocBytes()));
+    }
+
+    @Test
+    void routeBJson_shouldMatchFullWordProcessVisualGroundTruthForEveryRenderedTable() throws Exception {
+        assertRouteJsonShouldMatchFullWordProcessVisualGroundTruth(
+                "routeB", routeBTables(realDocBytes()));
     }
 
     @Test
@@ -379,6 +407,47 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                 + String.join("\n", diffs)
                 + "\nexpected=" + expected.describe()
                 + "\nactual=" + actual.describe());
+    }
+
+    private void assertRouteJsonShouldMatchFullWordProcessVisualGroundTruth(
+            String routeName, List<MesProBatchRecordParsedTable> parsedTables) throws Exception {
+        byte[] bytes = realDocBytes();
+        Map<String, MesProBatchRecordParsedTable> tableByTitle = new HashMap<>();
+        for (MesProBatchRecordParsedTable table : parsedTables) {
+            tableByTitle.put(table.getTableTitle(), table);
+        }
+
+        List<String> allDiffs = new ArrayList<>();
+        List<String> matchedTitles = new ArrayList<>();
+        for (String tableTitle : PROCESS_TABLE_TITLES) {
+            MesProBatchRecordParsedTable parsed = tableByTitle.get(tableTitle);
+            if (parsed == null) {
+                allDiffs.add(routeName + " missing rendered table: " + tableTitle);
+                continue;
+            }
+            WordTableShape expected = cachedWordTableShape(bytes, tableTitle);
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+            JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+            JsonTableShape actual = extractJsonTableShape(actualJson).segmentFrom(tableTitle, expected.rowCount());
+            List<String> diffs = diff(expected, actual);
+            if (!diffs.isEmpty()) {
+                allDiffs.add(routeName + " " + tableTitle + " visual ground truth mismatch:\n"
+                        + String.join("\n", diffs)
+                        + "\nexpected=" + expected.describe()
+                        + "\nactual=" + actual.describe());
+            } else {
+                matchedTitles.add(tableTitle);
+            }
+        }
+
+        assertTrue(allDiffs.isEmpty(),
+                () -> routeName + " full Word process visual ground truth diff failed, matched="
+                        + matchedTitles.size() + "/" + PROCESS_TABLE_TITLES.size()
+                        + ", titles=" + matchedTitles
+                        + "\n" + String.join("\n\n", allDiffs));
+        assertTrue(PROCESS_TABLE_TITLES.equals(matchedTitles),
+                () -> routeName + " full Word process coverage mismatch, expected="
+                        + PROCESS_TABLE_TITLES + ", actual=" + matchedTitles);
     }
 
     private static byte[] realDocBytes() throws Exception {

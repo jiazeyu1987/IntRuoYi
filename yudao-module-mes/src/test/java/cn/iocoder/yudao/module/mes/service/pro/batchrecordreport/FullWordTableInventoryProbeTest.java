@@ -520,7 +520,8 @@ class FullWordTableInventoryProbeTest {
                 CellShape actualCell = actualRow.get(cellIndex);
                 if (expectedCell.columnIndex() != actualCell.columnIndex()
                         || expectedCell.rowSpan() != actualCell.rowSpan()
-                        || expectedCell.colSpan() != actualCell.colSpan()) {
+                        || expectedCell.colSpan() != actualCell.colSpan()
+                        || !expectedCell.text().equals(actualCell.text())) {
                     diffs.add(prefix + "row " + rowIndex + " cell " + cellIndex
                             + " expected=" + expectedCell.compact()
                             + ", actual=" + actualCell.compact());
