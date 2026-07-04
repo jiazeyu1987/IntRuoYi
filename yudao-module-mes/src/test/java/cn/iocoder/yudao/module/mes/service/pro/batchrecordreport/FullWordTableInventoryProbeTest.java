@@ -120,6 +120,38 @@ class FullWordTableInventoryProbeTest {
         }
     }
 
+    @Test
+    void parseFullWordDoc_shouldPreserveProductInfoTopLevelTableCellsAndText() throws Exception {
+        byte[] bytes = Files.readAllBytes(REAL_DOC);
+        Table productInfoWordTable = topLevelWordTables(bytes).get(0);
+        MesProBatchRecordParsedTable productInfo = new MesProBatchRecordDocParser().parse(bytes).get(0);
+
+        assertEquals("产品信息", productInfo.getTableTitle());
+        assertEquals(1, productInfo.getSourceTopLevelTableIndex().intValue());
+        assertEquals(productInfoWordTable.numRows(), productInfo.getRowCount().intValue(),
+                "product info rendered table must preserve the original Word row count");
+        assertEquals(maxRowCellCount(productInfoWordTable), productInfo.getColumnCount().intValue(),
+                "product info visual column count must follow the densest Word row, not internal source boundaries");
+        assertEquals(productInfo.getColumnCount().intValue(), productInfo.getColumnWidths().size(),
+                "product info width vector must align with visual column count");
+        assertEquals(wordCellCount(productInfoWordTable), parsedCellCount(productInfo),
+                "product info must preserve every Word cell as a rendered logical cell");
+
+        for (int rowIndex = 0; rowIndex < productInfoWordTable.numRows(); rowIndex++) {
+            final int currentRowIndex = rowIndex;
+            TableRow wordRow = productInfoWordTable.getRow(rowIndex);
+            List<MesProBatchRecordParsedCell> parsedRow = productInfo.getRows().get(rowIndex);
+            assertEquals(wordRow.numCells(), parsedRow.size(),
+                    () -> "product info row " + currentRowIndex + " must preserve Word cell count");
+            for (int cellIndex = 0; cellIndex < wordRow.numCells(); cellIndex++) {
+                final int currentCellIndex = cellIndex;
+                assertEquals(normalize(wordRow.getCell(cellIndex).text()), normalize(parsedRow.get(cellIndex).getText()),
+                        () -> "product info row " + currentRowIndex + " cell " + currentCellIndex
+                                + " text placement mismatch");
+            }
+        }
+    }
+
     private static void assertSourceTableRange(List<MesProBatchRecordParsedTable> parserTables,
                                                int sourceTopLevelTableIndex,
                                                int firstOutputTableIndex,
@@ -177,6 +209,26 @@ class FullWordTableInventoryProbeTest {
             }
             return result;
         }
+    }
+
+    private static int maxRowCellCount(Table table) {
+        int max = 0;
+        for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
+            max = Math.max(max, table.getRow(rowIndex).numCells());
+        }
+        return max;
+    }
+
+    private static int wordCellCount(Table table) {
+        int count = 0;
+        for (int rowIndex = 0; rowIndex < table.numRows(); rowIndex++) {
+            count += table.getRow(rowIndex).numCells();
+        }
+        return count;
+    }
+
+    private static int parsedCellCount(MesProBatchRecordParsedTable table) {
+        return table.getRows() == null ? 0 : table.getRows().stream().mapToInt(List::size).sum();
     }
 
     private static TableSegmentShape toSegmentShape(Table table, String title) {
