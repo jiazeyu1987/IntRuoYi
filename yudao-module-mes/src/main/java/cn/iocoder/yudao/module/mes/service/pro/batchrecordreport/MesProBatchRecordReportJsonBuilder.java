@@ -346,12 +346,14 @@ public class MesProBatchRecordReportJsonBuilder {
             for (int columnIndex = 0; columnIndex < effectiveColumnCount; columnIndex++) {
                 renderedColumnWidths.put(columnIndex, rawColumnWidths.get(columnIndex));
             }
+            normalizeVisibleVerticalSectionColumnWidth(renderedColumnWidths, parsedTable, effectiveColumnCount);
             return renderedColumnWidths;
         }
         if (hasAuthoritativeSourceColumnWidths(parsedTable, rawColumnWidths, rawTotalWidth, effectiveColumnCount)) {
             for (int columnIndex = 0; columnIndex < parsedTable.getColumnWidths().size(); columnIndex++) {
                 renderedColumnWidths.put(columnIndex, rawColumnWidths.get(columnIndex));
             }
+            normalizeVisibleVerticalSectionColumnWidth(renderedColumnWidths, parsedTable, effectiveColumnCount);
             return renderedColumnWidths;
         }
         int sourceAnchoredWidth = resolveImageRecognizedSourceAnchoredFullRowWidth(parsedTable, columnCount);
@@ -384,6 +386,76 @@ public class MesProBatchRecordReportJsonBuilder {
                     : MesProBatchRecordReportShapeRules.clampColumnWidth(rawWidth));
         }
         return renderedColumnWidths;
+    }
+
+    private void normalizeVisibleVerticalSectionColumnWidth(Map<Integer, Integer> renderedColumnWidths,
+                                                            MesProBatchRecordParsedTable parsedTable,
+                                                            int effectiveColumnCount) {
+        if (renderedColumnWidths == null || parsedTable == null || parsedTable.getRows() == null
+                || effectiveColumnCount <= 1 || !hasLeadingVerticalSectionColumn(parsedTable)) {
+            return;
+        }
+        int currentWidth = Math.max(0, renderedColumnWidths.getOrDefault(0, 0));
+        int visibleWidth = Math.max(24, MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX);
+        if (currentWidth >= visibleWidth) {
+            return;
+        }
+        int deficit = visibleWidth - currentWidth;
+        renderedColumnWidths.put(0, visibleWidth);
+        while (deficit > 0) {
+            int donor = findBestRenderedColumnWidthDonor(renderedColumnWidths, effectiveColumnCount);
+            if (donor <= 0) {
+                break;
+            }
+            int donorWidth = renderedColumnWidths.getOrDefault(donor, 0);
+            renderedColumnWidths.put(donor, donorWidth - 1);
+            deficit--;
+        }
+    }
+
+    private boolean hasLeadingVerticalSectionColumn(MesProBatchRecordParsedTable parsedTable) {
+        for (List<MesProBatchRecordParsedCell> row : parsedTable.getRows()) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            MesProBatchRecordParsedCell firstCell = row.get(0);
+            if (firstCell == null || Math.max(1, firstCell.getColSpan()) != 1
+                    || Math.max(1, firstCell.getRowSpan()) < 3) {
+                continue;
+            }
+            if (isStructurallyNarrowLeadingSectionCell(firstCell)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isStructurallyNarrowLeadingSectionCell(MesProBatchRecordParsedCell firstCell) {
+        String text = compactText(firstCell.getText()).replace("\n", "");
+        if (text.isBlank()) {
+            return false;
+        }
+        int width = Math.max(0, firstCell.getWidthPx());
+        int height = Math.max(0, firstCell.getHeightPx()) * Math.max(1, firstCell.getRowSpan());
+        if (width <= 0 || height <= 0) {
+            return true;
+        }
+        return height >= width * 2;
+    }
+
+    private int findBestRenderedColumnWidthDonor(Map<Integer, Integer> renderedColumnWidths, int effectiveColumnCount) {
+        int bestColumn = -1;
+        int bestSlack = 0;
+        for (int columnIndex = 1; columnIndex < effectiveColumnCount; columnIndex++) {
+            int width = renderedColumnWidths.getOrDefault(columnIndex, 0);
+            int floor = MesProBatchRecordReportShapeRules.MIN_COLUMN_WIDTH_PX;
+            int slack = width - floor;
+            if (slack > bestSlack) {
+                bestSlack = slack;
+                bestColumn = columnIndex;
+            }
+        }
+        return bestColumn;
     }
 
     private int resolveImageRecognizedSourceAnchoredFullRowWidth(MesProBatchRecordParsedTable parsedTable, int columnCount) {

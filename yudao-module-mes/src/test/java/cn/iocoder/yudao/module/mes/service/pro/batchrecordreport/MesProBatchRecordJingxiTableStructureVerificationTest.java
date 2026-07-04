@@ -219,6 +219,76 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         }
     }
 
+    @Test
+    void routeBPackedMaterialMatrixSideHeader_shouldStartAtMaterialMatrixRow() throws Exception {
+        byte[] bytes = realDocBytes();
+        for (String tableTitle : List.of(
+                ASSEMBLY_ONE_TABLE_TITLE,
+                LIGHT_CURE_ONE_TABLE_TITLE,
+                SILICONIZE_ONE_TABLE_TITLE,
+                SINGLE_PACK_TABLE_TITLE,
+                MIDDLE_PACK_TABLE_TITLE,
+                OUTER_PACK_TABLE_TITLE)) {
+            MesProBatchRecordParsedTable parsed = routeBTables(bytes).stream()
+                    .filter(table -> tableTitle.equals(table.getTableTitle()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+            JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+            assertTrue(topMaterialMatrixRowHasProcessSideHeader(calibrated),
+                    () -> tableTitle + " top material matrix should be covered by the operation vertical side header, actual="
+                            + describeParsedRows(calibrated.getRows()));
+            assertTrue(topMaterialMatrixSideHeaderStartsAtVisualColumnZero(calibrated),
+                    () -> tableTitle + " operation vertical side header should start at visual column 0 on the material matrix row, actual="
+                            + describeVisualPlacement(calibrated));
+            assertTrue(jsonTopMaterialMatrixSideHeaderStartsAtColumnZero(actualJson),
+                    () -> tableTitle + " final report JSON should keep the operation side header at column 0, actual="
+                            + describeJsonMaterialMatrixPlacement(actualJson));
+            assertTrue(jsonLeftSectionColumnHasVisibleWidth(actualJson),
+                    () -> tableTitle + " final report JSON should keep the left vertical section column visible, actual="
+                            + describeJsonColumnWidths(actualJson));
+            assertTrue(!topMaterialMatrixRowHasPreviousChecklistSideHeader(calibrated),
+                    () -> tableTitle + " top material matrix was swallowed by the previous checklist vertical side header, actual="
+                            + describeParsedRows(calibrated.getRows()));
+        }
+    }
+
+    @Test
+    void routeAPackedMaterialMatrixSideHeader_shouldStartAtMaterialMatrixRow() throws Exception {
+        byte[] bytes = realDocBytes();
+        for (String tableTitle : List.of(
+                ASSEMBLY_ONE_TABLE_TITLE,
+                LIGHT_CURE_ONE_TABLE_TITLE,
+                SILICONIZE_ONE_TABLE_TITLE,
+                SINGLE_PACK_TABLE_TITLE,
+                MIDDLE_PACK_TABLE_TITLE,
+                OUTER_PACK_TABLE_TITLE)) {
+            MesProBatchRecordParsedTable parsed = routeATables(bytes).stream()
+                    .filter(table -> tableTitle.equals(table.getTableTitle()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("recognized table not found: " + tableTitle));
+            MesProBatchRecordParsedTable calibrated = calibrator.calibrate(parsed);
+            JSONObject actualJson = JSON.parseObject(builder.build(calibrated, REPORT_CODE));
+
+            assertTrue(topMaterialMatrixRowHasProcessSideHeader(calibrated),
+                    () -> tableTitle + " top material matrix should be covered by the operation vertical side header, actual="
+                            + describeParsedRows(calibrated.getRows()));
+            assertTrue(topMaterialMatrixSideHeaderStartsAtVisualColumnZero(calibrated),
+                    () -> tableTitle + " operation vertical side header should start at visual column 0 on the material matrix row, actual="
+                            + describeVisualPlacement(calibrated));
+            assertTrue(jsonTopMaterialMatrixSideHeaderStartsAtColumnZero(actualJson),
+                    () -> tableTitle + " final report JSON should keep the operation side header at column 0, actual="
+                            + describeJsonMaterialMatrixPlacement(actualJson));
+            assertTrue(jsonLeftSectionColumnHasVisibleWidth(actualJson),
+                    () -> tableTitle + " final report JSON should keep the left vertical section column visible, actual="
+                            + describeJsonColumnWidths(actualJson));
+            assertTrue(!topMaterialMatrixRowHasPreviousChecklistSideHeader(calibrated),
+                    () -> tableTitle + " top material matrix was swallowed by the previous checklist vertical side header, actual="
+                            + describeParsedRows(calibrated.getRows()));
+        }
+    }
+
     private void assertRouteAJsonShouldMatchOriginalWordTableStructure(String tableTitle) throws Exception {
         byte[] bytes = realDocBytes();
 
@@ -649,8 +719,10 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         if (expected.columnCount() != actual.columnCount()) {
             diffs.add("columnCount expected=" + expected.columnCount() + ", actual=" + actual.columnCount());
         }
-        if (!isSameWidthRatio(expected.columnWidths(), actual.columnWidths())) {
-            diffs.add("columnWidths expected=" + expected.columnWidths() + ", actual=" + actual.columnWidths());
+        List<Integer> expectedColumnWidths = normalizeExpectedRenderedColumnWidths(
+                expected.columnWidths(), expected.rows(), actual.tableWidth());
+        if (!isSameWidthRatio(expectedColumnWidths, actual.columnWidths())) {
+            diffs.add("columnWidths expected=" + expectedColumnWidths + ", actual=" + actual.columnWidths());
         }
         if (!isSameScalarRatio(expected.tableWidth(), actual.tableWidth())) {
             diffs.add("tableWidth expected=" + expected.tableWidth() + ", actual=" + actual.tableWidth());
@@ -849,6 +921,108 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
             }
         }
         return true;
+    }
+
+    private static List<Integer> normalizeExpectedRenderedColumnWidths(List<Integer> sourceWidths,
+                                                                       List<List<ShapeCell>> rows,
+                                                                       int targetWidth) {
+        if (sourceWidths == null || sourceWidths.isEmpty() || targetWidth <= 0) {
+            return sourceWidths;
+        }
+        List<Integer> scaledWidths = stretchWidthsToTarget(sourceWidths, targetWidth);
+        return normalizeVisibleVerticalSectionColumnWidth(scaledWidths, rows);
+    }
+
+    private static List<Integer> stretchWidthsToTarget(List<Integer> sourceWidths, int targetWidth) {
+        int sourceTotal = sourceWidths.stream().mapToInt(Integer::intValue).sum();
+        if (sourceTotal <= 0) {
+            return sourceWidths;
+        }
+        List<Integer> scaled = new ArrayList<>(sourceWidths.size());
+        int assignedWidth = 0;
+        for (Integer sourceWidth : sourceWidths) {
+            int width = Math.max(1, Math.round(Math.max(1, sourceWidth) * (targetWidth / (float) sourceTotal)));
+            scaled.add(width);
+            assignedWidth += width;
+        }
+        int remainder = targetWidth - assignedWidth;
+        int cursor = 0;
+        while (remainder != 0 && !scaled.isEmpty()) {
+            int index = cursor % scaled.size();
+            int current = scaled.get(index);
+            if (remainder > 0) {
+                scaled.set(index, current + 1);
+                remainder--;
+            } else if (current > 1) {
+                scaled.set(index, current - 1);
+                remainder++;
+            }
+            cursor++;
+            if (cursor > scaled.size() * 4 && remainder < 0) {
+                break;
+            }
+        }
+        return scaled;
+    }
+
+    private static List<Integer> normalizeVisibleVerticalSectionColumnWidth(List<Integer> sourceWidths,
+                                                                            List<List<ShapeCell>> rows) {
+        if (sourceWidths == null || sourceWidths.isEmpty() || rows == null
+                || !hasLeadingVerticalSectionColumn(rows)) {
+            return sourceWidths;
+        }
+        List<Integer> widths = new ArrayList<>(sourceWidths);
+        int visibleWidth = 24;
+        int currentWidth = Math.max(0, widths.get(0));
+        if (currentWidth >= visibleWidth) {
+            return widths;
+        }
+        int deficit = visibleWidth - currentWidth;
+        widths.set(0, visibleWidth);
+        while (deficit > 0) {
+            int donor = findBestWidthDonor(widths);
+            if (donor <= 0) {
+                break;
+            }
+            widths.set(donor, widths.get(donor) - 1);
+            deficit--;
+        }
+        return widths;
+    }
+
+    private static boolean hasLeadingVerticalSectionColumn(List<List<ShapeCell>> rows) {
+        for (List<ShapeCell> row : rows) {
+            if (row == null || row.isEmpty()) {
+                continue;
+            }
+            ShapeCell firstCell = row.get(0);
+            if (firstCell == null || firstCell.columnIndex() != 0
+                    || firstCell.colSpan() != 1 || firstCell.rowSpan() < 3) {
+                continue;
+            }
+            if (isStructurallyNarrowLeadingSectionCell(firstCell)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isStructurallyNarrowLeadingSectionCell(ShapeCell firstCell) {
+        String text = normalizeCellText(firstCell.text()).replace("\n", "");
+        return !text.isBlank();
+    }
+
+    private static int findBestWidthDonor(List<Integer> widths) {
+        int bestColumn = -1;
+        int bestSlack = 0;
+        for (int columnIndex = 1; columnIndex < widths.size(); columnIndex++) {
+            int slack = Math.max(0, widths.get(columnIndex) - 18);
+            if (slack > bestSlack) {
+                bestSlack = slack;
+                bestColumn = columnIndex;
+            }
+        }
+        return bestColumn;
     }
 
     private static boolean isSameScalarRatio(int expected, int actual) {
@@ -1090,6 +1264,96 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         return false;
     }
 
+    private static boolean topMaterialMatrixRowHasProcessSideHeader(MesProBatchRecordParsedTable table) {
+        for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+            if (!isExpandedMaterialHeaderRow(row)) {
+                continue;
+            }
+            String firstText = normalizeParsedText(row.get(0).getText());
+            return firstText.endsWith("生产操作及自检记录");
+        }
+        return false;
+    }
+
+    private static boolean topMaterialMatrixRowHasPreviousChecklistSideHeader(MesProBatchRecordParsedTable table) {
+        for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
+            if (!isExpandedMaterialHeaderRow(row)) {
+                continue;
+            }
+            String firstText = normalizeParsedText(row.get(0).getText());
+            return firstText.contains("生产前检查记录");
+        }
+        return false;
+    }
+
+    private static boolean topMaterialMatrixSideHeaderStartsAtVisualColumnZero(MesProBatchRecordParsedTable table) {
+        PlacedParsedCell cell = findFirstExpandedMaterialHeaderSideCell(table);
+        return cell != null
+                && cell.columnIndex() == 0
+                && normalizeParsedText(cell.cell().getText()).endsWith("生产操作及自检记录");
+    }
+
+    private static PlacedParsedCell findFirstExpandedMaterialHeaderSideCell(MesProBatchRecordParsedTable table) {
+        if (table == null || table.getRows() == null) {
+            return null;
+        }
+        for (PlacedParsedCell placed : placeParsedCells(table)) {
+            List<MesProBatchRecordParsedCell> row = table.getRows().get(placed.rowIndex());
+            if (isExpandedMaterialHeaderRow(row) && row.get(0) == placed.cell()) {
+                return placed;
+            }
+        }
+        return null;
+    }
+
+    private static List<PlacedParsedCell> placeParsedCells(MesProBatchRecordParsedTable table) {
+        int columnCount = Math.max(1, table.getColumnCount());
+        Map<Integer, Integer> blockedUntilRowByColumn = new HashMap<>();
+        List<PlacedParsedCell> placedCells = new ArrayList<>();
+        for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
+            int columnIndex = 0;
+            for (MesProBatchRecordParsedCell cell : table.getRows().get(rowIndex)) {
+                if (cell.getColumnIndex() != null) {
+                    columnIndex = Math.max(0, cell.getColumnIndex());
+                }
+                while (blockedUntilRowByColumn.getOrDefault(columnIndex, -1) >= rowIndex) {
+                    columnIndex++;
+                }
+                int colSpan = Math.max(1, cell.getColSpan());
+                placedCells.add(new PlacedParsedCell(rowIndex, columnIndex, cell));
+                if (cell.getRowSpan() > 1) {
+                    for (int offset = 0; offset < colSpan; offset++) {
+                        blockedUntilRowByColumn.put(columnIndex + offset, rowIndex + cell.getRowSpan() - 1);
+                    }
+                }
+                columnIndex += colSpan;
+                if (columnIndex > columnCount * 2) {
+                    break;
+                }
+            }
+        }
+        return placedCells;
+    }
+
+    private static boolean isExpandedMaterialHeaderRow(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.size() < 7) {
+            return false;
+        }
+        List<String> texts = row.stream()
+                .map(cell -> normalizeParsedText(cell.getText()))
+                .toList();
+        return texts.contains("物料编码")
+                && texts.contains("物料名称")
+                && texts.contains("批号")
+                && texts.stream().filter("物料编码"::equals).count() >= 2
+                && texts.stream().filter("物料名称"::equals).count() >= 2
+                && texts.stream().filter("批号"::equals).count() >= 2;
+    }
+
+    private static String normalizeParsedText(String text) {
+        return text == null ? "" : text.replace("\n", "").replace(" ", "").trim();
+    }
+
     private static int findParsedTitleRowIndex(MesProBatchRecordParsedTable table) {
         String title = table.getTableTitle();
         if (title == null || title.isBlank() || table.getRows() == null) {
@@ -1143,6 +1407,127 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
                     .toList());
         }
         return descriptions.toString();
+    }
+
+    private static String describeVisualPlacement(MesProBatchRecordParsedTable table) {
+        if (table == null) {
+            return "[]";
+        }
+        List<String> descriptions = new ArrayList<>();
+        int endRowIndex = Math.min(table.getRows().size(), findParsedTitleRowIndex(table) + 14);
+        for (PlacedParsedCell placed : placeParsedCells(table)) {
+            if (placed.rowIndex() > endRowIndex) {
+                break;
+            }
+            String text = parsedText(placed.cell()).replace("\n", "/");
+            if (!text.contains("生产前检查记录")
+                    && !text.contains("生产操作及自检记录")
+                    && !text.contains("物料编码")
+                    && !text.contains("物料名称")
+                    && !text.contains("批号")) {
+                continue;
+            }
+            descriptions.add("r" + placed.rowIndex()
+                    + "c" + placed.columnIndex()
+                    + "[rs=" + Math.max(1, placed.cell().getRowSpan())
+                    + ",cs=" + Math.max(1, placed.cell().getColSpan())
+                    + ",text=" + text + "]");
+        }
+        return descriptions.toString();
+    }
+
+    private static boolean jsonTopMaterialMatrixSideHeaderStartsAtColumnZero(JSONObject root) {
+        JSONObject row = findJsonTopMaterialMatrixHeaderRow(root);
+        if (row == null) {
+            return false;
+        }
+        JSONObject cells = row.getJSONObject("cells");
+        if (cells == null) {
+            return false;
+        }
+        JSONObject firstCell = cells.getJSONObject("0");
+        return firstCell != null
+                && normalizeParsedText(firstCell.getString("text")).endsWith("生产操作及自检记录");
+    }
+
+    private static JSONObject findJsonTopMaterialMatrixHeaderRow(JSONObject root) {
+        if (root == null) {
+            return null;
+        }
+        JSONObject rowsObject = root.getJSONObject("rows");
+        if (rowsObject == null) {
+            return null;
+        }
+        List<Integer> rowIndexes = rowsObject.keySet().stream()
+                .filter(key -> key != null && key.chars().allMatch(Character::isDigit))
+                .map(Integer::parseInt)
+                .sorted()
+                .toList();
+        for (Integer rowIndex : rowIndexes) {
+            JSONObject rowObject = rowsObject.getJSONObject(String.valueOf(rowIndex));
+            JSONObject cells = rowObject == null ? null : rowObject.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            List<String> texts = cells.keySet().stream()
+                    .filter(key -> key != null && key.chars().allMatch(Character::isDigit))
+                    .sorted(Comparator.comparingInt(Integer::parseInt))
+                    .map(key -> normalizeParsedText(cells.getJSONObject(key).getString("text")))
+                    .toList();
+            if (texts.stream().filter("物料编码"::equals).count() >= 2
+                    && texts.stream().filter("物料名称"::equals).count() >= 2
+                    && texts.stream().filter("批号"::equals).count() >= 2) {
+                return rowObject;
+            }
+        }
+        return null;
+    }
+
+    private static String describeJsonMaterialMatrixPlacement(JSONObject root) {
+        JSONObject row = findJsonTopMaterialMatrixHeaderRow(root);
+        if (row == null) {
+            return "material header row not found";
+        }
+        JSONObject cells = row.getJSONObject("cells");
+        List<String> descriptions = new ArrayList<>();
+        for (String key : cells.keySet().stream()
+                .filter(item -> item != null && item.chars().allMatch(Character::isDigit))
+                .sorted(Comparator.comparingInt(Integer::parseInt))
+                .toList()) {
+            JSONObject cell = cells.getJSONObject(key);
+            String text = cell == null ? "" : cell.getString("text");
+            if (text == null || text.isBlank()) {
+                continue;
+            }
+            descriptions.add("c" + key + "[merge=" + (cell.getJSONArray("merge") == null
+                    ? "[]"
+                    : cell.getJSONArray("merge").toJSONString())
+                    + ",text=" + text.replace("\n", "/") + "]");
+        }
+        return descriptions.toString();
+    }
+
+    private static boolean jsonLeftSectionColumnHasVisibleWidth(JSONObject root) {
+        JSONObject cols = root == null ? null : root.getJSONObject("cols");
+        JSONObject firstCol = cols == null ? null : cols.getJSONObject("0");
+        return firstCol != null && firstCol.getIntValue("width") >= 24;
+    }
+
+    private static String describeJsonColumnWidths(JSONObject root) {
+        JSONObject cols = root == null ? null : root.getJSONObject("cols");
+        if (cols == null) {
+            return "cols missing";
+        }
+        List<String> widths = new ArrayList<>();
+        for (String key : cols.keySet().stream()
+                .filter(item -> item != null && item.chars().allMatch(Character::isDigit))
+                .sorted(Comparator.comparingInt(Integer::parseInt))
+                .limit(12)
+                .toList()) {
+            JSONObject col = cols.getJSONObject(key);
+            widths.add("c" + key + "=" + (col == null ? "null" : col.getIntValue("width")));
+        }
+        return widths.toString();
     }
 
     private static String tableText(Table table) {
@@ -1246,6 +1631,9 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
     }
 
     private record ColumnSpanWidth(int columnIndex, int colSpan, int widthPx) {
+    }
+
+    private record PlacedParsedCell(int rowIndex, int columnIndex, MesProBatchRecordParsedCell cell) {
     }
 
     private record PackedShapeMatrix(ShapeCell sideCell, ShapeCell packedCell, List<String> headerTexts,
