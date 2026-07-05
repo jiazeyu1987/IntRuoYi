@@ -17,8 +17,11 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProduction
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
@@ -29,7 +32,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
@@ -111,6 +116,10 @@ class MesProAutoScheduleServiceImplTest {
     @Mock
     private MesProRouteProcessService routeProcessService;
     @Mock
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Mock
+    private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Mock
     private MesProScheduleOrderService scheduleOrderService;
@@ -128,6 +137,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesCalHolidayService holidayService;
     @Mock
     private MesProScheduleCalendarService scheduleCalendarService;
+    @Mock
+    private MesProScheduleCalendarRuleMapper scheduleCalendarRuleMapper;
     @Mock
     private MesMdItemService itemService;
     @Mock
@@ -253,10 +264,15 @@ class MesProAutoScheduleServiceImplTest {
                 .erpWorkOrderCode("WO-001")
                 .productId(100L)
                 .routeId(20L)
+                .routeVersionId(700L)
+                .routeVersion("V1")
+                .scheduleConfigVersion("V1")
                 .build();
         scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
                 .id(601L)
                 .scheduleOrderId(501L)
+                .routeVersionId(700L)
+                .routeProcessId(3L)
                 .processId(300L)
                 .sort(1)
                 .build();
@@ -283,6 +299,9 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(any())).thenReturn(List.of(scheduleOrder));
         lenient().when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(scheduleOrder));
         lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(anyLong())).thenReturn(List.of(scheduleOrderProcess));
+        lenient().when(routeScheduleConfigMapper.selectListByRouteVersionId(anyLong())).thenReturn(Collections.emptyList());
+        lenient().when(routeVersionMapper.selectByRouteIdAndVersionNo(anyLong(), anyString())).thenReturn(null);
+        lenient().when(routeVersionMapper.selectActiveByRouteId(anyLong())).thenReturn(null);
         lenient().when(taskMapper.selectListByWorkstationIds(any())).thenReturn(Collections.emptyList());
         lenient().when(capacityActualMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(holidayService.getHolidayByDay(any())).thenReturn(null);
@@ -1605,6 +1624,90 @@ class MesProAutoScheduleServiceImplTest {
 
         MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
 
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertTrue(preview.getTasks().stream()
+                .filter(task -> readRequiredStringField(task, "id").contains("_preview_"))
+                .anyMatch(task -> LocalDateTime.of(2026, 5, 14, 20, 0).equals(
+                        readRequiredField(task, "startDate", LocalDateTime.class))));
+    }
+
+    @Test
+    void replanPreview_shouldRefreshNightShiftFromRouteConfigWhenScheduleOrderSnapshotIsStale() {
+        workOrder.setQuantity(new BigDecimal("13"));
+        shift.setSort(1);
+        MesCalPlanShiftDO middleShift = MesCalPlanShiftDO.builder()
+                .id(12L)
+                .planId(50L)
+                .sort(2)
+                .name("中班")
+                .startTime("16:00")
+                .endTime("20:00")
+                .build();
+        MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
+                .id(13L)
+                .planId(50L)
+                .sort(3)
+                .name("夜班")
+                .startTime("20:00")
+                .endTime("08:00")
+                .build();
+        MesProCapacityPlanDO middleCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(71L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .shiftId(12L)
+                .capacityMinutes(240)
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProCapacityPlanDO nightCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(72L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .shiftId(13L)
+                .capacityMinutes(720)
+                .enabled(Boolean.TRUE)
+                .build();
+        scheduleOrder.setRouteVersionId(null);
+        scheduleOrderProcess.setRouteVersionId(null);
+        scheduleOrderProcess.setNightShiftEnabled(Boolean.FALSE);
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("13"));
+        when(routeVersionMapper.selectByRouteIdAndVersionNo(20L, "V1")).thenReturn(MesProRouteVersionDO.builder()
+                .id(700L)
+                .routeId(20L)
+                .versionNo("V1")
+                .active(Boolean.TRUE)
+                .build());
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9001L)
+                        .routeVersionId(700L)
+                        .itemId(100L)
+                        .routeProcessId(3L)
+                        .capacityMode(scheduleOrderProcess.getCapacityMode())
+                        .hourlyCapacity(scheduleOrderProcess.getHourlyCapacityTotal())
+                        .nightShiftEnabled(Boolean.TRUE)
+                        .calendarRuleId(1L)
+                        .remark("DAY_AND_NIGHT")
+                        .build()));
+        when(scheduleCalendarRuleMapper.selectById(1L)).thenReturn(MesProScheduleCalendarRuleDO.builder()
+                .id(1L)
+                .skipStatutoryHolidays(Boolean.FALSE)
+                .weekendRestMode("NONE")
+                .build());
+
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift, middleShift, nightShift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan, middleCapacityPlan, nightCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertTrue(scheduleOrderProcess.getNightShiftEnabled());
+        assertEquals(9001L, scheduleOrderProcess.getRouteScheduleConfigId());
         assertEquals(0, preview.getSummary().getBlockingIssueCount());
         assertTrue(preview.getTasks().stream()
                 .filter(task -> readRequiredStringField(task, "id").contains("_preview_"))

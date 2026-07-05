@@ -1793,6 +1793,26 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void create_missingBatchUseConfigMustExplainRouteUseDefaultRecordConfiguration() {
+        Fixture fixture = insertRouteFixture(false, false);
+        MesProRouteProcessDO routeProcess = routeProcessMapper.selectListByRouteId(fixture.routeId()).get(0);
+        String legacyRouteProcessReportId = insertReport("RPT-LEGACY-ROUTE-PROCESS", "旧路线工序默认批记录");
+        routeProcessMapper.updateById(new MesProRouteProcessDO()
+                .setId(routeProcess.getId())
+                .setBatchRecordReportId(legacyRouteProcessReportId));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                        .setWorkOrderId(fixture.workOrderId())
+                        .setBatchCode("BATCH-MISSING-BATCH-USE")
+                        .setRouteId(fixture.routeId())));
+
+        assertEquals(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("工艺批记录路线用途配置"));
+        assertTrue(exception.getMessage().contains("默认批记录"));
+    }
+
+    @Test
     void openOrCreate_allowsPreparedUnfrozenWorkOrder() {
         Fixture fixture = insertRouteFixture(true, true);
         workOrderMapper.updateById(new MesProWorkOrderDO()

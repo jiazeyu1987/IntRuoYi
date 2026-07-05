@@ -13,7 +13,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS =
             new ErrorCode(1_040_750_402, "eDHR 批次执行对应工艺路线不存在");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED =
-            new ErrorCode(1_040_750_403, "eDHR 批次执行路线缺少默认批记录");
+            new ErrorCode(1_040_750_403, "eDHR 批次执行缺少工艺批记录路线用途配置或默认批记录");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS =
             new ErrorCode(1_040_750_404, "eDHR 批次工序任务不存在");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED =

@@ -16,10 +16,13 @@ class MesProRouteVersionMapperTest {
     @Test
     void routeVersionMapper_shouldExposeVersionLookupContract() throws NoSuchMethodException {
         Method selectActive = MesProRouteVersionMapper.class.getMethod("selectActiveByRouteId", Long.class);
+        Method selectByRouteIdAndVersionNo = MesProRouteVersionMapper.class.getMethod("selectByRouteIdAndVersionNo",
+                Long.class, String.class);
         Method selectByRouteIds = MesProRouteVersionMapper.class.getMethod("selectListByRouteIds", Collection.class);
         Method selectMaxVersionNo = MesProRouteVersionMapper.class.getMethod("selectMaxVersionNoByRouteId", Long.class);
 
         assertNotNull(selectActive);
+        assertNotNull(selectByRouteIdAndVersionNo);
         assertNotNull(selectByRouteIds);
         assertEquals(String.class, selectMaxVersionNo.getReturnType());
     }

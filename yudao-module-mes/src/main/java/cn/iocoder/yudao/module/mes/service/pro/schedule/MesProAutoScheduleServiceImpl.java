@@ -25,6 +25,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
@@ -35,7 +37,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderOperationLogMapper;
@@ -141,6 +145,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProRouteProductService routeProductService;
     @Resource
     private MesProRouteProcessService routeProcessService;
+    @Resource
+    private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Resource
+    private MesProRouteVersionMapper routeVersionMapper;
     @Resource
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Resource
@@ -599,9 +607,69 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         reqVO.setWorkOrderIds(new ArrayList<>(workOrderIds));
         Map<Long, List<MesProScheduleOrderProcessDO>> processMap = new LinkedHashMap<>();
         for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
-            processMap.put(scheduleOrder.getId(), scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()));
+            processMap.put(scheduleOrder.getId(), refreshScheduleOrderProcessesFromRouteConfig(scheduleOrder,
+                    scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId())));
         }
         computation.scheduleOrderProcessesByOrderId = processMap;
+    }
+
+    private List<MesProScheduleOrderProcessDO> refreshScheduleOrderProcessesFromRouteConfig(
+            MesProScheduleOrderDO scheduleOrder, List<MesProScheduleOrderProcessDO> processes) {
+        if (scheduleOrder == null || CollUtil.isEmpty(processes)) {
+            return processes;
+        }
+        Long routeVersionId = resolveScheduleOrderRouteVersionId(scheduleOrder);
+        Long productId = scheduleOrder.getProductId();
+        if (routeVersionId == null || productId == null) {
+            return processes;
+        }
+        List<MesProRouteScheduleConfigDO> configs = routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId);
+        if (CollUtil.isEmpty(configs)) {
+            return processes;
+        }
+        Map<Long, MesProRouteScheduleConfigDO> itemConfigByRouteProcessId = configs.stream()
+                .filter(config -> Objects.equals(productId, config.getItemId()))
+                .filter(config -> config.getRouteProcessId() != null)
+                .collect(Collectors.toMap(MesProRouteScheduleConfigDO::getRouteProcessId, config -> config, (left, right) -> left));
+        if (itemConfigByRouteProcessId.isEmpty()) {
+            return processes;
+        }
+        for (MesProScheduleOrderProcessDO process : processes) {
+            if (process == null || process.getRouteProcessId() == null) {
+                continue;
+            }
+            MesProRouteScheduleConfigDO config = itemConfigByRouteProcessId.get(process.getRouteProcessId());
+            if (config == null) {
+                continue;
+            }
+            process.setRouteScheduleConfigId(config.getId());
+            process.setCapacityMode(config.getCapacityMode());
+            process.setHourlyCapacityTotal(config.getHourlyCapacity());
+            process.setInfiniteDurationQuantityFactor(config.getInfiniteDurationQuantityFactor());
+            process.setInfiniteDurationBaseMinutes(config.getInfiniteDurationBaseMinutes());
+            process.setNightShiftEnabled(Boolean.TRUE.equals(config.getNightShiftEnabled()));
+            process.setCalendarRuleId(config.getCalendarRuleId());
+        }
+        return processes;
+    }
+
+    private Long resolveScheduleOrderRouteVersionId(MesProScheduleOrderDO scheduleOrder) {
+        if (scheduleOrder.getRouteVersionId() != null) {
+            return scheduleOrder.getRouteVersionId();
+        }
+        if (scheduleOrder.getRouteId() == null) {
+            return null;
+        }
+        String versionNo = StrUtil.blankToDefault(scheduleOrder.getRouteVersion(), scheduleOrder.getScheduleConfigVersion());
+        if (StrUtil.isNotBlank(versionNo)) {
+            MesProRouteVersionDO routeVersion = routeVersionMapper.selectByRouteIdAndVersionNo(
+                    scheduleOrder.getRouteId(), versionNo);
+            if (routeVersion != null) {
+                return routeVersion.getId();
+            }
+        }
+        MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(scheduleOrder.getRouteId());
+        return activeRouteVersion == null ? null : activeRouteVersion.getId();
     }
 
     private void validateRequestedScheduleOrderScope(List<Long> requestedIds,
