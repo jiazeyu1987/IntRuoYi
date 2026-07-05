@@ -109,3 +109,16 @@
 - 这些剩余项仍未写库；必须先在 `manual_decision_*` 列确认目标 INT、最终一致名称和处理动作。
 - 对名称不一致项，需要先确认是改底表名称、改 INT 当前产品名，还是业务指定不映射。
 - 对重复 `product_081`，需要先消除或明确重复编码的业务含义，再生成正式回填 SQL。
+
+## 人工确认 SQL 生成器（2026-07-05）
+
+### 当前进展
+- 已新增 `script/showroom_generate_manual_legacy_mapping_sql.py`。
+- 生成器只读取人工确认表，不直接写数据库。
+- 未填写 `manual_decision_*` 时阻塞：status=BLOCKED，blocker_count=24。
+- 只有确认了目标 INT、最终一致名称和动作后，才会生成正式 SQL。
+
+### 动作门禁
+- `MAP_ONLY_NAMES_ALREADY_EQUAL`：候选 INT 当前名称必须已经等于 product 名称。
+- `RENAME_INT_TO_PRODUCT_NAME_AND_MAP`：生成 SQL 会先把 INT 当前版本名称改成 product 名称，再写 `legacy_product_code`。
+- 任一行最终中文名不等于 product 中文名时直接失败，不生成 SQL。

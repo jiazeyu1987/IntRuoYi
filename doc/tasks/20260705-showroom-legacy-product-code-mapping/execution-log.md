@@ -25,3 +25,6 @@ BLOCKER: remaining-name-mapping -> Remaining product_* rows require explicit bus
 
 GREEN: manual-decision-template-v2 -> PASS, generated enhanced review template with same-X candidates, unassigned candidates and duplicate product_code diagnostics; unique_unmapped_rows=24, decision_categories={'同 X 候选名称不一致，需确认改名方向后映射': 16, '多个未占用同名候选，必须人工选 INT': 4, '先处理底表重复 product_code，再决定映射': 2, '同名候选已被其它 product 占用，必须人工调整占用关系': 2}. Evidence: doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template-v2.xlsx
 BLOCKER: remaining-name-mapping-v2 -> No DB write was made for unresolved rows; final completion requires manual_decision_* values and confirmed equal final product names.
+
+GREEN: manual-confirmed-sql-generator-tests -> PASS, pytest script/tests/test_showroom_manual_legacy_mapping_generator.py script/tests/test_showroom_legacy_product_code_name_backfill_sql.py -q.
+GREEN: manual-confirmed-sql-generator-current-v2 -> PASS, current blank v2 manual decision table blocks SQL generation with status=BLOCKED, blocker_count=24. Evidence: doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-confirmed-report.json
