@@ -566,7 +566,74 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         WordTableShape rawShape = new WordTableShape(rows.size(), columnCount,
                 visualColumnWidths.stream().mapToInt(Integer::intValue).sum(),
                 normalizeWidthVector(visualColumnWidths), rowHeights, rows);
-        return expandPackedMaterialMatrixRows(rawShape);
+        return normalizeImplicitVisualHeaderCoverage(expandPackedMaterialMatrixRows(rawShape));
+    }
+
+    private static WordTableShape normalizeImplicitVisualHeaderCoverage(WordTableShape source) {
+        List<List<ShapeCell>> rows = copyShapeRows(source.rows());
+        boolean changed = false;
+        for (int rowIndex = 0; rowIndex + 1 < rows.size(); rowIndex++) {
+            List<ShapeCell> headerRow = rows.get(rowIndex);
+            List<ShapeCell> detailRow = rows.get(rowIndex + 1);
+            if (!isMultiLevelSemanticHeaderShapeRow(headerRow, source.columnCount())) {
+                continue;
+            }
+            List<ShapeCell> normalizedHeaderRow = new ArrayList<>();
+            for (ShapeCell cell : headerRow) {
+                if (isNarrowSemanticHeaderShapeCell(cell, source.columnCount())
+                        && !hasShapeCellInRange(detailRow, cell.columnIndex(), cell.columnIndex() + cell.colSpan())) {
+                    normalizedHeaderRow.add(new ShapeCell(cell.rowIndex(), cell.columnIndex(),
+                            Math.max(2, cell.rowSpan()), cell.colSpan(), cell.text(), cell.border()));
+                    changed = true;
+                } else {
+                    normalizedHeaderRow.add(cell);
+                }
+            }
+            rows.set(rowIndex, normalizedHeaderRow);
+        }
+        if (!changed) {
+            return source;
+        }
+        return new WordTableShape(source.rowCount(), source.columnCount(), source.tableWidth(),
+                source.columnWidths(), source.rowHeights(), rows);
+    }
+
+    private static List<List<ShapeCell>> copyShapeRows(List<List<ShapeCell>> sourceRows) {
+        List<List<ShapeCell>> rows = new ArrayList<>();
+        for (List<ShapeCell> row : sourceRows) {
+            rows.add(new ArrayList<>(row));
+        }
+        return rows;
+    }
+
+    private static boolean isMultiLevelSemanticHeaderShapeRow(List<ShapeCell> row, int columnCount) {
+        if (row == null || row.size() < 6 || columnCount < 20) {
+            return false;
+        }
+        long semanticHeaderCount = row.stream()
+                .filter(cell -> isNarrowSemanticHeaderShapeCell(cell, columnCount))
+                .count();
+        return semanticHeaderCount >= 3;
+    }
+
+    private static boolean isNarrowSemanticHeaderShapeCell(ShapeCell cell, int columnCount) {
+        if (cell == null || cell.rowSpan() > 1 || cell.colSpan() <= 1) {
+            return false;
+        }
+        return MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                cell.text(), cell.columnIndex(), columnCount) > 0;
+    }
+
+    private static boolean hasShapeCellInRange(List<ShapeCell> row, int startColumn, int endColumn) {
+        if (row == null || endColumn <= startColumn) {
+            return false;
+        }
+        for (ShapeCell cell : row) {
+            if (cell.columnIndex() < endColumn && cell.columnIndex() + cell.colSpan() > startColumn) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int resolveLogicalVisualColumnCount(Table table, int segmentStart, int segmentEnd) {
@@ -1655,7 +1722,7 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
             if (colSpan <= 1) {
                 continue;
             }
-            if (!bodyBlankRangeIsSingleMergedCell(bodyCells, columnIndex, colSpan)) {
+            if (!headerOrBodyCoversOperationRecordTailRange(cell, bodyCells, columnIndex, colSpan)) {
                 return false;
             }
         }
@@ -1704,8 +1771,21 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
         return null;
     }
 
+    private static boolean headerOrBodyCoversOperationRecordTailRange(JSONObject headerCell, JSONObject bodyCells,
+                                                                      int startColumn, int colSpan) {
+        return headerCellHasVerticalCoverage(headerCell)
+                || bodyBlankRangeIsSingleMergedCell(bodyCells, startColumn, colSpan);
+    }
+
+    private static boolean headerCellHasVerticalCoverage(JSONObject headerCell) {
+        if (headerCell == null || headerCell.getJSONArray("merge") == null) {
+            return false;
+        }
+        return headerCell.getJSONArray("merge").getIntValue(0) >= 1;
+    }
+
     private static boolean bodyBlankRangeIsSingleMergedCell(JSONObject bodyCells, int startColumn, int colSpan) {
-        if (bodyRangeHasVisibleCell(bodyCells, startColumn, colSpan) || bodyRangeHasNoCells(bodyCells, startColumn, colSpan)) {
+        if (bodyRangeHasVisibleCell(bodyCells, startColumn, colSpan)) {
             return true;
         }
         JSONObject startCell = bodyCells.getJSONObject(String.valueOf(startColumn));
@@ -1730,15 +1810,6 @@ class MesProBatchRecordJingxiTableStructureVerificationTest {
             }
         }
         return false;
-    }
-
-    private static boolean bodyRangeHasNoCells(JSONObject bodyCells, int startColumn, int colSpan) {
-        for (int offset = 0; offset < colSpan; offset++) {
-            if (bodyCells.getJSONObject(String.valueOf(startColumn + offset)) != null) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static int jsonColSpan(JSONObject cell) {

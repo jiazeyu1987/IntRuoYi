@@ -105,6 +105,7 @@ public class MesProBatchRecordReportLayoutCalibrator {
         if (preserveSourceGrid) {
             insertContinuationHeadersForLongRepeatedEquipmentMatrix(rows, columnCount, renderWidth, processTemplate,
                     documentHeaderRows);
+            extendSemanticHeadersOverMissingSourceDetailRows(rows, columnCount);
         } else if (!keepCompleteSourceGrid && !preserveOverviewSourceShape) {
             normalizeChecklistNarrativeBands(rows, columnCount, renderWidth, processTemplate);
             insertContinuationHeadersForLongRepeatedOperationSegments(rows, columnCount, renderWidth, processTemplate,
@@ -169,6 +170,79 @@ public class MesProBatchRecordReportLayoutCalibrator {
             rows.add(clonedRow);
         }
         return rows;
+    }
+
+    private void extendSemanticHeadersOverMissingSourceDetailRows(List<List<MesProBatchRecordParsedCell>> rows,
+                                                                  int columnCount) {
+        if (rows == null || rows.size() < 2 || columnCount <= 0) {
+            return;
+        }
+        for (int rowIndex = 0; rowIndex + 1 < rows.size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> headerRow = rows.get(rowIndex);
+            List<MesProBatchRecordParsedCell> detailRow = rows.get(rowIndex + 1);
+            if (!isMultiLevelSemanticHeaderRow(headerRow, columnCount) || detailRow == null || detailRow.isEmpty()) {
+                continue;
+            }
+            for (CellPlacement headerCell : placeRowCells(headerRow)) {
+                MesProBatchRecordParsedCell cell = headerCell.cell();
+                if (!isNarrowSemanticHeaderCell(cell, headerCell.startColumn(), columnCount)
+                        || hasAnyDetailCellInRange(detailRow, headerCell.startColumn(), headerCell.endColumn())) {
+                    continue;
+                }
+                cell.setRowSpan(Math.max(2, Math.max(1, cell.getRowSpan())));
+            }
+        }
+    }
+
+    private boolean isMultiLevelSemanticHeaderRow(List<MesProBatchRecordParsedCell> row, int columnCount) {
+        if (row == null || row.size() < 6 || columnCount < 20) {
+            return false;
+        }
+        int semanticHeaderCount = 0;
+        for (CellPlacement placement : placeRowCells(row)) {
+            if (isNarrowSemanticHeaderCell(placement.cell(), placement.startColumn(), columnCount)) {
+                semanticHeaderCount++;
+            }
+        }
+        return semanticHeaderCount >= 3;
+    }
+
+    private boolean isNarrowSemanticHeaderCell(MesProBatchRecordParsedCell cell, int startColumn, int columnCount) {
+        if (cell == null || Math.max(1, cell.getRowSpan()) > 1 || Math.max(1, cell.getColSpan()) <= 1) {
+            return false;
+        }
+        return MesProBatchRecordReportShapeRules.resolveDenseTailColumnWidthFloor(
+                textOf(cell), startColumn, columnCount) > 0;
+    }
+
+    private boolean hasAnyDetailCellInRange(List<MesProBatchRecordParsedCell> row, int startColumn, int endColumn) {
+        if (row == null || endColumn <= startColumn) {
+            return false;
+        }
+        for (CellPlacement placement : placeRowCells(row)) {
+            if (placement.startColumn() < endColumn && placement.endColumn() > startColumn) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<CellPlacement> placeRowCells(List<MesProBatchRecordParsedCell> row) {
+        List<CellPlacement> placements = new ArrayList<>();
+        if (row == null || row.isEmpty()) {
+            return placements;
+        }
+        int cursor = 0;
+        for (MesProBatchRecordParsedCell cell : row) {
+            if (cell == null) {
+                continue;
+            }
+            int startColumn = cell.getColumnIndex() == null ? cursor : Math.max(0, cell.getColumnIndex());
+            int endColumn = startColumn + Math.max(1, cell.getColSpan());
+            placements.add(new CellPlacement(cell, startColumn, endColumn));
+            cursor = Math.max(cursor, endColumn);
+        }
+        return placements;
     }
 
     private boolean shouldCompressPreservedSourceGridHeights(List<List<MesProBatchRecordParsedCell>> rows, int columnCount) {
@@ -5196,5 +5270,8 @@ public class MesProBatchRecordReportLayoutCalibrator {
     }
 
     private record CellPosition(int cellIndex, MesProBatchRecordParsedCell cell) {
+    }
+
+    private record CellPlacement(MesProBatchRecordParsedCell cell, int startColumn, int endColumn) {
     }
 }
