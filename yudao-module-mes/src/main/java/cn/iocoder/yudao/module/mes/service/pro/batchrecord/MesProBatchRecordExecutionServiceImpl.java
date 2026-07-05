@@ -281,6 +281,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         if (workTaskId != null) {
             workTaskService.validateWritableFillTaskForExecution(workTaskId, execution.getId());
         }
+        requireExecutionAbility(execution, workTaskId, "VIEW",
+                "mes:pro-batch-record-execution:query", "查看 eDHR 执行详情");
         return buildResp(execution);
     }
 

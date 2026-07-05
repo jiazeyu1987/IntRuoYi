@@ -2554,6 +2554,14 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(Boolean.TRUE, detail.getCanOpen());
         assertEquals(existingContextKey(workOrder.getId(), 3003L, routeProcess.getId(), workstation.getId(), "report-detail", "BATCH-DETAIL-01"),
                 detail.getActiveContextKey());
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "BATCH_RECORD_EXECUTION".equals(command.getObjectType())
+                        && String.valueOf(execution.getId()).equals(command.getObjectId())
+                        && "VIEW".equals(command.getAbility())
+                        && execution.getId().equals(command.getExecutionId())
+                        && routeProcess.getId().equals(command.getRouteProcessId())
+                        && "report-detail".equals(command.getReportId())
+                        && "mes:pro-batch-record-execution:query".equals(command.getPermissionCode())));
 
         MesProBatchRecordExecutionPageReqVO pageReqVO = new MesProBatchRecordExecutionPageReqVO();
         pageReqVO.setPageNo(1);
