@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -56,7 +57,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String RECOGNITION_METHOD_BATCH_PROJECT_CODE = "BATCH_PROJECT_CODE";
     private static final String STARTUP_INTERRUPTED_REASON = "Interrupted by application restart before batch recognition completed";
     private static final String USER_STOPPED_REASON = "Stopped by user";
-    private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 512;
+    private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 2048;
 
     @Resource
     private DccControlledFileBatchRecognitionTaskMapper taskMapper;
@@ -91,6 +92,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         DccControlledFilePageReqVO pageReqVO = buildBrowserCandidateReq(reqVO, scope, directoryId);
         List<DccControlledFileDO> candidates = queryService.listControlledFileBrowserCandidates(userId, pageReqVO);
         List<Long> candidateIds = candidates.stream()
+                .filter(this::isBusinessRecognitionCandidate)
                 .map(DccControlledFileDO::getId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), ArrayList::new));
@@ -570,6 +572,22 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             return normalized;
         }
         return normalized.substring(0, MAX_LAST_FAILURE_MESSAGE_LENGTH);
+    }
+
+    private boolean isBusinessRecognitionCandidate(DccControlledFileDO file) {
+        if (file == null || file.getId() == null) {
+            return false;
+        }
+        return !isNonBusinessSystemFile(file.getFileName())
+                && !isNonBusinessSystemFile(file.getTitle())
+                && !isNonBusinessSystemFile(file.getFileNumber());
+    }
+
+    private boolean isNonBusinessSystemFile(String value) {
+        String normalized = StrUtil.trimToEmpty(value).toLowerCase(Locale.ROOT);
+        return "thumbs.db".equals(normalized)
+                || "desktop.ini".equals(normalized)
+                || normalized.startsWith("~$");
     }
 
     private int resolveWorkerCountSnapshot(Integer requestedWorkerCount) {

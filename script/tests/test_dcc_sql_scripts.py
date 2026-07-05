@@ -19,6 +19,7 @@ LEDGER_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recogn
 CLAIM_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recognition_claim.sql"
 FILE_TYPE_LEVEL_MIGRATION = ROOT / "sql" / "mysql" / "20260702_dcc_recognition_file_type_levels.sql"
 ALIAS_MAPPING_MIGRATION = ROOT / "sql" / "mysql" / "20260703_dcc_project_code_alias_mapping.sql"
+TRACEABLE_FAILURE_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_recognition_traceable_failure_messages.sql"
 LEDGER_TABLE_COLUMNS = [
     "controlled_file_id",
     "recognition_scope",
@@ -171,6 +172,17 @@ def test_dcc_test_schema_and_batch_task_schema_cover_recognition_version_contrac
     assert re.search(r"`recognition_version_snapshot`\s+", batch_task_schema, re.I)
     assert re.search(r"`recognition_version_snapshot`\s+", test_schema, re.I)
     assert "dcc_controlled_file_recognition_record" in test_schema
+
+
+def test_dcc_recognition_failure_message_columns_are_traceable_length():
+    migration = read(TRACEABLE_FAILURE_MIGRATION)
+    test_schema = read(TEST_SCHEMA)
+
+    assert_non_destructive(migration)
+    assert "MODIFY COLUMN `last_failure_message` varchar(2048)" in migration
+    assert "MODIFY COLUMN `failure_message` varchar(2048)" in migration
+    assert re.search(r"`last_failure_message`\s+varchar\(2048\)", test_schema, re.I)
+    assert re.search(r"`failure_message`\s+varchar\(2048\)", test_schema, re.I)
 
 
 def test_dcc_recognition_claim_migration_is_idempotent_and_non_destructive():

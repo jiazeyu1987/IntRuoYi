@@ -648,18 +648,19 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
-    void recognizeProjectCode_truncatesLongFailureMessageBeforePersistingRecord() throws Exception {
+    void recognizeProjectCode_preservesLongFailureMessageBeforePersistingRecord() throws Exception {
         DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
         mockReadableFile(new byte[] {1}, List.of(candidate));
+        String longFailureMessage = "x".repeat(600);
         when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
-                .thenThrow(new IllegalStateException("x".repeat(600)));
+                .thenThrow(new IllegalStateException(longFailureMessage));
 
         assertThrows(IllegalStateException.class, () -> recognitionService.recognizeProjectCode(99L, 900L, 308L));
 
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
         assertEquals("FAILED", record.getStatus());
         assertEquals(308L, record.getBatchTaskId());
-        assertTrue(record.getFailureMessage().length() <= 512);
+        assertEquals(longFailureMessage, record.getFailureMessage());
     }
 
     @Test
@@ -673,6 +674,10 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
                 CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
 
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertTrue(record.getFailureMessage().contains("projectCodeId=701"));
+        assertTrue(record.getFailureMessage().contains("matchType=PROJECT_NAME"));
+        assertTrue(record.getFailureMessage().contains("matchText=禁用项目"));
     }
 
     @Test

@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_batch_recognition_task` (
   `failed_count` bigint NOT NULL DEFAULT 0,
   `skipped_existing_count` bigint NOT NULL DEFAULT 0,
   `remaining_count` bigint NOT NULL DEFAULT 0,
-  `last_failure_message` varchar(512) DEFAULT NULL,
+  `last_failure_message` varchar(2048) DEFAULT NULL,
   `started_at` datetime DEFAULT NULL,
   `completed_at` datetime DEFAULT NULL,
   `creator` varchar(64) DEFAULT '',

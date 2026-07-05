@@ -150,6 +150,41 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void createTaskFiltersNonBusinessSystemFilesBeforePersistingCandidates() {
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
+        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(1L).name("父目录").build(),
+                DccFileDirectoryDO.builder().id(2L).parentId(1L).name("子目录").build()
+        ));
+        when(queryService.listControlledFileBrowserCandidates(eq(99L), any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(
+                        DccControlledFileDO.builder().id(900L).fileName("压力延长管 241ES1015-CP-102.pdf").build(),
+                        DccControlledFileDO.builder().id(901L).fileName("Thumbs.db").build(),
+                        DccControlledFileDO.builder().id(902L).fileName("desktop.ini").build(),
+                        DccControlledFileDO.builder().id(903L).fileName("~$临时文件.docx").build()));
+        final DccControlledFileBatchRecognitionTaskDO[] holder = new DccControlledFileBatchRecognitionTaskDO[1];
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO task = invocation.getArgument(0);
+            task.setId(312L);
+            holder[0] = cloneTask(task);
+            return 1;
+        }).when(taskMapper).insert(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(taskMapper.selectById(312L)).thenAnswer(invocation -> holder[0]);
+
+        TenantContextHolder.setTenantId(0L);
+        try {
+            service.createTask(99L, createReq());
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        assertEquals("[900]", holder[0].getCandidateIdsJson());
+        assertEquals(1L, holder[0].getTotalCount());
+        assertEquals(1L, holder[0].getRemainingCount());
+    }
+
+    @Test
     void processWaitingTasksCountsExistingSuccessLedgerWhenOverwriteDisabled() {
         DccControlledFileBatchRecognitionTaskDO task = task(300L);
         task.setCandidateIdsJson("[900]");
@@ -628,12 +663,13 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void processWaitingTasksTruncatesLongFailureMessageBeforePersistingProgress() {
+    void processWaitingTasksPreservesLongFailureMessageBeforePersistingProgressAndRecord() {
         DccControlledFileBatchRecognitionTaskDO task = task(302L);
         task.setCandidateIdsJson("[903]");
         task.setTotalCount(1L);
         task.setRemainingCount(1L);
         task.setOverwriteExisting(true);
+        String longFailureMessage = "x".repeat(600);
         final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
         when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
         when(taskMapper.selectById(302L)).thenAnswer(invocation -> holder[0]);
@@ -644,10 +680,6 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         });
         doAnswer(invocation -> {
             DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
-            String failureMessage = update.getLastFailureMessage();
-            if (failureMessage != null && failureMessage.length() > 512) {
-                throw new IllegalStateException("Data truncation: Data too long for column 'last_failure_message' at row 1");
-            }
             applyTaskUpdate(holder[0], update);
             return 1;
         }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
@@ -655,7 +687,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
         holder[0].setOperatorUserId(99L);
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 903L, 302L))
-                .thenThrow(new IllegalStateException("x".repeat(600)));
+                .thenThrow(new IllegalStateException(longFailureMessage));
 
         service.processWaitingTasks();
 
@@ -664,7 +696,11 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals(0L, holder[0].getSuccessCount());
         assertEquals(1L, holder[0].getFailedCount());
         assertEquals(0L, holder[0].getRemainingCount());
-        assertTrue(holder[0].getLastFailureMessage().length() <= 512);
+        assertEquals(longFailureMessage, holder[0].getLastFailureMessage());
+        ArgumentCaptor<DccControlledFileRecognitionRecordDO> recordCaptor =
+                ArgumentCaptor.forClass(DccControlledFileRecognitionRecordDO.class);
+        verify(recognitionRecordMapper).upsert(recordCaptor.capture());
+        assertEquals(longFailureMessage, recordCaptor.getValue().getFailureMessage());
     }
 
     private DccControlledFileBatchRecognitionCreateReqVO createReq() {

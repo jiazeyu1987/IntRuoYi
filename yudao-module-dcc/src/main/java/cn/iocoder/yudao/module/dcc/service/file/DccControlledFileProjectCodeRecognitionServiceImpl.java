@@ -52,7 +52,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         implements DccControlledFileProjectCodeRecognitionService {
 
     private static final int MIN_FILE_NAME_SHORTCUT_PROJECT_CODE_LENGTH = 4;
-    private static final int MAX_FAILURE_MESSAGE_LENGTH = 512;
+    private static final int MAX_FAILURE_MESSAGE_LENGTH = 2048;
     static final String RECOGNITION_SCOPE_BASIC_INFO = "BASIC_INFO";
     static final String RECOGNITION_METHOD_FILE_NAME_SHORTCUT = "FILE_NAME_SHORTCUT";
     static final String RECOGNITION_METHOD_FILE_NAME_ALIAS = "FILE_NAME_ALIAS";
@@ -305,6 +305,10 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         Throwable current = throwable;
         while (current.getCause() != null && current.getCause() != current) {
             current = current.getCause();
+        }
+        if (current.getSuppressed().length > 0) {
+            return normalizeFailureMessage(StrUtil.blankToDefault(current.getSuppressed()[0].getMessage(),
+                    current.getSuppressed()[0].getClass().getSimpleName()));
         }
         return normalizeFailureMessage(StrUtil.blankToDefault(current.getMessage(), current.getClass().getSimpleName()));
     }
@@ -629,7 +633,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 .collect(Collectors.toMap(DccProjectCodeDO::getId, Function.identity(), (left, right) -> left));
         DccProjectCodeDO matched = candidateById.get(result.projectCodeId());
         if (matched == null) {
-            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
+            throw invalidCandidateException(result, "candidate is not in enabled current-tenant DCC basic data");
         }
         return switch (result.matchType()) {
             case PROJECT_NAME -> validateProjectNameMatch(result, matched, candidates);
@@ -644,7 +648,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         String matchText = StrUtil.trimToNull(result.matchText());
         if (!result.hasAliasEvidence() && (projectName == null || !Objects.equals(normalizeProjectNameAlias(projectName),
                 normalizeProjectNameAlias(matchText)))) {
-            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
+            throw invalidCandidateException(result, "project-name match text does not equal enabled candidate name");
         }
         if (!result.hasAliasEvidence()) {
             long sameNameCount = candidates.stream()
@@ -666,7 +670,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         String normalizedProjectCode = normalizeProjectCodeKey(projectCode);
         String normalizedMatchText = normalizeProjectCodeKey(matchText);
         if (normalizedProjectCode == null || !Objects.equals(normalizedProjectCode, normalizedMatchText)) {
-            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
+            throw invalidCandidateException(result, "project-code match text does not equal enabled candidate code");
         }
         long sameCodeCount = candidates.stream()
                 .filter(item -> Objects.equals(normalizeProjectCodeKey(item.getProjectCode()), normalizedProjectCode))
@@ -704,6 +708,16 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         }
         String key = builder.toString().toUpperCase(Locale.ROOT);
         return key.isEmpty() ? null : key;
+    }
+
+    private RuntimeException invalidCandidateException(DccProjectCodeRecognitionResult result, String reason) {
+        String detail = "reason=" + reason
+                + ", projectCodeId=" + result.projectCodeId()
+                + ", matchType=" + result.matchType()
+                + ", matchText=" + StrUtil.nullToEmpty(result.matchText());
+        RuntimeException exception = exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
+        exception.addSuppressed(new IllegalArgumentException(detail));
+        return exception;
     }
 
     private String normalizeRequiredProjectName(DccProjectCodeDO projectCode) {

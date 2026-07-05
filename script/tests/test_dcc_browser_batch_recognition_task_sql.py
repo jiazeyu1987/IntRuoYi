@@ -6,6 +6,7 @@ MIGRATION_SQL = REPO_ROOT / "sql/mysql/20260623_dcc_browser_batch_recognition_ta
 REPAIR_SQL = REPO_ROOT / "sql/mysql/20260629_dcc_batch_recognition_task_schema_repair.sql"
 WORKER_LEDGER_SQL = REPO_ROOT / "sql/mysql/20260701_dcc_batch_recognition_worker_ledger_export.sql"
 RECOGNITION_RECORD_SQL = REPO_ROOT / "sql/mysql/20260629_dcc_controlled_file_recognition_record.sql"
+TRACEABLE_FAILURE_SQL = REPO_ROOT / "sql/mysql/20260706_dcc_recognition_traceable_failure_messages.sql"
 TEST_SCHEMA_SQL = REPO_ROOT / "yudao-module-dcc/src/test/resources/sql/create_tables.sql"
 
 
@@ -76,3 +77,18 @@ def test_worker_ledger_export_repair_is_non_destructive_and_idempotent():
     assert "'dcc_controlled_file_recognition_record'" in sql
     assert "'batch_task_id'" in sql
     assert "CREATE INDEX `idx_dcc_file_recognition_record_batch`" in sql
+
+
+def test_traceable_failure_message_repair_expands_batch_and_record_failure_columns():
+    sql = _read(TRACEABLE_FAILURE_SQL)
+    test_schema = _read(TEST_SCHEMA_SQL)
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260701_dcc_batch_recognition_worker_ledger_export; type=schema; riskLevel=medium"
+    )
+    assert "INFORMATION_SCHEMA.COLUMNS" in sql
+    assert "MODIFY COLUMN `last_failure_message` varchar(2048)" in sql
+    assert "MODIFY COLUMN `failure_message` varchar(2048)" in sql
+    assert "`last_failure_message` varchar(2048) DEFAULT NULL" in test_schema
+    assert "`failure_message` varchar(2048) DEFAULT NULL" in test_schema
