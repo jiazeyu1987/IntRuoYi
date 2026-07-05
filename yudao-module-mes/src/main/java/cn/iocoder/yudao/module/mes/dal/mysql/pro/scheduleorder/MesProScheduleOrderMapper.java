@@ -108,6 +108,7 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                         MesProScheduleOrderStatusEnum.PREPARE.getStatus(),
                         MesProScheduleOrderStatusEnum.SCHEDULED.getStatus(),
                         MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .eq(MesProScheduleOrderDO::getFrozen, Boolean.FALSE)
                 .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
                 .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
                 .orderByAsc(MesProScheduleOrderDO::getId));

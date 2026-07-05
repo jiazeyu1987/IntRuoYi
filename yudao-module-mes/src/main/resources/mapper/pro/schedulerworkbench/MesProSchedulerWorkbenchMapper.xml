@@ -152,6 +152,7 @@
                   ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
                   ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
               )
+              AND so.frozen = b'0'
               AND so.route_id IS NOT NULL
               AND EXISTS (
                   SELECT 1
@@ -178,6 +179,7 @@
                   ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
                   ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
               )
+              AND so.frozen = b'0'
               AND so.route_id IS NOT NULL
               AND EXISTS (
                   SELECT 1

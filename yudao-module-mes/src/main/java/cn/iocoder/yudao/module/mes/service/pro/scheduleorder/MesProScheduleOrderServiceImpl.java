@@ -1353,6 +1353,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Override
     public List<MesProScheduleOrderProcessWipRespVO> getProcessWipStatistics() {
         List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListForProcessWip().stream()
+                .filter(order -> !Boolean.TRUE.equals(order.getFrozen()))
                 .filter(order -> !Boolean.TRUE.equals(order.getManualFinished()))
                 .toList();
         if (CollUtil.isEmpty(scheduleOrders)) {

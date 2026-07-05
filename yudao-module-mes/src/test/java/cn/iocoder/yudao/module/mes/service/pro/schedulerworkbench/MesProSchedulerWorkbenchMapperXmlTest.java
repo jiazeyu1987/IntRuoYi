@@ -82,11 +82,30 @@ class MesProSchedulerWorkbenchMapperXmlTest {
                 "工艺路线在制订单不得只统计生产中状态，否则已排产但有未完成工序时会一直为空");
     }
 
+    @Test
+    void selectRouteActiveOrders_shouldExcludeFrozenScheduleOrders() throws IOException {
+        String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);
+        String sql = selectSql(mapperXml, "selectRouteActiveOrders");
+
+        assertTrue(countOccurrences(sql, "so.frozen = b'0'") >= 2,
+                "工艺路线在制订单路线汇总和产品汇总都必须排除冻结工单，避免比排产工单未冻结列表多统计");
+    }
+
     private static String selectSql(String mapperXml, String selectId) {
         Pattern pattern = Pattern.compile("<select id=\"" + selectId + "\"[\\s\\S]*?</select>");
         Matcher matcher = pattern.matcher(mapperXml);
         assertTrue(matcher.find(), "Mapper XML 缺少 select: " + selectId);
         return matcher.group();
+    }
+
+    private static int countOccurrences(String text, String token) {
+        int count = 0;
+        int index = 0;
+        while ((index = text.indexOf(token, index)) >= 0) {
+            count++;
+            index += token.length();
+        }
+        return count;
     }
 
 }
