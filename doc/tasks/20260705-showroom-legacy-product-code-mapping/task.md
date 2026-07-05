@@ -75,3 +75,19 @@
 ### 当前状态
 - 部分完成：名称一致且可证明一一对应的 `product_* -> INT-*` 已完成。
 - 未完成：每租户 13 个 `product_*` 因名称不一致或同名数量冲突未自动映射，需业务确认是否改 INT 名称、改底表名称，或提供人工映射表。
+
+## 剩余未映射人工确认模板（2026-07-05）
+
+### 当前进展
+- 已生成人工确认模板，用于处理严格名称规则下不能自动映射的剩余行。
+- 唯一未映射 product 行数：24；按租户统计：{'1': 12, '122': 12}。
+- 原因分类：{'UNMAPPED_NO_EXACT_CN': 18, 'UNMAPPED_NAME_CARDINALITY_CONFLICT': 6}。
+
+### 模板产物
+- Excel 模板：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template.xlsx`
+- CSV 模板：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template.csv`
+- 只读 SQL 注释模板：`sql/mysql/20260705_showroom_legacy_product_code_manual_decision_template.sql`
+
+### 门禁结论
+- 不自动写入剩余项：这些行要么名称不完全一致，要么同名候选数量无法证明唯一对应。
+- 若继续完成全量目标，需要业务在模板的 `manual_decision_*` 列确认：目标 INT 编号、采用哪一侧名称作为最终一致名称、备注。

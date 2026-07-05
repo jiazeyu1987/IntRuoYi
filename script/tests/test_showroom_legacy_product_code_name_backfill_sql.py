@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKFILL_SQL = ROOT / "sql/mysql/20260705_showroom_legacy_product_code_name_backfill.sql"
+MANUAL_TEMPLATE_SQL = ROOT / "sql/mysql/20260705_showroom_legacy_product_code_manual_decision_template.sql"
 
 
 def test_showroom_legacy_product_code_name_backfill_has_safe_transaction_contract():
@@ -47,3 +48,16 @@ def test_showroom_legacy_product_code_name_backfill_updates_current_int_products
     assert any("tenant_id = 1" in line for line in update_lines)
     assert any("tenant_id = 122" in line for line in update_lines)
 
+
+def test_showroom_legacy_product_code_manual_template_is_comment_only():
+    sql = MANUAL_TEMPLATE_SQL.read_text(encoding="utf-8")
+    executable_lines = [
+        line.strip()
+        for line in sql.splitlines()
+        if line.strip() and not line.strip().startswith("--")
+    ]
+
+    assert not executable_lines
+    assert "Do not execute directly" in sql
+    assert "Strict rule" in sql
+    assert "-- REVIEW ONLY: UPDATE showroom_product" in sql
