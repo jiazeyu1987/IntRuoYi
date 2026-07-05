@@ -1905,6 +1905,34 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importBaseWorkbookShouldRejectOldProductCodeWhenItDoesNotResolveToCurrentIntProduct() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var oldProduct = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "product_012", "旧 product 产品", "Old Product",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 904L);
+        mockProductPublishNarrations(oldProduct.productId(), oldProduct.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_012", "不应导入旧编号产品", "Should Not Import Old Product", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount());
+        assertEquals(1, response.failureCount());
+        assertEquals("product_012", response.failures().get(0).productCode());
+        assertTrue(response.failures().get(0).reason()
+                .contains("SHOWROOM_PRODUCT_LEGACY_CODE_INT_COUNT_MISMATCH"));
+        assertEquals("旧 product 产品", contentService.requireCurrentProductRevision(oldProduct.productId()).nameCn());
+    }
+
+    @Test
     void importProductExcelShouldKeepHallMappingWhenHallNameBlank() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product001 = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(

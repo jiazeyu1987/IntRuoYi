@@ -31,6 +31,7 @@
 - 2026-07-05 18:32:29 +08:00：任务创建，开始定位现有产品导入/列表代码。
 - 2026-07-05 19:30:28 +08:00：已完成旧编号字段、列表展示、旧底表导入映射与缺失映射失败规则；后端回归通过。
 - 2026-07-05 19:34:00 +08:00：任务清理预览通过，无需删除临时产物；任务完成。
+- 2026-07-05 20:36:30 +08:00：根据新增要求补强导入门禁：旧底表 `product_*` 不允许命中旧主产品，必须映射到当前 `INT-*`，保证导入后唯一 INT 数量与唯一 product 数量一致。
 
 ## 已完成工作
 - 产品持久化模型新增 `legacyProductCode`，数据库新增 `legacy_product_code` 与租户内唯一索引。
@@ -40,7 +41,9 @@
 
 ## 最终验证
 - `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct+importBaseWorkbookShouldFailWhenLegacyProductCodeHasNoMapping+exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns test` -> PASS。
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#importBaseWorkbookShouldRejectOldProductCodeWhenItDoesNotResolveToCurrentIntProduct+importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct+importBaseWorkbookShouldFailWhenLegacyProductCodeHasNoMapping+exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns test` -> PASS。
 - `pnpm ts:check`（`NODE_OPTIONS=--max-old-space-size=8192`）-> PASS。
 
 ## 结论
 - 已完成，可以做到：先在展厅产品列表维护 `product_XXX -> INT-*` 映射，后续导入桌面 `展厅讲解软件产品资料更新底表.xlsx` 时按该映射更新当前 `INT-*` 产品。
+- 已补强：旧底表导入时唯一 `product_*` 必须解析到唯一当前 `INT-*`，不能直接命中旧 `product_*` 主产品导致导入后 `INT-*` 数量少于 `product_*` 数量。

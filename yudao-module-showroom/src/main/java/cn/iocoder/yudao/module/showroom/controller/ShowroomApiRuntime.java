@@ -1765,27 +1765,26 @@ public class ShowroomApiRuntime {
                                                                  Map<String, ShowroomProductSnapshot> productsByLegacyCode,
                                                                  ShowroomProductImportMode importMode,
                                                                  int rowNo) {
-        ShowroomProductSnapshot snapshot = productsByCode.get(productCode);
-        if (snapshot != null) {
-            return snapshot;
+        if (ShowroomProductImportMode.BASE_WORKBOOK.equals(importMode) && isLegacyProductCode(productCode)) {
+            ShowroomProductSnapshot legacyMapped = productsByLegacyCode.get(productCode);
+            if (legacyMapped == null) {
+                ShowroomProductSnapshot exactOldProduct = productsByCode.get(productCode);
+                if (exactOldProduct != null && !isCurrentIntProductCode(exactOldProduct.productCode())) {
+                    throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_INT_COUNT_MISMATCH: 第 " + rowNo
+                            + " 行旧产品编码没有映射到当前 INT 产品，导入后 INT 产品数量会少于 product 产品数量："
+                            + productCode);
+                }
+                throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_MAPPING_MISSING: 第 " + rowNo
+                        + " 行旧产品编码未配置到当前 INT 产品：" + productCode);
+            }
+            String currentProductCode = normalizeExcelCell(legacyMapped.productCode());
+            if (!isCurrentIntProductCode(currentProductCode)) {
+                throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_TARGET_INVALID: 第 " + rowNo
+                        + " 行旧产品编码 " + productCode + " 映射到非 INT 产品：" + currentProductCode);
+            }
+            return legacyMapped;
         }
-        if (!ShowroomProductImportMode.BASE_WORKBOOK.equals(importMode)) {
-            return null;
-        }
-        if (!isLegacyProductCode(productCode)) {
-            return null;
-        }
-        ShowroomProductSnapshot legacyMapped = productsByLegacyCode.get(productCode);
-        if (legacyMapped == null) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_MAPPING_MISSING: 第 " + rowNo
-                    + " 行旧产品编码未配置到当前 INT 产品：" + productCode);
-        }
-        String currentProductCode = normalizeExcelCell(legacyMapped.productCode());
-        if (!isCurrentIntProductCode(currentProductCode)) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_TARGET_INVALID: 第 " + rowNo
-                    + " 行旧产品编码 " + productCode + " 映射到非 INT 产品：" + currentProductCode);
-        }
-        return legacyMapped;
+        return productsByCode.get(productCode);
     }
 
     private boolean isLegacyProductCode(String productCode) {
