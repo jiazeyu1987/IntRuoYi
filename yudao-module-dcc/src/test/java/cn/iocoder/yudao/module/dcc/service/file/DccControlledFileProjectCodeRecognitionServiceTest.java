@@ -390,6 +390,27 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProjectCode_codexProjectCodeMatchIgnoresCommonSeparators() throws Exception {
+        DccProjectCodeDO candidate = projectCode(701L, "长编码项目", "RE-STM-MM-017-04");
+        mockReadableFile(fileWithSource(), sourceFile("浮游菌控制趋势图.pdf"), new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(701L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "re_stm mm 017 04"));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(701L, respVO.getDccProjectCodeId());
+        assertEquals("长编码项目", respVO.getProjectName());
+        assertEquals("RE-STM-MM-017-04", respVO.getProjectCode());
+        assertEquals("PROJECT_CODE", respVO.getMatchType());
+        assertEquals("re_stm mm 017 04", respVO.getMatchText());
+        verify(fileService).getFileContent(28L, "qms/6.4-51.xls");
+        verify(codexCliClient).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+    }
+
+    @Test
     void recognizeProjectCode_uniqueNonBlankProjectCodeMayResolveDuplicateProjectNames() throws Exception {
         DccProjectCodeDO first = projectCode(700L, "重复项目", "CODE-A");
         DccProjectCodeDO second = projectCode(701L, "重复项目", "CODE-B");

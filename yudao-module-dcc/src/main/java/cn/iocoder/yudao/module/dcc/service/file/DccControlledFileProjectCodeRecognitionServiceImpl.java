@@ -30,6 +30,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
@@ -653,17 +654,47 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                                                       List<DccProjectCodeDO> candidates) {
         String projectCode = StrUtil.trimToNull(matched.getProjectCode());
         String matchText = StrUtil.trimToNull(result.matchText());
-        if (projectCode == null || !Objects.equals(projectCode, matchText)) {
+        String normalizedProjectCode = normalizeProjectCodeKey(projectCode);
+        String normalizedMatchText = normalizeProjectCodeKey(matchText);
+        if (normalizedProjectCode == null || !Objects.equals(normalizedProjectCode, normalizedMatchText)) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE);
         }
         long sameCodeCount = candidates.stream()
-                .filter(item -> Objects.equals(StrUtil.trimToNull(item.getProjectCode()), projectCode))
+                .filter(item -> Objects.equals(normalizeProjectCodeKey(item.getProjectCode()), normalizedProjectCode))
                 .count();
         if (sameCodeCount != 1) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS,
                     "projectCode=" + projectCode);
         }
         return matched;
+    }
+
+    private String normalizeProjectCodeKey(String value) {
+        String normalized = StrUtil.trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        StringBuilder builder = new StringBuilder(normalized.length());
+        for (int index = 0; index < normalized.length(); index++) {
+            char current = normalized.charAt(index);
+            if (isAsciiLetterOrDigit(current)) {
+                builder.append(current);
+                continue;
+            }
+            if (current >= '０' && current <= '９') {
+                builder.append((char) ('0' + current - '０'));
+                continue;
+            }
+            if (current >= 'Ａ' && current <= 'Ｚ') {
+                builder.append((char) ('A' + current - 'Ａ'));
+                continue;
+            }
+            if (current >= 'ａ' && current <= 'ｚ') {
+                builder.append((char) ('a' + current - 'ａ'));
+            }
+        }
+        String key = builder.toString().toUpperCase(Locale.ROOT);
+        return key.isEmpty() ? null : key;
     }
 
     private String normalizeRequiredProjectName(DccProjectCodeDO projectCode) {
