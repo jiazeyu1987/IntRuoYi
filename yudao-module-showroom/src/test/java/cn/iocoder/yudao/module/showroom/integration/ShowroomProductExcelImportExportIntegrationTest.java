@@ -1887,7 +1887,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void importBaseWorkbookShouldResolveLegacyProductCodeByExactCurrentIntProductName() throws Exception {
+    void importBaseWorkbookShouldSkipLegacyProductCodeWithoutExplicitMappingEvenWhenNameMatches() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, null, "INT-38", "超滑导丝", "Hydrophilic Guide Wire", null,
@@ -1905,16 +1905,18 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
 
-        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount());
+        assertEquals(1, response.skippedCount());
         assertEquals(0, response.failureCount());
-        assertEquals(List.of("INT-38"), response.successProductCodes());
+        assertEquals(List.of("product_037"), response.skippedProductCodes());
         assertEquals("超滑导丝", contentService.requireCurrentProductRevision(product.productId()).nameCn());
         assertEquals("INT-38", contentService.getProduct(product.productId()).productCode());
-        assertEquals("product_037", contentService.getProduct(product.productId()).legacyProductCode());
+        assertNull(contentService.getProduct(product.productId()).legacyProductCode());
     }
 
     @Test
-    void importBaseWorkbookShouldResolveDuplicateChineseNameByExactEnglishName() throws Exception {
+    void importBaseWorkbookShouldSkipDuplicateChineseNameWithoutExplicitLegacyMapping() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var fastFlator = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, null, "INT-14", "按压式球囊扩张压力泵", "FastFlator™ Inflation Device", null,
@@ -1939,15 +1941,17 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
 
-        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount());
+        assertEquals(1, response.skippedCount());
         assertEquals(0, response.failureCount());
-        assertEquals(List.of("INT-15"), response.successProductCodes());
-        assertEquals("product_015", contentService.getProduct(inflationDevice.productId()).legacyProductCode());
+        assertEquals(List.of("product_015"), response.skippedProductCodes());
+        assertNull(contentService.getProduct(inflationDevice.productId()).legacyProductCode());
         assertNull(contentService.getProduct(fastFlator.productId()).legacyProductCode());
     }
 
     @Test
-    void importBaseWorkbookShouldResolveDuplicateSameNameGroupByCodeOrder() throws Exception {
+    void importBaseWorkbookShouldSkipDuplicateSameNameGroupWithoutExplicitLegacyMapping() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var firstBandage = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
                 null, null, "INT-18", "股动脉止血带", "Femoral Pressure Bandage", null,
@@ -1975,15 +1979,17 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
 
-        assertEquals(2, response.successCount(), response.failures().toString());
+        assertEquals(2, response.totalRows());
+        assertEquals(0, response.successCount());
+        assertEquals(2, response.skippedCount());
         assertEquals(0, response.failureCount());
-        assertEquals(List.of("INT-18", "INT-19"), response.successProductCodes());
-        assertEquals("product_018", contentService.getProduct(firstBandage.productId()).legacyProductCode());
-        assertEquals("product_019", contentService.getProduct(secondBandage.productId()).legacyProductCode());
+        assertEquals(List.of("product_018", "product_019"), response.skippedProductCodes());
+        assertNull(contentService.getProduct(firstBandage.productId()).legacyProductCode());
+        assertNull(contentService.getProduct(secondBandage.productId()).legacyProductCode());
     }
 
     @Test
-    void importBaseWorkbookShouldFailWhenLegacyProductCodeHasNoMapping() throws Exception {
+    void importBaseWorkbookShouldSkipWhenLegacyProductCodeHasNoMapping() throws Exception {
         seedOwnerCompany();
 
         byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
@@ -1996,9 +2002,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         assertEquals(1, response.totalRows());
         assertEquals(0, response.successCount());
-        assertEquals(1, response.failureCount());
-        assertEquals("product_999", response.failures().get(0).productCode());
-        assertTrue(response.failures().get(0).reason().contains("SHOWROOM_PRODUCT_LEGACY_CODE_MAPPING_MISSING"));
+        assertEquals(1, response.skippedCount());
+        assertEquals(List.of("product_999"), response.skippedProductCodes());
+        assertEquals(0, response.failureCount());
     }
 
     @Test

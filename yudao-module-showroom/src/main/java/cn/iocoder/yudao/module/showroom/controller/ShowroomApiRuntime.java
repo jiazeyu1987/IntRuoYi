@@ -111,7 +111,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -1623,12 +1622,8 @@ public class ShowroomApiRuntime {
         Map<Integer, ShowroomProductImportExtra> safeExtrasByRowNo = extrasByRowNo == null ? Map.of() : extrasByRowNo;
         Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
         Map<String, ShowroomProductSnapshot> productsByLegacyCode = new LinkedHashMap<>();
-        List<ShowroomProductSnapshot> currentIntProducts = new ArrayList<>();
         for (ShowroomProductSnapshot snapshot : contentService.listProducts()) {
             productsByCode.put(snapshot.productCode(), snapshot);
-            if (isCurrentIntProductCode(snapshot.productCode())) {
-                currentIntProducts.add(snapshot);
-            }
             String legacyProductCode = normalizeExcelCell(snapshot.legacyProductCode());
             if (hasText(legacyProductCode)) {
                 ShowroomProductSnapshot previous = productsByLegacyCode.putIfAbsent(legacyProductCode, snapshot);
@@ -1638,8 +1633,6 @@ public class ShowroomApiRuntime {
                 }
             }
         }
-        Map<String, ShowroomProductSnapshot> productsByImportedLegacyName = buildLegacyProductsByImportedName(rows,
-                productsByLegacyCode, currentIntProducts, resolvedImportMode);
 
         List<String> successProductCodes = new ArrayList<>();
         List<String> skippedProductCodes = new ArrayList<>();
@@ -1661,8 +1654,13 @@ public class ShowroomApiRuntime {
             try {
                 ShowroomProductImportExtra rowExtra = safeExtrasByRowNo.get(rowNo);
                 validateImportRow(row, rowExtra, rowNo);
+                if (shouldSkipUnmappedBaseWorkbookLegacyProduct(productCode, productsByCode, productsByLegacyCode,
+                        resolvedImportMode, rowNo)) {
+                    skippedProductCodes.add(productCode);
+                    continue;
+                }
                 ShowroomProductSnapshot snapshot = resolveImportProductSnapshot(row, productCode, productsByCode,
-                        productsByLegacyCode, productsByImportedLegacyName, resolvedImportMode, rowNo);
+                        productsByLegacyCode, resolvedImportMode, rowNo);
                 String resolvedProductCode = snapshot == null ? productCode : snapshot.productCode();
                 ShowroomHall importHall = resolveImportHall(row.getHallName(), importHallsByName, rowNo,
                         resolvedProductCode);
@@ -1773,14 +1771,10 @@ public class ShowroomApiRuntime {
                                                                  String productCode,
                                                                  Map<String, ShowroomProductSnapshot> productsByCode,
                                                                  Map<String, ShowroomProductSnapshot> productsByLegacyCode,
-                                                                 Map<String, ShowroomProductSnapshot> productsByImportedLegacyName,
                                                                  ShowroomProductImportMode importMode,
                                                                  int rowNo) {
         if (ShowroomProductImportMode.BASE_WORKBOOK.equals(importMode) && isLegacyProductCode(productCode)) {
             ShowroomProductSnapshot legacyMapped = productsByLegacyCode.get(productCode);
-            if (legacyMapped == null) {
-                legacyMapped = productsByImportedLegacyName.get(productCode);
-            }
             if (legacyMapped == null) {
                 ShowroomProductSnapshot exactOldProduct = productsByCode.get(productCode);
                 if (exactOldProduct != null && !isCurrentIntProductCode(exactOldProduct.productCode())) {
@@ -1801,143 +1795,22 @@ public class ShowroomApiRuntime {
         return productsByCode.get(productCode);
     }
 
-    private Map<String, ShowroomProductSnapshot> buildLegacyProductsByImportedName(List<ShowroomProductExcelVO> rows,
-                                                                                  Map<String, ShowroomProductSnapshot> productsByLegacyCode,
-                                                                                  List<ShowroomProductSnapshot> currentIntProducts,
-                                                                                  ShowroomProductImportMode importMode) {
-        if (!ShowroomProductImportMode.BASE_WORKBOOK.equals(importMode)) {
-            return Map.of();
+    private boolean shouldSkipUnmappedBaseWorkbookLegacyProduct(String productCode,
+                                                                Map<String, ShowroomProductSnapshot> productsByCode,
+                                                                Map<String, ShowroomProductSnapshot> productsByLegacyCode,
+                                                                ShowroomProductImportMode importMode,
+                                                                int rowNo) {
+        if (!ShowroomProductImportMode.BASE_WORKBOOK.equals(importMode) || !isLegacyProductCode(productCode)
+                || productsByLegacyCode.containsKey(productCode)) {
+            return false;
         }
-        Map<String, ImportedLegacyProductRow> importedRowsByCode = new LinkedHashMap<>();
-        Map<String, List<ImportedLegacyProductRow>> importedRowsByFullName = new LinkedHashMap<>();
-        Map<String, List<ImportedLegacyProductRow>> importedRowsByNameCn = new LinkedHashMap<>();
-        for (int index = 0; index < rows.size(); index++) {
-            ShowroomProductExcelVO row = rows.get(index);
-            String legacyProductCode = normalizeExcelCell(row == null ? null : row.getProductCode());
-            if (!isLegacyProductCode(legacyProductCode) || productsByLegacyCode.containsKey(legacyProductCode)) {
-                continue;
-            }
-            String nameCn = normalizeExcelCell(row == null ? null : row.getNameCn());
-            if (!hasText(nameCn)) {
-                continue;
-            }
-            ImportedLegacyProductRow importedRow = new ImportedLegacyProductRow(index + 2, legacyProductCode,
-                    nameCn, normalizeExcelCell(row == null ? null : row.getNameEn()));
-            ImportedLegacyProductRow previous = importedRowsByCode.putIfAbsent(legacyProductCode, importedRow);
-            if (previous != null) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_DUPLICATE: 旧产品编码重复，无法按名称映射："
-                        + legacyProductCode);
-            }
-            importedRowsByFullName.computeIfAbsent(importedRow.fullNameKey(), key -> new ArrayList<>())
-                    .add(importedRow);
-            importedRowsByNameCn.computeIfAbsent(importedRow.nameCnKey(), key -> new ArrayList<>())
-                    .add(importedRow);
+        ShowroomProductSnapshot exactOldProduct = productsByCode.get(productCode);
+        if (exactOldProduct != null && !isCurrentIntProductCode(exactOldProduct.productCode())) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_INT_COUNT_MISMATCH: 第 " + rowNo
+                    + " 行旧产品编码没有映射到当前 INT 产品，导入后 INT 产品数量会少于 product 产品数量："
+                    + productCode);
         }
-        if (importedRowsByCode.isEmpty()) {
-            return Map.of();
-        }
-
-        Map<String, CurrentIntProductName> intProductsByCode = new LinkedHashMap<>();
-        Map<String, List<CurrentIntProductName>> intProductsByFullName = new LinkedHashMap<>();
-        Map<String, List<CurrentIntProductName>> intProductsByNameCn = new LinkedHashMap<>();
-        for (ShowroomProductSnapshot snapshot : currentIntProducts) {
-            if (snapshot == null || !isCurrentIntProductCode(snapshot.productCode())) {
-                continue;
-            }
-            if (hasText(normalizeExcelCell(snapshot.legacyProductCode()))) {
-                continue;
-            }
-            ShowroomProductRevision revision = contentService.getCurrentOrLatestProductRevision(snapshot.productId());
-            String nameCn = normalizeExcelCell(revision.nameCn());
-            if (!hasText(nameCn)) {
-                continue;
-            }
-            CurrentIntProductName current = new CurrentIntProductName(snapshot,
-                    nameCn, normalizeExcelCell(revision.nameEn()));
-            intProductsByCode.put(snapshot.productCode(), current);
-            intProductsByFullName.computeIfAbsent(current.fullNameKey(), key -> new ArrayList<>())
-                    .add(current);
-            intProductsByNameCn.computeIfAbsent(current.nameCnKey(), key -> new ArrayList<>())
-                    .add(current);
-        }
-
-        Map<String, ShowroomProductSnapshot> mapped = new LinkedHashMap<>();
-        Set<String> usedImportedCodes = new LinkedHashSet<>();
-        Set<String> usedIntCodes = new LinkedHashSet<>();
-        mapEqualCardinalityLegacyNameGroups(importedRowsByFullName, intProductsByFullName, mapped,
-                usedImportedCodes, usedIntCodes);
-        mapRemainingEqualCardinalityLegacyNameCnGroups(importedRowsByNameCn, intProductsByNameCn, mapped,
-                usedImportedCodes, usedIntCodes);
-        return Map.copyOf(mapped);
-    }
-
-    private void mapEqualCardinalityLegacyNameGroups(Map<String, List<ImportedLegacyProductRow>> importedRowsByName,
-                                                     Map<String, List<CurrentIntProductName>> intProductsByName,
-                                                     Map<String, ShowroomProductSnapshot> mapped,
-                                                     Set<String> usedImportedCodes,
-                                                     Set<String> usedIntCodes) {
-        for (Map.Entry<String, List<ImportedLegacyProductRow>> entry : importedRowsByName.entrySet()) {
-            List<ImportedLegacyProductRow> importedRows = entry.getValue().stream()
-                    .filter(row -> !usedImportedCodes.contains(row.legacyProductCode()))
-                    .sorted(Comparator.comparingInt(row -> productCodeNumber(row.legacyProductCode())))
-                    .toList();
-            List<CurrentIntProductName> currentProducts = intProductsByName.getOrDefault(entry.getKey(), List.of())
-                    .stream()
-                    .filter(product -> !usedIntCodes.contains(product.snapshot().productCode()))
-                    .sorted(Comparator.comparingInt(product -> productCodeNumber(product.snapshot().productCode())))
-                    .toList();
-            if (importedRows.isEmpty() || importedRows.size() != currentProducts.size()) {
-                continue;
-            }
-            for (int i = 0; i < importedRows.size(); i++) {
-                ImportedLegacyProductRow importedRow = importedRows.get(i);
-                CurrentIntProductName currentProduct = currentProducts.get(i);
-                mapped.put(importedRow.legacyProductCode(), currentProduct.snapshot());
-                usedImportedCodes.add(importedRow.legacyProductCode());
-                usedIntCodes.add(currentProduct.snapshot().productCode());
-            }
-        }
-    }
-
-    private void mapRemainingEqualCardinalityLegacyNameCnGroups(
-            Map<String, List<ImportedLegacyProductRow>> importedRowsByNameCn,
-            Map<String, List<CurrentIntProductName>> intProductsByNameCn,
-            Map<String, ShowroomProductSnapshot> mapped,
-            Set<String> usedImportedCodes,
-            Set<String> usedIntCodes) {
-        for (Map.Entry<String, List<ImportedLegacyProductRow>> entry : importedRowsByNameCn.entrySet()) {
-            List<ImportedLegacyProductRow> importedRows = entry.getValue().stream()
-                    .filter(row -> !usedImportedCodes.contains(row.legacyProductCode()))
-                    .sorted(Comparator.comparingInt(row -> productCodeNumber(row.legacyProductCode())))
-                    .toList();
-            List<CurrentIntProductName> currentProducts = intProductsByNameCn.getOrDefault(entry.getKey(), List.of())
-                    .stream()
-                    .filter(product -> !usedIntCodes.contains(product.snapshot().productCode()))
-                    .sorted(Comparator.comparingInt(product -> productCodeNumber(product.snapshot().productCode())))
-                    .toList();
-            if (importedRows.isEmpty() || importedRows.size() != currentProducts.size()) {
-                continue;
-            }
-            for (int i = 0; i < importedRows.size(); i++) {
-                ImportedLegacyProductRow importedRow = importedRows.get(i);
-                CurrentIntProductName currentProduct = currentProducts.get(i);
-                mapped.put(importedRow.legacyProductCode(), currentProduct.snapshot());
-                usedImportedCodes.add(importedRow.legacyProductCode());
-                usedIntCodes.add(currentProduct.snapshot().productCode());
-            }
-        }
-    }
-
-    private static int productCodeNumber(String productCode) {
-        Matcher matcher = Pattern.compile("\\d+").matcher(productCode == null ? "" : productCode.trim());
-        if (!matcher.find()) {
-            return Integer.MAX_VALUE;
-        }
-        return Integer.parseInt(matcher.group());
-    }
-
-    private static String productNameKey(String name) {
-        return (name == null ? "" : name.trim()).replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return true;
     }
 
     private String resolveImportedLegacyProductCode(String importedProductCode, String currentLegacyProductCode,
@@ -2406,30 +2279,6 @@ public class ShowroomApiRuntime {
     }
 
     private record ImportedHallProductMapping(Long hallId, Long productId, int rowNo) {
-    }
-
-    private record ImportedLegacyProductRow(int rowNo, String legacyProductCode, String nameCn, String nameEn) {
-
-        private String fullNameKey() {
-            return productNameKey(nameCn) + "\n" + productNameKey(nameEn);
-        }
-
-        private String nameCnKey() {
-            return productNameKey(nameCn);
-        }
-
-    }
-
-    private record CurrentIntProductName(ShowroomProductSnapshot snapshot, String nameCn, String nameEn) {
-
-        private String fullNameKey() {
-            return productNameKey(nameCn) + "\n" + productNameKey(nameEn);
-        }
-
-        private String nameCnKey() {
-            return productNameKey(nameCn);
-        }
-
     }
 
     public ShowroomHall createHall(ShowroomAdminController.HallSaveReqVO req) {
