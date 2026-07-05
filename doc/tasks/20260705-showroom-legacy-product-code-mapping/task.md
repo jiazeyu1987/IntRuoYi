@@ -47,3 +47,31 @@
 ## 结论
 - 已完成，可以做到：先在展厅产品列表维护 `product_XXX -> INT-*` 映射，后续导入桌面 `展厅讲解软件产品资料更新底表.xlsx` 时按该映射更新当前 `INT-*` 产品。
 - 已补强：旧底表导入时唯一 `product_*` 必须解析到唯一当前 `INT-*`，不能直接命中旧 `product_*` 主产品导致导入后 `INT-*` 数量少于 `product_*` 数量。
+
+## 名称一致映射收口（2026-07-05）
+
+### 目标
+- 按桌面 `展厅讲解软件产品资料更新底表.xlsx` 中的 `product_*` 名称，在当前 `INT-*` 产品中建立旧编号对应关系。
+- 强约束：只允许 `product_*` 名称与 `INT-*` 当前产品名称一致的映射写入 `legacy_product_code`，不得按同编号 X 猜测。
+
+### 当前结果
+- 本地库已写入并验证通过：每个租户 {'1': 143, '122': 143} 条映射。
+- 总写入映射行：286。
+- 已接受映射类型：{'MATCH_FULL_NAME_UNIQUE': 246, 'MATCH_CN_UNIQUE': 32, 'MATCH_FULL_NAME_GROUP_ORDERED': 8}。
+- 剩余未映射 product 行/租户：{'1': 13, '122': 13}。
+- 剩余原因分类：{'UNMAPPED_NO_EXACT_CN': 18, 'UNMAPPED_NAME_CARDINALITY_CONFLICT': 8}。
+
+### 设计约束检查
+- 是否引入 fallback/降级/吞异常：否。未按编号猜测，未把名称不一致数据强行映射。
+- 是否从根因和长期维护角度解决：是。导入逻辑改为批量预构建名称一致映射，显式已有 legacy 映射优先；同名等量组按编号排序只在名称完全一致且两边数量一致时生效。
+- 是否存在临时补丁或绕过：否。剩余名称不一致项以阻塞清单输出，不静默处理。
+
+### 产物
+- 映射明细：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-cardinality-mapping.csv`
+- 未映射阻塞清单：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-unmapped-blockers.csv`
+- 本地库验证：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-current-db-verification.json`
+- SQL 回填脚本：`sql/mysql/20260705_showroom_legacy_product_code_name_backfill.sql`
+
+### 当前状态
+- 部分完成：名称一致且可证明一一对应的 `product_* -> INT-*` 已完成。
+- 未完成：每租户 13 个 `product_*` 因名称不一致或同名数量冲突未自动映射，需业务确认是否改 INT 名称、改底表名称，或提供人工映射表。

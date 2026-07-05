@@ -86,6 +86,7 @@ import java.util.zip.ZipOutputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -1883,6 +1884,102 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(1, page.getList().size());
         assertEquals("INT-12", page.getList().get(0).productCode());
         assertEquals("product_012", page.getList().get(0).legacyProductCode());
+    }
+
+    @Test
+    void importBaseWorkbookShouldResolveLegacyProductCodeByExactCurrentIntProductName() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "INT-38", "超滑导丝", "Hydrophilic Guide Wire", null,
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 905L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_037", "超滑导丝", "Hydrophilic Guide Wire", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("INT-38"), response.successProductCodes());
+        assertEquals("超滑导丝", contentService.requireCurrentProductRevision(product.productId()).nameCn());
+        assertEquals("INT-38", contentService.getProduct(product.productId()).productCode());
+        assertEquals("product_037", contentService.getProduct(product.productId()).legacyProductCode());
+    }
+
+    @Test
+    void importBaseWorkbookShouldResolveDuplicateChineseNameByExactEnglishName() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var fastFlator = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "INT-14", "按压式球囊扩张压力泵", "FastFlator™ Inflation Device", null,
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 906L);
+        var inflationDevice = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "INT-15", "按压式球囊扩张压力泵", "Inflation Device II", null,
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 907L);
+        mockProductPublishNarrations(fastFlator.productId(), fastFlator.revisionId());
+        mockProductPublishNarrations(inflationDevice.productId(), inflationDevice.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_015", "按压式球囊扩张压力泵", "Inflation Device II", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("INT-15"), response.successProductCodes());
+        assertEquals("product_015", contentService.getProduct(inflationDevice.productId()).legacyProductCode());
+        assertNull(contentService.getProduct(fastFlator.productId()).legacyProductCode());
+    }
+
+    @Test
+    void importBaseWorkbookShouldResolveDuplicateSameNameGroupByCodeOrder() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var firstBandage = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "INT-18", "股动脉止血带", "Femoral Pressure Bandage", null,
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 908L);
+        var secondBandage = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "INT-19", "股动脉止血带", "Femoral Pressure Bandage", null,
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 909L);
+        mockProductPublishNarrations(firstBandage.productId(), firstBandage.revisionId());
+        mockProductPublishNarrations(secondBandage.productId(), secondBandage.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_018", "股动脉止血带", "Femoral Pressure Bandage", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", ""),
+                replacementRow("product_019", "股动脉止血带", "Femoral Pressure Bandage", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+
+        assertEquals(2, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("INT-18", "INT-19"), response.successProductCodes());
+        assertEquals("product_018", contentService.getProduct(firstBandage.productId()).legacyProductCode());
+        assertEquals("product_019", contentService.getProduct(secondBandage.productId()).legacyProductCode());
     }
 
     @Test

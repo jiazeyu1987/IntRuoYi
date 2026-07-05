@@ -1,0 +1,49 @@
+import re
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+BACKFILL_SQL = ROOT / "sql/mysql/20260705_showroom_legacy_product_code_name_backfill.sql"
+
+
+def test_showroom_legacy_product_code_name_backfill_has_safe_transaction_contract():
+    sql = BACKFILL_SQL.read_text(encoding="utf-8")
+    normalized = " ".join(sql.lower().split())
+
+    assert normalized.startswith("-- 20260705 showroom legacy product code name backfill")
+    assert "start transaction;" in normalized
+    assert normalized.endswith("commit;")
+    assert "delete from" not in normalized
+    assert "drop table" not in normalized
+    assert "truncate table" not in normalized
+    assert "alter table" not in normalized
+
+
+def test_showroom_legacy_product_code_name_backfill_resets_only_legacy_product_codes():
+    sql = BACKFILL_SQL.read_text(encoding="utf-8")
+    reset_statement = (
+        "UPDATE showroom_product SET legacy_product_code = NULL "
+        "WHERE legacy_product_code LIKE 'product\\_%';"
+    )
+
+    assert reset_statement in sql
+    assert sql.count(reset_statement) == 1
+
+
+def test_showroom_legacy_product_code_name_backfill_updates_current_int_products_by_tenant():
+    sql = BACKFILL_SQL.read_text(encoding="utf-8")
+    update_pattern = re.compile(
+        r"UPDATE showroom_product SET legacy_product_code = 'product_\d+' "
+        r"WHERE tenant_id = (1|122) AND product_code = 'INT-\d+' AND deleted = 0;"
+    )
+    update_lines = [
+        line.strip()
+        for line in sql.splitlines()
+        if line.strip().startswith("UPDATE showroom_product SET legacy_product_code = 'product_")
+    ]
+
+    assert update_lines
+    assert all(update_pattern.fullmatch(line) for line in update_lines)
+    assert any("tenant_id = 1" in line for line in update_lines)
+    assert any("tenant_id = 122" in line for line in update_lines)
+
