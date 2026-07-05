@@ -16,6 +16,9 @@ public class ShowroomProductExcelVO {
     @ExcelProperty(value = "展品编码", index = 0)
     private String productCode;
 
+    @ExcelIgnore
+    private String legacyProductCode;
+
     @ExcelProperty(value = "产品名-中文", index = 1)
     private String nameCn;
 

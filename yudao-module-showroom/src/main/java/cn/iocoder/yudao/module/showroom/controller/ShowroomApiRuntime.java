@@ -793,7 +793,7 @@ public class ShowroomApiRuntime {
 
     public ShowroomProductRevision saveProductDraft(ShowroomAdminController.ProductDraftReqVO req) {
         return contentService.saveProductDraft(new ShowroomProductDraft(req.productId(), req.productMasterId(),
-                req.productCode(), req.nameCn(), req.nameEn(), requireMap(req.fields(),
+                req.productCode(), req.nameCn(), req.nameEn(), req.legacyProductCode(), requireMap(req.fields(),
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product fields are required"),
                 toProductAttachments(req.attachments())));
     }
@@ -1621,8 +1621,17 @@ public class ShowroomApiRuntime {
                 : importMode;
         Map<Integer, ShowroomProductImportExtra> safeExtrasByRowNo = extrasByRowNo == null ? Map.of() : extrasByRowNo;
         Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
+        Map<String, ShowroomProductSnapshot> productsByLegacyCode = new LinkedHashMap<>();
         for (ShowroomProductSnapshot snapshot : contentService.listProducts()) {
             productsByCode.put(snapshot.productCode(), snapshot);
+            String legacyProductCode = normalizeExcelCell(snapshot.legacyProductCode());
+            if (hasText(legacyProductCode)) {
+                ShowroomProductSnapshot previous = productsByLegacyCode.putIfAbsent(legacyProductCode, snapshot);
+                if (previous != null) {
+                    throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_DUPLICATE: 旧产品编码重复，无法导入底表："
+                            + legacyProductCode);
+                }
+            }
         }
 
         List<String> successProductCodes = new ArrayList<>();
@@ -1645,8 +1654,11 @@ public class ShowroomApiRuntime {
             try {
                 ShowroomProductImportExtra rowExtra = safeExtrasByRowNo.get(rowNo);
                 validateImportRow(row, rowExtra, rowNo);
-                ShowroomProductSnapshot snapshot = productsByCode.get(productCode);
-                ShowroomHall importHall = resolveImportHall(row.getHallName(), importHallsByName, rowNo, productCode);
+                ShowroomProductSnapshot snapshot = resolveImportProductSnapshot(productCode, productsByCode,
+                        productsByLegacyCode, resolvedImportMode, rowNo);
+                String resolvedProductCode = snapshot == null ? productCode : snapshot.productCode();
+                ShowroomHall importHall = resolveImportHall(row.getHallName(), importHallsByName, rowNo,
+                        resolvedProductCode);
                 if (snapshot == null) {
                     ShowroomAdminController.ProductDraftReqVO createDraft = buildImportDraftForMissingProduct(
                             row, rowExtra, rowNo, ownerCompanyContracts);
@@ -1683,7 +1695,7 @@ public class ShowroomApiRuntime {
                         rowNo, ownerCompanyContracts);
                 if (!hasImportChanges(currentDetail, importDraft)
                         && sameProductAction == ShowroomAdminController.ShowroomProductImportSameAction.SKIP) {
-                    skippedProductCodes.add(productCode);
+                    skippedProductCodes.add(resolvedProductCode);
                     continue;
                 }
                 publishImportedProductTextOnly(new ShowroomAdminController.ProductDraftReqVO(
@@ -1695,7 +1707,7 @@ public class ShowroomApiRuntime {
                         importDraft.fields()
                 ), operatorUserId, resolveProductNarrationImportPair(importDraft.productCode(),
                         importDraft.nameCn(), narrationByTargetAndLanguage), allowMissingNarration);
-                successProductCodes.add(productCode);
+                successProductCodes.add(resolvedProductCode);
             } catch (RuntimeException exception) {
                 log.warn("Showroom product Excel import row failed. rowNo={}, productCode={}, message={}",
                         rowNo, productCode, exception.getMessage(), exception);
@@ -1746,6 +1758,44 @@ public class ShowroomApiRuntime {
                 List.copyOf(awardWarnings),
                 List.copyOf(awardFailures)
         );
+    }
+
+    private ShowroomProductSnapshot resolveImportProductSnapshot(String productCode,
+                                                                 Map<String, ShowroomProductSnapshot> productsByCode,
+                                                                 Map<String, ShowroomProductSnapshot> productsByLegacyCode,
+                                                                 ShowroomProductImportMode importMode,
+                                                                 int rowNo) {
+        ShowroomProductSnapshot snapshot = productsByCode.get(productCode);
+        if (snapshot != null) {
+            return snapshot;
+        }
+        if (!ShowroomProductImportMode.BASE_WORKBOOK.equals(importMode)) {
+            return null;
+        }
+        if (!isLegacyProductCode(productCode)) {
+            return null;
+        }
+        ShowroomProductSnapshot legacyMapped = productsByLegacyCode.get(productCode);
+        if (legacyMapped == null) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_MAPPING_MISSING: 第 " + rowNo
+                    + " 行旧产品编码未配置到当前 INT 产品：" + productCode);
+        }
+        String currentProductCode = normalizeExcelCell(legacyMapped.productCode());
+        if (!isCurrentIntProductCode(currentProductCode)) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_LEGACY_CODE_TARGET_INVALID: 第 " + rowNo
+                    + " 行旧产品编码 " + productCode + " 映射到非 INT 产品：" + currentProductCode);
+        }
+        return legacyMapped;
+    }
+
+    private boolean isLegacyProductCode(String productCode) {
+        String normalized = normalizeExcelCell(productCode);
+        return normalized.startsWith("product_") || normalized.startsWith("PRODUCT_");
+    }
+
+    private boolean isCurrentIntProductCode(String productCode) {
+        String normalized = normalizeExcelCell(productCode);
+        return normalized.startsWith("INT-") || normalized.startsWith("Int-") || normalized.startsWith("int-");
     }
 
     public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
@@ -2618,8 +2668,9 @@ public class ShowroomApiRuntime {
         ShowroomAdminController.ProductDetailRespVO detail = buildProductDetail(snapshot, latestRevision, editable);
         ShowroomAdminController.ProductDetailRespVO displayDetail = buildProductDetail(snapshot, displayRevision,
                 editable && latestRevision.revisionId().equals(displayRevision.revisionId()));
-        return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productMasterId(), snapshot.productCode(),
-                displayDetail.currentRevisionId(), displayDetail.incomplete(), displayDetail.live(), detail,
+        return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productMasterId(),
+                snapshot.productCode(), snapshot.legacyProductCode(), displayDetail.currentRevisionId(),
+                displayDetail.incomplete(), displayDetail.live(), detail,
                 displayDetail, latestNarrationSummary(snapshot.productId(), displayRevision.revisionId()), editable);
     }
 
@@ -2627,7 +2678,8 @@ public class ShowroomApiRuntime {
                                                                           ShowroomProductRevision revision,
                                                                           boolean editable) {
         List<ShowroomProductComment> comments = commentService.pageByProduct(snapshot.productId(), null, null, null);
-        return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productMasterId(), snapshot.productCode(),
+        return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productMasterId(),
+                snapshot.productCode(), snapshot.legacyProductCode(),
                 snapshot.currentRevisionId().orElse(revision.revisionId()), revision.incomplete(), snapshot.live(),
                 revision.revisionId(), revision.revisionNo(), resolveProductStatus(snapshot.productId(), revision),
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
@@ -2797,6 +2849,7 @@ public class ShowroomApiRuntime {
         Map<String, String> fields = row.displayRevision().fields();
         return ShowroomProductExcelVO.builder()
                 .productCode(row.productCode())
+                .legacyProductCode(nullToEmpty(row.legacyProductCode()))
                 .nameCn(row.displayRevision().nameCn())
                 .nameEn(row.displayRevision().nameEn())
                 .hallName(hallName)
@@ -2845,7 +2898,7 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productMasterId(),
                 currentDetail.productCode(),
                 resolveImportNameCn(row, rowExtra, rowNo, currentDetail), resolveImportCell(row.getNameEn(),
-                currentDetail.nameEn()), fields);
+                currentDetail.nameEn()), currentDetail.legacyProductCode(), fields);
     }
 
     private ShowroomAdminController.ProductDraftReqVO buildImportDraftForMissingProduct(ShowroomProductExcelVO row,
@@ -3363,7 +3416,7 @@ public class ShowroomApiRuntime {
                     ShowroomAdminController.ProductDetailRespVO displayDetail = buildProductDetail(snapshot,
                             displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
                     return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productMasterId(),
-                            snapshot.productCode(),
+                            snapshot.productCode(), snapshot.legacyProductCode(),
                             displayDetail.currentRevisionId(), displayDetail.incomplete(), displayDetail.live(),
                             detail, displayDetail, null, true);
                 })
@@ -4837,6 +4890,7 @@ public class ShowroomApiRuntime {
         }
         String keyword = normalizeKeyword(req.keyword());
         if (hasText(keyword) && !containsIgnoreCase(row.productCode(), keyword)
+                && !containsIgnoreCase(row.legacyProductCode(), keyword)
                 && !containsIgnoreCase(displayRevision.nameCn(), keyword)
                 && !containsIgnoreCase(displayRevision.nameEn(), keyword)) {
             return false;
@@ -4871,6 +4925,7 @@ public class ShowroomApiRuntime {
         }
         String keyword = normalizeKeyword(req.keyword());
         if (hasText(keyword) && !containsIgnoreCase(snapshot.productCode(), keyword)
+                && !containsIgnoreCase(snapshot.legacyProductCode(), keyword)
                 && !containsIgnoreCase(displayRevision.nameCn(), keyword)
                 && !containsIgnoreCase(displayRevision.nameEn(), keyword)) {
             return false;

@@ -28,6 +28,8 @@ public class ShowroomProductDO extends TenantBaseDO {
 
     private String productCode;
 
+    private String legacyProductCode;
+
     private Long currentRevisionId;
 
     private Integer currentRevisionNo;

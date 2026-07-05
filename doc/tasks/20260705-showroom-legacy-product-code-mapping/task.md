@@ -1,0 +1,46 @@
+# 展厅旧 product 编号到当前 INT 编号映射
+
+## 任务目标
+- 在展厅产品列表中补充旧底表编号 product_XXX 与当前 INT-* 产品编号的对应关系。
+- 后续导入桌面 展厅讲解软件产品资料更新底表.xlsx 时，可以用 product_XXX 精确定位当前 INT-* 产品。
+- 映射必须失败快：找不到、重复或冲突时导入失败并返回明确清单，不做猜测匹配。
+
+## 经验门禁
+- PowerShell/中文文件读写：已读取 docs/powershell-memory.md，中文文本必须显式 UTF-8。
+- 后端/API变更：使用 BDD + 严格 TDD，先写失败测试再实现。
+- 数据库/schema变更：如需新增字段/表，先核真实 schema 与迁移路径，并记录回滚风险。
+
+## 里程碑
+1. 定位产品列表、导入解析、产品持久化结构 - 已完成
+2. 设计旧编号映射字段/契约与失败规则 - 已完成
+3. 编写 RED 测试覆盖 product_XXX -> INT-* 导入 - 已完成
+4. 最小实现并回归导入/列表接口 - 已完成
+5. 归档验证并提交 - 已完成
+
+## 预期验证
+- 产品列表能看到或返回旧 product_XXX 映射。
+- 导入旧底表时，product_XXX 能精确映射到当前 INT-* 产品。
+- 未配置映射、重复映射、product_XXX 不存在时导入失败并给出清单。
+
+## 设计约束检查
+- 是否引入 fallback/降级/吞异常：否。
+- 是否从根因和长期维护角度解决：是，采用显式映射，不猜测旧编号到新编号。
+- 是否存在临时补丁或绕过：否。
+
+## 当前状态
+- 2026-07-05 18:32:29 +08:00：任务创建，开始定位现有产品导入/列表代码。
+- 2026-07-05 19:30:28 +08:00：已完成旧编号字段、列表展示、旧底表导入映射与缺失映射失败规则；后端回归通过。
+- 2026-07-05 19:34:00 +08:00：任务清理预览通过，无需删除临时产物；任务完成。
+
+## 已完成工作
+- 产品持久化模型新增 `legacyProductCode`，数据库新增 `legacy_product_code` 与租户内唯一索引。
+- 产品列表、详情、草稿保存接口透出并保存旧底表编号，前端列表增加“旧产品编号”列。
+- 桌面旧底表导入时，`product_XXX` 仅通过显式旧编号映射定位当前 `INT-*` 产品；缺失、重复或映射到非 `INT-*` 时失败快。
+- 导出产品 Excel 保持原列顺序，不把内部映射字段写入旧底表列，避免破坏现有导入导出契约。
+
+## 最终验证
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct+importBaseWorkbookShouldFailWhenLegacyProductCodeHasNoMapping+exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns test` -> PASS。
+- `pnpm ts:check`（`NODE_OPTIONS=--max-old-space-size=8192`）-> PASS。
+
+## 结论
+- 已完成，可以做到：先在展厅产品列表维护 `product_XXX -> INT-*` 映射，后续导入桌面 `展厅讲解软件产品资料更新底表.xlsx` 时按该映射更新当前 `INT-*` 产品。

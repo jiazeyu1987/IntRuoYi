@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product` (
     `id` bigint NOT NULL AUTO_INCREMENT,
     `product_master_id` bigint DEFAULT NULL,
     `product_code` varchar(64) NOT NULL,
+    `legacy_product_code` varchar(64) DEFAULT NULL COMMENT '旧展厅底表产品编码，如 product_001',
     `current_revision_id` bigint DEFAULT NULL,
     `current_revision_no` int DEFAULT NULL,
     `incomplete_flag` bit(1) NOT NULL DEFAULT b'0',
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS `showroom_product` (
     `tenant_id` bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
     KEY `idx_showroom_product_master_id` (`tenant_id`, `product_master_id`),
+    UNIQUE KEY `uk_showroom_product_legacy_code` (`tenant_id`, `legacy_product_code`),
     UNIQUE KEY `uk_showroom_product_code` (`tenant_id`, `product_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom product master';
 

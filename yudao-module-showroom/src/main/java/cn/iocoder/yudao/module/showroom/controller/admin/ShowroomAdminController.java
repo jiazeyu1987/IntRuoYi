@@ -981,21 +981,32 @@ public class ShowroomAdminController {
     }
 
     public record ProductDraftReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
-                                    Map<String, String> fields, List<ProductAttachmentReqVO> attachments) {
+                                    String legacyProductCode, Map<String, String> fields,
+                                    List<ProductAttachmentReqVO> attachments) {
+
+        public ProductDraftReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
+                                 Map<String, String> fields, List<ProductAttachmentReqVO> attachments) {
+            this(productId, productMasterId, productCode, nameCn, nameEn, null, fields, attachments);
+        }
 
         public ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
                                  Map<String, String> fields, List<ProductAttachmentReqVO> attachments) {
-            this(productId, null, productCode, nameCn, nameEn, fields, attachments);
+            this(productId, null, productCode, nameCn, nameEn, null, fields, attachments);
         }
 
         public ProductDraftReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
                                  Map<String, String> fields) {
-            this(productId, productMasterId, productCode, nameCn, nameEn, fields, List.of());
+            this(productId, productMasterId, productCode, nameCn, nameEn, null, fields, List.of());
+        }
+
+        public ProductDraftReqVO(Long productId, Long productMasterId, String productCode, String nameCn, String nameEn,
+                                 String legacyProductCode, Map<String, String> fields) {
+            this(productId, productMasterId, productCode, nameCn, nameEn, legacyProductCode, fields, List.of());
         }
 
         public ProductDraftReqVO(Long productId, String productCode, String nameCn, String nameEn,
                                  Map<String, String> fields) {
-            this(productId, null, productCode, nameCn, nameEn, fields, List.of());
+            this(productId, null, productCode, nameCn, nameEn, null, fields, List.of());
         }
     }
 
@@ -1340,7 +1351,8 @@ public class ShowroomAdminController {
     public record ProductAssignmentRespVO(Long assignmentId, Long assigneeUserId, String status) {
     }
 
-    public record ProductDetailRespVO(Long productId, Long productMasterId, String productCode, Long currentRevisionId, boolean incomplete,
+    public record ProductDetailRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
+                                      Long currentRevisionId, boolean incomplete,
                                       boolean live, Long revisionId, int revisionNo, String status, String nameCn,
                                       String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
                                       DiscussionSummaryRespVO discussionSummary,
@@ -1354,15 +1366,16 @@ public class ShowroomAdminController {
                                    String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
                                    DiscussionSummaryRespVO discussionSummary,
                                    List<NarrationAvailabilityRespVO> narrations,
-                                   ProductAssignmentRespVO activeAssignment,
-                                   boolean editable) {
-            this(productId, null, productCode, currentRevisionId, incomplete, live, revisionId, revisionNo, status,
-                    nameCn, nameEn, fields, relatedProductIds, discussionSummary, narrations, activeAssignment,
+                                    ProductAssignmentRespVO activeAssignment,
+                                    boolean editable) {
+            this(productId, null, productCode, null, currentRevisionId, incomplete, live, revisionId, revisionNo,
+                    status, nameCn, nameEn, fields, relatedProductIds, discussionSummary, narrations, activeAssignment,
                     editable, List.of(), List.of());
         }
     }
 
-    public record ProductPageRespVO(Long productId, Long productMasterId, String productCode, Long currentRevisionId, boolean incomplete,
+    public record ProductPageRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
+                                    Long currentRevisionId, boolean incomplete,
                                     boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                     LatestNarrationRespVO latestNarration,
                                     boolean editable) {
@@ -1371,7 +1384,7 @@ public class ShowroomAdminController {
                                  boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                  LatestNarrationRespVO latestNarration,
                                  boolean editable) {
-            this(productId, null, productCode, currentRevisionId, incomplete, live, revision, displayRevision,
+            this(productId, null, productCode, null, currentRevisionId, incomplete, live, revision, displayRevision,
                     latestNarration, editable);
         }
     }

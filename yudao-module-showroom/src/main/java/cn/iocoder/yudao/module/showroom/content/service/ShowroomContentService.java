@@ -199,7 +199,7 @@ public class ShowroomContentService implements ShowroomContentOperations {
     public List<ShowroomProductSnapshot> listProducts() {
         return products.values().stream()
                 .map(product -> new ShowroomProductSnapshot(product.productId, product.productMasterId, product.productCode,
-                        Optional.ofNullable(product.currentRevisionId), product.incomplete,
+                        null, Optional.ofNullable(product.currentRevisionId), product.incomplete,
                         product.currentRevisionId != null))
                 .toList();
     }
@@ -704,6 +704,9 @@ public class ShowroomContentService implements ShowroomContentOperations {
             return true;
         }
         if (containsIgnoreCase(snapshot.productCode(), keyword)) {
+            return true;
+        }
+        if (containsIgnoreCase(snapshot.legacyProductCode(), keyword)) {
             return true;
         }
         ShowroomProductRevision revision = getCurrentOrLatestProductRevision(snapshot.productId());

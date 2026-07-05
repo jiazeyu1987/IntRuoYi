@@ -22,7 +22,7 @@ public interface ShowroomProductMapper extends BaseMapperX<ShowroomProductDO> {
     }
 
     @Select("""
-            SELECT id, product_master_id, current_revision_id, current_revision_no, product_code,
+            SELECT id, product_master_id, current_revision_id, current_revision_no, product_code, legacy_product_code,
                    incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id
             FROM showroom_product
             WHERE tenant_id = #{tenantId}
@@ -38,6 +38,7 @@ public interface ShowroomProductMapper extends BaseMapperX<ShowroomProductDO> {
                 current_revision_id = #{product.currentRevisionId},
                 current_revision_no = #{product.currentRevisionNo},
                 product_code = #{product.productCode},
+                legacy_product_code = #{product.legacyProductCode},
                 incomplete_flag = #{product.incompleteFlag},
                 status = #{product.status},
                 updater = #{product.updater},
@@ -50,6 +51,13 @@ public interface ShowroomProductMapper extends BaseMapperX<ShowroomProductDO> {
         return selectList(new LambdaQueryWrapperX<ShowroomProductDO>()
                 .eq(ShowroomProductDO::getTenantId, TenantContextHolder.getRequiredTenantId())
                 .orderByAsc(ShowroomProductDO::getId));
+    }
+
+    default ShowroomProductDO selectByLegacyProductCode(String legacyProductCode) {
+        return selectOne(new LambdaQueryWrapperX<ShowroomProductDO>()
+                .eq(ShowroomProductDO::getTenantId, TenantContextHolder.getRequiredTenantId())
+                .eq(ShowroomProductDO::getLegacyProductCode, legacyProductCode)
+                .last("LIMIT 1"));
     }
 
 }

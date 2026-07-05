@@ -1854,6 +1854,57 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "INT-12", "导入前 INT 产品", "Before INT Product", "product_012",
+                Map.of(
+                        "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                        "product_owner_type", "YINGTAI",
+                        "lifecycle_stage", "REGISTERED"))).revisionId(), 903L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_012", "导入后 INT 产品", "After INT Product", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals(List.of("INT-12"), response.successProductCodes());
+        assertEquals("导入后 INT 产品", contentService.requireCurrentProductRevision(product.productId()).nameCn());
+        assertEquals("INT-12", contentService.getProduct(product.productId()).productCode());
+        assertEquals("product_012", contentService.getProduct(product.productId()).legacyProductCode());
+        var page = withLoginUser(300L, () -> adminController.getProductPage(
+                new ShowroomAdminController.PageQueryReqVO("product_012", 1, 10)).getCheckedData());
+        assertEquals(1, page.getList().size());
+        assertEquals("INT-12", page.getList().get(0).productCode());
+        assertEquals("product_012", page.getList().get(0).legacyProductCode());
+    }
+
+    @Test
+    void importBaseWorkbookShouldFailWhenLegacyProductCodeHasNoMapping() throws Exception {
+        seedOwnerCompany();
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("product_999", "无映射旧编号产品", "Legacy Product Without Mapping", "创新展柜",
+                        "瑛泰医疗", "已注册", "心内介入BU", "中国", "适应症",
+                        "型号", "注册证信息", "", "")
+        ));
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importBaseWorkbookExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(0, response.successCount());
+        assertEquals(1, response.failureCount());
+        assertEquals("product_999", response.failures().get(0).productCode());
+        assertTrue(response.failures().get(0).reason().contains("SHOWROOM_PRODUCT_LEGACY_CODE_MAPPING_MISSING"));
+    }
+
+    @Test
     void importProductExcelShouldKeepHallMappingWhenHallNameBlank() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var product001 = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(

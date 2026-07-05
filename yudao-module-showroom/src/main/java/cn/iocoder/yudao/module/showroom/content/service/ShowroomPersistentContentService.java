@@ -291,6 +291,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         }
         product.setProductCode(requireText(productCode,
                 "SHOWROOM_REQUIRED_FIELD_MISSING: product code is required"));
+        if (draft.legacyProductCode() != null) {
+            product.setLegacyProductCode(nullableText(draft.legacyProductCode()));
+        }
         Long ownerCompanyId = parseLongField(fields, "owner_company_id");
         String productOwnerType = nullableText(fields.get("product_owner_type"));
         String lifecycleStage = nullableText(fields.get("lifecycle_stage"));
@@ -1295,8 +1298,8 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     private ShowroomProductSnapshot toProductSnapshot(ShowroomProductDO product) {
         return new ShowroomProductSnapshot(product.getId(), product.getProductMasterId(), product.getProductCode(),
-                Optional.ofNullable(product.getCurrentRevisionId()), Boolean.TRUE.equals(product.getIncompleteFlag()),
-                product.getCurrentRevisionId() != null);
+                nullableText(product.getLegacyProductCode()), Optional.ofNullable(product.getCurrentRevisionId()),
+                Boolean.TRUE.equals(product.getIncompleteFlag()), product.getCurrentRevisionId() != null);
     }
 
     private ShowroomAwardSnapshot toAwardSnapshot(ShowroomAwardDO award) {
@@ -1310,6 +1313,9 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
             return true;
         }
         if (containsIgnoreCase(snapshot.productCode(), keyword)) {
+            return true;
+        }
+        if (containsIgnoreCase(snapshot.legacyProductCode(), keyword)) {
             return true;
         }
         ShowroomProductRevision revision = getCurrentOrLatestProductRevision(snapshot.productId());
