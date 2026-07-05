@@ -61,6 +61,27 @@ class MesProSchedulerWorkbenchMapperXmlTest {
                 "进度百分比不能参与报工偏差数量计算");
     }
 
+    @Test
+    void selectRouteActiveOrders_shouldAlignWithProcessWipScope() throws IOException {
+        String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);
+        String sql = selectSql(mapperXml, "selectRouteActiveOrders");
+
+        assertTrue(sql.contains("MesProScheduleOrderStatusEnum@PREPARE.status"),
+                "工艺路线在制订单必须覆盖待排产工单，和工序在制订单口径一致");
+        assertTrue(sql.contains("MesProScheduleOrderStatusEnum@SCHEDULED.status"),
+                "工艺路线在制订单必须覆盖已排产工单，避免工作台有工序在制但路线空白");
+        assertTrue(sql.contains("MesProScheduleOrderStatusEnum@IN_PROGRESS.status"),
+                "工艺路线在制订单必须覆盖生产中工单");
+        assertTrue(sql.contains("mes_pro_schedule_order_process"),
+                "工艺路线在制订单必须通过工序快照判断真实在制");
+        assertTrue(sql.contains("sop.enabled = b'1'"),
+                "工艺路线在制订单必须只统计启用工序");
+        assertTrue(sql.contains("sop.progress_percent") && sql.contains("100"),
+                "工艺路线在制订单必须只统计未完成工序，避免已完工路线继续显示在制");
+        assertFalse(sql.contains("AND so.status = ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}"),
+                "工艺路线在制订单不得只统计生产中状态，否则已排产但有未完成工序时会一直为空");
+    }
+
     private static String selectSql(String mapperXml, String selectId) {
         Pattern pattern = Pattern.compile("<select id=\"" + selectId + "\"[\\s\\S]*?</select>");
         Matcher matcher = pattern.matcher(mapperXml);
