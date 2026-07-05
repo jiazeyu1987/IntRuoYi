@@ -46,7 +46,7 @@ completed
 - 服务器健康检查返回 UP。
 - showroom_release 可读回本次 release。
 - showroom_release_pointer 指向本次 release。
-- 近 8 分钟后端日志未发现新的展厅发布失败错误。
+- 近 10 分钟后端日志未发现新的展厅发布失败错误。
 
 ## 设计约束检查
 - 是否引入 fallback/降级/吞异常：否。
@@ -57,6 +57,5 @@ completed
 - doc/tasks/20260705-prod-manual-showroom-publish/task.md
 - doc/tasks/20260705-prod-manual-showroom-publish/execution-log.md
 
-## 当前状态
-- 状态：已完成。
+## 当前状态`n- 状态：已完成。`n- 文档校正：已修正首次 pointer 字段名误查造成的不准确表述。
 - 最终结果：正式服手动发布展厅成功，当前 release 为 $(@{ok=True; httpStatus=200; response=; releaseId=20260705T034529Z-be276b74dfa8-a93b25a4d7bf; manifestHash=be164e56b41575837bc0c16d77bf593d7229e894501b43150f8e0cb39d85a05a; documentCount=196; assetCount=618; installBytes=747887446; pageHasSystemError=False; publishResponses=System.Object[]; events=System.Object[]; finalUrl=http://172.30.30.57:8081/showroom/company; screenshotPath=D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260705-prod-manual-showroom-publish\prod-manual-publish-after.png; timestamp=2026-07-05T03:45:54.791Z}.releaseId)。
