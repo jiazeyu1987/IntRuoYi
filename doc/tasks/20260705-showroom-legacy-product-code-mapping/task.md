@@ -91,3 +91,21 @@
 ### 门禁结论
 - 不自动写入剩余项：这些行要么名称不完全一致，要么同名候选数量无法证明唯一对应。
 - 若继续完成全量目标，需要业务在模板的 `manual_decision_*` 列确认：目标 INT 编号、采用哪一侧名称作为最终一致名称、备注。
+
+## 剩余未映射人工确认模板 v2（2026-07-05）
+
+### 当前进展
+- 已生成增强版人工确认模板，补充同编号候选、未占用候选、候选占用状态、底表重复编码诊断。
+- 唯一未映射 product 行数：24；按租户统计：{'1': 12, '122': 12}。
+- 决策分类：{'同 X 候选名称不一致，需确认改名方向后映射': 16, '多个未占用同名候选，必须人工选 INT': 4, '先处理底表重复 product_code，再决定映射': 2, '同名候选已被其它 product 占用，必须人工调整占用关系': 2}。
+- 底表重复 product 编码：{'product_081': 2}。
+
+### v2 产物
+- Excel 模板：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template-v2.xlsx`
+- CSV 模板：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template-v2.csv`
+- JSON 摘要：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template-v2.json`
+
+### 继续门槛
+- 这些剩余项仍未写库；必须先在 `manual_decision_*` 列确认目标 INT、最终一致名称和处理动作。
+- 对名称不一致项，需要先确认是改底表名称、改 INT 当前产品名，还是业务指定不映射。
+- 对重复 `product_081`，需要先消除或明确重复编码的业务含义，再生成正式回填 SQL。
