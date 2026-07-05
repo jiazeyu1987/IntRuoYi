@@ -74,6 +74,19 @@ class MesProSchedulerWorkbenchServiceImplTest {
         detail.setReportedQuantity(new BigDecimal("12"));
         detail.setDeviationQuantity(new BigDecimal("-420"));
         detail.setProcessStatus("IN_PROGRESS");
+        MesProSchedulerWorkbenchSummaryRespVO.RouteActiveProduct activeProduct =
+                new MesProSchedulerWorkbenchSummaryRespVO.RouteActiveProduct();
+        activeProduct.setProductId(9001L);
+        activeProduct.setProductCode("CP-001");
+        activeProduct.setProductName("球囊扩张导管");
+        activeProduct.setWipOrderCount(2L);
+        MesProSchedulerWorkbenchSummaryRespVO.RouteActiveOrder routeActiveOrder =
+                new MesProSchedulerWorkbenchSummaryRespVO.RouteActiveOrder();
+        routeActiveOrder.setRouteId(1001L);
+        routeActiveOrder.setRouteCode("ROUTE-BALLOON");
+        routeActiveOrder.setRouteName("球囊导管工艺路线");
+        routeActiveOrder.setWipOrderCount(2L);
+        routeActiveOrder.setProducts(List.of(activeProduct));
 
         when(schedulerWorkbenchMapper.selectPendingScheduleOrderCount()).thenReturn(3L);
         when(schedulerWorkbenchMapper.selectTodayScheduledTaskCount(beginTime, endTime)).thenReturn(24L);
@@ -89,6 +102,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         when(schedulerWorkbenchMapper.selectResourceUnconfiguredCount()).thenReturn(2L);
         when(schedulerWorkbenchMapper.selectMaterialShortageCount(beginTime, endTime)).thenReturn(4L);
         when(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime)).thenReturn(List.of(bottleneck));
+        when(schedulerWorkbenchMapper.selectRouteActiveOrders()).thenReturn(List.of(routeActiveOrder));
 
         MesProSchedulerWorkbenchSummaryRespVO summary = service.getSummary(date);
 
@@ -137,6 +151,11 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertSchedulerSummaryHasNoLegacyBlockingLabel(summary);
         assertFalse(summary.getBottlenecks().isEmpty());
         assertFalse(summary.getReportedDeviationDetails().isEmpty());
+        assertFalse(summary.getRouteActiveOrders().isEmpty());
+        assertEquals("球囊导管工艺路线", summary.getRouteActiveOrders().get(0).getRouteName());
+        assertEquals(2L, summary.getRouteActiveOrders().get(0).getWipOrderCount());
+        assertEquals("球囊扩张导管", summary.getRouteActiveOrders().get(0).getProducts().get(0).getProductName());
+        assertEquals(2L, summary.getRouteActiveOrders().get(0).getProducts().get(0).getWipOrderCount());
         assertEquals("SCH-001", summary.getReportedDeviationDetails().get(0).getScheduleOrderCode());
         assertEquals(new BigDecimal("-420"), summary.getReportedDeviationDetails().get(0).getDeviationQuantity());
         assertEquals("B060", summary.getBottlenecks().get(0).getProcessCode());
@@ -145,6 +164,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         verify(schedulerWorkbenchMapper).selectCurrentSchedulePlannedQuantity();
         verify(schedulerWorkbenchMapper).selectCurrentScheduleReportedQuantity();
         verify(schedulerWorkbenchMapper).selectReportedDeviationDetails();
+        verify(schedulerWorkbenchMapper).selectRouteActiveOrders();
     }
 
     @Test

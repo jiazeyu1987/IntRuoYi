@@ -116,6 +116,61 @@
         ORDER BY so.id ASC, sop.sort ASC, sop.id ASC
     </select>
 
+    <resultMap id="RouteActiveOrderResultMap" type="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$RouteActiveOrder">
+        <id property="routeId" column="route_id"/>
+        <result property="routeCode" column="route_code"/>
+        <result property="routeName" column="route_name"/>
+        <result property="wipOrderCount" column="wip_order_count"/>
+        <collection property="products" ofType="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$RouteActiveProduct">
+            <id property="productId" column="product_id"/>
+            <result property="productCode" column="product_code"/>
+            <result property="productName" column="product_name"/>
+            <result property="wipOrderCount" column="product_wip_order_count"/>
+        </collection>
+    </resultMap>
+
+    <select id="selectRouteActiveOrders" resultMap="RouteActiveOrderResultMap">
+        SELECT route_summary.route_id,
+               route_summary.route_code,
+               route_summary.route_name,
+               route_summary.wip_order_count,
+               product_summary.product_id,
+               product_summary.product_code,
+               product_summary.product_name,
+               product_summary.product_wip_order_count
+        FROM (
+            SELECT so.route_id,
+                   route.code AS route_code,
+                   route.name AS route_name,
+                   COUNT(DISTINCT so.id) AS wip_order_count
+            FROM mes_pro_schedule_order so
+            LEFT JOIN mes_pro_route route ON route.id = so.route_id
+                 AND route.deleted = 0
+            WHERE so.deleted = 0
+              AND so.status = ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
+              AND so.route_id IS NOT NULL
+            GROUP BY so.route_id, route.code, route.name
+        ) route_summary
+        LEFT JOIN (
+            SELECT so.route_id,
+                   so.product_id,
+                   item.code AS product_code,
+                   item.name AS product_name,
+                   COUNT(DISTINCT so.id) AS product_wip_order_count
+            FROM mes_pro_schedule_order so
+            LEFT JOIN mes_md_item item ON item.id = so.product_id
+                 AND item.deleted = 0
+            WHERE so.deleted = 0
+              AND so.status = ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
+              AND so.route_id IS NOT NULL
+            GROUP BY so.route_id, so.product_id, item.code, item.name
+        ) product_summary ON product_summary.route_id = route_summary.route_id
+        ORDER BY route_summary.wip_order_count DESC,
+                 route_summary.route_code ASC,
+                 product_summary.product_wip_order_count DESC,
+                 product_summary.product_code ASC
+    </select>
+
     <select id="selectTodayAvailableCapacity" resultType="java.math.BigDecimal">
         SELECT IFNULL(SUM(IFNULL(process_snapshot.shift_capacity_total, 0)), 0)
         FROM mes_pro_schedule_order_process process_snapshot

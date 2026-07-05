@@ -37,6 +37,7 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
     private List<Step> steps;
     private List<Bottleneck> bottlenecks;
     private List<ReportedDeviationDetail> reportedDeviationDetails;
+    private List<RouteActiveOrder> routeActiveOrders;
 
     @Data
     public static class Step {
@@ -79,6 +80,23 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
         private BigDecimal reportedQuantity;
         private BigDecimal deviationQuantity;
         private String processStatus;
+    }
+
+    @Data
+    public static class RouteActiveOrder {
+        private Long routeId;
+        private String routeCode;
+        private String routeName;
+        private Long wipOrderCount;
+        private List<RouteActiveProduct> products;
+    }
+
+    @Data
+    public static class RouteActiveProduct {
+        private Long productId;
+        private String productCode;
+        private String productName;
+        private Long wipOrderCount;
     }
 
 }

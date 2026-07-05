@@ -33,6 +33,8 @@ public interface MesProSchedulerWorkbenchMapper {
 
     List<MesProSchedulerWorkbenchSummaryRespVO.ReportedDeviationDetail> selectReportedDeviationDetails();
 
+    List<MesProSchedulerWorkbenchSummaryRespVO.RouteActiveOrder> selectRouteActiveOrders();
+
     BigDecimal selectTodayAvailableCapacity(@Param("beginTime") LocalDateTime beginTime,
                                             @Param("endTime") LocalDateTime endTime);
 

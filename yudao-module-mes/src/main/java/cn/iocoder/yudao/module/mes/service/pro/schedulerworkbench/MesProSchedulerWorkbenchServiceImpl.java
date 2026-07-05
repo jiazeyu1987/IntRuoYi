@@ -83,6 +83,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setSteps(buildSteps(summary));
         summary.setBottlenecks(schedulerWorkbenchMapper.selectBottlenecks(beginTime, endTime));
         summary.setReportedDeviationDetails(schedulerWorkbenchMapper.selectReportedDeviationDetails());
+        summary.setRouteActiveOrders(schedulerWorkbenchMapper.selectRouteActiveOrders());
         return summary;
     }
 
