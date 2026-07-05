@@ -1054,6 +1054,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 }
                 if ((task.getStartTime().isEqual(shiftStart) || task.getStartTime().isAfter(shiftStart))
                         && task.getStartTime().isBefore(shiftEnd)) {
+                    if (shifts.size() == 1 && isWideDayShiftCoveringNight(shiftStart, shiftEnd, shift)) {
+                        return resolveShiftCodeByStartHour(task.getStartTime());
+                    }
                     return normalizeShiftCode(shift);
                 }
             }
@@ -1061,7 +1064,17 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 return MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY;
             }
         }
-        int hour = task.getStartTime().getHour();
+        return resolveShiftCodeByStartHour(task.getStartTime());
+    }
+
+    private boolean isWideDayShiftCoveringNight(LocalDateTime shiftStart, LocalDateTime shiftEnd, MesCalPlanShiftDO shift) {
+        return MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(normalizeShiftCode(shift))
+                && !shiftStart.toLocalTime().isAfter(LocalTime.of(8, 0))
+                && shiftEnd.toLocalTime().isAfter(LocalTime.of(18, 0));
+    }
+
+    private String resolveShiftCodeByStartHour(LocalDateTime startTime) {
+        int hour = startTime.getHour();
         return hour >= 18 || hour < 6
                 ? MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT
                 : MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY;
