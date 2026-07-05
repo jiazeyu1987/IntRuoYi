@@ -7,6 +7,7 @@ import cn.hutool.crypto.digest.DigestUtil;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -119,16 +120,36 @@ final class MesProScheduleCalendarRuleSupport {
         if (shift == null) {
             return DATE_SHIFT_DAY;
         }
+        String shiftName = String.valueOf(shift.getName()).trim().toUpperCase(Locale.ROOT);
+        if (shiftName.contains("NIGHT") || shiftName.contains("夜")) {
+            return DATE_SHIFT_NIGHT;
+        }
         if (shift.getSort() != null) {
             if (shift.getSort() == 1) {
                 return DATE_SHIFT_DAY;
             }
-            if (shift.getSort() == 2) {
+            if (shift.getSort() == 3) {
                 return DATE_SHIFT_NIGHT;
             }
         }
-        String shiftName = String.valueOf(shift.getName()).trim().toUpperCase(Locale.ROOT);
-        return shiftName.contains("NIGHT") ? DATE_SHIFT_NIGHT : DATE_SHIFT_DAY;
+        if (isCrossDayShift(shift)) {
+            return DATE_SHIFT_NIGHT;
+        }
+        return DATE_SHIFT_DAY;
+    }
+
+    private static boolean isCrossDayShift(MesCalPlanShiftDO shift) {
+        if (shift.getStartTime() == null || shift.getEndTime() == null
+                || shift.getStartTime().length() != 5 || shift.getEndTime().length() != 5) {
+            return false;
+        }
+        try {
+            LocalTime startTime = LocalTime.parse(shift.getStartTime());
+            LocalTime endTime = LocalTime.parse(shift.getEndTime());
+            return !endTime.isAfter(startTime);
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     static String buildCalendarContextToken(MesProScheduleCalendarRulesRespVO rules) {

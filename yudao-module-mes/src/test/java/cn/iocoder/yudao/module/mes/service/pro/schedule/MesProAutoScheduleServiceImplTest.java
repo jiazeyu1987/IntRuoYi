@@ -1556,6 +1556,63 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void replanPreview_shouldUseChineseSortThreeNightShiftWhenNightShiftEnabled() {
+        workOrder.setQuantity(new BigDecimal("13"));
+        shift.setSort(1);
+        MesCalPlanShiftDO middleShift = MesCalPlanShiftDO.builder()
+                .id(12L)
+                .planId(50L)
+                .sort(2)
+                .name("中班")
+                .startTime("16:00")
+                .endTime("20:00")
+                .build();
+        MesCalPlanShiftDO nightShift = MesCalPlanShiftDO.builder()
+                .id(13L)
+                .planId(50L)
+                .sort(3)
+                .name("夜班")
+                .startTime("20:00")
+                .endTime("08:00")
+                .build();
+        MesProCapacityPlanDO middleCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(71L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .shiftId(12L)
+                .capacityMinutes(240)
+                .enabled(Boolean.TRUE)
+                .build();
+        MesProCapacityPlanDO nightCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(72L)
+                .lineId(40L)
+                .calendarDate(LocalDateTime.of(2026, 5, 14, 0, 0))
+                .shiftId(13L)
+                .capacityMinutes(720)
+                .enabled(Boolean.TRUE)
+                .build();
+        scheduleOrderProcess.setNightShiftEnabled(Boolean.TRUE);
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("13"));
+
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift, middleShift, nightShift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan, middleCapacityPlan, nightCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertTrue(preview.getTasks().stream()
+                .filter(task -> readRequiredStringField(task, "id").contains("_preview_"))
+                .anyMatch(task -> LocalDateTime.of(2026, 5, 14, 20, 0).equals(
+                        readRequiredField(task, "startDate", LocalDateTime.class))));
+    }
+
+    @Test
     void preview_shouldEnsurePlannedCapacityCoverageBeforeLoadingCapacityPlans() {
         workOrder.setQuantity(new BigDecimal("60"));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
