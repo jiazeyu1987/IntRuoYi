@@ -648,6 +648,21 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProjectCode_truncatesLongFailureMessageBeforePersistingRecord() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenThrow(new IllegalStateException("x".repeat(600)));
+
+        assertThrows(IllegalStateException.class, () -> recognitionService.recognizeProjectCode(99L, 900L, 308L));
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("FAILED", record.getStatus());
+        assertEquals(308L, record.getBatchTaskId());
+        assertTrue(record.getFailureMessage().length() <= 512);
+    }
+
+    @Test
     void recognizeProjectCode_candidateOutsideEnabledListOrDisabledCandidateFails() throws Exception {
         mockReadableFile(new byte[] {1}, List.of(projectCode(700L, "项目A", "CODE-A")));
         when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))

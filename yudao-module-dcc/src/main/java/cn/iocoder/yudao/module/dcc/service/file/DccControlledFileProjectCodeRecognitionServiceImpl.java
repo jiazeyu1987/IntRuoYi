@@ -52,6 +52,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         implements DccControlledFileProjectCodeRecognitionService {
 
     private static final int MIN_FILE_NAME_SHORTCUT_PROJECT_CODE_LENGTH = 4;
+    private static final int MAX_FAILURE_MESSAGE_LENGTH = 512;
     static final String RECOGNITION_SCOPE_BASIC_INFO = "BASIC_INFO";
     static final String RECOGNITION_METHOD_FILE_NAME_SHORTCUT = "FILE_NAME_SHORTCUT";
     static final String RECOGNITION_METHOD_FILE_NAME_ALIAS = "FILE_NAME_ALIAS";
@@ -305,7 +306,15 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         while (current.getCause() != null && current.getCause() != current) {
             current = current.getCause();
         }
-        return StrUtil.blankToDefault(current.getMessage(), current.getClass().getSimpleName());
+        return normalizeFailureMessage(StrUtil.blankToDefault(current.getMessage(), current.getClass().getSimpleName()));
+    }
+
+    private String normalizeFailureMessage(String message) {
+        String normalized = StrUtil.trimToNull(message);
+        if (normalized == null || normalized.length() <= MAX_FAILURE_MESSAGE_LENGTH) {
+            return normalized;
+        }
+        return normalized.substring(0, MAX_FAILURE_MESSAGE_LENGTH);
     }
 
     private DccProjectCodeRecognitionCommand.Candidate toCandidate(DccProjectCodeDO projectCode) {
