@@ -259,9 +259,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                 .setResultStatus("SUCCESS")
                 .setBeforeSummaryHash(execution.getFieldAuditHeadHash())
                 .setAfterSummaryHash(newHeadHash)
-                .setMetadataJson(JsonUtils.toJsonString(java.util.Map.of(
-                        "changedFieldCount", items.size(),
-                        "signatureId", signature.getSignatureId()))));
+                .setMetadataJson(buildFieldAuditOperationMetadata(execution, resolvedChanges,
+                        items.size(), signature.getSignatureId())));
         return result;
     }
 
@@ -1023,16 +1022,19 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             String oldValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue(oldValueJson);
             validateExpectedOld(change, oldValueJson, oldValueHash);
             String newValueJson = canonicalizeNewValue(change.getValueType(), change.getNewValueJson());
-            validateSnapshotConstraints(change, field,
-                    MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(change.getNewValueJson()),
-                    skipNumberBounds);
+            JsonNode newValueNode = MesProBatchRecordExecutionFieldAuditHasher.toJsonNode(change.getNewValueJson());
+            validateSnapshotConstraints(change, field, newValueNode, skipNumberBounds);
+            NonBlockingLimitWarning nonBlockingLimitWarning = skipNumberBounds
+                    ? nonBlockingLimitWarning(field, newValueNode)
+                    : null;
             String newValueHash = MesProBatchRecordExecutionFieldAuditHasher.hashCanonicalTypedValue(newValueJson);
             if (Objects.equals(oldValueJson, newValueJson)) {
                 continue;
             }
             result.add(new ResolvedChange(change, field, command.getReasonCategory(), command.getReasonText(),
                     oldValueJson, oldValueDisplay(cell, oldNode), oldValueHash,
-                    newValueJson, StrUtil.trim(change.getNewValueDisplay()), newValueHash));
+                    newValueJson, StrUtil.trim(change.getNewValueDisplay()), newValueHash,
+                    nonBlockingLimitWarning));
         }
         return result;
     }
@@ -1082,6 +1084,18 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
 
     private boolean isInternalTraceExecution(MesProBatchRecordExecutionDO execution) {
         return execution != null && VALIDATION_PROFILE_INTERNAL.equals(StrUtil.trim(execution.getValidationProfile()));
+    }
+
+    private NonBlockingLimitWarning nonBlockingLimitWarning(SnapshotField field, JsonNode valueNode) {
+        if (field.valueType() != MesProBatchRecordExecutionFieldAuditValueType.NUMBER || !valueNode.isNumber()) {
+            return null;
+        }
+        BigDecimal value = MesProBatchRecordExecutionFieldAuditHasher.normalizeNumber(valueNode.decimalValue());
+        BigDecimal min = decimalConstraint(field.constraints(), "min");
+        BigDecimal max = decimalConstraint(field.constraints(), "max");
+        boolean belowMin = min != null && value.compareTo(min) < 0;
+        boolean aboveMax = max != null && value.compareTo(max) > 0;
+        return belowMin || aboveMax ? new NonBlockingLimitWarning(value, min, max) : null;
     }
 
     private void validateNumberConstraints(SnapshotField field, JsonNode valueNode, boolean skipNumberBounds) {
@@ -1355,6 +1369,60 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             previousHash = auditHash;
         }
         return items;
+    }
+
+    private String buildFieldAuditOperationMetadata(MesProBatchRecordExecutionDO execution,
+                                                    List<ResolvedChange> resolvedChanges,
+                                                    int changedFieldCount,
+                                                    Long signatureId) {
+        ObjectNode metadata = JsonNodeFactory.instance.objectNode();
+        metadata.put("changedFieldCount", changedFieldCount);
+        if (signatureId == null) {
+            metadata.putNull("signatureId");
+        } else {
+            metadata.put("signatureId", signatureId);
+        }
+        metadata.put("recordCategory", execution.getRecordCategory());
+        metadata.put("validationProfile", execution.getValidationProfile());
+
+        ArrayNode warnings = metadata.putArray("nonBlockingLimitWarnings");
+        for (ResolvedChange change : resolvedChanges) {
+            NonBlockingLimitWarning warning = change.nonBlockingLimitWarning();
+            if (warning == null) {
+                continue;
+            }
+            ObjectNode warningNode = warnings.addObject();
+            warningNode.put("fieldPath", change.field().fieldPath());
+            warningNode.put("fieldKey", change.field().fieldKey());
+            warningNode.put("fieldLabel", change.field().label());
+            putNullableInteger(warningNode, "rowIndex", change.field().rowIndex());
+            putNullableInteger(warningNode, "columnIndex", change.field().columnIndex());
+            warningNode.put("value", warning.value());
+            putNullableDecimal(warningNode, "min", warning.min());
+            putNullableDecimal(warningNode, "max", warning.max());
+            warningNode.put("reasonCategory", change.reasonCategory());
+            warningNode.put("reasonText", change.reasonText());
+            warningNode.put("recordCategory", execution.getRecordCategory());
+            warningNode.put("validationProfile", execution.getValidationProfile());
+        }
+        metadata.put("nonBlockingLimitWarningCount", warnings.size());
+        return metadata.toString();
+    }
+
+    private void putNullableInteger(ObjectNode node, String key, Integer value) {
+        if (value == null) {
+            node.putNull(key);
+        } else {
+            node.put(key, value);
+        }
+    }
+
+    private void putNullableDecimal(ObjectNode node, String key, BigDecimal value) {
+        if (value == null) {
+            node.putNull(key);
+        } else {
+            node.put(key, value);
+        }
     }
 
     private void insertBatch(MesProBatchRecordExecutionDO execution,
@@ -1640,9 +1708,15 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                                   String reasonText,
                                   String oldValueJson,
                                   String oldValueDisplay,
-                                  String oldValueHash,
-                                  String newValueJson,
-                                  String newValueDisplay,
-                                  String newValueHash) {
+                                   String oldValueHash,
+                                   String newValueJson,
+                                   String newValueDisplay,
+                                   String newValueHash,
+                                   NonBlockingLimitWarning nonBlockingLimitWarning) {
+    }
+
+    private record NonBlockingLimitWarning(BigDecimal value,
+                                           BigDecimal min,
+                                           BigDecimal max) {
     }
 }

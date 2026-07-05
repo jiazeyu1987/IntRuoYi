@@ -35,6 +35,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
@@ -62,6 +63,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordCha
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -256,6 +258,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrOperationAuditService operationAuditService;
     @Resource
     private MesProEdhrPermissionGateService permissionGateService;
+    @Resource
+    private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProEdhrRecordChangeEventMapper recordChangeEventMapper;
     @Resource
@@ -929,7 +933,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED);
         }
         MesProEdhrWorkTaskDO openWorkTask = resolveOpenWorkTask(task.getId());
-        requireTaskFillAbility(batch, task, openWorkTask);
+        Long permissionScopeId = resolveTaskPermissionScopeId(task);
+        requireTaskFillAbility(batch, task, openWorkTask, permissionScopeId);
         if (task.getExecutionId() == null) {
             MesProBatchRecordExecutionOpenOrCreateByContextRespVO single = singleExecutionService.openOrCreateByContext(
                     new MesProBatchRecordExecutionOpenOrCreateByContextReqVO()
@@ -940,7 +945,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                             .setBatchRecordReportId(task.getBatchRecordReportId())
                             .setRecordCategory(task.getRecordCategory())
                             .setValidationProfile(task.getValidationProfile())
-                            .setPermissionScopeId(task.getPermissionScopeId())
+                            .setPermissionScopeId(permissionScopeId)
                             .setRouteBindingId(task.getRouteBindingId())
                             .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
                             .setBatchCode(batch.getBatchCode()));
@@ -964,7 +969,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         executionPageQuery.put("batchCode", batch.getBatchCode());
         executionPageQuery.put("recordCategory", task.getRecordCategory());
         executionPageQuery.put("validationProfile", task.getValidationProfile());
-        executionPageQuery.put("permissionScopeId", task.getPermissionScopeId());
+        executionPageQuery.put("permissionScopeId", permissionScopeId);
         executionPageQuery.put("routeBindingId", task.getRouteBindingId());
         executionPageQuery.put("routeBindingSnapshotHash", task.getRouteBindingSnapshotHash());
         Long workTaskId = openWorkTask == null ? null : openWorkTask.getId();
@@ -981,7 +986,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setExecutionMode(task.getExecutionMode())
                 .setRecordCategory(task.getRecordCategory())
                 .setValidationProfile(task.getValidationProfile())
-                .setPermissionScopeId(task.getPermissionScopeId())
+                .setPermissionScopeId(permissionScopeId)
                 .setRouteBindingId(task.getRouteBindingId())
                 .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
                 .setStatus(task.getStatus())
@@ -994,6 +999,18 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return result;
     }
 
+    private Long resolveTaskPermissionScopeId(MesProEdhrBatchExecutionTaskDO task) {
+        if (task.getPermissionScopeId() != null) {
+            return task.getPermissionScopeId();
+        }
+        if (StrUtil.isBlank(task.getBatchRecordReportId())) {
+            return null;
+        }
+        MesProEdhrPermissionScopeDO recordScope =
+                permissionScopeMapper.selectByObject("RECORD_TABLE", task.getBatchRecordReportId());
+        return recordScope == null ? null : recordScope.getId();
+    }
+
     private MesProEdhrWorkTaskDO resolveOpenWorkTask(Long batchTaskId) {
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectActiveByBatchTaskAndType(batchTaskId, WORK_TASK_TYPE_FILL);
         if (workTask == null) {
@@ -1003,9 +1020,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private void requireTaskFillAbility(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionTaskDO task,
-                                        MesProEdhrWorkTaskDO workTask) {
+                                        MesProEdhrWorkTaskDO workTask, Long permissionScopeId) {
         permissionGateService.requireAbility(new MesProEdhrPermissionGateCommand()
-                .setScopeId(task.getPermissionScopeId())
+                .setScopeId(permissionScopeId)
                 .setObjectType("BATCH_EXECUTION_TASK")
                 .setObjectId(String.valueOf(task.getId()))
                 .setAbility("FILL")

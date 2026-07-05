@@ -591,7 +591,8 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                         && "FIELD_AUDIT_BATCH".equals(audit.getObjectType())
                         && String.valueOf(result.getAuditBatchId()).equals(audit.getObjectId())
                         && "INTERNAL_RECORD".equals(audit.getRecordCategory())
-                        && "SUCCESS".equals(audit.getResultStatus())));
+                        && "SUCCESS".equals(audit.getResultStatus())
+                        && containsInternalTraceNonBlockingLimitMetadata(audit)));
     }
 
     @Test
@@ -1068,6 +1069,29 @@ class MesProBatchRecordExecutionFieldAuditServiceTest extends BaseDbUnitTest {
                 .build();
         executionMapper.insert(execution);
         return execution;
+    }
+
+    private boolean containsInternalTraceNonBlockingLimitMetadata(MesProEdhrOperationAuditCommand audit) {
+        try {
+            JsonNode metadata = JsonUtils.getObjectMapper().readTree(audit.getMetadataJson());
+            JsonNode warnings = metadata.get("nonBlockingLimitWarnings");
+            if (warnings == null || !warnings.isArray() || warnings.size() != 1) {
+                return false;
+            }
+            JsonNode warning = warnings.get(0);
+            return "INTERNAL_TRACE".equals(metadata.path("validationProfile").asText())
+                    && metadata.path("nonBlockingLimitWarningCount").asInt() == 1
+                    && FIELD_PATH.equals(warning.path("fieldPath").asText())
+                    && "temperature".equals(warning.path("fieldKey").asText())
+                    && "Temperature".equals(warning.path("fieldLabel").asText())
+                    && "101".equals(warning.path("value").decimalValue().stripTrailingZeros().toPlainString())
+                    && "0".equals(warning.path("min").decimalValue().stripTrailingZeros().toPlainString())
+                    && "100".equals(warning.path("max").decimalValue().stripTrailingZeros().toPlainString())
+                    && "CORRECTION".equals(warning.path("reasonCategory").asText())
+                    && "operator correction".equals(warning.path("reasonText").asText());
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private MesProEdhrWorkTaskDO insertFillWorkTask(MesProBatchRecordExecutionDO execution, Long assigneeUserId,
