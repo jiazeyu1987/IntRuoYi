@@ -30,6 +30,10 @@ GREEN: manual-confirmed-sql-generator-tests -> PASS, pytest script/tests/test_sh
 GREEN: manual-confirmed-sql-generator-current-v2 -> PASS, current blank v2 manual decision table blocks SQL generation with status=BLOCKED, blocker_count=24. Evidence: doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-confirmed-report.json
 GREEN: same-x-name-count-audit -> PASS, same-X audit completed for C:\Users\BJB110\Desktop\展厅讲解软件产品资料更新底表.xlsx; product_count=155, int_count=163, common_x=153, cn_equal=22, full_equal=19, product_without_int=[026,050], int_without_product=[063,068,069,070,071,072,073,074,082,166].
 BLOCKER: same-x-direct-mapping -> 同号 X 数量与名称均不完全一致，不能执行 product_X -> INT-X 直接批量绑定；必须继续使用名称一致映射或人工确认。
+BDD: basic-info-maintains-legacy-product-code -> Given 当前展厅产品为 INT-* 且需要人工确认旧底表编号, When 用户在产品基础信息弹窗填写旧产品编号并保存, Then 保存 payload 必须带 legacyProductCode，后续导入可按该字段解析 product_* 到当前 INT-* 产品。
+RED: node tests/e2e/showroom-legacy-product-code-basic-info-static.spec.js -> FAIL, old basic-info dialog lacked ProductForm.legacyProductCode, input rendering, edit hydration, and save payload binding.
+GREEN: node tests/e2e/showroom-legacy-product-code-basic-info-static.spec.js -> PASS, 基础信息弹窗已支持旧产品编号输入、回填和保存 payload。
+GREEN: pnpm ts:check -> PASS, frontend relaxed TypeScript check passed with NODE_OPTIONS=--max-old-space-size=8192.
 
 BDD: import-base-workbook skips unmapped product codes -> Given 基础底表产品行展品编码为 product_* 且当前产品没有 legacy_product_code 对应, When 导入基础底表, Then 该行进入 skippedProductCodes，不创建新产品、不失败、不按名称自动匹配。
 BDD: import-base-workbook uses explicit legacy code only -> Given 当前 INT-* 产品名称与导入 product_* 行名称一致但未维护 legacy_product_code, When 导入基础底表, Then 系统仍跳过该行，不能按名称或同名数量组推断映射。
