@@ -67,6 +67,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordTemplateMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -137,19 +138,19 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRec
 @Service
 public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordExecutionService {
 
-    private static final int EXECUTION_STATUS_DRAFT = 0;
-    private static final int EXECUTION_STATUS_SUBMITTED = 1;
-    private static final int EXECUTION_STATUS_REJECTED = 2;
-    private static final int EXECUTION_STATUS_APPROVED = 3;
+    private static final int EXECUTION_STATUS_DRAFT = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_DRAFT;
+    private static final int EXECUTION_STATUS_SUBMITTED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_SUBMITTED;
+    private static final int EXECUTION_STATUS_REJECTED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_REJECTED;
+    private static final int EXECUTION_STATUS_APPROVED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_APPROVED;
     private static final List<Integer> ACTIVE_EXECUTION_STATUSES = List.of(
             EXECUTION_STATUS_DRAFT, EXECUTION_STATUS_SUBMITTED);
     private static final String EDHR_PROCESS_DEFINITION_KEY = "mes-edhr-approval-v1";
     private static final String EDHR_APPROVAL_TASK_DEFINITION_KEY = "approveNode";
     private static final String EDHR_APPROVAL_TASK_ASSIGNEE_VARIABLE = "approveNode_assignee";
     private static final String EDHR_BUSINESS_KEY_PREFIX = "EDHR_EXECUTION:";
-    private static final String APPROVAL_STATUS_SUBMITTED = "SUBMITTED";
-    private static final String APPROVAL_STATUS_APPROVED = "APPROVED";
-    private static final String APPROVAL_STATUS_REJECTED = "REJECTED";
+    private static final String APPROVAL_STATUS_SUBMITTED = MesProEdhrApprovalStatusMapping.APPROVAL_STATUS_SUBMITTED;
+    private static final String APPROVAL_STATUS_APPROVED = MesProEdhrApprovalStatusMapping.APPROVAL_STATUS_APPROVED;
+    private static final String APPROVAL_STATUS_REJECTED = MesProEdhrApprovalStatusMapping.APPROVAL_STATUS_REJECTED;
     private static final String DOMAIN_TRACE_STATUS_VERIFIED = "VERIFIED";
     private static final String SNAPSHOT_VERSION = "EDHR_EXECUTION_V1";
     private static final DateTimeFormatter EXECUTION_CODE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
@@ -536,7 +537,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             if (workTaskService.hasActiveReviewTasks(execution.getId())) {
                 return new MesProBatchRecordExecutionApprovalActionRespVO()
                         .setExecutionId(execution.getId())
-                        .setStatus(EXECUTION_STATUS_SUBMITTED)
+                        .setStatus(MesProEdhrApprovalStatusMapping.executionStatusAfterReviewApproval(
+                                MesProEdhrWorkTaskStatus.DONE))
+                        .setResultType(MesProEdhrApprovalStatusMapping.resolveReviewApprovalResultType(true))
                         .setProcessInstanceId(execution.getProcessInstanceId())
                         .setBpmTaskId(task.getId())
                         .setSignatureId(signatureId)
@@ -545,7 +548,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             MesProEdhrWorkTaskDO approveTask = workTaskService.createApproveTaskAfterReview(completedReviewTask);
             return new MesProBatchRecordExecutionApprovalActionRespVO()
                     .setExecutionId(execution.getId())
-                    .setStatus(EXECUTION_STATUS_SUBMITTED)
+                    .setStatus(MesProEdhrApprovalStatusMapping.executionStatusAfterReviewApproval(
+                            MesProEdhrWorkTaskStatus.DONE))
+                    .setResultType(MesProEdhrApprovalStatusMapping.resolveReviewApprovalResultType(false))
                     .setProcessInstanceId(execution.getProcessInstanceId())
                     .setBpmTaskId(task.getId())
                     .setSignatureId(signatureId)
@@ -577,7 +582,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         workTaskService.createNextFillAfterReview(completedApproveTask);
         return new MesProBatchRecordExecutionApprovalActionRespVO()
                 .setExecutionId(execution.getId())
-                .setStatus(EXECUTION_STATUS_APPROVED)
+                .setStatus(MesProEdhrApprovalStatusMapping.executionStatusAfterFinalApproval(
+                        MesProEdhrWorkTaskStatus.DONE))
+                .setResultType(MesProEdhrApprovalStatusMapping.resolveApproveResultType())
                 .setProcessInstanceId(execution.getProcessInstanceId())
                 .setBpmTaskId(task.getId())
                 .setSignatureId(signatureId)
@@ -659,7 +666,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setExecutionId(execution.getId())
                 .setRevisionExecutionId(revision.getId())
                 .setReworkTaskId(reworkTask.getId())
-                .setStatus(EXECUTION_STATUS_REJECTED)
+                .setStatus(MesProEdhrApprovalStatusMapping.executionStatusAfterReviewReject(
+                        MesProEdhrWorkTaskStatus.DONE))
+                .setResultType(MesProEdhrApprovalStatusMapping.resolveReviewRejectResultType())
                 .setProcessInstanceId(execution.getProcessInstanceId())
                 .setBpmTaskId(task.getId())
                 .setSignatureId(signatureId)

@@ -1252,6 +1252,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         }
 
         assertEquals(1, response.getStatus());
+        assertEquals(MesProEdhrApprovalStatusMapping.ACTION_RESULT_REVIEW_INTERMEDIATE, response.getResultType());
         assertEquals(2151L, response.getSignatureId());
         verify(bpmTaskService, never()).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
         verify(workTaskService, never()).createApproveTaskAfterReview(any(MesProEdhrWorkTaskDO.class));
@@ -1287,6 +1288,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         }
 
         assertEquals(1, response.getStatus());
+        assertEquals(MesProEdhrApprovalStatusMapping.ACTION_RESULT_REVIEW_TO_APPROVE, response.getResultType());
         assertEquals(2161L, response.getSignatureId());
         assertEquals(6202L, response.getApproveTaskId());
         verify(permissionGateService).requireAbility(argThat(command ->

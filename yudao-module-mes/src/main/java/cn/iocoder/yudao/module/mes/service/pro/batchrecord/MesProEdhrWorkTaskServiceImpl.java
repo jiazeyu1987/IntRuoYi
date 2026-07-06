@@ -1060,8 +1060,11 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (command == null || StrUtil.isBlank(command.getSignatureCellKey())
                 || command.getSignatureRowIndex() == null || command.getSignatureColumnIndex() == null
                 || StrUtil.isBlank(command.getReviewSourceType()) || command.getReviewSourceId() == null
-                || command.getAssigneeUserId() == null || StrUtil.isBlank(command.getBpmTaskId())) {
-            throw exception(PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID, "缺少签字格、来源、审核人或 BPM 任务");
+                || command.getAssigneeUserId() == null || StrUtil.isBlank(command.getBpmTaskId())
+                || StrUtil.isBlank(command.getCandidateSourceType())
+                || StrUtil.isBlank(command.getCandidateUserSnapshot())) {
+            throw exception(PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID,
+                    "缺少签字格、来源、审核人、BPM 任务、候选来源或候选快照");
         }
         String reviewTaskKey = command.getSignatureCellKey() + ":" + command.getAssigneeUserId();
         if (!reviewTaskKeys.add(reviewTaskKey)) {
@@ -1159,11 +1162,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setProcessId(sourceTask.getProcessId())
                 .setProcessName(sourceTask.getProcessName())
                 .setAssigneeUserId(command.getAssigneeUserId())
-                .setCandidateSourceType(StrUtil.blankToDefault(command.getCandidateSourceType(), CANDIDATE_SOURCE_TYPE_USER))
-                .setCandidateSourceId(command.getCandidateSourceId() != null
-                        ? command.getCandidateSourceId() : command.getAssigneeUserId())
-                .setCandidateUserSnapshot(StrUtil.blankToDefault(command.getCandidateUserSnapshot(),
-                        command.getAssigneeUserId().toString()))
+                .setCandidateSourceType(command.getCandidateSourceType())
+                .setCandidateSourceId(command.getCandidateSourceId())
+                .setCandidateUserSnapshot(command.getCandidateUserSnapshot())
                 .setSourceUserId(requireLoginUserId())
                 .setSignatureCellKey(command.getSignatureCellKey())
                 .setSignatureRowIndex(command.getSignatureRowIndex())

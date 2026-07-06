@@ -20,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
@@ -67,6 +68,8 @@ class MesProEdhrApprovalTaskAdapterTest {
         assertEquals(Boolean.TRUE, summary.getRequiresSignature());
         assertEquals("/mes/pro/edhr-work-task", summary.getDetailRoute());
         assertEquals("66", summary.getDetailQuery().get("workTaskId"));
+        assertEquals("880", summary.getDetailQuery().get("executionId"));
+        assertEquals(Set.of("PROCESS_IN_MODULE"), summary.getAvailableActions());
 
         ArgumentCaptor<MesProEdhrWorkTaskPageReqVO> captor =
                 ArgumentCaptor.forClass(MesProEdhrWorkTaskPageReqVO.class);

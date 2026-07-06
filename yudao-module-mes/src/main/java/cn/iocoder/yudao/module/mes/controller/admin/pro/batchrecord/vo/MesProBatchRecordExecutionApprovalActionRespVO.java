@@ -19,6 +19,8 @@ public class MesProBatchRecordExecutionApprovalActionRespVO {
 
     private Integer status;
 
+    private String resultType;
+
     private String processInstanceId;
 
     private String bpmTaskId;

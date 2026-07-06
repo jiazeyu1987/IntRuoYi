@@ -665,6 +665,27 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createReviewTasks_rejectsMissingFrozenCandidateSnapshotWithoutCompletingSubmitTask() {
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(513L, 2013L, "013");
+        insertAssignmentRule(fillTask.getRouteProcessId(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW, 120);
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            ServiceException exception = assertThrows(ServiceException.class,
+                    () -> workTaskService.createReviewTasks(fillTask.getId(), 513L, List.of(
+                            reviewCommand("R1C1", 1, 1, 88L, "task-review-missing-snapshot")
+                                    .setCandidateSourceType("ROLE_GROUP")
+                                    .setCandidateSourceId(7001L)
+                                    .setCandidateUserSnapshot(null))));
+            assertEquals(PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID.getCode(), exception.getCode());
+            assertTrue(exception.getMessage().contains("候选来源或候选快照"));
+        }
+
+        assertEquals(MesProEdhrWorkTaskStatus.TODO, workTaskMapper.selectById(fillTask.getId()).getStatus());
+        assertTrue(workTaskMapper.selectActiveListByExecutionAndType(513L, MesProEdhrWorkTaskService.TASK_TYPE_REVIEW).isEmpty());
+    }
+
+    @Test
     void cancelPendingReviewTasks_cancelsOnlyOtherActiveReviewTasks() {
         MesProEdhrWorkTaskDO fillTask = insertFillTask(503L, 2003L, "003");
         insertAssignmentRule(fillTask.getRouteProcessId(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW, 120);
@@ -1151,6 +1172,9 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                 .setReviewSourceId(7001L)
                 .setReviewSourceName("QA 岗")
                 .setAssigneeUserId(assigneeUserId)
+                .setCandidateSourceType("USER")
+                .setCandidateSourceId(assigneeUserId)
+                .setCandidateUserSnapshot(String.valueOf(assigneeUserId))
                 .setBpmTaskId(bpmTaskId);
     }
 
