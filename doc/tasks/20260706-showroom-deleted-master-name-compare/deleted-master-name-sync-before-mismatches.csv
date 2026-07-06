@@ -1,0 +1,6 @@
+﻿tenant_id,product_id,deleted_product_code,current_revision_no,revision_id,cn_same,db_name_cn,workbook_name_cn,en_same,db_name_en,workbook_name_en,workbook_row_no
+122,339,product_087,12,4775,False,,颅内支架系统,True,Intraluminal Support Device,Intraluminal Support Device,79
+122,346,product_094,12,4777,False,,颅内取栓支架,False,Intracranial thrombectomy,Intracranial thrombectomy Stent,86
+122,349,product_097,12,4779,False,,磷酰胆碱涂层密网支架,True,Flow diverter with PC coating,Flow diverter with PC coating,89
+122,350,product_098,12,4780,False,,无创透皮系统,True,NFTD,NFTD,90
+122,361,product_109,12,4791,False,,可视软组织松解器械及组件,True,Visualization of soft tissue laxity instruments and components,Visualization of soft tissue laxity instruments and components,101

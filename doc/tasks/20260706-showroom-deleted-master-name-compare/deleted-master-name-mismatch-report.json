@@ -1,0 +1,20 @@
+{
+  "workbook": "C:\\Users\\BJB110\\Desktop\\展厅讲解软件产品资料更新底表.xlsx",
+  "workbook_product_count": 155,
+  "duplicate_workbook_code_count": 1,
+  "duplicate_workbook_codes": [
+    {
+      "code": "product_081",
+      "previous_row_no": 73,
+      "row_no": 74
+    }
+  ],
+  "deleted_master_product_count": 0,
+  "matched_by_legacy_code_count": 0,
+  "missing_workbook_code_count": 0,
+  "missing_revision_count": 0,
+  "mismatch_count": 0,
+  "mismatches": [],
+  "missing_workbook_codes": [],
+  "missing_revisions": []
+}

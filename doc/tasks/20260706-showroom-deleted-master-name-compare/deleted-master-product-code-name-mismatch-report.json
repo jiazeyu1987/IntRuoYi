@@ -1,0 +1,207 @@
+{
+  "workbook": "C:\\Users\\BJB110\\Desktop\\展厅讲解软件产品资料更新底表.xlsx",
+  "match_key": "showroom_product.product_code -> workbook 产品列表.展品编码",
+  "workbook_product_count": 155,
+  "duplicate_workbook_code_count": 1,
+  "duplicate_workbook_codes": [
+    {
+      "code": "product_081",
+      "previous_row_no": 73,
+      "row_no": 74
+    }
+  ],
+  "deleted_product_code_product_star_count": 167,
+  "matched_by_product_code_count": 154,
+  "missing_workbook_code_count": 13,
+  "missing_revision_count": 0,
+  "mismatch_count": 5,
+  "mismatches": [
+    {
+      "tenant_id": 122,
+      "product_id": 339,
+      "deleted_product_code": "product_087",
+      "legacy_product_code": "",
+      "current_revision_no": 12,
+      "cn_same": false,
+      "db_name_cn": "",
+      "workbook_name_cn": "颅内支架系统",
+      "en_same": true,
+      "db_name_en": "Intraluminal Support Device",
+      "workbook_name_en": "Intraluminal Support Device",
+      "workbook_row_no": 79,
+      "revision_id": 4775,
+      "revision_deleted": 1
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 346,
+      "deleted_product_code": "product_094",
+      "legacy_product_code": "",
+      "current_revision_no": 12,
+      "cn_same": false,
+      "db_name_cn": "",
+      "workbook_name_cn": "颅内取栓支架",
+      "en_same": false,
+      "db_name_en": "Intracranial thrombectomy",
+      "workbook_name_en": "Intracranial thrombectomy Stent",
+      "workbook_row_no": 86,
+      "revision_id": 4777,
+      "revision_deleted": 1
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 349,
+      "deleted_product_code": "product_097",
+      "legacy_product_code": "",
+      "current_revision_no": 12,
+      "cn_same": false,
+      "db_name_cn": "",
+      "workbook_name_cn": "磷酰胆碱涂层密网支架",
+      "en_same": true,
+      "db_name_en": "Flow diverter with PC coating",
+      "workbook_name_en": "Flow diverter with PC coating",
+      "workbook_row_no": 89,
+      "revision_id": 4779,
+      "revision_deleted": 1
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 350,
+      "deleted_product_code": "product_098",
+      "legacy_product_code": "",
+      "current_revision_no": 12,
+      "cn_same": false,
+      "db_name_cn": "",
+      "workbook_name_cn": "无创透皮系统",
+      "en_same": true,
+      "db_name_en": "NFTD",
+      "workbook_name_en": "NFTD",
+      "workbook_row_no": 90,
+      "revision_id": 4780,
+      "revision_deleted": 1
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 361,
+      "deleted_product_code": "product_109",
+      "legacy_product_code": "",
+      "current_revision_no": 12,
+      "cn_same": false,
+      "db_name_cn": "",
+      "workbook_name_cn": "可视软组织松解器械及组件",
+      "en_same": true,
+      "db_name_en": "Visualization of soft tissue laxity instruments and components",
+      "workbook_name_en": "Visualization of soft tissue laxity instruments and components",
+      "workbook_row_no": 101,
+      "revision_id": 4791,
+      "revision_deleted": 1
+    }
+  ],
+  "missing_workbook_codes": [
+    {
+      "tenant_id": 1,
+      "product_id": 2,
+      "deleted_product_code": "product_002",
+      "db_name_cn": "三通旋塞-ON",
+      "db_name_en": "Manifold for Single use-ON",
+      "revision_id": 2681
+    },
+    {
+      "tenant_id": 1,
+      "product_id": 26,
+      "deleted_product_code": "product_166",
+      "db_name_cn": "",
+      "db_name_en": "",
+      "revision_id": null
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 253,
+      "deleted_product_code": "product_002",
+      "db_name_cn": "三通旋塞-ON",
+      "db_name_en": "Manifold for Single use-ON",
+      "revision_id": 4406
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 315,
+      "deleted_product_code": "product_063",
+      "db_name_cn": "按压式球囊扩充压力泵",
+      "db_name_en": "FastFlator Inflation Device",
+      "revision_id": 4996
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 320,
+      "deleted_product_code": "product_068",
+      "db_name_cn": "雾泉®一次性使用内窥镜雾化微导管",
+      "db_name_en": "Mist Fountain\nDisposable nebulizing micro-catheter for endoscope",
+      "revision_id": 4903
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 321,
+      "deleted_product_code": "product_069",
+      "db_name_cn": "智衡®肺部射频消融导管",
+      "db_name_en": "BroncAblate® Disposable Pulmonaryrasiofrequency Ablation Catheter",
+      "revision_id": 4904
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 322,
+      "deleted_product_code": "product_070",
+      "db_name_cn": "TLD肺部靶向去神经消融导管",
+      "db_name_en": "TLD Targeted Lung Denervation Ablation Catheter",
+      "revision_id": 4905
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 323,
+      "deleted_product_code": "product_071",
+      "db_name_cn": "InterVapor®一次性使用经支气管内窥镜热蒸汽治疗导管",
+      "db_name_en": "InterVapor® Disposable Transbronchoscopic Thermal Vapor Ablation Catheter",
+      "revision_id": 4906
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 324,
+      "deleted_product_code": "product_072",
+      "db_name_cn": "途扩™一次性使用经支气管镜穿刺扩张导管",
+      "db_name_en": "BroncTru™ Disposable Transbronchial Puncturedilation Catheter",
+      "revision_id": 4907
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 325,
+      "deleted_product_code": "product_073",
+      "db_name_cn": "BioStar®一次性内窥镜吸引活检针",
+      "db_name_en": "BioStar® Ebus Aapiration Needle",
+      "revision_id": 4908
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 326,
+      "deleted_product_code": "product_074",
+      "db_name_cn": "一次性内窥镜吸引活检针",
+      "db_name_en": "ATV®FleXNeedleCN",
+      "revision_id": 4909
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 334,
+      "deleted_product_code": "product_082",
+      "db_name_cn": "",
+      "db_name_en": "Steerable Catheter",
+      "revision_id": 4997
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 277,
+      "deleted_product_code": "product_166",
+      "db_name_cn": "",
+      "db_name_en": "",
+      "revision_id": null
+    }
+  ],
+  "missing_revisions": []
+}

@@ -1,0 +1,147 @@
+{
+  "executed_at": "2026-07-06T13:25:39",
+  "database": "127.0.0.1:23306/ruoyi-vue-pro",
+  "workbook": "C:\\Users\\BJB110\\Desktop\\展厅讲解软件产品资料更新底表.xlsx",
+  "scope": "only current revision rows for deleted tenant 122 product_* items",
+  "changed_rows": 5,
+  "preflight_target_count": 5,
+  "compare_before": {
+    "deleted_product_code_product_star_count": 167,
+    "matched_by_product_code_count": 154,
+    "missing_workbook_code_count": 13,
+    "missing_revision_count": 0,
+    "mismatch_count": 5,
+    "mismatches": [
+      {
+        "tenant_id": 122,
+        "product_id": 339,
+        "deleted_product_code": "product_087",
+        "current_revision_no": 12,
+        "revision_id": 4775,
+        "cn_same": false,
+        "db_name_cn": "",
+        "workbook_name_cn": "颅内支架系统",
+        "en_same": true,
+        "db_name_en": "Intraluminal Support Device",
+        "workbook_name_en": "Intraluminal Support Device",
+        "workbook_row_no": 79
+      },
+      {
+        "tenant_id": 122,
+        "product_id": 346,
+        "deleted_product_code": "product_094",
+        "current_revision_no": 12,
+        "revision_id": 4777,
+        "cn_same": false,
+        "db_name_cn": "",
+        "workbook_name_cn": "颅内取栓支架",
+        "en_same": false,
+        "db_name_en": "Intracranial thrombectomy",
+        "workbook_name_en": "Intracranial thrombectomy Stent",
+        "workbook_row_no": 86
+      },
+      {
+        "tenant_id": 122,
+        "product_id": 349,
+        "deleted_product_code": "product_097",
+        "current_revision_no": 12,
+        "revision_id": 4779,
+        "cn_same": false,
+        "db_name_cn": "",
+        "workbook_name_cn": "磷酰胆碱涂层密网支架",
+        "en_same": true,
+        "db_name_en": "Flow diverter with PC coating",
+        "workbook_name_en": "Flow diverter with PC coating",
+        "workbook_row_no": 89
+      },
+      {
+        "tenant_id": 122,
+        "product_id": 350,
+        "deleted_product_code": "product_098",
+        "current_revision_no": 12,
+        "revision_id": 4780,
+        "cn_same": false,
+        "db_name_cn": "",
+        "workbook_name_cn": "无创透皮系统",
+        "en_same": true,
+        "db_name_en": "NFTD",
+        "workbook_name_en": "NFTD",
+        "workbook_row_no": 90
+      },
+      {
+        "tenant_id": 122,
+        "product_id": 361,
+        "deleted_product_code": "product_109",
+        "current_revision_no": 12,
+        "revision_id": 4791,
+        "cn_same": false,
+        "db_name_cn": "",
+        "workbook_name_cn": "可视软组织松解器械及组件",
+        "en_same": true,
+        "db_name_en": "Visualization of soft tissue laxity instruments and components",
+        "workbook_name_en": "Visualization of soft tissue laxity instruments and components",
+        "workbook_row_no": 101
+      }
+    ]
+  },
+  "compare_after": {
+    "deleted_product_code_product_star_count": 167,
+    "matched_by_product_code_count": 154,
+    "missing_workbook_code_count": 13,
+    "missing_revision_count": 0,
+    "mismatch_count": 0,
+    "mismatches": []
+  },
+  "updated_rows": [
+    {
+      "tenant_id": 122,
+      "product_id": 339,
+      "product_code": "product_087",
+      "revision_id": 4775,
+      "before_name_cn": "",
+      "after_name_cn": "颅内支架系统",
+      "before_name_en": "Intraluminal Support Device",
+      "after_name_en": "Intraluminal Support Device"
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 346,
+      "product_code": "product_094",
+      "revision_id": 4777,
+      "before_name_cn": "",
+      "after_name_cn": "颅内取栓支架",
+      "before_name_en": "Intracranial thrombectomy",
+      "after_name_en": "Intracranial thrombectomy Stent"
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 349,
+      "product_code": "product_097",
+      "revision_id": 4779,
+      "before_name_cn": "",
+      "after_name_cn": "磷酰胆碱涂层密网支架",
+      "before_name_en": "Flow diverter with PC coating",
+      "after_name_en": "Flow diverter with PC coating"
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 350,
+      "product_code": "product_098",
+      "revision_id": 4780,
+      "before_name_cn": "",
+      "after_name_cn": "无创透皮系统",
+      "before_name_en": "NFTD",
+      "after_name_en": "NFTD"
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 361,
+      "product_code": "product_109",
+      "revision_id": 4791,
+      "before_name_cn": "",
+      "after_name_cn": "可视软组织松解器械及组件",
+      "before_name_en": "Visualization of soft tissue laxity instruments and components",
+      "after_name_en": "Visualization of soft tissue laxity instruments and components"
+    }
+  ]
+}
