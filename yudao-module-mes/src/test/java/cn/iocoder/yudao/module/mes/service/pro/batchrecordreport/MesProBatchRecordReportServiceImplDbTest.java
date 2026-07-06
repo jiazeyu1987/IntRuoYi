@@ -866,6 +866,55 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void saveCellRules_createsAndRemovesManualFillFormForPlainRealCell() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                44L, "sample-plain-cell-rule", 1, "plain-cell-rule-report-1", "EBR_RULE_T04",
+                "普通真实格规则表", PILOT_FILE_NAME);
+        reportMapper.insert(report);
+        AtomicReference<String> reportJson = new AtomicReference<>(samplePlainCellRuleReportJson());
+        when(jimuReportGateway.getReportJson("plain-cell-rule-report-1")).thenAnswer(invocation -> reportJson.get());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            reportJson.set(invocation.getArgument(1));
+            return null;
+        }).when(jimuReportGateway).updateReportJson(eq("plain-cell-rule-report-1"), any());
+
+        BatchRecordReportCellRulesRespVO saved = reportService.saveCellRules(new BatchRecordReportCellRulesReqVO()
+                .setReportId("plain-cell-rule-report-1")
+                .setRules(List.of(new BatchRecordReportCellRuleVO()
+                        .setRowIndex(0)
+                        .setColumnIndex(1)
+                        .setValueType("STRING")
+                        .setComponentFlag("input-text")
+                        .setRequired(false)
+                        .setLabel("")
+                        .setSource("MANUAL")
+                        .setConfidence(1.0)
+                        .setReviewed(true))));
+
+        assertEquals(1, saved.getRules().size());
+        JSONObject savedRoot = JSONObject.parseObject(reportJson.get());
+        JSONObject savedCell = savedRoot.getJSONObject("rows")
+                .getJSONObject("0").getJSONObject("cells").getJSONObject("1");
+        assertTrue(savedCell.containsKey("edhrCellRule"));
+        JSONObject manualFillForm = savedCell.getJSONObject("fillForm");
+        assertEquals("Input", manualFillForm.getString("component"));
+        assertEquals("input-text", manualFillForm.getString("componentFlag"));
+        assertEquals("ebr_EBR_RULE_T04_r0_c1", manualFillForm.getString("field"));
+        assertTrue(manualFillForm.getBooleanValue("edhrManualFillCell"));
+
+        BatchRecordReportCellRulesRespVO cleared = reportService.saveCellRules(new BatchRecordReportCellRulesReqVO()
+                .setReportId("plain-cell-rule-report-1")
+                .setRules(List.of()));
+
+        assertEquals(0, cleared.getRules().size());
+        JSONObject clearedRoot = JSONObject.parseObject(reportJson.get());
+        JSONObject clearedCell = clearedRoot.getJSONObject("rows")
+                .getJSONObject("0").getJSONObject("cells").getJSONObject("1");
+        assertTrue(!clearedCell.containsKey("edhrCellRule"));
+        assertTrue(!clearedCell.containsKey("fillForm"));
+    }
+
+    @Test
     void getCellRulesAndSignatureMarkers_returnRenderableSheetLayoutJson() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 45L, "sample-renderable-layout", 1, "renderable-layout-report-1", "EBR_LAYOUT_T01",
@@ -1045,6 +1094,28 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                       "cells":{
                         "0":{"text":"生产日期"},
                         "1":{"text":"","fillForm":{"field":"ebr_rule_r1_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}}
+                      },
+                      "height":24
+                    }
+                  },
+                  "cols":{"0":{"width":100},"1":{"width":160},"len":2},
+                  "merges":[],
+                  "fillFormInfo":{"layout":{"direction":"horizontal","width":160,"height":32}},
+                  "printConfig":{"paper":"A4"},
+                  "dataRectWidth":260
+                }
+                """;
+    }
+
+    private String samplePlainCellRuleReportJson() {
+        return """
+                {
+                  "name":"plain-cell-rule-demo",
+                  "rows":{
+                    "0":{
+                      "cells":{
+                        "0":{"text":"普通字段"},
+                        "1":{"text":""}
                       },
                       "height":24
                     }

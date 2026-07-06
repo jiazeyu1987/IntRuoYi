@@ -19,6 +19,8 @@ public final class MesProBatchRecordCellRuleSupport {
 
     public static final String CELL_RULE_KEY = "edhrCellRule";
     public static final String SIGNATURE_KEY = "edhrSignature";
+    public static final String FILL_FORM_KEY = "fillForm";
+    public static final String MANUAL_FILL_CELL_KEY = "edhrManualFillCell";
 
     private static final Set<String> SUPPORTED_VALUE_TYPES = Set.of(
             "STRING", "NUMBER", "DATE", "DATETIME", "BOOLEAN", "SIGNATURE");
@@ -51,8 +53,13 @@ public final class MesProBatchRecordCellRuleSupport {
     }
 
     public static boolean isFillableCell(JSONObject cell) {
-        JSONObject fillForm = cell == null ? null : cell.getJSONObject("fillForm");
+        JSONObject fillForm = cell == null ? null : cell.getJSONObject(FILL_FORM_KEY);
         return fillForm != null && StrUtil.isNotBlank(fillForm.getString("field"));
+    }
+
+    public static boolean isManualFillCell(JSONObject cell) {
+        JSONObject fillForm = cell == null ? null : cell.getJSONObject(FILL_FORM_KEY);
+        return fillForm != null && Boolean.TRUE.equals(fillForm.getBoolean(MANUAL_FILL_CELL_KEY));
     }
 
     public static boolean isReviewedRule(JSONObject cellRule) {
@@ -190,6 +197,40 @@ public final class MesProBatchRecordCellRuleSupport {
         if (rule.getConfidence() != null && (rule.getConfidence() < 0 || rule.getConfidence() > 1)) {
             throw new IllegalArgumentException("confidence must be between 0 and 1");
         }
+    }
+
+    public static void ensureManualFillForm(BatchRecordReportCellRuleVO rule, JSONObject cell, String reportCode) {
+        if (rule == null || cell == null || "SIGNATURE".equals(normalizeValueType(rule.getValueType())) || isFillableCell(cell)) {
+            return;
+        }
+        JSONObject fillForm = new JSONObject(true);
+        String valueType = normalizeValueType(rule.getValueType());
+        fillForm.put("component", "Input");
+        fillForm.put("field", buildManualFieldName(reportCode, rule.getRowIndex(), rule.getColumnIndex()));
+        fillForm.put("componentFlag", defaultComponentFlag(valueType, rule.getComponentFlag()));
+        fillForm.put("value", "");
+        fillForm.put("defaultValue", "");
+        fillForm.put("placeholder", "");
+        fillForm.put("required", Boolean.TRUE.equals(rule.getRequired()));
+        fillForm.put("requiredTip", "不能为空~");
+        fillForm.put("label", "");
+        fillForm.put("labelText", StrUtil.blankToDefault(StrUtil.trim(rule.getLabel()), ""));
+        fillForm.put("pattern", "");
+        fillForm.put("patternErrorTip", "");
+        fillForm.put("requiredRelevanceCell", "");
+        fillForm.put(MANUAL_FILL_CELL_KEY, true);
+        cell.put(FILL_FORM_KEY, fillForm);
+    }
+
+    public static void removeManualFillForm(JSONObject cell) {
+        if (isManualFillCell(cell)) {
+            cell.remove(FILL_FORM_KEY);
+        }
+    }
+
+    private static String buildManualFieldName(String reportCode, Integer rowIndex, Integer columnIndex) {
+        String normalizedReportCode = StrUtil.blankToDefault(reportCode, "EBR").replaceAll("[^A-Za-z0-9_]", "_");
+        return "ebr_" + normalizedReportCode + "_r" + rowIndex + "_c" + columnIndex;
     }
 
     private static void validateAttachmentRule(Map<String, Object> attachmentRule) {

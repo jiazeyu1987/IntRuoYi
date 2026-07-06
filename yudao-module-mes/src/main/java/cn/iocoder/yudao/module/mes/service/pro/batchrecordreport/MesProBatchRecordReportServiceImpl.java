@@ -297,7 +297,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public BatchRecordReportCellRulesRespVO saveCellRules(BatchRecordReportCellRulesReqVO reqVO) {
-        requireMetadata(reqVO.getReportId());
+        MesProBatchRecordReportDO metadata = requireMetadata(reqVO.getReportId());
         JSONObject root = parseReportJson(reqVO.getReportId());
         clearCellRules(root);
         for (BatchRecordReportCellRuleVO rule : reqVO.getRules()) {
@@ -307,6 +307,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                         rule.getRowIndex(), rule.getColumnIndex());
             }
             try {
+                MesProBatchRecordCellRuleSupport.ensureManualFillForm(rule, cell, metadata.getReportCode());
                 MesProBatchRecordCellRuleSupport.validateRule(rule, cell);
             } catch (IllegalArgumentException ex) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID,
@@ -924,6 +925,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 JSONObject cell = cells.getJSONObject(columnKey);
                 if (cell != null) {
                     cell.remove(MesProBatchRecordCellRuleSupport.CELL_RULE_KEY);
+                    MesProBatchRecordCellRuleSupport.removeManualFillForm(cell);
                 }
             }
         }
