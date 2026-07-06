@@ -47,6 +47,7 @@
 - 测试基线：同步 H2 `showroom_product` 测试 schema 的 `frozen_flag / frozen_hall_count` 字段，使其与既有 DO/Mapper 契约一致。
 
 ## 最终验证
+- GREEN: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS。
 - GREEN: `mvn --% -pl yudao-module-mdm -Dtest=MdmProductServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，4 tests passed。
 - GREEN: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，53 tests passed。
 - GREEN: `mvn --% -pl yudao-module-mdm -Dtest=*Product*Import*,*Product*Excel* -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，1 test passed。

@@ -15,6 +15,7 @@
 - RED: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, actual reason: 测试 workbook 的 `产品主数据` sheet 使用占位名称，导入后主数据名称覆盖产品列表名称，旧业务断言失败。
 
 ## GREEN
+- GREEN: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS；覆盖底表导入旧展品编码时，`产品主数据` sheet 返回 workbook 原始产品编码仍可绑定当前展厅产品主数据。
 - GREEN: `mvn --% -pl yudao-module-mdm -Dtest=MdmProductServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，4 tests passed；覆盖展厅 workbook 主数据 upsert 仅影响当前 sheet 行，不执行全量导入停用。
 - GREEN: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，53 tests passed；覆盖旧产品编号列、产品主数据 sheet、资源包导出、标准导入、底表导入、讲解/关键词/奖项联动。
 - GREEN: `mvn --% -pl yudao-module-mdm -Dtest=*Product*Import*,*Product*Excel* -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，1 test passed。
@@ -26,3 +27,4 @@
 - 展厅导出资源包 workbook 新增 `产品主数据` sheet；产品列表新增第二列 `旧产品编号`。
 - 展厅导入 controller 先读取 `产品主数据` sheet 并调用 MDM API，成功后把 `productCode -> productMasterId` 传入 runtime，再导入展厅数据。
 - Runtime 导入产品行时要求每条展品编码能解析到刚导入/已有的 MDM 主数据 ID，缺失时报 `SHOWROOM_PRODUCT_MASTER_DATA_MISSING`。
+- Runtime 对底表导入旧展品编码增加双键解析：优先当前展厅产品编码，其次 workbook 原始展品编码，避免 MDM 主数据导入返回原始编码时误判缺失。

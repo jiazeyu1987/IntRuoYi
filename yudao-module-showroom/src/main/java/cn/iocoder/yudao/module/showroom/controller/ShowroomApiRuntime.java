@@ -2951,7 +2951,7 @@ public class ShowroomApiRuntime {
             }
         }
         fields.put("cover_image", resolveImportCoverImage(row, rowExtra, currentDetail));
-        Long importedProductMasterId = requireImportedProductMasterId(currentDetail.productCode(),
+        Long importedProductMasterId = requireImportedProductMasterId(currentDetail.productCode(), row.getProductCode(),
                 productMasterIdsByCode, rowNo);
         return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), importedProductMasterId,
                 currentDetail.productCode(),
@@ -2981,7 +2981,7 @@ public class ShowroomApiRuntime {
         fields.put("fim_status", "");
         fields.put("cover_image", resolveImportCoverImage(row, rowExtra, null));
         String productCode = requireExcelText(row.getProductCode(), "展品编码", rowNo);
-        Long productMasterId = requireImportedProductMasterId(productCode, productMasterIdsByCode, rowNo);
+        Long productMasterId = requireImportedProductMasterId(productCode, null, productMasterIdsByCode, rowNo);
         return new ShowroomAdminController.ProductDraftReqVO(
                 null,
                 productMasterId,
@@ -2992,10 +2992,16 @@ public class ShowroomApiRuntime {
         );
     }
 
-    private Long requireImportedProductMasterId(String productCode, Map<String, Long> productMasterIdsByCode,
-                                                int rowNo) {
+    private Long requireImportedProductMasterId(String productCode, String importedProductCode,
+                                                Map<String, Long> productMasterIdsByCode, int rowNo) {
         String normalizedProductCode = normalizeExcelCell(productCode);
         Long productMasterId = productMasterIdsByCode.get(normalizedProductCode);
+        if (productMasterId == null) {
+            String normalizedImportedProductCode = normalizeExcelCell(importedProductCode);
+            if (hasText(normalizedImportedProductCode)) {
+                productMasterId = productMasterIdsByCode.get(normalizedImportedProductCode);
+            }
+        }
         if (productMasterId == null) {
             throw new IllegalStateException("SHOWROOM_PRODUCT_MASTER_DATA_MISSING: 第 " + rowNo
                     + " 行展品编码未在产品主数据中导入：" + normalizedProductCode);

@@ -255,8 +255,9 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             List<MdmProductShowroomWorkbookRowDTO> rows = invocation.getArgument(0);
             Map<String, Long> idsByCode = new LinkedHashMap<>();
             for (MdmProductShowroomWorkbookRowDTO row : rows) {
-                String productCode = resolveShowroomImportProductCode(row.getProductCode());
-                Long productMasterId = productMasterIdsByCode.computeIfAbsent(productCode,
+                String workbookProductCode = row.getProductCode();
+                String productCode = resolveShowroomImportProductCode(workbookProductCode);
+                Long productMasterId = productMasterIdsByCode.computeIfAbsent(workbookProductCode,
                         ignored -> productMasterIds.incrementAndGet());
                 productMastersById.put(productMasterId, MdmProductRespDTO.builder()
                         .id(productMasterId)
@@ -268,7 +269,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         .category(row.getCategory())
                         .status(MdmProductStatusConstants.ENABLE)
                         .build());
-                idsByCode.put(productCode, productMasterId);
+                idsByCode.put(workbookProductCode, productMasterId);
             }
             return idsByCode;
         });

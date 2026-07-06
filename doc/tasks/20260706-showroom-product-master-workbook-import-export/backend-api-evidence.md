@@ -41,6 +41,7 @@
 - RED: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` -> FAIL, expected reason: MDM 产品详情测试桩缺失时内容服务 fail fast，不能保存展厅产品。
 
 ## GREEN
+- GREEN: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS。
 - GREEN: `mvn --% -pl yudao-module-mdm -Dtest=MdmProductServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，4 tests passed。
 - GREEN: `mvn --% -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，53 tests passed。
 - GREEN: `mvn --% -pl yudao-module-mdm -Dtest=*Product*Import*,*Product*Excel* -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，1 test passed。
@@ -48,6 +49,7 @@
 
 ## Contract Verification
 - `ShowroomProductExcelImportExportIntegrationTest` 验证资源包 workbook sheet 顺序、`旧产品编号` 表头、`产品主数据` sheet、导入先 MDM 后展厅绑定、资源包媒体/奖项/讲解/关键词回归。
+- `importBaseWorkbookShouldResolveLegacyProductCodeToCurrentIntProduct` 验证底表旧展品编码导入时，MDM 返回 workbook 原始编码映射仍能绑定当前展厅产品主数据。
 - `MdmProductServiceImplTest` 验证展厅 workbook 导入只 upsert 当前行，不执行 MDM 全量导入停用动作。
 
 ## Observability
