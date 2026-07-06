@@ -27,7 +27,7 @@
 - 是否存在临时补丁或绕过：否。
 
 ## Current Status
-- 状态：completed。
+completed。
 - 已完成：定位到 `MesProAutoScheduleServiceImpl#createEdhrBatchExecutionsAfterScheduleCompletion` 调用 `MesProEdhrBatchExecutionService.openOrCreateFromScheduleCompletion` 后，批次号缺失异常回滚排产应用。
 - 已完成：将 eDHR 批次创建缺少批次号的专属 `ServiceException` 转为排产告警 `EDHR_BATCH_CREATION`，排产任务创建和已排数量同步不回滚；其他 eDHR 或系统异常继续抛出。
 - 验证结果：`mvn.cmd -pl yudao-module-mes -am "-Dtest=MesProAutoScheduleServiceImplTest#apply_shouldNotRollbackScheduleWhenEdhrBatchCreationMissesBatchCode" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dmaven.compiler.testExcludes=**/MesProFeedbackApprovalTaskAdapterTest.java,**/ApprovalCenterServiceImplTest.java" test` -> PASS，1 test, 0 failures, 0 errors。
