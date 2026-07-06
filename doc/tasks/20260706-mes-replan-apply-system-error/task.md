@@ -42,3 +42,11 @@ completed: 后端根因修复、回归测试和任务证据更新已完成；真
 - 修复：在排产服务进入 eDHR 批次创建事务前，先调用非事务前置条件检查 `getScheduleCompletionMissingItems`；缺少批次号等前置条件时只写入 `EDHR_BATCH_CREATION` 业务警告并继续完成应用重排，不再进入会污染外层事务的事务方法。
 - 验证：`mvn --% -pl yudao-module-mes -am -Dtest=MesProAutoScheduleServiceImplTest#apply_shouldNotEnterTransactionalEdhrCreationWhenSchedulePrerequisiteMissing -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，1 test。
 - 回归：`mvn --% -pl yudao-module-mes -am -Dtest=MesProAutoScheduleServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，47 tests。
+
+## 真实 E2E 补充验收 - 2026-07-06 14:45:12
+
+- 状态：completed
+- 真实路径：测试租户/aoteman 登录本机前端 `/mes/pro/schedule-order`，勾选真实排产工单，点击“手动重排”、“预览重排”、“应用重排”。
+- 验收结果：应用重排成功返回 `code=0`，影响工单 1 个，生成任务 96 条，阻断数 0。
+- 回归结论：未再出现 `Error: 系统异常`，后端日志未出现 `UnexpectedRollbackException` / `Transaction rolled back`。
+- 证据：D:\ProjectPackage\Int\IntRuoyi\output\playwright\replan-apply-e2e\replan-apply-e2e-multipage-report.json。

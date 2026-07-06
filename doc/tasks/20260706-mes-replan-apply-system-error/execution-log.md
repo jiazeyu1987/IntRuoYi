@@ -14,3 +14,16 @@
 - GREEN: task-closeout-cleanup preview -> PASS，保留 `task.md` 与 `execution-log.md`，建议删除附属 `bug-regression-evidence.md`，blocked/warnings 均为 `<none>`。
 - BLOCKER: task-closeout-cleanup apply -> 脚本只识别英文 `Current Status` 小节，中文 `当前状态` 被判定为 unknown；已补充 `Current Status: completed` 后重试。
 - GREEN: task-closeout-cleanup apply -> PASS，删除附属 `bug-regression-evidence.md`，保留 `task.md` 与 `execution-log.md`，blocked/warnings 均为 `<none>`。
+
+## 真实 E2E 验证补充 - 2026-07-06 14:18:42
+
+BDD: 手动重排应用不再返回系统异常 -> Given 本机后端 48081 已运行包含修复的 jar 且测试租户用户通过真实登录进入前端 When 在 MES 手动重排页面执行应用重排 Then 前端不出现“应用重排失败 Error: 系统异常”，后端不再出现 UnexpectedRollbackException。
+GREEN: experience-preflight -> PASS, 已读取 login-access.md、server-access.md、powershell-memory.md，真实 E2E 使用本机 http://localhost:8081 与测试租户/aoteman，写入范围限定为用户授权的“应用重排”。
+状态: 准备执行官方登录预检与真实页面操作。
+## 真实 E2E 应用重排结果 - 2026-07-06 14:45:12
+
+GREEN: login-diagnostic-real-browser -> PASS, 使用系统 Chrome + Playwright 真实登录本机 `http://localhost:8081` 测试租户/aoteman，进入 `/mes/pro/schedule-order`，页面可见“排产工单”和“手动重排”。
+GREEN: replan-apply-real-e2e -> PASS, 真实页面路径 勾选排产工单 -> 手动重排 -> 预览重排 -> 应用重排 已执行成功；最终候选工单为 YXN.037.011.1002 / PTCA球囊扩张导管 / S012010-4，接口 /admin-api/mes/pro/auto-schedule/replan/apply 返回 `code=0`，生成任务 `96` 条，阻断数 `0`。
+GREEN: backend-log-regression-check -> PASS, 最新本机后端日志未出现 UnexpectedRollbackException 或 Transaction rolled back；旧问题“系统异常”未复现。
+INFO: replan-apply-business-error -> 真实 E2E 中另有一条缺少生产用料清单的工单返回明确业务错误 1040250019：排产工单SCH-P0LZ-20260622192837-20260622-0001排产失败：工单缺少生产用料清单，该结果不是系统异常。
+证据文件: D:\ProjectPackage\Int\IntRuoyi\output\playwright\replan-apply-e2e\replan-apply-e2e-multipage-report.json。
