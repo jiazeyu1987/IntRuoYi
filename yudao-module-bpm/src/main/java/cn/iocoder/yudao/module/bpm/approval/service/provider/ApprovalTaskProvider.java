@@ -5,6 +5,7 @@ import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
@@ -38,4 +39,8 @@ public interface ApprovalTaskProvider {
     PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context);
 
     List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context);
+
+    default void review(ApprovalTaskReviewContext context) {
+        throw new UnsupportedOperationException("APPROVAL_REVIEW_UNSUPPORTED: " + getModuleCode());
+    }
 }

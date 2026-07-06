@@ -3,8 +3,10 @@ package cn.iocoder.yudao.module.mes.approval;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
@@ -12,6 +14,7 @@ import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvide
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -27,6 +30,8 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static final String SOURCE_TASK_TYPE = "MES_PRO_FEEDBACK";
     private static final String DETAIL_ROUTE = "/mes/pro/feedback";
+    private static final Set<String> PROCESS_ACTIONS = Set.of("PROCESS_IN_MODULE");
+    private static final Set<String> REVIEW_ACTIONS = Set.of("PROCESS_IN_MODULE", "APPROVE", "REJECT");
     private static final Set<ApprovalTaskViewType> SUPPORTED_VIEWS = Set.of(
             ApprovalTaskViewType.TODO,
             ApprovalTaskViewType.DONE,
@@ -47,9 +52,12 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
     );
 
     private final MesProFeedbackMapper feedbackMapper;
+    private final MesProFeedbackService feedbackService;
 
-    public MesProFeedbackApprovalTaskAdapter(MesProFeedbackMapper feedbackMapper) {
+    public MesProFeedbackApprovalTaskAdapter(MesProFeedbackMapper feedbackMapper,
+                                             MesProFeedbackService feedbackService) {
         this.feedbackMapper = feedbackMapper;
+        this.feedbackService = feedbackService;
     }
 
     @Override
@@ -131,7 +139,7 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
                 .requiresSignature(Boolean.FALSE)
                 .detailRoute(DETAIL_ROUTE)
                 .detailQuery(detailQuery)
-                .availableActions(Set.of("PROCESS_IN_MODULE"))
+                .availableActions(resolveAvailableActions(feedback.getStatus()))
                 .capabilities(CAPABILITIES)
                 .build();
     }
@@ -195,6 +203,23 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
         return entries;
     }
 
+    @Override
+    public void review(ApprovalTaskReviewContext context) {
+        requireSourceTaskType(context.getSourceTaskType());
+        Long feedbackId = resolveFeedbackId(context.getSourceTaskId(), context.getBusinessKey());
+        MesProFeedbackDO feedback = requireFeedback(feedbackId);
+        assertReviewAccess(context, feedback);
+        if (context.getResult() == ApprovalTaskReviewResult.APPROVE) {
+            feedbackService.approveFeedback(feedbackId);
+            return;
+        }
+        if (context.getResult() == ApprovalTaskReviewResult.REJECT) {
+            feedbackService.rejectFeedback(feedbackId);
+            return;
+        }
+        throw new IllegalArgumentException("APPROVAL_REVIEW_RESULT_UNSUPPORTED: " + context.getResult());
+    }
+
     private MesProFeedbackDO requireFeedback(Long feedbackId) {
         MesProFeedbackDO feedback = feedbackMapper.selectById(feedbackId);
         if (feedback == null) {
@@ -215,6 +240,16 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
         throw new IllegalStateException("MES_FEEDBACK_TIMELINE_ACCESS_DENIED: " + requireFeedbackId(feedback));
     }
 
+    private static void assertReviewAccess(ApprovalTaskReviewContext context, MesProFeedbackDO feedback) {
+        if (context.isGlobalView()) {
+            return;
+        }
+        if (Objects.equals(context.getLoginUserId(), feedback.getApproveUserId())) {
+            return;
+        }
+        throw new IllegalStateException("MES_FEEDBACK_REVIEW_ACCESS_DENIED: " + requireFeedbackId(feedback));
+    }
+
     private static void requireSourceTaskType(String sourceTaskType) {
         if (!SOURCE_TASK_TYPE.equals(sourceTaskType)) {
             throw new IllegalArgumentException("APPROVAL_SOURCE_TASK_TYPE_UNSUPPORTED: MES_FEEDBACK does not support "
@@ -223,9 +258,13 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
     }
 
     private static Long resolveFeedbackId(ApprovalTaskTimelineQueryContext context) {
-        String value = context.getSourceTaskId();
+        return resolveFeedbackId(context.getSourceTaskId(), context.getBusinessKey());
+    }
+
+    private static Long resolveFeedbackId(String sourceTaskId, String businessKey) {
+        String value = sourceTaskId;
         if (value == null || value.isBlank()) {
-            value = context.getBusinessKey();
+            value = businessKey;
         }
         if (value == null || value.isBlank()) {
             throw new IllegalStateException("MES_FEEDBACK_ID_REQUIRED");
@@ -285,6 +324,11 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
             return feedback.getApproveUserId();
         }
         return null;
+    }
+
+    private static Set<String> resolveAvailableActions(Integer status) {
+        return Objects.equals(status, MesProFeedbackStatusEnum.APPROVING.getStatus())
+                ? REVIEW_ACTIONS : PROCESS_ACTIONS;
     }
 
     private static LocalDateTime resolveCompletedAt(MesProFeedbackDO feedback) {

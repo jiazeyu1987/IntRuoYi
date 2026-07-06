@@ -1,0 +1,42 @@
+package cn.iocoder.yudao.module.bpm.approval.service;
+
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import lombok.experimental.Accessors;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Accessors(chain = true)
+public class ApprovalTaskReviewContext {
+
+    private Long loginUserId;
+
+    private ApprovalModuleCode moduleCode;
+
+    private String sourceTaskType;
+
+    private String sourceTaskId;
+
+    private String businessKey;
+
+    private String processInstanceId;
+
+    private ApprovalTaskReviewResult result;
+
+    private String reason;
+
+    private boolean globalView;
+
+    public static ApprovalTaskReviewContext of(Long loginUserId, ApprovalModuleCode moduleCode,
+                                               String sourceTaskType, String sourceTaskId,
+                                               String businessKey, String processInstanceId,
+                                               ApprovalTaskReviewResult result, String reason,
+                                               boolean globalView) {
+        return new ApprovalTaskReviewContext(loginUserId, moduleCode, sourceTaskType, sourceTaskId, businessKey,
+                processInstanceId, result, reason, globalView);
+    }
+}

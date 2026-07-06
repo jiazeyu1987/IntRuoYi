@@ -3,14 +3,17 @@ package cn.iocoder.yudao.module.mes.approval;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskQueryContext;
+import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -26,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,6 +37,8 @@ class MesProFeedbackApprovalTaskAdapterTest {
 
     @Mock
     private MesProFeedbackMapper feedbackMapper;
+    @Mock
+    private MesProFeedbackService feedbackService;
     @InjectMocks
     private MesProFeedbackApprovalTaskAdapter adapter;
 
@@ -80,6 +86,8 @@ class MesProFeedbackApprovalTaskAdapterTest {
         assertEquals("/mes/pro/feedback", summary.getDetailRoute());
         assertEquals("9001", summary.getDetailQuery().get("feedbackId"));
         assertTrue(summary.getAvailableActions().contains("PROCESS_IN_MODULE"));
+        assertTrue(summary.getAvailableActions().contains("APPROVE"));
+        assertTrue(summary.getAvailableActions().contains("REJECT"));
         assertTrue(summary.getCapabilities().contains(ApprovalTaskCapability.TIMELINE));
         assertTrue(summary.getCapabilities().contains(ApprovalTaskCapability.AUDIT));
     }
@@ -153,6 +161,43 @@ class MesProFeedbackApprovalTaskAdapterTest {
                 999L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK", "9003", "9003", null, true));
 
         assertEquals(2, timeline.size());
+    }
+
+    @Test
+    void reviewApproveDelegatesToFormalFeedbackService() {
+        MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
+                MesProFeedbackStatusEnum.APPROVING.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
+        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+
+        adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
+                "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, false));
+
+        verify(feedbackService).approveFeedback(9001L);
+    }
+
+    @Test
+    void reviewRejectDelegatesToFormalFeedbackService() {
+        MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
+                MesProFeedbackStatusEnum.APPROVING.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
+        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+
+        adapter.review(ApprovalTaskReviewContext.of(100L, ApprovalModuleCode.MES_FEEDBACK, "MES_PRO_FEEDBACK",
+                "9001", "9001", null, ApprovalTaskReviewResult.REJECT, "数量不一致", false));
+
+        verify(feedbackService).rejectFeedback(9001L);
+    }
+
+    @Test
+    void reviewFailsFastWhenCurrentUserIsNotApprover() {
+        MesProFeedbackDO feedback = buildFeedback(9001L, "FB-9001",
+                MesProFeedbackStatusEnum.APPROVING.getStatus(), LocalDateTime.of(2026, 6, 24, 8, 30));
+        when(feedbackMapper.selectById(9001L)).thenReturn(feedback);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> adapter.review(ApprovalTaskReviewContext.of(999L, ApprovalModuleCode.MES_FEEDBACK,
+                        "MES_PRO_FEEDBACK", "9001", "9001", null, ApprovalTaskReviewResult.APPROVE, null, false)));
+
+        assertEquals("MES_FEEDBACK_REVIEW_ACCESS_DENIED: 9001", ex.getMessage());
     }
 
     private static MesProFeedbackDO buildFeedback(Long id, String code, Integer status, LocalDateTime createdAt) {

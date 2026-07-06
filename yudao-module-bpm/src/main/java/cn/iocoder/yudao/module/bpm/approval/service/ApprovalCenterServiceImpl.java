@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.bpm.approval.service;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProviderRegistry;
@@ -92,6 +93,25 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
             throw new IllegalStateException("APPROVAL_ADAPTER_TIMELINE_EMPTY: " + query.getModuleCode());
         }
         return entries;
+    }
+
+    @Override
+    public void reviewTask(Long loginUserId, ApprovalTaskReviewCommand command) {
+        Objects.requireNonNull(loginUserId, "APPROVAL_LOGIN_USER_REQUIRED");
+        Objects.requireNonNull(command, "APPROVAL_REVIEW_COMMAND_REQUIRED");
+        Objects.requireNonNull(command.getModuleCode(), "APPROVAL_MODULE_REQUIRED");
+        requireText(command.getSourceTaskType(), "APPROVAL_SOURCE_TASK_TYPE_REQUIRED");
+        Objects.requireNonNull(command.getResult(), "APPROVAL_REVIEW_RESULT_REQUIRED");
+        if (command.getResult() == ApprovalTaskReviewResult.REJECT
+                && (command.getReason() == null || command.getReason().isBlank())) {
+            throw new IllegalArgumentException("APPROVAL_REJECT_REASON_REQUIRED");
+        }
+        boolean globalView = hasApprovalAdminRole(loginUserId);
+        ApprovalTaskProvider provider = providerRegistry.requireProvider(command.getModuleCode());
+        assertProviderVisible(provider, loginUserId);
+        provider.review(ApprovalTaskReviewContext.of(loginUserId, command.getModuleCode(), command.getSourceTaskType(),
+                command.getSourceTaskId(), command.getBusinessKey(), command.getProcessInstanceId(),
+                command.getResult(), command.getReason() == null ? null : command.getReason().trim(), globalView));
     }
 
     private static ApprovalTaskQueryContext toContext(Long loginUserId, ApprovalTaskProvider provider,

@@ -12,6 +12,8 @@ import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -51,5 +53,13 @@ public class ApprovalCenterController {
     @PreAuthorize("@ss.hasPermission('bpm:task:query')")
     public CommonResult<List<ApprovalTaskTimelineEntry>> getTaskTimeline(@Valid ApprovalTaskTimelineReqVO reqVO) {
         return success(approvalCenterService.listTaskTimeline(getLoginUserId(), reqVO.toQuery()));
+    }
+
+    @PostMapping("/tasks/review")
+    @Operation(summary = "统一审批中心提交审核")
+    @PreAuthorize("@ss.hasPermission('bpm:task:update')")
+    public CommonResult<Boolean> reviewTask(@Valid @RequestBody ApprovalTaskReviewReqVO reqVO) {
+        approvalCenterService.reviewTask(getLoginUserId(), reqVO.toCommand());
+        return success(true);
     }
 }

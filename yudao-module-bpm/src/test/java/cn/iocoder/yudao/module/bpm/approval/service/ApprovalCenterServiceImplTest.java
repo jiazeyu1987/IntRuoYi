@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.bpm.approval.service;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode;
+import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskCapability;
 import cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskViewType;
 import cn.iocoder.yudao.module.bpm.approval.service.provider.ApprovalTaskProvider;
@@ -16,9 +17,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
@@ -141,10 +146,55 @@ class ApprovalCenterServiceImplTest {
         assertEquals(1L, page.getTotal());
     }
 
+    @Test
+    void reviewTaskRejectRequiresReasonBeforeProviderDispatch() {
+        AtomicBoolean dispatched = new AtomicBoolean(false);
+        ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.MES_FEEDBACK, loginUserId -> true,
+                context -> dispatched.set(true));
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi);
+        ApprovalTaskReviewCommand command = new ApprovalTaskReviewCommand()
+                .setModuleCode(ApprovalModuleCode.MES_FEEDBACK)
+                .setSourceTaskType("MES_PRO_FEEDBACK")
+                .setSourceTaskId("9001")
+                .setResult(ApprovalTaskReviewResult.REJECT)
+                .setReason("  ");
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.reviewTask(100L, command));
+
+        assertEquals("APPROVAL_REJECT_REASON_REQUIRED", ex.getMessage());
+        assertFalse(dispatched.get());
+    }
+
+    @Test
+    void reviewTaskDispatchesToVisibleProviderWithGlobalFlag() {
+        when(permissionApi.hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
+        AtomicReference<ApprovalTaskReviewContext> captured = new AtomicReference<>();
+        ApprovalTaskProvider provider = reviewProvider(ApprovalModuleCode.MES_FEEDBACK, loginUserId -> true,
+                captured::set);
+        ApprovalCenterService service = new ApprovalCenterServiceImpl(
+                new ApprovalTaskProviderRegistry(List.of(provider)), permissionApi);
+
+        service.reviewTask(100L, new ApprovalTaskReviewCommand()
+                .setModuleCode(ApprovalModuleCode.MES_FEEDBACK)
+                .setSourceTaskType("MES_PRO_FEEDBACK")
+                .setSourceTaskId("9001")
+                .setBusinessKey("9001")
+                .setResult(ApprovalTaskReviewResult.APPROVE));
+
+        assertEquals(100L, captured.get().getLoginUserId());
+        assertEquals(ApprovalModuleCode.MES_FEEDBACK, captured.get().getModuleCode());
+        assertEquals("MES_PRO_FEEDBACK", captured.get().getSourceTaskType());
+        assertEquals("9001", captured.get().getSourceTaskId());
+        assertEquals(ApprovalTaskReviewResult.APPROVE, captured.get().getResult());
+        assertTrue(captured.get().isGlobalView());
+    }
+
     private static ApprovalTaskProvider provider(ApprovalModuleCode moduleCode,
-                                                 Set<ApprovalTaskViewType> supportedViewTypes,
-                                                 List<ApprovalTaskSummary> rows,
-                                                 Predicate<Long> visibilityPredicate) {
+                                                  Set<ApprovalTaskViewType> supportedViewTypes,
+                                                  List<ApprovalTaskSummary> rows,
+                                                  Predicate<Long> visibilityPredicate) {
         return new ApprovalTaskProvider() {
 
             @Override
@@ -192,6 +242,63 @@ class ApprovalCenterServiceImplTest {
             @Override
             public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
                 return List.of();
+            }
+        };
+    }
+
+    private static ApprovalTaskProvider reviewProvider(ApprovalModuleCode moduleCode,
+                                                       Predicate<Long> visibilityPredicate,
+                                                       Consumer<ApprovalTaskReviewContext> reviewer) {
+        return new ApprovalTaskProvider() {
+
+            @Override
+            public ApprovalModuleCode getModuleCode() {
+                return moduleCode;
+            }
+
+            @Override
+            public String getModuleName() {
+                return moduleCode.name();
+            }
+
+            @Override
+            public String getProviderCode() {
+                return moduleCode.name().toLowerCase() + "-provider";
+            }
+
+            @Override
+            public String getProviderVersion() {
+                return "phase1";
+            }
+
+            @Override
+            public Set<ApprovalTaskViewType> getSupportedViewTypes() {
+                return Set.of(ApprovalTaskViewType.TODO);
+            }
+
+            @Override
+            public Set<ApprovalTaskCapability> getCapabilities() {
+                return Set.of(ApprovalTaskCapability.TIMELINE);
+            }
+
+            @Override
+            public boolean isVisibleTo(Long loginUserId) {
+                return visibilityPredicate.test(loginUserId);
+            }
+
+            @Override
+            public PageResult<ApprovalTaskSummary> page(ApprovalTaskQueryContext context) {
+                return new PageResult<>(List.of(), 0L);
+            }
+
+            @Override
+            public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+                return List.of();
+            }
+
+            @Override
+            public void review(ApprovalTaskReviewContext context) {
+                reviewer.accept(context);
             }
         };
     }
