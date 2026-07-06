@@ -346,18 +346,23 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     }
 
     private ProgressOutcome resolveExistingRecognitionOutcome(DccControlledFileRecognitionRecordDO record) {
-        if (DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS.equals(record.getStatus())) {
+        if (isNonFailedRecognitionStatus(record.getStatus())) {
             return ProgressOutcome.SUCCESS;
         }
         return ProgressOutcome.FAILED;
     }
 
     private String resolveExistingFailureMessage(DccControlledFileRecognitionRecordDO record) {
-        if (DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS.equals(record.getStatus())) {
+        if (isNonFailedRecognitionStatus(record.getStatus())) {
             return null;
         }
         return StrUtil.blankToDefault(record.getFailureMessage(),
                 "Existing recognition record status: " + record.getStatus());
+    }
+
+    private boolean isNonFailedRecognitionStatus(String status) {
+        return DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS.equals(status)
+                || DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_NO_MATCH.equals(status);
     }
 
     private void acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {

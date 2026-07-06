@@ -41,7 +41,6 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_IN_PROGRESS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE;
@@ -61,6 +60,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     static final String RECOGNITION_METHOD_DIRECTORY_RULE = "DIRECTORY_RULE";
     static final String RECOGNITION_METHOD_CODEX_CLI_CONTENT = "CODEX_CLI_CONTENT";
     static final String RECOGNITION_STATUS_SUCCESS = "SUCCESS";
+    static final String RECOGNITION_STATUS_NO_MATCH = "NO_MATCH";
     static final String RECOGNITION_STATUS_FAILED = "FAILED";
 
     @Resource
@@ -156,7 +156,33 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             }
             if (recognitionResult == null || recognitionResult.projectCodeId() == null
                     || recognitionResult.matchType() == null) {
-                throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY);
+                LocalDateTime recognizedTime = LocalDateTime.now();
+                DccControlledFileRecognitionRecordDO recognitionRecord = DccControlledFileRecognitionRecordDO.builder()
+                        .tenantId(controlledFile.getTenantId())
+                        .controlledFileId(controlledFile.getId())
+                        .recognitionScope(RECOGNITION_SCOPE_BASIC_INFO)
+                        .recognitionMethod(recognitionMethod)
+                        .recognitionVersion(recognitionVersion)
+                        .status(RECOGNITION_STATUS_NO_MATCH)
+                        .batchTaskId(claimTaskId)
+                        .fileTypeLevel1(fileTypeLevels.level1())
+                        .fileTypeLevel2(fileTypeLevels.level2())
+                        .fileTypeLevel3(fileTypeLevels.level3())
+                        .fileTypeLevel4(fileTypeLevels.level4())
+                        .fileTypeLevel5(fileTypeLevels.level5())
+                        .recognizedBy(userId)
+                        .recognizedTime(recognizedTime)
+                        .sourceFileId(sourceFile.getId())
+                        .build();
+                persistNoMatchRecognitionRecord(recognitionRecord);
+
+                DccControlledFileProjectCodeRecognitionRespVO respVO =
+                        new DccControlledFileProjectCodeRecognitionRespVO();
+                respVO.setControlledFileId(controlledFile.getId());
+                respVO.setRecognitionStatus(RECOGNITION_STATUS_NO_MATCH);
+                respVO.setRecognitionMethod(recognitionMethod);
+                respVO.setRecognitionVersion(recognitionVersion);
+                return respVO;
             }
 
             DccProjectCodeDO matchedProjectCode = validateRecognitionResult(recognitionResult, candidates);
@@ -211,6 +237,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             DccControlledFileProjectCodeRecognitionRespVO respVO =
                     new DccControlledFileProjectCodeRecognitionRespVO();
             respVO.setControlledFileId(controlledFile.getId());
+            respVO.setRecognitionStatus(RECOGNITION_STATUS_SUCCESS);
             respVO.setDccProjectCodeId(matchedProjectCode.getId());
             respVO.setProjectName(matchedProjectCode.getProjectName());
             respVO.setProjectCode(projectCode);
@@ -291,6 +318,10 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             }
             upsertRecognitionRecord(recognitionRecord);
         });
+    }
+
+    private void persistNoMatchRecognitionRecord(DccControlledFileRecognitionRecordDO recognitionRecord) {
+        tx().executeWithoutResult(status -> upsertRecognitionRecord(recognitionRecord));
     }
 
     private void persistFailedRecognitionRecord(DccControlledFileRecognitionRecordDO recognitionRecord) {

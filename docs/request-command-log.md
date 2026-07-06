@@ -118,3 +118,28 @@
 - `mysql < sql/mysql/20260703_dcc_project_code_alias_mapping.sql` -> PASS，补齐本地测试库别名表和账本追溯列。
 - `mysql < sql/mysql/20260526_dcc_electronic_signature_hardening.sql` -> PASS，补齐本地测试库详情页依赖的 DCC 签名快照 schema。
 - Playwright 真实打开 `/dcc/controlled-file/detail/2054545668044051057` 并点击“识别基础信息” -> PASS，识别接口返回 `FILE_NAME_ALIAS`，数据库和识别账本落库成功。
+
+## 2026-07-06 任务：20260706-dcc-recognition-no-match-success
+
+### 用户需求
+
+- 将文控中心“识别基础信息”中“文件可正常识别但未匹配到产品名称”的场景改为识别成功但未识别到产品名，而不是识别失败。
+
+### 已执行命令
+
+- `Get-Content -LiteralPath D:\ProjectPackage\Int\IntRuoyi\docs\powershell-memory.md -Encoding utf8`
+- `Get-Content -LiteralPath D:\ProjectPackage\Int\IntRuoyi\docs\experience-index.md -Encoding utf8`
+- `Get-Content -LiteralPath C:\Users\BJB110\.codex\skills\backend-api-delivery\SKILL.md -Encoding utf8`
+- `Get-Content -LiteralPath C:\Users\BJB110\.codex\skills\backend-api-delivery\references\backend-contract.md -Encoding utf8`
+- `Get-Content -LiteralPath C:\Users\BJB110\.codex\skills\frontend-feature-delivery\SKILL.md -Encoding utf8`
+- `Get-Content -LiteralPath C:\Users\BJB110\.codex\skills\frontend-feature-delivery\references\frontend-contract.md -Encoding utf8`
+- `git -C D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro status --short`
+- `git -C D:\ProjectPackage\Int\IntRuoyi\yudao-ui-admin-vue3 status --short`
+- `rg -n "recognizeProjectCode|recognize-project-code|识别基础信息|识别产品|产品名称" ...`
+- `apply_patch` -> 新增任务文档、后端证据、前端证据，并补 RED 测试断言。
+- `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest#recognizeProjectCode_emptyAiResultPersistsNoMatchWithoutUpdatingFile,DccControlledFileBatchRecognitionServiceTest#processWaitingTasksTreatsNoMatchRecognitionAsCompletedSuccess,DccControlledFileBatchRecognitionServiceTest#processWaitingTasksTreatsExistingNoMatchLedgerAsCompletedSuccess" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> RED FAIL，响应 VO 缺少 `recognitionStatus`。
+- `apply_patch` -> 后端新增 `NO_MATCH` 状态、响应字段、无匹配账本记录、批量识别非失败统计；前端新增 `NO_MATCH` 类型和提示。
+- `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest#recognizeProjectCode_emptyAiResultPersistsNoMatchWithoutUpdatingFile,DccControlledFileBatchRecognitionServiceTest#processWaitingTasksTreatsNoMatchRecognitionAsCompletedSuccess,DccControlledFileBatchRecognitionServiceTest#processWaitingTasksTreatsExistingNoMatchLedgerAsCompletedSuccess" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> GREEN PASS，3 tests, 0 failures。
+- `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest,DccControlledFileBatchRecognitionServiceTest,DccControlledFileProjectCodeRecognitionControllerTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> GREEN PASS，47 tests, 0 failures。
+- `python -X utf8 C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260706-dcc-recognition-no-match-success\backend-api-evidence.md` -> 初次 FAIL，缺少 `BDD:` 标记，随后补齐。
+- `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260706-dcc-recognition-no-match-success --mode preview` -> PASS，delete/blocked/warnings 均为 `<none>`。

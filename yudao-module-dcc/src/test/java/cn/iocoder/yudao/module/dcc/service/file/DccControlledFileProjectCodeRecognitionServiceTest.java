@@ -36,7 +36,6 @@ import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServic
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_METADATA_UPDATE_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_IN_PROGRESS;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_INVALID_CANDIDATE;
@@ -636,15 +635,26 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
-    void recognizeProjectCode_emptyAiResultFailsWithoutUpdatingDatabase() throws Exception {
+    void recognizeProjectCode_emptyAiResultPersistsNoMatchWithoutUpdatingFile() throws Exception {
         DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
         mockReadableFile(new byte[] {1}, List.of(candidate));
         when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class))).thenReturn(null);
 
-        assertServiceException(() -> recognitionService.recognizeProjectCode(99L, 900L),
-                CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_EMPTY);
+        DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
 
+        assertEquals(900L, result.getControlledFileId());
+        assertEquals("NO_MATCH", result.getRecognitionStatus());
+        assertNull(result.getDccProjectCodeId());
+        assertNull(result.getProjectName());
+        assertNull(result.getProjectCode());
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("NO_MATCH", record.getStatus());
+        assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
+        assertNull(record.getFailureMessage());
+        assertNull(record.getMatchedProjectCodeId());
+        assertNull(record.getRecognizedProductName());
+        assertEquals(99L, record.getRecognizedBy());
     }
 
     @Test

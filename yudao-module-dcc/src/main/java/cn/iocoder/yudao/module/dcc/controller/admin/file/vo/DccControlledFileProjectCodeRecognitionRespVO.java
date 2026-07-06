@@ -6,6 +6,7 @@ import lombok.Data;
 public class DccControlledFileProjectCodeRecognitionRespVO {
 
     private Long controlledFileId;
+    private String recognitionStatus;
     private Long dccProjectCodeId;
     private String projectName;
     private String projectCode;
