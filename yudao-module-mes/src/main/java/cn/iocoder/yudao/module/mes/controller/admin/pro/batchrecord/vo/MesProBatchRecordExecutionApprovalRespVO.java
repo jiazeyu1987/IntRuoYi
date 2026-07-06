@@ -13,6 +13,7 @@ public class MesProBatchRecordExecutionApprovalRespVO {
     private Long id;
     private Long executionId;
     private Long workTaskId;
+    private String taskType;
 
     private String executionCode;
 

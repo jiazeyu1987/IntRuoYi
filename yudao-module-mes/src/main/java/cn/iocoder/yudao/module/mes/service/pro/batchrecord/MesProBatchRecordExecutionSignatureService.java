@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PERSIST_FAILED;
@@ -38,6 +39,7 @@ public class MesProBatchRecordExecutionSignatureService {
 
     public static final String ACTION_SUBMIT = "SUBMIT";
     public static final String ACTION_APPROVE = "APPROVE";
+    public static final String ACTION_REVIEW_APPROVE = "REVIEW_APPROVE";
     public static final String ACTION_REJECT = "REJECT";
     public static final String ACTION_ARCHIVE_SEAL = "ARCHIVE_SEAL";
     public static final String ACTION_FIELD_CHANGE = "FIELD_CHANGE";
@@ -94,7 +96,7 @@ public class MesProBatchRecordExecutionSignatureService {
 
     @Transactional(rollbackFor = Exception.class)
     public Long recordApprovalSignature(MesProBatchRecordExecutionApprovalSignatureCommand command) {
-        String actionType = ACTION_APPROVE.equals(command.getApprovalResult()) ? ACTION_APPROVE : ACTION_REJECT;
+        String actionType = resolveApprovalSignatureActionType(command.getApprovalResult());
         return recordSignature(command.getExecutionId(), command.getPassword(), command.getComment(), actionType,
                 command.getProcessInstanceId(), command.getBpmTaskId(), command.getBpmTaskDefinitionKey(),
                 command.getBpmTaskName(), command.getSignatureCellKey(), command.getSignatureRowIndex(),
@@ -102,6 +104,19 @@ public class MesProBatchRecordExecutionSignatureService {
                 command.getReviewSourceName(), command.getApprovalResult(), command.getReason(),
                 command.getFieldAuditRevision(), command.getFieldAuditHeadHash(), command.getCellValuesHash(),
                 command.getSignatureTimeCommand());
+    }
+
+    private String resolveApprovalSignatureActionType(String approvalResult) {
+        if (ACTION_APPROVE.equals(approvalResult)) {
+            return ACTION_APPROVE;
+        }
+        if (ACTION_REVIEW_APPROVE.equals(approvalResult)) {
+            return ACTION_REVIEW_APPROVE;
+        }
+        if (ACTION_REJECT.equals(approvalResult)) {
+            return ACTION_REJECT;
+        }
+        throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_CONTEXT_MISSING);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -421,7 +436,8 @@ public class MesProBatchRecordExecutionSignatureService {
     private String resolveSignaturePurpose(String actionType) {
         return switch (StrUtil.nullToEmpty(actionType)) {
             case ACTION_SUBMIT -> "提交审批";
-            case ACTION_APPROVE -> "审批通过";
+            case ACTION_APPROVE -> "最终批准";
+            case ACTION_REVIEW_APPROVE -> "审核签名";
             case ACTION_REJECT -> "审批驳回";
             case ACTION_ARCHIVE_SEAL -> "归档封存";
             case ACTION_FIELD_CHANGE -> "字段变更";

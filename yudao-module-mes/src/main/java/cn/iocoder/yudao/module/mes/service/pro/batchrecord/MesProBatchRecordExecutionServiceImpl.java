@@ -527,7 +527,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setReviewSourceType(approvalActionTask.getReviewSourceType())
                 .setReviewSourceId(approvalActionTask.getReviewSourceId())
                 .setReviewSourceName(approvalActionTask.getReviewSourceName())
-                .setApprovalResult(MesProBatchRecordExecutionSignatureService.ACTION_APPROVE)
+                .setApprovalResult(resolveApprovalSignatureAction(approvalActionTask))
                 .setFieldAuditRevision(fieldAuditEvidence.fieldAuditRevision())
                 .setFieldAuditHeadHash(fieldAuditEvidence.fieldAuditHeadHash())
                 .setCellValuesHash(fieldAuditEvidence.cellValuesHash())
@@ -797,14 +797,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             fillWorkTaskFields(respVO, approvalActionTask);
         }
         if (Integer.valueOf(EXECUTION_STATUS_SUBMITTED).equals(execution.getStatus())) {
-            String expectedBpmTaskId = bpmTaskId;
-            if (approvalActionTask != null) {
-                expectedBpmTaskId = approvalActionTask.getBpmTaskId();
+            if (approvalActionTask == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_NOT_EXISTS);
             }
+            String expectedBpmTaskId = approvalActionTask.getBpmTaskId();
             Task task = validateApprovalTask(execution, snapshot, expectedBpmTaskId, bpmTaskId);
             fillTaskFields(respVO, task);
             respVO.setCanApprove(Boolean.TRUE);
-            respVO.setCanReject(Boolean.TRUE);
+            respVO.setCanReject(Objects.equals(approvalActionTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW));
         } else {
             respVO.setCanApprove(Boolean.FALSE);
             respVO.setCanReject(Boolean.FALSE);
@@ -973,14 +973,31 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     }
 
     private String resolveApprovalActionAbility(MesProEdhrWorkTaskDO workTask) {
-        if (workTask != null && Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)) {
+        if (workTask != null
+                && Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)) {
             return "REVIEW";
         }
-        return "APPROVE";
+        if (workTask != null
+                && Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_APPROVE)) {
+            return "APPROVE";
+        }
+        throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID);
+    }
+
+    private String resolveApprovalSignatureAction(MesProEdhrWorkTaskDO workTask) {
+        if (workTask != null
+                && Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)) {
+            return MesProBatchRecordExecutionSignatureService.ACTION_REVIEW_APPROVE;
+        }
+        if (workTask != null
+                && Objects.equals(workTask.getTaskType(), MesProEdhrWorkTaskService.TASK_TYPE_APPROVE)) {
+            return MesProBatchRecordExecutionSignatureService.ACTION_APPROVE;
+        }
+        throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_TASK_CONTEXT_INVALID);
     }
 
     private String resolveApprovalActionName(String ability) {
-        return "REVIEW".equals(ability) ? "电子批记录审核通过" : "电子批记录审批通过";
+        return "REVIEW".equals(ability) ? "电子批记录审核签名" : "电子批记录最终批准";
     }
 
     private MesProBatchRecordExecutionDO getActiveExecution(Long id) {
@@ -1801,6 +1818,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
 
     private void fillWorkTaskFields(MesProBatchRecordExecutionApprovalRespVO respVO, MesProEdhrWorkTaskDO workTask) {
         respVO.setWorkTaskId(workTask.getId());
+        respVO.setTaskType(workTask.getTaskType());
         respVO.setSignatureCellKey(workTask.getSignatureCellKey());
         respVO.setSignatureRowIndex(workTask.getSignatureRowIndex());
         respVO.setSignatureColumnIndex(workTask.getSignatureColumnIndex());
@@ -1820,7 +1838,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         boolean approved = Integer.valueOf(EXECUTION_STATUS_APPROVED).equals(execution.getStatus())
                 && execution.getClosedAt() != null && StrUtil.isNotBlank(execution.getProcessInstanceId());
         respVO.setCanApprove(submitted);
-        respVO.setCanReject(submitted);
+        respVO.setCanReject(Boolean.FALSE);
         respVO.setCanViewTracking(Boolean.TRUE);
         respVO.setCanViewSignatures(Boolean.TRUE);
         respVO.setCanGenerateArchive(approved);
@@ -1918,7 +1936,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private String resolveSignatureMeaning(String actionType) {
         return switch (StrUtil.nullToEmpty(actionType)) {
             case MesProBatchRecordExecutionSignatureService.ACTION_SUBMIT -> "提交审批";
-            case MesProBatchRecordExecutionSignatureService.ACTION_APPROVE -> "审批通过";
+            case MesProBatchRecordExecutionSignatureService.ACTION_APPROVE -> "最终批准";
+            case MesProBatchRecordExecutionSignatureService.ACTION_REVIEW_APPROVE -> "审核签名";
             case MesProBatchRecordExecutionSignatureService.ACTION_REJECT -> "审批驳回";
             case MesProBatchRecordExecutionSignatureService.ACTION_ARCHIVE_SEAL -> "归档封存";
             case MesProBatchRecordExecutionSignatureService.ACTION_FIELD_CHANGE -> "字段变更";
@@ -2014,7 +2033,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 && snapshot != null && Objects.equals(snapshot.getApprovalStatus(), APPROVAL_STATUS_APPROVED)
                 && StrUtil.isNotBlank(execution.getProcessInstanceId());
         respVO.setCanApprove(submitted);
-        respVO.setCanReject(submitted);
+        respVO.setCanReject(Boolean.FALSE);
         respVO.setCanViewTracking(true);
         respVO.setCanViewSignatures(true);
         respVO.setCanGenerateArchive(closureEvidenceReady);

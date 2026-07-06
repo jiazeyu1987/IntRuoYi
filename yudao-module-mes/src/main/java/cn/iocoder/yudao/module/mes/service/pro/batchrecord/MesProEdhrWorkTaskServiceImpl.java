@@ -73,6 +73,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private static final Set<String> SUPPORTED_CANDIDATE_SOURCE_TYPES =
             Set.of(CANDIDATE_SOURCE_TYPE_USER, "USER_GROUP", "ROLE_GROUP", "DEPT_GROUP");
 
+    private record MesProEdhrCandidateContract(String sourceType, Long sourceId, String userSnapshot) {
+    }
+
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
@@ -626,6 +629,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return;
         }
         MesProEdhrWorkTaskAssignmentRuleDO rule = requireRouteRule(batch.getRouteId(), TASK_TYPE_ARCHIVE);
+        MesProEdhrCandidateContract candidate = resolveCandidateContract(rule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_ARCHIVE)
                 .setBatchExecutionId(batch.getId())
@@ -636,10 +640,10 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setBatchCode(batch.getBatchCode())
                 .setRouteId(batch.getRouteId())
                 .setProcessName("最终归档")
-                .setAssigneeUserId(resolveCandidateAssigneeUserId(rule))
-                .setCandidateSourceType(resolveCandidateSourceType(rule))
-                .setCandidateSourceId(resolveCandidateSourceId(rule))
-                .setCandidateUserSnapshot(resolveCandidateUserSnapshot(rule))
+                .setAssigneeUserId(resolveCandidateAssigneeUserId(candidate, rule.getAssigneeUserId()))
+                .setCandidateSourceType(candidate.sourceType())
+                .setCandidateSourceId(candidate.sourceId())
+                .setCandidateUserSnapshot(candidate.userSnapshot())
                 .setSourceUserId(requireLoginUserId())
                 .setRemark("eDHR最终归档任务");
         createTask(task);
@@ -833,14 +837,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (processFormRule == null || !hasProcessFormCandidateSource(processFormRule)) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING);
         }
-        String candidateUserSnapshot = resolveProcessFormCandidateUserSnapshot(processFormRule);
-        Long assigneeUserId = resolveFirstCandidateUserId(candidateUserSnapshot);
+        MesProEdhrCandidateContract candidate = resolveCandidateContract(processFormRule);
+        Long assigneeUserId = resolveFirstCandidateUserId(candidate.userSnapshot());
         MesProEdhrWorkTaskDO update = new MesProEdhrWorkTaskDO()
                 .setId(workTask.getId())
                 .setAssigneeUserId(assigneeUserId)
-                .setCandidateSourceType(processFormRule.getCandidateSourceType())
-                .setCandidateSourceId(null)
-                .setCandidateUserSnapshot(candidateUserSnapshot)
+                .setCandidateSourceType(candidate.sourceType())
+                .setCandidateSourceId(candidate.sourceId())
+                .setCandidateUserSnapshot(candidate.userSnapshot())
                 .setSourceUserId(requireLoginUserId())
                 .setDueTime(calculateDueTime(workTask))
                 .setReason(reason)
@@ -926,6 +930,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return existing;
         }
         MesProEdhrWorkTaskAssignmentRuleDO rule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_APPROVE);
+        MesProEdhrCandidateContract candidate = resolveCandidateContract(rule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_APPROVE)
                 .setBatchExecutionId(reviewTask.getBatchExecutionId())
@@ -938,10 +943,10 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setRouteProcessId(reviewTask.getRouteProcessId())
                 .setProcessId(reviewTask.getProcessId())
                 .setProcessName(reviewTask.getProcessName())
-                .setAssigneeUserId(resolveCandidateAssigneeUserId(rule))
-                .setCandidateSourceType(resolveCandidateSourceType(rule))
-                .setCandidateSourceId(resolveCandidateSourceId(rule))
-                .setCandidateUserSnapshot(resolveCandidateUserSnapshot(rule))
+                .setAssigneeUserId(resolveCandidateAssigneeUserId(candidate, rule.getAssigneeUserId()))
+                .setCandidateSourceType(candidate.sourceType())
+                .setCandidateSourceId(candidate.sourceId())
+                .setCandidateUserSnapshot(candidate.userSnapshot())
                 .setSourceUserId(requireLoginUserId())
                 .setSignatureCellKey(reviewTask.getSignatureCellKey())
                 .setSignatureRowIndex(reviewTask.getSignatureRowIndex())
@@ -1079,8 +1084,8 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         MesProEdhrWorkTaskAssignmentRuleDO rule = processFormRule == null
                 ? findRule(batchTask.getRouteProcessId(), TASK_TYPE_FILL) : null;
         validateAdvancePrerequisites(batch, batchTask, processFormRule, rule, requiredSignatureCellKey);
-        String candidateUserSnapshot = processFormRule == null
-                ? resolveCandidateUserSnapshot(rule) : resolveProcessFormCandidateUserSnapshot(processFormRule);
+        MesProEdhrCandidateContract candidate = processFormRule == null
+                ? resolveCandidateContract(rule) : resolveCandidateContract(processFormRule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_FILL)
                 .setBatchExecutionId(batch.getId())
@@ -1093,12 +1098,11 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setProcessId(batchTask.getProcessId())
                 .setProcessName(batchTask.getProcessName())
                 .setAssigneeUserId(processFormRule == null
-                        ? resolveCandidateAssigneeUserId(rule)
-                        : resolveFirstCandidateUserId(candidateUserSnapshot))
-                .setCandidateSourceType(processFormRule == null ? resolveCandidateSourceType(rule)
-                        : processFormRule.getCandidateSourceType())
-                .setCandidateSourceId(processFormRule == null ? resolveCandidateSourceId(rule) : null)
-                .setCandidateUserSnapshot(candidateUserSnapshot)
+                        ? resolveCandidateAssigneeUserId(candidate, rule.getAssigneeUserId())
+                        : resolveFirstCandidateUserId(candidate.userSnapshot()))
+                .setCandidateSourceType(candidate.sourceType())
+                .setCandidateSourceId(candidate.sourceId())
+                .setCandidateUserSnapshot(candidate.userSnapshot())
                 .setSourceUserId(sourceUserId)
                 .setRemark("eDHR填写任务");
         createTask(task);
@@ -1275,14 +1279,15 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private void validateCandidateSource(MesProEdhrWorkTaskAssignmentRuleDO rule) {
-        String sourceType = resolveCandidateSourceType(rule);
+        MesProEdhrCandidateContract candidate = resolveCandidateContract(rule);
+        String sourceType = candidate.sourceType();
         if (!SUPPORTED_CANDIDATE_SOURCE_TYPES.contains(sourceType)) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
         }
         if ("USER_GROUP".equals(sourceType)) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
         }
-        if (resolveCandidateUserSnapshot(rule).isBlank()) {
+        if (candidate.userSnapshot().isBlank()) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
         }
     }
@@ -1303,18 +1308,18 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         return rule.getCandidateSourceId() != null ? rule.getCandidateSourceId() : rule.getAssigneeUserId();
     }
 
-    private String resolveCandidateUserSnapshot(MesProEdhrWorkTaskAssignmentRuleDO rule) {
+    private MesProEdhrCandidateContract resolveCandidateContract(MesProEdhrWorkTaskAssignmentRuleDO rule) {
         String sourceType = resolveCandidateSourceType(rule);
         if (CANDIDATE_SOURCE_TYPE_USER.equals(sourceType)) {
             Long sourceId = resolveCandidateSourceId(rule);
             if (sourceId == null) {
-                return "";
+                return new MesProEdhrCandidateContract(sourceType, null, "");
             }
             AdminUserRespDTO user = adminUserApi.getUser(sourceId);
             if (user == null || !CommonStatusEnum.isEnable(user.getStatus())) {
                 throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID);
             }
-            return sourceId.toString();
+            return new MesProEdhrCandidateContract(sourceType, sourceId, sourceId.toString());
         }
         Long sourceId = rule.getCandidateSourceId();
         if (sourceId == null) {
@@ -1340,10 +1345,10 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (snapshot.isBlank()) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
         }
-        return snapshot;
+        return new MesProEdhrCandidateContract(sourceType, sourceId, snapshot);
     }
 
-    private String resolveProcessFormCandidateUserSnapshot(MesProEdhrProcessFormPermissionRuleDO rule) {
+    private MesProEdhrCandidateContract resolveCandidateContract(MesProEdhrProcessFormPermissionRuleDO rule) {
         List<Long> sourceIds = parseCandidateSourceIds(rule.getCandidateSourceIds());
         if (sourceIds.isEmpty()) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
@@ -1378,12 +1383,11 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (snapshot.isBlank()) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
         }
-        return snapshot;
+        return new MesProEdhrCandidateContract(rule.getCandidateSourceType(), null, snapshot);
     }
 
-    private Long resolveCandidateAssigneeUserId(MesProEdhrWorkTaskAssignmentRuleDO rule) {
-        String snapshot = resolveCandidateUserSnapshot(rule);
-        Long explicitAssigneeUserId = rule.getAssigneeUserId();
+    private Long resolveCandidateAssigneeUserId(MesProEdhrCandidateContract candidate, Long explicitAssigneeUserId) {
+        String snapshot = candidate.userSnapshot();
         if (explicitAssigneeUserId != null) {
             if (!containsCandidate(snapshot, explicitAssigneeUserId)) {
                 throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID);
