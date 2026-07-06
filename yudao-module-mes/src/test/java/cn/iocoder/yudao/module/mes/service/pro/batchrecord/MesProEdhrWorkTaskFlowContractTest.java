@@ -37,6 +37,27 @@ class MesProEdhrWorkTaskFlowContractTest {
         assertTrue(notifyIndex > actionUrlIndex, "站内信必须在真实 actionUrl 回填后发送。");
     }
 
+    @Test
+    void workTaskNotifyTemplatesMustSeedEveryRuntimeTaskType() throws Exception {
+        String javaSource = read("src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/"
+                + "MesProEdhrWorkTaskServiceImpl.java");
+        String seedSql = read("../sql/mysql/20260611_mes_edhr_work_task_flow.sql")
+                + read("../sql/mysql/20260612_mes_edhr_final_archive_work_task.sql");
+        assertRuntimeTemplateSeeded(javaSource, seedSql, "MES_EDHR_FILL_TASK_ASSIGNED");
+        assertRuntimeTemplateSeeded(javaSource, seedSql, "MES_EDHR_REVIEW_TASK_ASSIGNED");
+        assertRuntimeTemplateSeeded(javaSource, seedSql, "MES_EDHR_APPROVE_TASK_ASSIGNED");
+        assertRuntimeTemplateSeeded(javaSource, seedSql, "MES_EDHR_REWORK_TASK_ASSIGNED");
+        assertRuntimeTemplateSeeded(javaSource, seedSql, "MES_EDHR_ARCHIVE_TASK_ASSIGNED");
+        assertRuntimeTemplateSeeded(javaSource, seedSql, "MES_EDHR_WORK_TASK_OVERDUE");
+    }
+
+    private static void assertRuntimeTemplateSeeded(String javaSource, String seedSql, String templateCode) {
+        assertTrue(javaSource.contains("\"" + templateCode + "\""),
+                "运行时代码必须显式引用模板编码 " + templateCode);
+        assertTrue(seedSql.contains("'" + templateCode + "'"),
+                "正式 MySQL 种子脚本必须插入模板编码 " + templateCode);
+    }
+
     private static void assertContains(String relativePath, String... expectedTexts) throws Exception {
         String source = read(relativePath);
         for (String expectedText : expectedTexts) {

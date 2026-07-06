@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -327,13 +328,41 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public MesProEdhrWorkTaskDO validateWritableReviewOrApproveTask(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        if (workTask == null || !Objects.equals(workTask.getExecutionId(), executionId)) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        if (!isAssignedOrCandidate(workTask, requireLoginUserId())) {
+            throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
+        }
+        boolean approvalActionTask = Objects.equals(workTask.getTaskType(), TASK_TYPE_REVIEW)
+                || Objects.equals(workTask.getTaskType(), TASK_TYPE_APPROVE);
+        if (!approvalActionTask || !isProcessableStatus(workTask.getStatus())) {
+            throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
+        }
+        return workTask;
+    }
+
+    @Override
     public MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType) {
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
         validateAssignedTask(workTask, executionId, expectedTaskType);
         return workTask;
     }
 
+    @Override
+    public MesProEdhrWorkTaskDO getAssignedReviewOrApproveTaskForDetail(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
+        validateAssignedTask(workTask, executionId, TASK_TYPE_REVIEW, TASK_TYPE_APPROVE);
+        return workTask;
+    }
+
     private void validateAssignedTask(MesProEdhrWorkTaskDO workTask, Long executionId, String expectedTaskType) {
+        validateAssignedTask(workTask, executionId, new String[]{expectedTaskType});
+    }
+
+    private void validateAssignedTask(MesProEdhrWorkTaskDO workTask, Long executionId, String... expectedTaskTypes) {
         if (workTask == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
@@ -343,7 +372,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (!isAssignedOrCandidate(workTask, requireLoginUserId())) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_MISMATCH);
         }
-        if (!Objects.equals(workTask.getTaskType(), expectedTaskType)) {
+        if (Arrays.stream(expectedTaskTypes).noneMatch(expectedTaskType -> Objects.equals(workTask.getTaskType(), expectedTaskType))) {
             throw exception(PRO_EDHR_WORK_TASK_STATUS_INVALID);
         }
     }
@@ -504,6 +533,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         }
         if (TASK_TYPE_CLOSE.equals(task.getTaskType())) {
             return "路线关闭规则";
+        }
+        if (TASK_TYPE_APPROVE.equals(task.getTaskType())) {
+            return task.getCandidateSourceId() != null ? "候选批准池派发" : "批准直派";
         }
         if (TASK_TYPE_REWORK.equals(task.getTaskType())) {
             return task.getSourceUserId() != null ? "驳回返工回退" : "返工修订任务";
@@ -721,6 +753,19 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     @Override
+    public MesProEdhrWorkTaskDO validateWritableApproveTask(Long workTaskId, Long executionId) {
+        return validateWritableTask(workTaskId, executionId, TASK_TYPE_APPROVE);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrWorkTaskDO completeApproveTask(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO approveTask = validateWritableApproveTask(workTaskId, executionId);
+        completeTask(approveTask);
+        return approveTask;
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void cancelPeerCandidateSignatureTasks(Long executionId, String signatureCellKey,
                                                   Long excludingWorkTaskId, String reason) {
@@ -866,6 +911,49 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         }
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrWorkTaskDO createApproveTaskAfterReview(MesProEdhrWorkTaskDO reviewTask) {
+        if (reviewTask == null || reviewTask.getBatchTaskId() == null || reviewTask.getBatchExecutionId() == null) {
+            throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
+        }
+        if (hasPendingReviewForCurrentExecution(reviewTask)) {
+            return null;
+        }
+        MesProEdhrWorkTaskDO existing = workTaskMapper.selectActiveByBatchTaskAndType(
+                reviewTask.getBatchTaskId(), TASK_TYPE_APPROVE);
+        if (existing != null) {
+            return existing;
+        }
+        MesProEdhrWorkTaskAssignmentRuleDO rule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_APPROVE);
+        MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
+                .setTaskType(TASK_TYPE_APPROVE)
+                .setBatchExecutionId(reviewTask.getBatchExecutionId())
+                .setBatchTaskId(reviewTask.getBatchTaskId())
+                .setExecutionId(reviewTask.getExecutionId())
+                .setWorkOrderId(reviewTask.getWorkOrderId())
+                .setWorkOrderCode(reviewTask.getWorkOrderCode())
+                .setBatchCode(reviewTask.getBatchCode())
+                .setRouteId(reviewTask.getRouteId())
+                .setRouteProcessId(reviewTask.getRouteProcessId())
+                .setProcessId(reviewTask.getProcessId())
+                .setProcessName(reviewTask.getProcessName())
+                .setAssigneeUserId(resolveCandidateAssigneeUserId(rule))
+                .setCandidateSourceType(resolveCandidateSourceType(rule))
+                .setCandidateSourceId(resolveCandidateSourceId(rule))
+                .setCandidateUserSnapshot(resolveCandidateUserSnapshot(rule))
+                .setSourceUserId(requireLoginUserId())
+                .setSignatureCellKey(reviewTask.getSignatureCellKey())
+                .setSignatureRowIndex(reviewTask.getSignatureRowIndex())
+                .setSignatureColumnIndex(reviewTask.getSignatureColumnIndex())
+                .setReviewSourceType(reviewTask.getReviewSourceType())
+                .setReviewSourceId(reviewTask.getReviewSourceId())
+                .setReviewSourceName(reviewTask.getReviewSourceName())
+                .setBpmTaskId(reviewTask.getBpmTaskId())
+                .setRemark("eDHR批准任务");
+        return createTask(task);
+    }
+
     private boolean hasPendingReviewForCurrentExecution(MesProEdhrWorkTaskDO reviewTask) {
         return workTaskMapper.selectActiveListByExecutionAndType(reviewTask.getExecutionId(), TASK_TYPE_REVIEW).stream()
                 .anyMatch(task -> !Objects.equals(task.getId(), reviewTask.getId())
@@ -1001,7 +1089,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .setRouteProcessId(batchTask.getRouteProcessId())
                 .setProcessId(batchTask.getProcessId())
                 .setProcessName(batchTask.getProcessName())
-                .setAssigneeUserId(resolveFirstCandidateUserId(candidateUserSnapshot))
+                .setAssigneeUserId(processFormRule == null
+                        ? resolveCandidateAssigneeUserId(rule)
+                        : resolveFirstCandidateUserId(candidateUserSnapshot))
                 .setCandidateSourceType(processFormRule == null ? resolveCandidateSourceType(rule)
                         : processFormRule.getCandidateSourceType())
                 .setCandidateSourceId(processFormRule == null ? resolveCandidateSourceId(rule) : null)
@@ -1216,7 +1306,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         String sourceType = resolveCandidateSourceType(rule);
         if (CANDIDATE_SOURCE_TYPE_USER.equals(sourceType)) {
             Long sourceId = resolveCandidateSourceId(rule);
-            return sourceId == null ? "" : sourceId.toString();
+            if (sourceId == null) {
+                return "";
+            }
+            AdminUserRespDTO user = adminUserApi.getUser(sourceId);
+            if (user == null || !CommonStatusEnum.isEnable(user.getStatus())) {
+                throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID);
+            }
+            return sourceId.toString();
         }
         Long sourceId = rule.getCandidateSourceId();
         if (sourceId == null) {
@@ -1285,6 +1382,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     private Long resolveCandidateAssigneeUserId(MesProEdhrWorkTaskAssignmentRuleDO rule) {
         String snapshot = resolveCandidateUserSnapshot(rule);
+        Long explicitAssigneeUserId = rule.getAssigneeUserId();
+        if (explicitAssigneeUserId != null) {
+            if (!containsCandidate(snapshot, explicitAssigneeUserId)) {
+                throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID);
+            }
+            validateAssignee(explicitAssigneeUserId);
+            return explicitAssigneeUserId;
+        }
         return resolveFirstCandidateUserId(snapshot);
     }
 
@@ -1398,6 +1503,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (TASK_TYPE_REVIEW.equals(taskType)) {
             return "MES_EDHR_REVIEW_TASK_ASSIGNED";
         }
+        if (TASK_TYPE_APPROVE.equals(taskType)) {
+            return "MES_EDHR_APPROVE_TASK_ASSIGNED";
+        }
         if (TASK_TYPE_REWORK.equals(taskType)) {
             return "MES_EDHR_REWORK_TASK_ASSIGNED";
         }
@@ -1412,7 +1520,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return "/mes/pro/feedback/edhr-batch-execution/detail?id=" + task.getBatchExecutionId()
                     + "&workTaskId=" + task.getId();
         }
-        if (TASK_TYPE_REVIEW.equals(task.getTaskType())) {
+        if (TASK_TYPE_REVIEW.equals(task.getTaskType()) || TASK_TYPE_APPROVE.equals(task.getTaskType())) {
             return "/mes/pro/feedback/edhr-approval/detail?id=" + task.getExecutionId()
                     + "&workTaskId=" + task.getId();
         }

@@ -73,6 +73,7 @@ def test_edhr_work_task_flow_declares_menu_permissions_and_notifications() -> No
     for template_code in [
         "MES_EDHR_FILL_TASK_ASSIGNED",
         "MES_EDHR_REVIEW_TASK_ASSIGNED",
+        "MES_EDHR_APPROVE_TASK_ASSIGNED",
         "MES_EDHR_REWORK_TASK_ASSIGNED",
         "MES_EDHR_WORK_TASK_OVERDUE",
     ]:
@@ -83,6 +84,7 @@ def test_edhr_work_task_flow_declares_menu_permissions_and_notifications() -> No
     assert "system_role_menu" in text
     assert "tenant_admin" in text
     assert "工作到你了" in text
+    assert "请批准工单{workOrderCode}批次{batchCode}的{processName}批记录" in text
     assert "已逾期" in text
     assert "workTaskId" in text
 

@@ -18,6 +18,7 @@ public interface MesProEdhrWorkTaskService {
 
     String TASK_TYPE_FILL = "FILL";
     String TASK_TYPE_REVIEW = "REVIEW";
+    String TASK_TYPE_APPROVE = "APPROVE";
     String TASK_TYPE_REWORK = "REWORK";
     String TASK_TYPE_ARCHIVE = "ARCHIVE";
     String TASK_TYPE_CLOSE = "CLOSE";
@@ -49,7 +50,11 @@ public interface MesProEdhrWorkTaskService {
 
     MesProEdhrWorkTaskDO validateWritableFillTaskForExecution(Long workTaskId, Long executionId);
 
+    MesProEdhrWorkTaskDO validateWritableReviewOrApproveTask(Long workTaskId, Long executionId);
+
     MesProEdhrWorkTaskDO getAssignedTaskForDetail(Long workTaskId, Long executionId, String expectedTaskType);
+
+    MesProEdhrWorkTaskDO getAssignedReviewOrApproveTaskForDetail(Long workTaskId, Long executionId);
 
     void createInitialFillTask(MesProEdhrBatchExecutionDO batch);
 
@@ -67,6 +72,10 @@ public interface MesProEdhrWorkTaskService {
     MesProEdhrWorkTaskDO completeOneReviewTask(Long workTaskId, Long executionId);
 
     MesProEdhrWorkTaskDO completeCandidateSignatureTask(Long workTaskId, Long executionId);
+
+    MesProEdhrWorkTaskDO validateWritableApproveTask(Long workTaskId, Long executionId);
+
+    MesProEdhrWorkTaskDO completeApproveTask(Long workTaskId, Long executionId);
 
     void cancelPeerCandidateSignatureTasks(Long executionId, String signatureCellKey,
                                            Long excludingWorkTaskId, String reason);
@@ -90,6 +99,8 @@ public interface MesProEdhrWorkTaskService {
     MesProEdhrWorkTaskDO getActiveReviewTaskByBpmTaskId(Long executionId, String bpmTaskId);
 
     void createNextFillAfterReview(MesProEdhrWorkTaskDO completedReviewTask);
+
+    MesProEdhrWorkTaskDO createApproveTaskAfterReview(MesProEdhrWorkTaskDO completedReviewTask);
 
     Long requireReworkAssigneeUserId(Long workTaskId, Long executionId);
 

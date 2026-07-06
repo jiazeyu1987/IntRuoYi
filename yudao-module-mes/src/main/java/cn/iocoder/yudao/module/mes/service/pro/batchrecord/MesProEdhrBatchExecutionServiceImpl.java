@@ -176,6 +176,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final Set<String> OPEN_RECORD_CHANGE_STATUSES = Set.of("DRAFT", "SUBMITTED", "APPROVED");
     private static final String WORK_TASK_TYPE_FILL = "FILL";
     private static final String WORK_TASK_TYPE_REWORK = "REWORK";
+    private static final String WORK_TASK_TYPE_REVIEW = "REVIEW";
+    private static final String WORK_TASK_TYPE_APPROVE = "APPROVE";
+    private static final String WORK_TASK_TYPE_ARCHIVE = "ARCHIVE";
     private static final String WORK_TASK_TYPE_CLOSE = "CLOSE";
     private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
     private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
@@ -878,6 +881,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
+        validateCurrentUserIsBatchOwner(batch);
         return task;
     }
 
@@ -928,9 +932,19 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     public EdhrBatchExecutionTaskOpenRespVO openTask(EdhrBatchExecutionTaskOpenReqVO reqVO) {
         MesProEdhrBatchExecutionDO batch = validateBatchExists(reqVO.getBatchExecutionId());
         syncBatchStatus(batch);
+        batch = batchExecutionMapper.selectById(batch.getId());
+        if (Objects.equals(batch.getStatus(), BATCH_STATUS_CLOSED)
+                || Objects.equals(batch.getStatus(), BATCH_STATUS_ARCHIVED)
+                || Objects.equals(batch.getStatus(), BATCH_STATUS_REJECTED)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
+        }
         MesProEdhrBatchExecutionTaskDO task = batchTaskMapper.selectByIdForUpdate(reqVO.getTaskId());
         if (task == null || !Objects.equals(task.getBatchExecutionId(), batch.getId())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_NOT_EXISTS);
+        }
+        if (Objects.equals(task.getStatus(), TASK_STATUS_APPROVED)
+                || Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID);
         }
         if (isSpecialNode(task)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_BLOCKED);
@@ -1694,6 +1708,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         Map<Long, MesProEdhrWorkTaskDO> fillableWorkTaskMap = buildFillableWorkTaskMap(batch.getId());
         Map<Long, MesProEdhrWorkTaskAssignmentRuleDO> fillableRuleMap = buildFillableRuleMap(tasks, fillableWorkTaskMap);
         Map<Long, AdminUserRespDTO> fillableUserMap = buildFillableUserMap(fillableWorkTaskMap.values(), fillableRuleMap.values());
+        Long currentUserId = currentUserId();
+        Map<Long, List<MesProEdhrWorkTaskDO>> activeWorkTasksByBatchTask =
+                workTaskMapper.selectActiveListByBatchExecutionId(batch.getId()).stream()
+                        .filter(workTask -> workTask.getBatchTaskId() != null)
+                        .collect(Collectors.groupingBy(MesProEdhrWorkTaskDO::getBatchTaskId));
+        MesProEdhrWorkTaskAssignmentRuleDO closeRule = latest.getRouteId() == null ? null
+                : workTaskAssignmentRuleMapper.selectEnabledByScopeAndType(RULE_SCOPE_TYPE_ROUTE,
+                latest.getRouteId(), WORK_TASK_TYPE_CLOSE);
         List<String> blockers = Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                 || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED) ? List.of() : collectCloseBlockers(batch.getId());
         var releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
@@ -1727,7 +1749,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setTasks(tasks.stream()
                         .map(task -> toTaskResp(task, taskGateMap.get(task.getId()),
                                 fillableWorkTaskMap.get(task.getId()), fillableRuleMap.get(task.getId()),
-                                fillableUserMap))
+                                fillableUserMap,
+                                activeWorkTasksByBatchTask.getOrDefault(task.getId(), List.of()), currentUserId,
+                                closeRule))
                         .toList())
                 .setClosedBy(latest.getClosedBy())
                 .setClosedAt(latest.getClosedAt())
@@ -1750,8 +1774,13 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private EdhrBatchExecutionTaskRespVO toTaskResp(MesProEdhrBatchExecutionTaskDO task, TaskGate taskGate,
                                                     MesProEdhrWorkTaskDO fillableWorkTask,
                                                     MesProEdhrWorkTaskAssignmentRuleDO fillableRule,
-                                                    Map<Long, AdminUserRespDTO> fillableUserMap) {
+                                                    Map<Long, AdminUserRespDTO> fillableUserMap,
+                                                    List<MesProEdhrWorkTaskDO> activeWorkTasks,
+                                                    Long currentUserId,
+                                                    MesProEdhrWorkTaskAssignmentRuleDO closeRule) {
         TaskGate resolvedGate = taskGate == null ? new TaskGate(false, "任务门禁状态缺失") : taskGate;
+        TaskActionContext actionContext = resolveTaskActionContext(task, resolvedGate, activeWorkTasks,
+                currentUserId, closeRule);
         return new EdhrBatchExecutionTaskRespVO()
                 .setId(task.getId())
                 .setNodeType(resolveNodeType(task))
@@ -1771,6 +1800,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
                 .setAvailable(resolvedGate.available())
                 .setGateMessage(resolvedGate.message())
+                .setCurrentUserRole(actionContext.currentUserRole())
+                .setAllowedActions(actionContext.allowedActions())
+                .setDisabledReason(actionContext.disabledReason())
+                .setActiveWorkTaskId(actionContext.activeWorkTaskId())
+                .setActiveWorkTaskType(actionContext.activeWorkTaskType())
+                .setActiveWorkTaskActionUrl(actionContext.actionUrl())
                 .setExecutionId(task.getExecutionId())
                 .setStatus(task.getStatus())
                 .setRequiredFlag(task.getRequiredFlag())
@@ -1905,6 +1940,140 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             return String.valueOf(userId);
         }
         return StrUtil.blankToDefault(user.getNickname(), String.valueOf(userId));
+    }
+
+    private TaskActionContext resolveTaskActionContext(MesProEdhrBatchExecutionTaskDO task, TaskGate taskGate,
+                                                       List<MesProEdhrWorkTaskDO> activeWorkTasks,
+                                                       Long currentUserId,
+                                                       MesProEdhrWorkTaskAssignmentRuleDO closeRule) {
+        MesProEdhrWorkTaskDO matchedTask = activeWorkTasks.stream()
+                .filter(workTask -> isAssignedOrCandidate(workTask, currentUserId))
+                .findFirst()
+                .orElse(null);
+        MesProEdhrWorkTaskDO visibleTask = matchedTask != null ? matchedTask
+                : activeWorkTasks.stream().findFirst().orElse(null);
+        if (visibleTask == null) {
+            TaskActionContext specialNodeContext = resolveSpecialNodeCloseActionContext(task, taskGate,
+                    closeRule, currentUserId);
+            if (specialNodeContext != null) {
+                return specialNodeContext;
+            }
+            String disabledReason = taskGate.available() ? "当前节点没有待处理任务" : taskGate.message();
+            return new TaskActionContext("UNRELATED", List.of(), disabledReason, null, null, null);
+        }
+        if (matchedTask == null) {
+            return new TaskActionContext("UNRELATED", List.of(),
+                    "当前用户不是该节点的" + roleLabelForTaskType(visibleTask.getTaskType()),
+                    visibleTask.getId(), visibleTask.getTaskType(), visibleTask.getActionUrl());
+        }
+        if ((WORK_TASK_TYPE_FILL.equals(matchedTask.getTaskType()) || WORK_TASK_TYPE_REWORK.equals(matchedTask.getTaskType()))
+                && !taskGate.available()) {
+            return new TaskActionContext(roleForTaskType(matchedTask.getTaskType()), List.of(), taskGate.message(),
+                    matchedTask.getId(), matchedTask.getTaskType(), matchedTask.getActionUrl());
+        }
+        return new TaskActionContext(roleForTaskType(matchedTask.getTaskType()),
+                allowedActionsForTaskType(matchedTask.getTaskType()), null,
+                matchedTask.getId(), matchedTask.getTaskType(), matchedTask.getActionUrl());
+    }
+
+    private TaskActionContext resolveSpecialNodeCloseActionContext(MesProEdhrBatchExecutionTaskDO task,
+                                                                   TaskGate taskGate,
+                                                                   MesProEdhrWorkTaskAssignmentRuleDO closeRule,
+                                                                   Long currentUserId) {
+        if (!isSpecialBatchExecutionNode(task) || !isSpecialNodePending(task)) {
+            return null;
+        }
+        if (!isCurrentUserCloseOwner(closeRule, currentUserId)) {
+            return new TaskActionContext("UNRELATED", List.of(),
+                    "当前用户不是该节点的生产负责人", null, WORK_TASK_TYPE_CLOSE, null);
+        }
+        if (!taskGate.available()) {
+            return new TaskActionContext("PRODUCTION_OWNER", List.of(), taskGate.message(),
+                    null, WORK_TASK_TYPE_CLOSE, null);
+        }
+        return new TaskActionContext("PRODUCTION_OWNER", allowedActionsForTaskType(WORK_TASK_TYPE_CLOSE), null,
+                null, WORK_TASK_TYPE_CLOSE, null);
+    }
+
+    private boolean isSpecialBatchExecutionNode(MesProEdhrBatchExecutionTaskDO task) {
+        return task != null && StrUtil.isNotBlank(task.getNodeType())
+                && !NODE_TYPE_ROUTE_FORM.equals(task.getNodeType());
+    }
+
+    private boolean isSpecialNodePending(MesProEdhrBatchExecutionTaskDO task) {
+        return task != null
+                && !Objects.equals(task.getStatus(), TASK_STATUS_APPROVED)
+                && !Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED);
+    }
+
+    private boolean isAssignedOrCandidate(MesProEdhrWorkTaskDO workTask, Long currentUserId) {
+        if (currentUserId == null || currentUserId <= 0 || workTask == null) {
+            return false;
+        }
+        return Objects.equals(workTask.getAssigneeUserId(), currentUserId)
+                || containsCandidate(workTask.getCandidateUserSnapshot(), currentUserId);
+    }
+
+    private boolean containsCandidate(String candidateUserSnapshot, Long currentUserId) {
+        if (StrUtil.isBlank(candidateUserSnapshot) || currentUserId == null) {
+            return false;
+        }
+        String token = String.valueOf(currentUserId);
+        for (String item : candidateUserSnapshot.split(",")) {
+            if (Objects.equals(StrUtil.trim(item), token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String roleForTaskType(String taskType) {
+        if (WORK_TASK_TYPE_FILL.equals(taskType) || WORK_TASK_TYPE_REWORK.equals(taskType)) {
+            return "FILLER";
+        }
+        if (WORK_TASK_TYPE_REVIEW.equals(taskType)) {
+            return "REVIEWER";
+        }
+        if (WORK_TASK_TYPE_APPROVE.equals(taskType)) {
+            return "APPROVER";
+        }
+        if (WORK_TASK_TYPE_CLOSE.equals(taskType)) {
+            return "PRODUCTION_OWNER";
+        }
+        if (WORK_TASK_TYPE_ARCHIVE.equals(taskType)) {
+            return "ARCHIVER";
+        }
+        return "UNRELATED";
+    }
+
+    private String roleLabelForTaskType(String taskType) {
+        return switch (roleForTaskType(taskType)) {
+            case "FILLER" -> "填写人";
+            case "REVIEWER" -> "审核人";
+            case "APPROVER" -> "批准人";
+            case "PRODUCTION_OWNER" -> "生产负责人";
+            case "ARCHIVER" -> "归档人";
+            default -> "处理人";
+        };
+    }
+
+    private List<String> allowedActionsForTaskType(String taskType) {
+        if (WORK_TASK_TYPE_FILL.equals(taskType) || WORK_TASK_TYPE_REWORK.equals(taskType)) {
+            return List.of("OPEN_FORM", "SAVE_FORM", "SUBMIT");
+        }
+        if (WORK_TASK_TYPE_REVIEW.equals(taskType)) {
+            return List.of("REVIEW_APPROVE", "REVIEW_REJECT");
+        }
+        if (WORK_TASK_TYPE_APPROVE.equals(taskType)) {
+            return List.of("APPROVE", "REJECT");
+        }
+        if (WORK_TASK_TYPE_CLOSE.equals(taskType)) {
+            return List.of("CLOSE");
+        }
+        if (WORK_TASK_TYPE_ARCHIVE.equals(taskType)) {
+            return List.of("ARCHIVE");
+        }
+        return List.of();
     }
 
     private EdhrBatchExecutionArchiveRespVO toArchiveResp(MesProEdhrBatchExecutionArchiveDO archive) {
@@ -2886,6 +3055,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private record TaskGate(boolean available, String message) {
+    }
+
+    private record TaskActionContext(String currentUserRole,
+                                     List<String> allowedActions,
+                                     String disabledReason,
+                                     Long activeWorkTaskId,
+                                     String activeWorkTaskType,
+                                     String actionUrl) {
     }
 
     private record BatchSignatureTimeEvidence(LocalDateTime selectedSignedAt,

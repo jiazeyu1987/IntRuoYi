@@ -205,6 +205,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         lenient().when(workTaskService.requireReworkAssigneeUserId(any(), any())).thenReturn(77L);
         lenient().when(workTaskService.completeReviewAndCreateRework(any(), any(), any(), any()))
                 .thenReturn(new MesProEdhrWorkTaskDO().setId(6001L));
+        lenient().when(workTaskService.createApproveTaskAfterReview(any()))
+                .thenReturn(new MesProEdhrWorkTaskDO().setId(6201L));
         lenient().when(adminUserApi.getUserListByPostIds(any())).thenReturn(List.of(enabledReviewUser()));
     }
 
@@ -1174,13 +1176,14 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     void approveBatchRecordExecution_matchingTask_closesExecutionAndReleasesActiveContext() {
         MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-approve", "task-approve");
         Task task = mockTask("task-approve", "process-approve", "approveNode", "审批");
+        MesProBatchRecordExecutionApproveReqVO reqVO = approveReqForApproveTask(execution, "task-approve");
         when(bpmTaskService.validateTask(88L, "task-approve")).thenReturn(task);
         when(executionSignatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(2101L);
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
-            executionService.approveBatchRecordExecution(approveReq(execution, "task-approve")
+            executionService.approveBatchRecordExecution(reqVO
                     .setPassword("secret")
                     .setComment("同意")
                     .setSignatureTime(new MesProBatchRecordExecutionSignatureTimeReqVO()
@@ -1228,6 +1231,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("APPROVED", snapshot.getApprovalStatus());
         assertEquals(2101L, snapshot.getApproveSignatureId());
         verify(workTaskService).createNextFillAfterReview(any(MesProEdhrWorkTaskDO.class));
+        verify(workTaskService).completeApproveTask(reqVO.getWorkTaskId(), execution.getId());
     }
 
     @Test
@@ -1249,7 +1253,48 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
         assertEquals(1, response.getStatus());
         assertEquals(2151L, response.getSignatureId());
-        verify(bpmTaskService).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
+        verify(bpmTaskService, never()).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
+        verify(workTaskService, never()).createApproveTaskAfterReview(any(MesProEdhrWorkTaskDO.class));
+        verify(workTaskService, never()).createNextFillAfterReview(any(MesProEdhrWorkTaskDO.class));
+        MesProBatchRecordExecutionDO stillSubmitted = executionMapper.selectById(execution.getId());
+        assertEquals(1, stillSubmitted.getStatus());
+        assertNull(stillSubmitted.getApprovedAt());
+        assertNull(stillSubmitted.getClosedAt());
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        assertEquals("SUBMITTED", snapshot.getApprovalStatus());
+        assertNull(snapshot.getApproveSignatureId());
+    }
+
+    @Test
+    void approveBatchRecordExecution_reviewTaskCreatesApproveTaskAndKeepsExecutionSubmitted() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot(
+                "process-review-to-approve", "task-review-to-approve");
+        Task task = mockTask("task-review-to-approve", "process-review-to-approve", "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-review-to-approve")).thenReturn(task);
+        when(executionSignatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
+                .thenReturn(2161L);
+        when(workTaskService.hasActiveReviewTasks(execution.getId())).thenReturn(false);
+        MesProEdhrWorkTaskDO approveTask = new MesProEdhrWorkTaskDO().setId(6202L)
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_APPROVE);
+        when(workTaskService.createApproveTaskAfterReview(any(MesProEdhrWorkTaskDO.class))).thenReturn(approveTask);
+
+        MesProBatchRecordExecutionApprovalActionRespVO response;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            response = executionService.approveBatchRecordExecution(approveReq(execution, "task-review-to-approve")
+                    .setPassword("secret")
+                    .setComment("审核通过"));
+        }
+
+        assertEquals(1, response.getStatus());
+        assertEquals(2161L, response.getSignatureId());
+        assertEquals(6202L, response.getApproveTaskId());
+        verify(permissionGateService).requireAbility(argThat(command ->
+                "REVIEW".equals(command.getAbility())
+                        && execution.getId().equals(command.getExecutionId())
+                        && "mes:pro-batch-record-execution:approve".equals(command.getPermissionCode())));
+        verify(bpmTaskService, never()).approveTask(eq(88L), any(BpmTaskApproveReqVO.class));
+        verify(workTaskService).createApproveTaskAfterReview(any(MesProEdhrWorkTaskDO.class));
         verify(workTaskService, never()).createNextFillAfterReview(any(MesProEdhrWorkTaskDO.class));
         MesProBatchRecordExecutionDO stillSubmitted = executionMapper.selectById(execution.getId());
         assertEquals(1, stillSubmitted.getStatus());
@@ -1264,6 +1309,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     void approveBatchRecordExecution_bpmApproveFailure_doesNotPersistLocalClosureFields() {
         MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-approve-fail", "task-approve-fail");
         Task task = mockTask("task-approve-fail", "process-approve-fail", "approveNode", "审批");
+        MesProBatchRecordExecutionApproveReqVO reqVO = approveReqForApproveTask(execution, "task-approve-fail");
         when(bpmTaskService.validateTask(88L, "task-approve-fail")).thenReturn(task);
         when(executionSignatureService.recordApprovalSignature(any(MesProBatchRecordExecutionApprovalSignatureCommand.class)))
                 .thenReturn(2201L);
@@ -1273,7 +1319,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
             assertThrows(RuntimeException.class, () -> executionService.approveBatchRecordExecution(
-                    approveReq(execution, "task-approve-fail")
+                    reqVO
                             .setPassword("secret")
                             .setComment("同意")));
         }
@@ -1292,6 +1338,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals("SUBMITTED", snapshot.getApprovalStatus());
         assertNull(snapshot.getApproveSignatureId());
         assertNull(snapshot.getClosedAt());
+        verify(workTaskService).completeApproveTask(reqVO.getWorkTaskId(), execution.getId());
     }
 
     @Test
@@ -1725,8 +1772,7 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setReviewSourceType("ROLE")
                 .setReviewSourceId(910212L)
                 .setReviewSourceName("eDHR矩阵-审批人");
-        when(workTaskService.getAssignedTaskForDetail(9100L, execution.getId(),
-                MesProEdhrWorkTaskService.TASK_TYPE_REVIEW)).thenReturn(reviewTask);
+        when(workTaskService.getAssignedReviewOrApproveTaskForDetail(9100L, execution.getId())).thenReturn(reviewTask);
 
         MesProBatchRecordExecutionApprovalRespVO detail;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -1742,6 +1788,38 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertEquals(18, detail.getSignatureColumnIndex());
         verify(workTaskService, never()).validateWritableTask(anyLong(), anyLong(), any());
         verify(bpmTaskService, never()).validateTask(anyLong(), any());
+    }
+
+    @Test
+    void approvalDetail_approveWorkTaskOpensWritableApprovalDetail() {
+        MesProBatchRecordExecutionDO execution = insertSubmittedExecutionWithSnapshot("process-detail-approve", "task-approve");
+        MesProEdhrWorkTaskDO approveTask = new MesProEdhrWorkTaskDO()
+                .setId(9200L)
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_APPROVE)
+                .setExecutionId(execution.getId())
+                .setBpmTaskId("task-approve")
+                .setSignatureCellKey("R19C18-APPROVE-A")
+                .setSignatureRowIndex(19)
+                .setSignatureColumnIndex(18)
+                .setReviewSourceType("ROLE_GROUP")
+                .setReviewSourceId(910212L)
+                .setReviewSourceName("eDHR矩阵-批准人");
+        when(workTaskService.getAssignedReviewOrApproveTaskForDetail(9200L, execution.getId())).thenReturn(approveTask);
+        Task task = mockTask("task-approve", "process-detail-approve", "approveNode", "审批");
+        when(bpmTaskService.validateTask(88L, "task-approve")).thenReturn(task);
+
+        MesProBatchRecordExecutionApprovalRespVO detail;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(88L);
+            detail = executionService.getApprovalDetail(execution.getId(), null, 9200L);
+        }
+
+        assertEquals(Boolean.TRUE, detail.getCanApprove());
+        assertEquals(Boolean.TRUE, detail.getCanReject());
+        assertEquals(9200L, detail.getWorkTaskId());
+        assertEquals("R19C18-APPROVE-A", detail.getSignatureCellKey());
+        assertEquals("task-approve", detail.getBpmTaskId());
+        verify(workTaskService, never()).getAssignedTaskForDetail(anyLong(), anyLong(), eq(MesProEdhrWorkTaskService.TASK_TYPE_REVIEW));
     }
 
     @Test
@@ -3055,6 +3133,20 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setBpmTaskId(bpmTaskId);
     }
 
+    private MesProBatchRecordExecutionApproveReqVO approveReqForApproveTask(MesProBatchRecordExecutionDO execution,
+                                                                            String bpmTaskId) {
+        MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        Long workTaskId = 9002L;
+        stubApproveWorkTask(workTaskId, execution, snapshot.getCurrentBpmTaskId());
+        return new MesProBatchRecordExecutionApproveReqVO()
+                .setExecutionId(execution.getId())
+                .setWorkTaskId(workTaskId)
+                .setProcessInstanceId(execution.getProcessInstanceId())
+                .setApprovalSnapshotId(snapshot.getId())
+                .setApprovalSnapshotHash(snapshot.getSnapshotHash())
+                .setBpmTaskId(bpmTaskId);
+    }
+
     private void removeDomainTraceHashFromApprovalSnapshot(MesProBatchRecordExecutionDO execution) {
         MesProBatchRecordApprovalSnapshotDO snapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
         JSONObject snapshotJson = JSON.parseObject(snapshot.getSnapshotJson());
@@ -3091,9 +3183,32 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                 .setReviewSourceName("QA 岗");
         lenient().when(workTaskService.validateWritableTask(eq(workTaskId), eq(execution.getId()),
                 eq(MesProEdhrWorkTaskService.TASK_TYPE_REVIEW))).thenReturn(reviewTask);
+        lenient().when(workTaskService.validateWritableReviewOrApproveTask(workTaskId, execution.getId()))
+                .thenReturn(reviewTask);
         lenient().when(workTaskService.completeOneReviewTask(eq(workTaskId), eq(execution.getId())))
                 .thenReturn(reviewTask);
         return reviewTask;
+    }
+
+    private MesProEdhrWorkTaskDO stubApproveWorkTask(Long workTaskId, MesProBatchRecordExecutionDO execution, String bpmTaskId) {
+        MesProEdhrWorkTaskDO approveTask = new MesProEdhrWorkTaskDO()
+                .setId(workTaskId)
+                .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_APPROVE)
+                .setExecutionId(execution.getId())
+                .setBpmTaskId(bpmTaskId)
+                .setSignatureCellKey("review-cell")
+                .setSignatureRowIndex(1)
+                .setSignatureColumnIndex(1)
+                .setReviewSourceType("POST")
+                .setReviewSourceId(7001L)
+                .setReviewSourceName("QA 岗");
+        lenient().when(workTaskService.validateWritableReviewOrApproveTask(workTaskId, execution.getId()))
+                .thenReturn(approveTask);
+        lenient().when(workTaskService.validateWritableApproveTask(workTaskId, execution.getId()))
+                .thenReturn(approveTask);
+        lenient().when(workTaskService.completeApproveTask(workTaskId, execution.getId()))
+                .thenReturn(approveTask);
+        return approveTask;
     }
 
     private AdminUserRespDTO enabledReviewUser() {

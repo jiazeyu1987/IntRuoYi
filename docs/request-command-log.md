@@ -204,3 +204,28 @@
 - `mvn -pl yudao-module-mes -am '-Dtest=ThirdPartyFeedbackExcelParserTest,ThirdPartyFeedbackImportServiceImplTest,MesProFeedbackControllerImportThirdPartyXlsxTest,MesProFeedbackControllerImportDirectWorkReportXlsxTest' '-Dsurefire.failIfNoSpecifiedTests=false' test` -> PASS，18 tests, 0 failures, 0 errors。
 - `NODE_OPTIONS=--max-old-space-size=8192 pnpm ts:check` -> PASS。
 - `task_closeout.py --workspace ... --task-id 20260706-direct-work-report-import --mode preview` -> 根目录 PASS；后端/前端仓因 task.md 位于根目录而预览 BLOCKED，未执行清理。
+
+# 2026-07-06 eDHR 批次执行角色化权限与操作体验改造
+
+## 用户需求
+
+- 在独立 worktree 中基于 `edhr_batch_improve` 分支完成 eDHR 批次执行角色化权限与操作体验改造，覆盖填写人、审核人、批准人、生产负责人、无关人员，验证通过后融合进 `int_main` 并删除 worktree。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/worktree-memory.md`、worktree/backend/frontend/BDD 技能说明与证据契约 -> PASS。
+- `git worktree add -b edhr_batch_improve D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_batch_improve\ruoyi-vue-pro int_main` -> PASS。
+- `Get-NetTCPConnection -LocalPort 8095,48095` -> PASS，目标端口当前未占用。
+- 创建 `doc/tasks/20260706-edhr-batch-role-permission-flow/`、`.runtime/runtime.env`，记录 BDD、设计约束、经验门禁和运行态计划 -> PASS。
+
+## 2026-07-06 edhr_batch_improve 验证收尾
+- 后端 targeted 回归：mvn.cmd -pl yudao-module-mes -am "-Dtest=MesProEdhrWorkTaskServiceImplTest,MesProBatchRecordExecutionServiceImplTest,MesProEdhrBatchExecutionServiceTest,MesProEdhrWorkTaskFlowContractTest" "-Dsurefire.failIfNoSpecifiedTests=false" test -> PASS，156 tests。
+- 真实 E2E：
+ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000000462，execution=778。
+## 2026-07-06 edhr_batch_improve 最终验证收尾
+- 后端 openTask gate：MesProEdhrBatchExecutionServiceTest#openTask_rejectsAlreadyApprovedRouteTask+openTask_rejectsClosedBatch -> PASS。
+- 后端 targeted 回归：mvn.cmd -pl yudao-module-mes -Dtest=MesProEdhrWorkTaskServiceImplTest,MesProBatchRecordExecutionServiceImplTest,MesProEdhrBatchExecutionServiceTest,MesProEdhrWorkTaskFlowContractTest -Dsurefire.failIfNoSpecifiedTests=false -DforkCount=0 test -> PASS，159 tests。
+- 后端打包：mvn.cmd -pl yudao-server -am -DskipTests package -> PASS，并用 yudao-server-exec.jar 启动 48095。
+- 真实 E2E：node tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，routeCode=900025，batch=900000000462，execution=778，process=吹球囊成型。
+- 五角色复核：填写人、审核人、批准人、生产负责人、无关人员 -> 全部 PASS。
+- SQL 契约测试：python -X utf8 -m pytest script\tests\test_edhr_work_task_flow_sql.py -q -> PASS，覆盖新增 MES_EDHR_APPROVE_TASK_ASSIGNED 批准通知模板。

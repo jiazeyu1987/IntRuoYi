@@ -46,6 +46,18 @@ public class EdhrBatchExecutionTaskRespVO {
 
     private String gateMessage;
 
+    private String currentUserRole;
+
+    private List<String> allowedActions;
+
+    private String disabledReason;
+
+    private Long activeWorkTaskId;
+
+    private String activeWorkTaskType;
+
+    private String activeWorkTaskActionUrl;
+
     private Long executionId;
 
     private Integer status;

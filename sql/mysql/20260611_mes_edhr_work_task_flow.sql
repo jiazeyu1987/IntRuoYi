@@ -129,6 +129,14 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'MES_EDH
 
 INSERT INTO `system_notify_template`
 (`name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
+SELECT 'eDHR批准任务通知', 'MES_EDHR_APPROVE_TASK_ASSIGNED', 2, 'eDHR任务中心',
+       '工作到你了：请批准工单{workOrderCode}批次{batchCode}的{processName}批记录。入口：{actionUrl}',
+       '["workOrderCode","batchCode","processName","actionUrl","workTaskId"]', 0, 'eDHR工作任务流转',
+       'edhr-work-task-flow', NOW(), 'edhr-work-task-flow', NOW(), b'0'
+WHERE NOT EXISTS (SELECT 1 FROM `system_notify_template` WHERE `code` = 'MES_EDHR_APPROVE_TASK_ASSIGNED' AND `deleted` = b'0');
+
+INSERT INTO `system_notify_template`
+(`name`, `code`, `type`, `nickname`, `content`, `params`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
 SELECT 'eDHR驳回修改任务通知', 'MES_EDHR_REWORK_TASK_ASSIGNED', 2, 'eDHR任务中心',
        '工作到你了：工单{workOrderCode}批次{batchCode}的{processName}批记录已驳回，请修改后重新提交。入口：{actionUrl}',
        '["workOrderCode","batchCode","processName","actionUrl","workTaskId"]', 0, 'eDHR工作任务流转',
