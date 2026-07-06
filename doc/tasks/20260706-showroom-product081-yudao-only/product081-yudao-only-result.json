@@ -1,0 +1,38 @@
+{
+  "executed_at": "2026-07-06T14:03:09",
+  "database": "127.0.0.1:23306/ruoyi-vue-pro",
+  "changed_rows": 1,
+  "before_rows": [
+    {
+      "tenant_id": 1,
+      "product_id": 82,
+      "product_code": "INT-82",
+      "legacy_product_code": "product_081",
+      "deleted": 0
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 521,
+      "product_code": "INT-82",
+      "legacy_product_code": "product_081",
+      "deleted": 0
+    }
+  ],
+  "after_int82_rows": [
+    {
+      "tenant_id": 1,
+      "product_id": 82,
+      "product_code": "INT-82",
+      "legacy_product_code": "product_081",
+      "deleted": 0
+    },
+    {
+      "tenant_id": 122,
+      "product_id": 521,
+      "product_code": "INT-82",
+      "legacy_product_code": null,
+      "deleted": 0
+    }
+  ],
+  "remaining_product_081_mapping_count": 1
+}
