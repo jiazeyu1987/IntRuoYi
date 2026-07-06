@@ -1,0 +1,211 @@
+{
+  "status": "PASS_WITH_BLOCKERS",
+  "input": "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\doc\\tasks\\20260705-showroom-legacy-product-code-mapping\\product-int-name-unmapped-candidate-audit.csv",
+  "output_sql": "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\sql\\mysql\\20260706_showroom_legacy_product_code_english_name_backfill.sql",
+  "mapping_count": 8,
+  "blocker_count": 16,
+  "mappings": [
+    {
+      "tenant_id": 1,
+      "product_code": "product_015",
+      "product_name_cn": "按压式球囊扩充压力泵",
+      "product_name_en": "Inflation Device II",
+      "target_int_code": "INT-15",
+      "target_int_name_cn": "按压式球囊扩张压力泵",
+      "target_int_name_en": "Inflation Device II"
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_081",
+      "product_name_cn": "输送导管",
+      "product_name_en": "Delivery Catheter",
+      "target_int_code": "INT-82",
+      "target_int_name_cn": "输送导管",
+      "target_int_name_en": "Delivery Catheter"
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_086",
+      "product_name_cn": "一次性使用支撑导管",
+      "product_name_en": "Support Catheter",
+      "target_int_code": "INT-87",
+      "target_int_name_cn": "支撑导管(支持导管)",
+      "target_int_name_en": "Support Catheter"
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_095",
+      "product_name_cn": "可吸收止血流体明胶",
+      "product_name_en": "Absorbable Haemostatic Matrix",
+      "target_int_code": "INT-96",
+      "target_int_name_cn": "可吸收流体明胶基质",
+      "target_int_name_en": "Absorbable Haemostatic Matrix"
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_015",
+      "product_name_cn": "按压式球囊扩充压力泵",
+      "product_name_en": "Inflation Device II",
+      "target_int_code": "INT-15",
+      "target_int_name_cn": "按压式球囊扩张压力泵",
+      "target_int_name_en": "Inflation Device II"
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_081",
+      "product_name_cn": "输送导管",
+      "product_name_en": "Delivery Catheter",
+      "target_int_code": "INT-82",
+      "target_int_name_cn": "输送导管",
+      "target_int_name_en": "Delivery Catheter"
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_086",
+      "product_name_cn": "一次性使用支撑导管",
+      "product_name_en": "Support Catheter",
+      "target_int_code": "INT-87",
+      "target_int_name_cn": "支撑导管(支持导管)",
+      "target_int_name_en": "Support Catheter"
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_095",
+      "product_name_cn": "可吸收止血流体明胶",
+      "product_name_en": "Absorbable Haemostatic Matrix",
+      "target_int_code": "INT-96",
+      "target_int_name_cn": "可吸收流体明胶基质",
+      "target_int_name_en": "Absorbable Haemostatic Matrix"
+    }
+  ],
+  "blockers": [
+    {
+      "tenant_id": 1,
+      "product_code": "product_001",
+      "product_name_cn": "一次性使用三通旋塞",
+      "product_name_en": "Manifold",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_049",
+      "product_name_cn": "经导管主动脉瓣膜输送系统",
+      "product_name_en": "Transcatheter Aortic Valve Delivery System",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_066",
+      "product_name_cn": "血栓抽吸导管",
+      "product_name_en": "Neural Aspiration Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
+      "details": "INT-67,INT-97"
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_080",
+      "product_name_cn": "可降解耳鼻止血绵",
+      "product_name_en": "Biodegradable  Nasal & Ear Hemostatic Sponge",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_085",
+      "product_name_cn": "球囊导引导管",
+      "product_name_en": "Balloon Guide Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_096",
+      "product_name_cn": "颅内血栓抽吸导管",
+      "product_name_en": "Aspiration Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_128",
+      "product_name_cn": "魔芋水凝胶微球",
+      "product_name_en": "Konjac Hydrogel Microspheres",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_149",
+      "product_name_cn": "可调弯导管",
+      "product_name_en": "Steerable Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
+      "details": "INT-150,INT-83"
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_001",
+      "product_name_cn": "一次性使用三通旋塞",
+      "product_name_en": "Manifold",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_049",
+      "product_name_cn": "经导管主动脉瓣膜输送系统",
+      "product_name_en": "Transcatheter Aortic Valve Delivery System",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_066",
+      "product_name_cn": "血栓抽吸导管",
+      "product_name_en": "Neural Aspiration Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
+      "details": "INT-67,INT-97"
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_080",
+      "product_name_cn": "可降解耳鼻止血绵",
+      "product_name_en": "Biodegradable  Nasal & Ear Hemostatic Sponge",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_085",
+      "product_name_cn": "球囊导引导管",
+      "product_name_en": "Balloon Guide Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_096",
+      "product_name_cn": "颅内血栓抽吸导管",
+      "product_name_en": "Aspiration Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_128",
+      "product_name_cn": "魔芋水凝胶微球",
+      "product_name_en": "Konjac Hydrogel Microspheres",
+      "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
+      "details": ""
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_149",
+      "product_name_cn": "可调弯导管",
+      "product_name_en": "Steerable Catheter",
+      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
+      "details": "INT-150,INT-83"
+    }
+  ]
+}
