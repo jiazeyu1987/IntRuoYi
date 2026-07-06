@@ -81,6 +81,25 @@ class MesProFeedbackControllerImportThirdPartyXlsxTest {
     }
 
     @Test
+    void importDirectWorkReportXlsx_delegatesMultipartPayloadAndReturnsSummary() {
+        MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", new byte[] {1, 2, 3});
+        ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
+        result.setSheetCount(1);
+        result.setImportedCount(1);
+        result.setSubmittedCount(1);
+        result.setSkippedRows(2);
+        when(thirdPartyFeedbackImportService.importDirectWorkReportWorkbook(eq(file))).thenReturn(result);
+
+        CommonResult<ThirdPartyFeedbackImportResult> response = controller.importDirectWorkReportXlsx(file);
+
+        assertEquals(0, response.getCode());
+        assertTrue(response.isSuccess());
+        assertSame(result, response.getData());
+        verify(thirdPartyFeedbackImportService).importDirectWorkReportWorkbook(eq(file));
+    }
+
+    @Test
     void simulateThirdPartyXlsxImport_delegatesToServiceAndReturnsSummary() {
         ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
         result.setSheetCount(1);
@@ -103,6 +122,21 @@ class MesProFeedbackControllerImportThirdPartyXlsxTest {
 
         PostMapping postMapping = method.getAnnotation(PostMapping.class);
         assertArrayEquals(new String[]{"/import-third-party-xlsx"}, postMapping.value());
+
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertEquals("@ss.hasPermission('mes:pro-feedback:create')", preAuthorize.value());
+
+        RequestParam fileParam = method.getParameters()[0].getAnnotation(RequestParam.class);
+        assertEquals("file", fileParam.value());
+    }
+
+    @Test
+    void importDirectWorkReportXlsx_exposesExpectedPermissionAndRequestParam() throws Exception {
+        Method method = MesProFeedbackController.class.getDeclaredMethod("importDirectWorkReportXlsx",
+                org.springframework.web.multipart.MultipartFile.class);
+
+        PostMapping postMapping = method.getAnnotation(PostMapping.class);
+        assertArrayEquals(new String[]{"/import-direct-work-report-xlsx"}, postMapping.value());
 
         PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
         assertEquals("@ss.hasPermission('mes:pro-feedback:create')", preAuthorize.value());

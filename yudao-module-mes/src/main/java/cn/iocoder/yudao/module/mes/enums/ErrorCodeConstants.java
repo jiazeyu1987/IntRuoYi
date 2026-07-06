@@ -239,6 +239,8 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_LINK_INCOMPLETE = new ErrorCode(1_040_272_014, "当前批次存在未生成正式报工草稿或关联链路不完整的记录：{}");
     ErrorCode PRO_FEEDBACK_IMPORT_CONFIRM_BATCH_FEEDBACK_NOT_PREPARE = new ErrorCode(1_040_272_015, "当前批次存在非草稿正式报工记录：{}");
     ErrorCode PRO_FEEDBACK_IMPORT_DIRECT_SUBMIT_FORBIDDEN = new ErrorCode(1_040_272_016, "导入来源的草稿正式报工请返回待归属页批量确认提交");
+    ErrorCode PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED = new ErrorCode(1_040_272_017, "李萍报工单第{}行匹配失败：{}");
+    ErrorCode PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE = new ErrorCode(1_040_272_018, "李萍报工单第{}行匹配到多条{}，请先清理数据");
 
     // ========== MES 工艺路线用途配置（1-040-271-000） ==========
     ErrorCode PRO_ROUTE_USE_TYPE_INVALID = new ErrorCode(1_040_271_000, "工艺路线用途类型不正确");

@@ -35,6 +35,10 @@ public class ThirdPartyFeedbackExcelParser {
             "产品编码", "产品名称", "规格", "模具编码", "工序编码", "工序名称", "所属部门", "报工数量", "支数",
             "公斤数", "实腔数", "全程时间", "生产定额", "工作时长", "注塑合模/组装公斤数", "注塑个数/组装个重", "操作"
     );
+    private static final List<String> LI_PING_DIRECT_WORK_REPORT_HEADERS = List.of(
+            "任务单", "生产订单", "产品代码", "产品名称", "工序编码", "工序名称", "部门", "人员工号",
+            "人员名称", "工段长", "日期", "工序单价", "总产出", "总金额"
+    );
 
     private static final List<DateTimeFormatter> FEEDBACK_TIME_FORMATTERS = List.of(
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
@@ -42,7 +46,11 @@ public class ThirdPartyFeedbackExcelParser {
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS"),
             DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss"),
             DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss.SSS"),
-            DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss.SSSSSS")
+            DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm:ss.SSSSSS"),
+            DateTimeFormatter.ofPattern("yyyy/M/d HH:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy/M/d H:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy/M/d HH:mm"),
+            DateTimeFormatter.ofPattern("yyyy/M/d H:mm")
     );
 
     public ThirdPartyFeedbackExcelParseResult parse(InputStream inputStream) {
@@ -70,7 +78,39 @@ public class ThirdPartyFeedbackExcelParser {
         }
     }
 
+    public DirectWorkReportExcelParseResult parseLiPingDirectWorkReport(InputStream inputStream) {
+        try (Workbook workbook = WorkbookFactory.create(inputStream)) {
+            DataFormatter formatter = new DataFormatter();
+            List<DirectWorkReportExcelRow> rows = new ArrayList<>();
+            int skippedRows = 0;
+            int nonEmptySheetCount = 0;
+            for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
+                Sheet sheet = workbook.getSheetAt(sheetIndex);
+                if (isBlankSheet(sheet, formatter, LI_PING_DIRECT_WORK_REPORT_HEADERS.size())) {
+                    continue;
+                }
+                nonEmptySheetCount++;
+                validateLiPingDirectWorkReportHeaders(sheet, formatter);
+                LiPingSheetRows sheetRows = parseLiPingDirectWorkReportRows(sheet, formatter);
+                rows.addAll(sheetRows.rows());
+                skippedRows += sheetRows.skippedRows();
+            }
+            if (nonEmptySheetCount == 0 || (rows.isEmpty() && skippedRows == 0)) {
+                throw exception(PRO_FEEDBACK_IMPORT_WORKBOOK_EMPTY);
+            }
+            return new DirectWorkReportExcelParseResult(nonEmptySheetCount, skippedRows, rows);
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, ex.getMessage());
+        }
+    }
+
     private boolean isBlankSheet(Sheet sheet, DataFormatter formatter) {
+        return isBlankSheet(sheet, formatter, REQUIRED_HEADERS.size());
+    }
+
+    private boolean isBlankSheet(Sheet sheet, DataFormatter formatter, int headerSize) {
         if (sheet == null) {
             return true;
         }
@@ -80,7 +120,7 @@ public class ThirdPartyFeedbackExcelParser {
                 continue;
             }
             short lastCellNum = row.getLastCellNum();
-            for (int cellIndex = 0; cellIndex < Math.max(lastCellNum, REQUIRED_HEADERS.size()); cellIndex++) {
+            for (int cellIndex = 0; cellIndex < Math.max(lastCellNum, headerSize); cellIndex++) {
                 if (!normalize(formatter.formatCellValue(row.getCell(cellIndex))).isBlank()) {
                     return false;
                 }
@@ -99,6 +139,20 @@ public class ThirdPartyFeedbackExcelParser {
             actualHeaders.add(normalize(formatter.formatCellValue(headerRow.getCell(cellIndex))));
         }
         if (!REQUIRED_HEADERS.equals(actualHeaders)) {
+            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
+        }
+    }
+
+    private void validateLiPingDirectWorkReportHeaders(Sheet sheet, DataFormatter formatter) {
+        Row headerRow = sheet.getRow(0);
+        if (headerRow == null) {
+            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
+        }
+        List<String> actualHeaders = new ArrayList<>(LI_PING_DIRECT_WORK_REPORT_HEADERS.size());
+        for (int cellIndex = 0; cellIndex < LI_PING_DIRECT_WORK_REPORT_HEADERS.size(); cellIndex++) {
+            actualHeaders.add(normalize(formatter.formatCellValue(headerRow.getCell(cellIndex))));
+        }
+        if (!LI_PING_DIRECT_WORK_REPORT_HEADERS.equals(actualHeaders)) {
             throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
         }
     }
@@ -138,9 +192,47 @@ public class ThirdPartyFeedbackExcelParser {
         return result;
     }
 
+    private LiPingSheetRows parseLiPingDirectWorkReportRows(Sheet sheet, DataFormatter formatter) {
+        List<DirectWorkReportExcelRow> result = new ArrayList<>();
+        int skippedRows = 0;
+        for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
+            if (row == null || isBlankRow(row, formatter, LI_PING_DIRECT_WORK_REPORT_HEADERS.size())) {
+                continue;
+            }
+            int rowNo = rowIndex + 1;
+            String workOrderCode = normalize(formatter.formatCellValue(row.getCell(1)));
+            if (workOrderCode.isBlank()) {
+                skippedRows++;
+                continue;
+            }
+            String taskCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 0, "任务单");
+            String itemCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 2, "产品代码");
+            String itemName = normalize(formatter.formatCellValue(row.getCell(3)));
+            String processCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 4, "工序编码");
+            String processName = requireCell(sheet.getSheetName(), rowNo, formatter, row, 5, "工序名称");
+            String department = normalize(formatter.formatCellValue(row.getCell(6)));
+            String feedbackUserCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 7, "人员工号");
+            String feedbackUserName = normalize(formatter.formatCellValue(row.getCell(8)));
+            String approverName = requireCell(sheet.getSheetName(), rowNo, formatter, row, 9, "工段长");
+            String feedbackTimeText = requireCell(sheet.getSheetName(), rowNo, formatter, row, 10, "日期");
+            String feedbackQuantityText = requireCell(sheet.getSheetName(), rowNo, formatter, row, 12, "总产出");
+            BigDecimal feedbackQuantity = parseDecimal(sheet.getSheetName(), rowNo, "总产出", feedbackQuantityText);
+            LocalDateTime feedbackTime = parseFeedbackTime(sheet.getSheetName(), rowNo, row.getCell(10), feedbackTimeText);
+            result.add(new DirectWorkReportExcelRow(sheet.getSheetName(), rowNo, taskCode, workOrderCode,
+                    itemCode, itemName, processCode, processName, department, feedbackUserCode, feedbackUserName,
+                    approverName, feedbackTime, feedbackQuantity));
+        }
+        return new LiPingSheetRows(skippedRows, result);
+    }
+
     private boolean isBlankRow(Row row, DataFormatter formatter) {
+        return isBlankRow(row, formatter, REQUIRED_HEADERS.size());
+    }
+
+    private boolean isBlankRow(Row row, DataFormatter formatter, int headerSize) {
         short lastCellNum = row.getLastCellNum();
-        for (int cellIndex = 0; cellIndex < Math.max(lastCellNum, REQUIRED_HEADERS.size()); cellIndex++) {
+        for (int cellIndex = 0; cellIndex < Math.max(lastCellNum, headerSize); cellIndex++) {
             if (!normalize(formatter.formatCellValue(row.getCell(cellIndex))).isBlank()) {
                 return false;
             }
@@ -188,5 +280,8 @@ public class ThirdPartyFeedbackExcelParser {
 
     private String normalize(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private record LiPingSheetRows(int skippedRows, List<DirectWorkReportExcelRow> rows) {
     }
 }

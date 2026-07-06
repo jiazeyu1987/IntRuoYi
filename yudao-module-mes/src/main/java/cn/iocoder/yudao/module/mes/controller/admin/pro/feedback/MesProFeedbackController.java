@@ -114,6 +114,16 @@ public class MesProFeedbackController {
         return success(thirdPartyFeedbackImportService.importWorkbook(file));
     }
 
+    @PostMapping("/import-direct-work-report-xlsx")
+    @Operation(summary = "导入李萍报工单 Excel 并直接创建报工")
+    @Parameters({
+            @Parameter(name = "file", description = "李萍报工单 Excel 文件", required = true)
+    })
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create')")
+    public CommonResult<ThirdPartyFeedbackImportResult> importDirectWorkReportXlsx(@RequestParam("file") MultipartFile file) {
+        return success(thirdPartyFeedbackImportService.importDirectWorkReportWorkbook(file));
+    }
+
     @PostMapping("/simulate-import-third-party-xlsx")
     @Operation(summary = "模拟导入第三方生产报工 Excel")
     @Parameter(name = "processCount", description = "随机模拟的订单工序数量", required = true)

@@ -186,3 +186,21 @@
 - 更新 `MesProAutoScheduleServiceImplTest#apply_shouldNotEnterTransactionalEdhrCreationWhenSchedulePrerequisiteMissing`，验证缺少批次号时应用重排成功、写入警告且不进入事务创建方法。
 - `mvn --% -pl yudao-module-mes -am -Dtest=MesProAutoScheduleServiceImplTest#apply_shouldNotEnterTransactionalEdhrCreationWhenSchedulePrerequisiteMissing -Dsurefire.failIfNoSpecifiedTests=false test` -> GREEN PASS，1 test, 0 failures, 0 errors。
 - `mvn --% -pl yudao-module-mes -am -Dtest=MesProAutoScheduleServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> REGRESSION PASS，47 tests, 0 failures, 0 errors。
+
+## 2026-07-06 任务：20260706-direct-work-report-import
+
+### 用户需求
+
+- `智能排产里,导入的工单要支持可以导入桌面的李萍.xlsx这种格式的`
+- `这个是报工单`
+- `PLEASE IMPLEMENT THIS PLAN: 支持 李萍.xlsx 报工单直接导入`
+
+### 已执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`、backend/frontend 交付技能说明与契约。
+- `apply_patch` -> 新建 `doc/tasks/20260706-direct-work-report-import/` 任务文档、执行日志、后端证据、前端证据。
+- `apply_patch` -> 后端新增李萍报工单表头解析、直接报工导入接口 `/mes/pro/feedback/import-direct-work-report-xlsx`、直接创建报工并提交审批、来源导入记录关联、杂务行跳过统计与行级 fail-fast 错误。
+- `apply_patch` -> 前端报工导入弹窗新增“第三方报工待归属 / 李萍报工单”模式，直接报工模式调用新接口并展示创建数、提交数、跳过杂务行数和报工单号。
+- `mvn -pl yudao-module-mes -am '-Dtest=ThirdPartyFeedbackExcelParserTest,ThirdPartyFeedbackImportServiceImplTest,MesProFeedbackControllerImportThirdPartyXlsxTest,MesProFeedbackControllerImportDirectWorkReportXlsxTest' '-Dsurefire.failIfNoSpecifiedTests=false' test` -> PASS，18 tests, 0 failures, 0 errors。
+- `NODE_OPTIONS=--max-old-space-size=8192 pnpm ts:check` -> PASS。
+- `task_closeout.py --workspace ... --task-id 20260706-direct-work-report-import --mode preview` -> 根目录 PASS；后端/前端仓因 task.md 位于根目录而预览 BLOCKED，未执行清理。

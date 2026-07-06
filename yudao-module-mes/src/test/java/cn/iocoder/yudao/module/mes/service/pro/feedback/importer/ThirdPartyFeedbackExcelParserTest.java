@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.time.LocalDateTime;
 import java.util.Date;
@@ -83,6 +84,39 @@ class ThirdPartyFeedbackExcelParserTest {
         assertEquals(PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY.getCode(), exception.getCode());
     }
 
+    @Test
+    void parseLiPingDirectWorkReport_readsProductionRowsAndSkipsMiscRows() throws Exception {
+        byte[] workbookBytes = buildLiPingWorkbook();
+
+        DirectWorkReportExcelParseResult result = parser.parseLiPingDirectWorkReport(new ByteArrayInputStream(workbookBytes));
+
+        assertEquals(1, result.sheetCount());
+        assertEquals(1, result.skippedRows());
+        assertEquals(1, result.rows().size());
+        DirectWorkReportExcelRow row = result.rows().get(0);
+        assertEquals("李萍报工单", row.sheetName());
+        assertEquals(3, row.rowNo());
+        assertEquals("881MO093613-1-11", row.taskCode());
+        assertEquals("881MO093613-1", row.workOrderCode());
+        assertEquals("3020110069", row.itemCode());
+        assertEquals("Z2570", row.processCode());
+        assertEquals("A2020002", row.feedbackUserCode());
+        assertEquals("李萍", row.approverName());
+        assertEquals(LocalDateTime.of(2026, 4, 9, 15, 27, 17), row.feedbackTime());
+        assertEquals(0, new BigDecimal("213").compareTo(row.feedbackQuantity()));
+    }
+
+    @Test
+    void parseLiPingDirectWorkReport_withOnlyMiscRows_returnsSkippedRows() throws Exception {
+        byte[] workbookBytes = buildLiPingMiscOnlyWorkbook();
+
+        DirectWorkReportExcelParseResult result = parser.parseLiPingDirectWorkReport(new ByteArrayInputStream(workbookBytes));
+
+        assertEquals(1, result.sheetCount());
+        assertEquals(2, result.skippedRows());
+        assertEquals(0, result.rows().size());
+    }
+
     private byte[] buildWorkbook() throws Exception {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             var first = workbook.createSheet("棘突球囊报工");
@@ -105,12 +139,48 @@ class ThirdPartyFeedbackExcelParserTest {
         }
     }
 
+    private byte[] buildLiPingWorkbook() throws Exception {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("李萍报工单");
+            createLiPingHeader(sheet);
+            var miscRow = sheet.createRow(1);
+            fillLiPingRow(miscRow, "杂务计时", "", "3020110069", "外鞘管组件", "ZW001",
+                    "杂务", "组装", "A2020002", "李萍", "李萍", "2026/4/9 15:20:00", 0);
+            var productionRow = sheet.createRow(2);
+            fillLiPingRow(productionRow, "881MO093613-1-11", "881MO093613-1", "3020110069", "外鞘管组件",
+                    "Z2570", "外鞘管组件包装", "组装", "A2020002", "李萍", "李萍", "2026/4/9 15:27:17", 213);
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    private byte[] buildLiPingMiscOnlyWorkbook() throws Exception {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("李萍报工单");
+            createLiPingHeader(sheet);
+            fillLiPingRow(sheet.createRow(1), "杂务计时", "", "3020110069", "外鞘管组件",
+                    "ZW001", "杂务", "组装", "A2020002", "李萍", "李萍", "2026/4/9 15:20:00", 0);
+            fillLiPingRow(sheet.createRow(2), "整理工时", "", "3020110069", "外鞘管组件",
+                    "ZW002", "杂务", "组装", "A2020002", "李萍", "李萍", "2026/4/9 16:20:00", 0);
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
     private void createHeader(org.apache.poi.ss.usermodel.Sheet sheet) {
         var header = sheet.createRow(0);
         List.of(
                 "报工日期", "报工人编码", "报工人名称", "工段长", "生产订单号", "生产资源组", "生产资源", "派工单号",
                 "产品编码", "产品名称", "规格", "模具编码", "工序编码", "工序名称", "所属部门", "报工数量", "支数",
                 "公斤数", "实腔数", "全程时间", "生产定额", "工作时长", "注塑合模/组装公斤数", "注塑个数/组装个重", "操作"
+        ).forEach(value -> header.createCell(header.getPhysicalNumberOfCells()).setCellValue(value));
+    }
+
+    private void createLiPingHeader(org.apache.poi.ss.usermodel.Sheet sheet) {
+        var header = sheet.createRow(0);
+        List.of(
+                "任务单", "生产订单", "产品代码", "产品名称", "工序编码", "工序名称", "部门", "人员工号",
+                "人员名称", "工段长", "日期", "工序单价", "总产出", "总金额"
         ).forEach(value -> header.createCell(header.getPhysicalNumberOfCells()).setCellValue(value));
     }
 
@@ -135,5 +205,25 @@ class ThirdPartyFeedbackExcelParserTest {
         row.createCell(14).setCellValue(department);
         row.createCell(15).setCellValue(quantity);
         row.createCell(24).setCellValue("删除");
+    }
+
+    private void fillLiPingRow(org.apache.poi.ss.usermodel.Row row, String taskCode, String workOrderCode,
+                               String itemCode, String itemName, String processCode, String processName,
+                               String department, String feedbackUserCode, String feedbackUserName,
+                               String approverName, String feedbackTime, int outputQuantity) {
+        row.createCell(0).setCellValue(taskCode);
+        row.createCell(1).setCellValue(workOrderCode);
+        row.createCell(2).setCellValue(itemCode);
+        row.createCell(3).setCellValue(itemName);
+        row.createCell(4).setCellValue(processCode);
+        row.createCell(5).setCellValue(processName);
+        row.createCell(6).setCellValue(department);
+        row.createCell(7).setCellValue(feedbackUserCode);
+        row.createCell(8).setCellValue(feedbackUserName);
+        row.createCell(9).setCellValue(approverName);
+        row.createCell(10).setCellValue(feedbackTime);
+        row.createCell(11).setCellValue(1.23);
+        row.createCell(12).setCellValue(outputQuantity);
+        row.createCell(13).setCellValue(outputQuantity * 1.23);
     }
 }

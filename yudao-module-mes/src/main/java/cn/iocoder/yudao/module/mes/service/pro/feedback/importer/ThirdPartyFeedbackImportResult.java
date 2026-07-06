@@ -15,6 +15,8 @@ public class ThirdPartyFeedbackImportResult {
 
     private Integer submittedCount;
 
+    private Integer skippedRows;
+
     private List<String> feedbackCodes;
 
     private List<Long> importRecordIds;
