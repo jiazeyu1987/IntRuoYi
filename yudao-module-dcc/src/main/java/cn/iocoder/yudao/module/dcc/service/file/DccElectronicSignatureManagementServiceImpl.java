@@ -4,7 +4,6 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
-import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSignatureExportSummaryRespVO;
@@ -33,12 +32,21 @@ import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import jakarta.annotation.Resource;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -77,7 +85,10 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
     private static final String STATUS_HISTORICAL_UNBOUND = "HISTORICAL_UNBOUND";
     private static final String COPY_HASH_STATUS_BOUND = "BOUND";
     private static final String COPY_HASH_STATUS_NOT_APPLICABLE = "NOT_APPLICABLE";
-    private static final String SIGNATURE_EVIDENCE_EXPORT_CONTENT_TYPE = "application/json;charset=UTF-8";
+    private static final String SIGNATURE_EVIDENCE_EXPORT_CONTENT_TYPE = "application/pdf";
+    private static final String SIGNATURE_EVIDENCE_PDF_FONT_PATH = "C:/Windows/Fonts/simhei.ttf";
+    private static final String SIGNATURE_EVIDENCE_SYSTEM_STATEMENT =
+            "本系统电子签名证据；可通过签名 ID 与证据哈希在系统内复核。本系统认证并可校验。";
     private static final DateTimeFormatter EXPORT_FILE_TIMESTAMP_FORMATTER =
             DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final List<String> CANONICAL_PAYLOAD_FIELD_ORDER = List.of(
@@ -303,24 +314,10 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         }
 
         LocalDateTime exportedAt = LocalDateTime.now();
-        Map<String, Object> artifact = new LinkedHashMap<>();
-        artifact.put("artifactType", "DCC_SIGNATURE_EVIDENCE_EXPORT");
-        artifact.put("exportedAt", toBeijingOffsetString(exportedAt));
-        artifact.put("tenantId", TenantContextHolder.getRequiredTenantId());
-        artifact.put("controlledFileId", file.getId());
-        artifact.put("fileNumber", file.getFileNumber());
-        artifact.put("fileName", file.getFileName());
-        artifact.put("revisionId", file.getId());
-        artifact.put("versionNo", file.getVersionNo());
-        artifact.put("processInstanceId", file.getProcessInstanceId());
-        artifact.put("signatureCount", signatureArtifacts.size());
-        artifact.put("canonicalPayloadFieldOrder", CANONICAL_PAYLOAD_FIELD_ORDER);
-        artifact.put("signatures", signatureArtifacts);
-
         return new DccSignatureEvidenceExportArtifact(
                 buildExportFileName(file, exportedAt),
                 SIGNATURE_EVIDENCE_EXPORT_CONTENT_TYPE,
-                JsonUtils.toJsonString(artifact).getBytes(StandardCharsets.UTF_8));
+                renderSignatureEvidencePdf(file, exportedAt, signatureArtifacts));
     }
 
     private void applyFileNumberFilter(DccElectronicSignaturePageReqVO reqVO) {
@@ -693,6 +690,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         item.put("signaturePurpose", signature.getSignaturePurpose());
         item.put("authorizationBasis", signature.getAuthorizationBasis());
         item.put("authenticationMethod", signature.getAuthenticationMethod());
+        item.put("clientIpSnapshot", signature.getClientIpSnapshot());
+        item.put("userAgentSnapshot", signature.getUserAgentSnapshot());
         item.put("recordVersionSnapshot", signature.getRecordVersionSnapshot());
         item.put("recordHashSnapshot", signature.getRecordHashSnapshot());
         item.put("snapshotStatus", signature.getSnapshotStatus());
@@ -718,7 +717,167 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                 + sanitizeExportFileNameSegment(file.getVersionNo())
                 + "-"
                 + exportedAt.format(EXPORT_FILE_TIMESTAMP_FORMATTER)
-                + ".json";
+                + ".pdf";
+    }
+
+    private byte[] renderSignatureEvidencePdf(DccControlledFileDO file,
+                                              LocalDateTime exportedAt,
+                                              List<Map<String, Object>> signatureArtifacts) {
+        try (PDDocument document = new PDDocument();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            PDFont font = PDType0Font.load(document, new File(SIGNATURE_EVIDENCE_PDF_FONT_PATH));
+            SignatureEvidencePdfWriter writer = new SignatureEvidencePdfWriter(document, font);
+            writer.title("电子签名证据页");
+            writer.section("Record Tracking");
+            writer.line("记录状态: Original");
+            writer.line("业务模块: DCC");
+            writer.line("文件编号: " + value(file.getFileNumber()));
+            writer.line("文件名称: " + value(file.getFileName()));
+            writer.line("版本: " + value(file.getVersionNo()));
+            writer.line("修订 ID: " + value(file.getId()));
+            writer.line("流程实例: " + value(file.getProcessInstanceId()));
+            writer.line("导出时间: " + value(toBeijingOffsetString(exportedAt)));
+            writer.line("租户 ID: " + value(TenantContextHolder.getRequiredTenantId()));
+            writer.blank();
+            writer.section("System Verification");
+            writer.line("校验声明: 本系统认证并可校验");
+            writer.line("校验规则: 规范化载荷 + 证据哈希/HMAC 复算");
+            writer.line("校验时间: " + value(toBeijingOffsetString(exportedAt)));
+            writer.line(SIGNATURE_EVIDENCE_SYSTEM_STATEMENT);
+            writer.blank();
+            for (int index = 0; index < signatureArtifacts.size(); index++) {
+                Map<String, Object> signature = signatureArtifacts.get(index);
+                writer.section("Signature " + (index + 1));
+                writer.line("签名 ID: " + value(signature.get("signatureId")));
+                writer.line("签名人: " + value(signature.get("signerNickname")));
+                writer.line("账号: " + value(signature.get("signerUsername")));
+                writer.line("部门: " + value(signature.get("signerDeptName")));
+                writer.line("岗位: " + value(signature.get("signerPostNames")));
+                writer.line("角色: " + value(signature.get("signerRoleNames")));
+                writer.line("认证方式: " + value(signature.get("authenticationMethod")));
+                writer.line("签名动作: " + value(signature.get("taskActionResult")));
+                writer.line("签名原因: " + value(signature.get("reasonText")));
+                writer.line("签名时间: " + value(signature.get("signedAt")));
+                writer.line("客户端 IP: " + value(signature.get("clientIpSnapshot")));
+                writer.line("User-Agent: " + value(signature.get("userAgentSnapshot")));
+                writer.line("源文件哈希: " + value(signature.get("sourceFileHash")));
+                writer.line("证据哈希: " + value(signature.get("storedEvidenceHash")));
+                writer.line("复算证据哈希: " + value(signature.get("recomputedEvidenceHash")));
+                writer.line("校验状态: " + value(signature.get("verificationStatus")));
+                writer.blank();
+            }
+            writer.close();
+            document.save(outputStream);
+            return outputStream.toByteArray();
+        } catch (IOException | RuntimeException ex) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EXPORT_BLOCKED);
+        }
+    }
+
+    private static String value(Object value) {
+        String text = Objects.toString(value, "");
+        return StrUtil.isBlank(text) ? "-" : text;
+    }
+
+    private static final class SignatureEvidencePdfWriter {
+
+        private static final float MARGIN = 42F;
+        private static final float LEADING = 15F;
+        private static final float BODY_FONT_SIZE = 10F;
+        private static final float TITLE_FONT_SIZE = 16F;
+        private static final float SECTION_FONT_SIZE = 12F;
+        private final PDDocument document;
+        private final PDFont font;
+        private PDPage page;
+        private PDPageContentStream contentStream;
+        private float y;
+
+        private SignatureEvidencePdfWriter(PDDocument document, PDFont font) throws IOException {
+            this.document = document;
+            this.font = font;
+            newPage();
+        }
+
+        private void title(String text) throws IOException {
+            write(text, TITLE_FONT_SIZE, true);
+            blank();
+        }
+
+        private void section(String text) throws IOException {
+            ensureSpace(LEADING * 2);
+            write(text, SECTION_FONT_SIZE, true);
+        }
+
+        private void line(String text) throws IOException {
+            for (String line : wrap(text, BODY_FONT_SIZE)) {
+                write(line, BODY_FONT_SIZE, false);
+            }
+        }
+
+        private void blank() throws IOException {
+            ensureSpace(LEADING);
+            y -= LEADING;
+        }
+
+        private void write(String text, float fontSize, boolean bold) throws IOException {
+            ensureSpace(LEADING);
+            contentStream.beginText();
+            contentStream.setFont(font, fontSize);
+            contentStream.newLineAtOffset(MARGIN, y);
+            contentStream.showText(text);
+            contentStream.endText();
+            if (bold) {
+                contentStream.moveTo(MARGIN, y - 2);
+                contentStream.lineTo(PDRectangle.A4.getWidth() - MARGIN, y - 2);
+                contentStream.stroke();
+            }
+            y -= LEADING;
+        }
+
+        private List<String> wrap(String text, float fontSize) throws IOException {
+            List<String> lines = new ArrayList<>();
+            float maxWidth = PDRectangle.A4.getWidth() - MARGIN * 2;
+            StringBuilder current = new StringBuilder();
+            for (int i = 0; i < text.length(); i++) {
+                char ch = text.charAt(i);
+                String candidate = current + String.valueOf(ch);
+                if (font.getStringWidth(candidate) / 1000 * fontSize > maxWidth && current.length() > 0) {
+                    lines.add(current.toString());
+                    current = new StringBuilder(String.valueOf(ch));
+                } else {
+                    current.append(ch);
+                }
+            }
+            if (current.length() > 0) {
+                lines.add(current.toString());
+            }
+            return lines.isEmpty() ? List.of("") : lines;
+        }
+
+        private void ensureSpace(float requiredHeight) throws IOException {
+            if (y - requiredHeight >= MARGIN) {
+                return;
+            }
+            closePage();
+            newPage();
+        }
+
+        private void newPage() throws IOException {
+            page = new PDPage(PDRectangle.A4);
+            document.addPage(page);
+            contentStream = new PDPageContentStream(document, page);
+            y = page.getMediaBox().getHeight() - MARGIN;
+        }
+
+        private void closePage() throws IOException {
+            if (contentStream != null) {
+                contentStream.close();
+            }
+        }
+
+        private void close() throws IOException {
+            closePage();
+        }
     }
 
     private String sanitizeExportFileNameSegment(String value) {

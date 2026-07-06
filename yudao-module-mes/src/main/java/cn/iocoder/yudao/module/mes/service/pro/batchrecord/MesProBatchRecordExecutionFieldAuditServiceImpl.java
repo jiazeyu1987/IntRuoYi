@@ -42,10 +42,18 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -94,6 +102,9 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
     private static final DateTimeFormatter DEFAULT_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter DEFAULT_DATETIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String FIELD_AUDIT_PDF_FONT_PATH = "C:/Windows/Fonts/simhei.ttf";
+    private static final String FIELD_AUDIT_SYSTEM_STATEMENT =
+            "本系统电子签名证据；可通过签名 ID 与证据哈希在系统内复核。本系统认证并可校验。";
     private static final Set<String> REASON_CATEGORIES = Set.of(
             "CORRECTION",
             "PROCESS_OBSERVATION",
@@ -507,7 +518,7 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
         }
         String format = StrUtil.trim(reqVO.getFormat()).toUpperCase(Locale.ROOT);
-        if (!Set.of("JSON", "CSV", "XLSX").contains(format)) {
+        if (!Set.of("PDF", "CSV", "XLSX").contains(format)) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
         }
         MesProBatchRecordExecutionDO execution = executionMapper.selectById(reqVO.getExecutionId());
@@ -749,16 +760,8 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
                                        MesProBatchRecordExecutionDO execution,
                                        MesProBatchRecordExecutionFieldAuditHashVerificationRespVO verification,
                                        List<MesProBatchRecordExecutionFieldAuditItemRespVO> items) {
-        if ("JSON".equals(format)) {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("executionId", execution.getId());
-            payload.put("executionCode", execution.getExecutionCode());
-            payload.put("fieldAuditRevision", execution.getFieldAuditRevision());
-            payload.put("fieldAuditHeadHash", execution.getFieldAuditHeadHash());
-            payload.put("cellValuesHash", execution.getCellValuesHash());
-            payload.put("hashVerification", verification);
-            payload.put("items", items);
-            return JsonUtils.toJsonString(payload).getBytes(StandardCharsets.UTF_8);
+        if ("PDF".equals(format)) {
+            return renderFieldAuditPdf(execution, verification, items);
         }
         if ("CSV".equals(format)) {
             StringBuilder builder = new StringBuilder();
@@ -827,11 +830,178 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
 
     private String contentType(String format) {
         return switch (format) {
-            case "JSON" -> "application/json";
+            case "PDF" -> "application/pdf";
             case "CSV" -> "text/csv;charset=UTF-8";
             case "XLSX" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
             default -> throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
         };
+    }
+
+    private byte[] renderFieldAuditPdf(MesProBatchRecordExecutionDO execution,
+                                       MesProBatchRecordExecutionFieldAuditHashVerificationRespVO verification,
+                                       List<MesProBatchRecordExecutionFieldAuditItemRespVO> items) {
+        try (PDDocument document = new PDDocument();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            PDFont font = PDType0Font.load(document, new File(FIELD_AUDIT_PDF_FONT_PATH));
+            FieldAuditPdfWriter writer = new FieldAuditPdfWriter(document, font);
+            LocalDateTime generatedAt = LocalDateTime.now();
+            writer.title("字段审计签名证据页");
+            writer.section("Record Tracking");
+            writer.line("记录状态: Original");
+            writer.line("业务模块: MES/eDHR");
+            writer.line("执行记录 ID: " + pdfValue(execution.getId()));
+            writer.line("执行记录编号: " + pdfValue(execution.getExecutionCode()));
+            writer.line("字段审计版本: " + pdfValue(execution.getFieldAuditRevision()));
+            writer.line("字段审计链 Head Hash: " + pdfValue(execution.getFieldAuditHeadHash()));
+            writer.line("单元格值 Hash: " + pdfValue(execution.getCellValuesHash()));
+            writer.line("导出时间: " + pdfValue(generatedAt));
+            writer.blank();
+            writer.section("System Verification");
+            writer.line("校验声明: 本系统认证并可校验");
+            writer.line("校验规则: 字段审计 hash 链 + 签名挑战哈希 + 系统内证据复核");
+            writer.line("校验状态: " + pdfValue(verification.getStatus()));
+            writer.line("校验时间: " + pdfValue(verification.getCheckedAt()));
+            writer.line("计算 Head Hash: " + pdfValue(verification.getCalculatedHeadHash()));
+            writer.line("存储 Head Hash: " + pdfValue(verification.getStoredHeadHash()));
+            writer.line(FIELD_AUDIT_SYSTEM_STATEMENT);
+            writer.blank();
+            for (int index = 0; index < items.size(); index++) {
+                MesProBatchRecordExecutionFieldAuditItemRespVO item = items.get(index);
+                MesProBatchRecordExecutionSignatureDO signature = item.getSignatureId() == null
+                        ? null : signatureMapper.selectById(item.getSignatureId());
+                writer.section("Field Audit Item " + (index + 1));
+                writer.line("字段路径: " + pdfValue(item.getFieldPath()));
+                writer.line("字段标签: " + pdfValue(item.getFieldLabel()));
+                writer.line("旧值: " + pdfValue(item.getOldValueDisplay()));
+                writer.line("新值: " + pdfValue(item.getNewValueDisplay()));
+                writer.line("变更原因分类: " + pdfValue(item.getReasonCategory()));
+                writer.line("变更原因: " + pdfValue(item.getReasonText()));
+                writer.line("操作人: " + pdfValue(item.getActorName()));
+                writer.line("签名 ID: " + pdfValue(item.getSignatureId()));
+                writer.line("签名挑战哈希: " + pdfValue(signature == null ? null : signature.getSignatureChallengeHash()));
+                writer.line("签名时间模式: " + pdfValue(signature == null ? null : signature.getSignatureTimeMode()));
+                writer.line("签名时间: " + pdfValue(signature == null ? null : signature.getSignatureDisplayAt()));
+                writer.line("签名动作: " + pdfValue(signature == null ? null : signature.getActionType()));
+                writer.line("认证方式: " + pdfValue(signature == null ? null : signature.getAuthenticationMethod()));
+                writer.line("客户端 IP: " + pdfValue(signature == null ? null : signature.getClientIpSnapshot()));
+                writer.line("User-Agent: " + pdfValue(signature == null ? null : signature.getUserAgentSnapshot()));
+                writer.line("上一节点 Hash: " + pdfValue(item.getPreviousHash()));
+                writer.line("审计 Hash: " + pdfValue(item.getAuditHash()));
+                writer.line("校验状态: " + pdfValue(verification.getStatus()));
+                writer.blank();
+            }
+            writer.close();
+            document.save(outputStream);
+            return outputStream.toByteArray();
+        } catch (IOException | RuntimeException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
+        }
+    }
+
+    private static String pdfValue(Object value) {
+        String text = Objects.toString(value, "");
+        return StrUtil.isBlank(text) ? "-" : text;
+    }
+
+    private static final class FieldAuditPdfWriter {
+
+        private static final float MARGIN = 42F;
+        private static final float LEADING = 15F;
+        private static final float BODY_FONT_SIZE = 10F;
+        private static final float TITLE_FONT_SIZE = 16F;
+        private static final float SECTION_FONT_SIZE = 12F;
+        private final PDDocument document;
+        private final PDFont font;
+        private PDPage page;
+        private PDPageContentStream contentStream;
+        private float y;
+
+        private FieldAuditPdfWriter(PDDocument document, PDFont font) throws IOException {
+            this.document = document;
+            this.font = font;
+            newPage();
+        }
+
+        private void title(String text) throws IOException {
+            write(text, TITLE_FONT_SIZE, true);
+            blank();
+        }
+
+        private void section(String text) throws IOException {
+            ensureSpace(LEADING * 2);
+            write(text, SECTION_FONT_SIZE, true);
+        }
+
+        private void line(String text) throws IOException {
+            for (String line : wrap(text, BODY_FONT_SIZE)) {
+                write(line, BODY_FONT_SIZE, false);
+            }
+        }
+
+        private void blank() throws IOException {
+            ensureSpace(LEADING);
+            y -= LEADING;
+        }
+
+        private void write(String text, float fontSize, boolean underline) throws IOException {
+            ensureSpace(LEADING);
+            contentStream.beginText();
+            contentStream.setFont(font, fontSize);
+            contentStream.newLineAtOffset(MARGIN, y);
+            contentStream.showText(text);
+            contentStream.endText();
+            if (underline) {
+                contentStream.moveTo(MARGIN, y - 2);
+                contentStream.lineTo(PDRectangle.A4.getWidth() - MARGIN, y - 2);
+                contentStream.stroke();
+            }
+            y -= LEADING;
+        }
+
+        private List<String> wrap(String text, float fontSize) throws IOException {
+            List<String> lines = new ArrayList<>();
+            float maxWidth = PDRectangle.A4.getWidth() - MARGIN * 2;
+            StringBuilder current = new StringBuilder();
+            for (int i = 0; i < text.length(); i++) {
+                char ch = text.charAt(i);
+                String candidate = current + String.valueOf(ch);
+                if (font.getStringWidth(candidate) / 1000 * fontSize > maxWidth && current.length() > 0) {
+                    lines.add(current.toString());
+                    current = new StringBuilder(String.valueOf(ch));
+                } else {
+                    current.append(ch);
+                }
+            }
+            if (current.length() > 0) {
+                lines.add(current.toString());
+            }
+            return lines.isEmpty() ? List.of("") : lines;
+        }
+
+        private void ensureSpace(float requiredHeight) throws IOException {
+            if (y - requiredHeight >= MARGIN) {
+                return;
+            }
+            closePage();
+            newPage();
+        }
+
+        private void newPage() throws IOException {
+            page = new PDPage(PDRectangle.A4);
+            document.addPage(page);
+            contentStream = new PDPageContentStream(document, page);
+            y = page.getMediaBox().getHeight() - MARGIN;
+        }
+
+        private void closePage() throws IOException {
+            if (contentStream != null) {
+                contentStream.close();
+            }
+        }
+
+        private void close() throws IOException {
+            closePage();
+        }
     }
 
     private String csv(Object value) {

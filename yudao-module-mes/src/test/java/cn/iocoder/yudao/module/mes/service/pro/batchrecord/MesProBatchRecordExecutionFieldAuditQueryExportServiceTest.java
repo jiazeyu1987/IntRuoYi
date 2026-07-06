@@ -20,21 +20,27 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import jakarta.annotation.Resource;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionErrorCodeConstants.PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.lenient;
 
 @Import(MesProBatchRecordExecutionFieldAuditServiceImpl.class)
 class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbUnitTest {
@@ -57,10 +63,24 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
 
     @MockitoBean
     private MesProBatchRecordExecutionSignatureService signatureService;
+    @MockitoBean
+    private MesProBatchRecordExecutionAttachmentService attachmentService;
+    @MockitoBean
+    private MesProEdhrWorkTaskService workTaskService;
+    @MockitoBean
+    private MesProEdhrOperationAuditService operationAuditService;
+    @MockitoBean
+    private MesProEdhrPermissionGateService permissionGateService;
 
     @BeforeEach
     void setUpTenant() {
         TenantContextHolder.setTenantId(TENANT_ID);
+        lenient().when(attachmentService.verifyAttachmentChain(anyLong()))
+                .thenReturn(MesProBatchRecordExecutionAttachmentChainVerifyResult.builder()
+                        .valid(true)
+                        .checkedEventCount(0)
+                        .headHash(null)
+                        .build());
     }
 
     @AfterEach
@@ -69,7 +89,7 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
     }
 
     @Test
-    void pageDetailVerifyAndExport_returnFieldPathOldNewReasonActorSignatureAndValidHash() {
+    void pageDetailVerifyAndExport_returnFieldPathOldNewReasonActorSignatureAndValidHash() throws Exception {
         SeedData seed = insertValidAuditChain();
 
         MesProBatchRecordExecutionFieldAuditPageReqVO pageReqVO = new MesProBatchRecordExecutionFieldAuditPageReqVO()
@@ -124,19 +144,31 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
         assertEquals(1L, verify.getVerifiedCount());
         assertEquals("VALID", verify.getHashVerification().getStatus());
 
-        MesProBatchRecordExecutionFieldAuditExportReqVO exportReqVO = new MesProBatchRecordExecutionFieldAuditExportReqVO()
+        MesProBatchRecordExecutionFieldAuditExportReqVO jsonReqVO = new MesProBatchRecordExecutionFieldAuditExportReqVO()
                 .setFormat("JSON");
+        jsonReqVO.setExecutionId(seed.executionId());
+        assertServiceException(() -> fieldAuditService.export(jsonReqVO),
+                PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_EXPORT_FAILED);
+
+        MesProBatchRecordExecutionFieldAuditExportReqVO exportReqVO = new MesProBatchRecordExecutionFieldAuditExportReqVO()
+                .setFormat("PDF");
         exportReqVO.setExecutionId(seed.executionId());
         MesProBatchRecordExecutionFieldAuditExportRespVO export = fieldAuditService.export(exportReqVO);
-        assertEquals("application/json", export.getContentType());
+        assertEquals("application/pdf", export.getContentType());
         assertEquals(1L, export.getRecordCount());
         assertEquals(seed.auditHash(), export.getFieldAuditHeadHash());
         assertEquals("VALID", export.getHashVerification().getStatus());
         assertNotNull(export.getSha256());
-        String body = new String(export.getContent(), StandardCharsets.UTF_8);
+        assertTrue(new String(export.getContent(), 0, 5, StandardCharsets.US_ASCII).startsWith("%PDF-"));
+        String body;
+        try (PDDocument document = PDDocument.load(new ByteArrayInputStream(export.getContent()))) {
+            body = new PDFTextStripper().getText(document);
+        }
+        assertTrue(body.contains("本系统认证并可校验"));
         assertTrue(body.contains(FIELD_PATH));
-        assertTrue(body.contains("oldValueJson"));
-        assertTrue(body.contains("auditHash"));
+        assertTrue(body.contains("签名 ID: 501"));
+        assertTrue(body.contains("签名挑战哈希: 8888888888888888888888888888888888888888888888888888888888888888"));
+        assertTrue(body.contains("校验状态: VALID"));
     }
 
     @Test
@@ -152,7 +184,7 @@ class MesProBatchRecordExecutionFieldAuditQueryExportServiceTest extends BaseDbU
                                 .setAuditBatchId(seed.batchId())),
                 PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);
         MesProBatchRecordExecutionFieldAuditExportReqVO exportReqVO = new MesProBatchRecordExecutionFieldAuditExportReqVO()
-                .setFormat("JSON");
+                .setFormat("PDF");
         exportReqVO.setExecutionId(seed.executionId());
         assertServiceException(() -> fieldAuditService.export(exportReqVO),
                 PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_CHAIN_INVALID);

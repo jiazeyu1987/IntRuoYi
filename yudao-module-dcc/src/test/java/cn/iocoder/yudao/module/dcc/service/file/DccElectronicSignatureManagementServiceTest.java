@@ -40,12 +40,16 @@ import org.mockito.Mock;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_AUTH_REASON_REQUIRED;
@@ -845,7 +849,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void exportSignatureEvidenceReturnsRealJsonArtifactWithCanonicalPayload() throws Exception {
+    void exportSignatureEvidenceReturnsSystemVerifiedPdfArtifactWithReadableEvidence() throws Exception {
         when(signatureEvidenceProperties.getHmacSecret()).thenReturn("secret");
         DccControlledFileDO file = signedFile();
         String canonicalPayload = canonicalPayload(file);
@@ -861,16 +865,23 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
             TenantContextHolder.clear();
         }
 
-        String artifactJson = new String(artifact.bytes(), StandardCharsets.UTF_8);
         assertTrue(artifact.fileName().startsWith("dcc-signature-evidence-DCC-SOP-001-A.1-"));
-        assertTrue(artifact.fileName().endsWith(".json"));
-        assertEquals("application/json;charset=UTF-8", artifact.contentType());
-        assertTrue(artifactJson.contains("\"artifactType\":\"DCC_SIGNATURE_EVIDENCE_EXPORT\""));
-        assertTrue(artifactJson.contains("\"controlledFileId\":900"));
-        assertTrue(artifactJson.contains("\"signatureId\":1001"));
-        assertTrue(artifactJson.contains("\"canonicalPayload\""));
-        assertTrue(artifactJson.contains(signature.getEvidenceHash()));
-        assertTrue(artifactJson.contains("\"verificationStatus\":\"VALID\""));
+        assertTrue(artifact.fileName().endsWith(".pdf"));
+        assertEquals("application/pdf", artifact.contentType());
+        assertTrue(new String(artifact.bytes(), 0, 5, StandardCharsets.US_ASCII).startsWith("%PDF-"));
+
+        String pdfText;
+        try (PDDocument document = PDDocument.load(new ByteArrayInputStream(artifact.bytes()))) {
+            pdfText = new PDFTextStripper().getText(document);
+        }
+        assertTrue(pdfText.contains("本系统认证并可校验"));
+        assertTrue(pdfText.contains("签名 ID: 1001"));
+        assertTrue(pdfText.contains("文件编号: DCC-SOP-001"));
+        assertTrue(pdfText.contains("版本: A.1"));
+        assertTrue(pdfText.contains("证据哈希: " + signature.getEvidenceHash()));
+        assertTrue(pdfText.contains("校验状态: VALID"));
+        assertFalse(pdfText.contains("DocuSign"));
+        assertFalse(pdfText.contains("外部 CA"));
     }
 
     @Test
