@@ -1,0 +1,151 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
+
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import jakarta.annotation.Resource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.util.List;
+import java.util.Set;
+
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
+
+@Import(MesProEdhrProcessFormPermissionRuleServiceImpl.class)
+class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest {
+
+    @Resource
+    private MesProEdhrProcessFormPermissionRuleService processFormPermissionRuleService;
+    @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+
+    @MockitoBean
+    private AdminUserApi adminUserApi;
+    @MockitoBean
+    private PermissionApi permissionApi;
+    @MockitoBean
+    private DeptApi deptApi;
+
+    @BeforeEach
+    void setTenant() {
+        TenantContextHolder.setTenantId(122L);
+    }
+
+    @Test
+    void saveRule_persistsFillAndSignatureRulesAndGetRuleExpandsCandidateUsers() {
+        when(adminUserApi.getUserList(List.of(101L, 102L))).thenReturn(List.of(
+                adminUser(101L, "张三", CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(102L, "李四", CommonStatusEnum.ENABLE.getStatus())));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(7001L))).thenReturn(Set.of(201L, 202L));
+        when(adminUserApi.getUserList(Set.of(201L, 202L))).thenReturn(List.of(
+                adminUser(201L, "审批甲", CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(202L, "审批乙", CommonStatusEnum.DISABLE.getStatus())));
+        DeptRespDTO dept = new DeptRespDTO();
+        dept.setId(8001L);
+        dept.setLeaderUserId(301L);
+        dept.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        when(deptApi.getDeptList(List.of(8001L))).thenReturn(List.of(dept));
+        when(adminUserApi.getUserList(List.of(301L))).thenReturn(List.of(
+                adminUser(301L, "部门负责人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO saved = processFormPermissionRuleService.saveRule(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                .setRouteProcessId(5101L)
+                .setBatchRecordReportId("REPORT-001")
+                .setFillRule(candidateRule("USERS", List.of(101L, 102L), "ANY_ONE", 120, true, "填写候选"))
+                .setSignatureRules(List.of(
+                        signatureRule("R1C1", "APPROVAL", candidateRule("ROLE", List.of(7001L), "ANY_ONE", 60, true, "审批位")),
+                        signatureRule("R2C1", "APPROVE", candidateRule("DEPT_LEADER", List.of(8001L), "ALL", 90, true, "批准位")))));
+
+        assertEquals("CONFIGURED", saved.getFillRuleStatus());
+        assertEquals("CONFIGURED", saved.getSignatureRuleStatus());
+        List<MesProEdhrProcessFormPermissionRuleDO> persisted =
+                processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5101L, "REPORT-001");
+        assertEquals(3, persisted.size());
+        assertTrue(persisted.stream().anyMatch(rule -> "FILL".equals(rule.getRuleType())));
+        assertTrue(persisted.stream().anyMatch(rule -> "SIGNATURE".equals(rule.getRuleType())
+                && "R1C1".equals(rule.getSignatureCellKey())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO queried =
+                processFormPermissionRuleService.getRule(5101L, "REPORT-001");
+
+        assertEquals("CONFIGURED", queried.getFillRuleStatus());
+        assertNotNull(queried.getFillRule());
+        assertEquals(List.of(101L, 102L), queried.getFillRule().getCandidateSourceIds());
+        assertEquals(2, queried.getFillRule().getCandidateUsers().size());
+        assertEquals("张三", queried.getFillRule().getCandidateUsers().get(0).getDisplayName());
+        assertEquals(2, queried.getSignatureRules().size());
+        MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule approvalRule = queried.getSignatureRules().get(0);
+        assertEquals("R1C1", approvalRule.getSignatureCellKey());
+        assertEquals("APPROVAL", approvalRule.getSignatureRole());
+        assertEquals(1, approvalRule.getRule().getCandidateUsers().size());
+        assertEquals(201L, approvalRule.getRule().getCandidateUsers().get(0).getUserId());
+        MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule approveRule = queried.getSignatureRules().get(1);
+        assertEquals("R2C1", approveRule.getSignatureCellKey());
+        assertEquals("APPROVE", approveRule.getSignatureRole());
+        assertEquals(301L, approveRule.getRule().getCandidateUsers().get(0).getUserId());
+    }
+
+    @Test
+    void saveRule_failsFastWhenRoleCandidatePoolIsEmpty() {
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(7002L))).thenReturn(Set.of());
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> processFormPermissionRuleService.saveRule(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                        .setRouteProcessId(5102L)
+                        .setBatchRecordReportId("REPORT-002")
+                        .setFillRule(candidateRule("ROLE", List.of(7002L), "ANY_ONE", 120, true, "空角色"))));
+
+        assertEquals(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY.getCode(), exception.getCode());
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5102L, "REPORT-002").isEmpty());
+    }
+
+    private MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule candidateRule(String sourceType,
+                                                                                     List<Long> sourceIds,
+                                                                                     String completionPolicy,
+                                                                                     Integer dueMinutes,
+                                                                                     Boolean enabled,
+                                                                                     String remark) {
+        return new MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule()
+                .setCandidateSourceType(sourceType)
+                .setCandidateSourceIds(sourceIds)
+                .setCompletionPolicy(completionPolicy)
+                .setDueMinutes(dueMinutes)
+                .setEnabled(enabled)
+                .setRemark(remark);
+    }
+
+    private MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule signatureRule(String cellKey,
+                                                                                     String signatureRole,
+                                                                                     MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule rule) {
+        return new MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule()
+                .setSignatureCellKey(cellKey)
+                .setSignatureRole(signatureRole)
+                .setRule(rule);
+    }
+
+    private AdminUserRespDTO adminUser(Long userId, String nickname, Integer status) {
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(userId);
+        user.setNickname(nickname);
+        user.setStatus(status);
+        return user;
+    }
+}

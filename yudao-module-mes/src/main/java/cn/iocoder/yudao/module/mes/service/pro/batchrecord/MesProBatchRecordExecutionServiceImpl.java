@@ -49,6 +49,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionArchiveDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordTemplateDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
@@ -65,6 +66,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordTemplateMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -74,6 +76,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapp
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.batch.MesWmBatchMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -186,6 +190,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     @Resource
     private MesProEdhrBatchExecutionTaskMapper batchExecutionTaskMapper;
     @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Resource
     private MesProBatchRecordExecutionArchiveMapper archiveMapper;
     @Resource
     private BpmProcessInstanceApi processInstanceApi;
@@ -199,6 +205,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private MesProEdhrWorkTaskService workTaskService;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private DeptApi deptApi;
     @Resource
     private PermissionApi permissionApi;
     @Resource
@@ -1254,6 +1262,17 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 Long reviewSourceId = signature.getLong("reviewSourceId");
                 List<Long> reviewSourceIds = readReviewSourceIds(signatureCellKey, reviewSourceType, signature);
                 String reviewSourceName = signature.getString("reviewSourceName");
+                MesProEdhrProcessFormPermissionRuleDO configuredRule = processFormPermissionRuleMapper
+                        .selectEnabledSignatureRule(execution.getRouteProcessId(),
+                                execution.getBatchRecordReportId(), signatureCellKey);
+                if (configuredRule != null) {
+                    reviewSourceType = configuredRule.getCandidateSourceType();
+                    List<Long> configuredSourceIds = parseRuleSourceIds(signatureCellKey,
+                            configuredRule.getCandidateSourceIds());
+                    reviewSourceId = configuredSourceIds.size() == 1 ? configuredSourceIds.get(0) : null;
+                    reviewSourceIds = configuredSourceIds;
+                    reviewSourceName = StrUtil.blankToDefault(configuredRule.getRemark(), reviewSourceName);
+                }
                 List<ReviewCandidateUser> candidateUsers = resolveReviewCandidates(signatureCellKey,
                         reviewSourceType, reviewSourceId, reviewSourceIds);
                 assignments.add(new ReviewSignatureAssignment(signatureCellKey, rowIndex, columnIndex,
@@ -1309,6 +1328,26 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         return new ArrayList<>(uniqueIds);
     }
 
+    private List<Long> parseRuleSourceIds(String signatureCellKey, String rawSourceIds) {
+        if (StrUtil.isBlank(rawSourceIds)) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey);
+        }
+        LinkedHashSet<Long> ids = new LinkedHashSet<>();
+        for (String item : rawSourceIds.split(",")) {
+            if (StrUtil.isBlank(item)) {
+                continue;
+            }
+            Long id = parseNullableLong(item.trim());
+            if (id == null || !ids.add(id)) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey + ":" + rawSourceIds);
+            }
+        }
+        if (ids.isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey);
+        }
+        return new ArrayList<>(ids);
+    }
+
     private List<ReviewCandidateUser> resolveReviewCandidates(String signatureCellKey, String reviewSourceType,
                                                               Long reviewSourceId, List<Long> reviewSourceIds) {
         if (StrUtil.isBlank(reviewSourceType)) {
@@ -1358,6 +1397,18 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey);
             }
             users = adminUserApi.getUserList(new LinkedHashSet<>(reviewSourceIds));
+            return requireEnabledReviewCandidates(signatureCellKey, users);
+        } else if (Objects.equals("DEPT_LEADER", reviewSourceType)) {
+            if (reviewSourceIds == null || reviewSourceIds.isEmpty()) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID, signatureCellKey);
+            }
+            List<Long> leaderUserIds = deptApi.getDeptList(reviewSourceIds).stream()
+                    .filter(dept -> dept != null && Objects.equals(CommonStatusEnum.ENABLE.getStatus(), dept.getStatus()))
+                    .map(DeptRespDTO::getLeaderUserId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            users = leaderUserIds.isEmpty() ? List.of() : adminUserApi.getUserList(leaderUserIds);
             return requireEnabledReviewCandidates(signatureCellKey, users);
         } else {
             throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SOURCE_INVALID,
@@ -1510,6 +1561,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             case "USER", "USERS" -> "USER";
             case "ROLE", "ROLES" -> "ROLE_GROUP";
             case "DEPT", "DEPTS" -> "DEPT_GROUP";
+            case "DEPT_LEADER" -> "DEPT_LEADER";
             default -> reviewSourceType;
         };
     }

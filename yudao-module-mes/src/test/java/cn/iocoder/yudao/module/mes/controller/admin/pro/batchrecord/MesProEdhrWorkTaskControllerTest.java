@@ -68,9 +68,11 @@ class MesProEdhrWorkTaskControllerTest {
 
         assertSame(page, controller.getCandidateTodoPage(reqVO).getData());
         assertEquals(Boolean.TRUE, controller.completeCandidateSignatureTask(66L, 77L).getData());
+        assertEquals(Boolean.TRUE, controller.reassignFillTask(88L, "规则变更后重新派发").getData());
 
         verify(workTaskService).getCandidateSignatureTodoPage(reqVO);
         verify(workTaskService).completeCandidateSignatureTask(66L, 77L);
+        verify(workTaskService).reassignFillTask(88L, "规则变更后重新派发");
     }
 
     @Test
@@ -106,6 +108,17 @@ class MesProEdhrWorkTaskControllerTest {
                 completeCandidateSignature.getParameters()[1].getAnnotation(RequestParam.class).value());
         assertEquals("@ss.hasPermission('mes:pro-edhr-work-task:update')",
                 completeCandidateSignature.getAnnotation(PreAuthorize.class).value());
+
+        Method reassignFillTask = MesProEdhrWorkTaskController.class.getDeclaredMethod(
+                "reassignFillTask", Long.class, String.class);
+        assertArrayEquals(new String[]{"/fill-task/reassign"},
+                reassignFillTask.getAnnotation(PostMapping.class).value());
+        assertEquals("workTaskId",
+                reassignFillTask.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("reason",
+                reassignFillTask.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals("@ss.hasPermission('mes:pro-edhr-work-task:update')",
+                reassignFillTask.getAnnotation(PreAuthorize.class).value());
 
         MesProEdhrWorkTaskArchiveRuleReqVO.class.getDeclaredMethod("getRouteId");
         MesProEdhrWorkTaskArchiveRuleReqVO.class.getDeclaredMethod("getAssigneeUserId");

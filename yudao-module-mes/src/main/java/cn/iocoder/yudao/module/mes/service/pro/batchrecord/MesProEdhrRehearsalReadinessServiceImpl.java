@@ -9,11 +9,13 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitio
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
@@ -87,6 +89,8 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
+    @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
     @Resource
     private MesProEdhrPermissionScopeService permissionScopeService;
     @Resource
@@ -281,6 +285,7 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         }
         boolean hasMissingScope = false;
         boolean hasPermissionRuleGap = false;
+        boolean hasProcessFormRuleGap = false;
         for (MesProRouteUseProcessBatchRecordDO record : records) {
             MesProEdhrPermissionScopeDO scope = record.getPermissionScopeId() == null
                     ? null : permissionScopeMapper.selectById(record.getPermissionScopeId());
@@ -290,6 +295,9 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
             }
             if (!checkTemplateReadiness(result, record)) {
                 return;
+            }
+            if (!checkProcessFormFillRule(result, record, executorUserId)) {
+                hasProcessFormRuleGap = true;
             }
             if (!checkRecordScopeAbilities(result, routeId, record, scope, executorUserId, "executor",
                     REQUIRED_EXECUTOR_RECORD_ABILITIES)) {
@@ -309,7 +317,32 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
         if (hasPermissionRuleGap) {
             return;
         }
+        if (hasProcessFormRuleGap) {
+            return;
+        }
         addPass(result, "ROUTE_BATCH_RECORD_READY", "route", routeId, "工艺路线批记录配置和权限范围已存在。");
+    }
+
+    private boolean checkProcessFormFillRule(MesProEdhrRehearsalReadinessResult result,
+                                             MesProRouteUseProcessBatchRecordDO record,
+                                             Long executorUserId) {
+        MesProEdhrProcessFormPermissionRuleDO fillRule = processFormPermissionRuleMapper.selectEnabledFillRule(
+                record.getRouteProcessId(), record.getBatchRecordReportId());
+        if (fillRule == null) {
+            addBlocker(result, "PROCESS_FORM_FILL_RULE_MISSING", "executor", executorUserId,
+                    "工序表单未配置启用的填写权限规则：routeProcessId=" + record.getRouteProcessId()
+                            + "，reportId=" + record.getBatchRecordReportId() + "。批次开始后无法生成可填写待办。",
+                    "在工艺路线电子批记录页签为该工序表单配置填写权限/派工规则后再演练。");
+            return false;
+        }
+        if (StrUtil.isBlank(fillRule.getCandidateSourceType()) || StrUtil.isBlank(fillRule.getCandidateSourceIds())) {
+            addBlocker(result, "PROCESS_FORM_FILL_RULE_CANDIDATE_EMPTY", "executor", executorUserId,
+                    "工序表单填写权限规则缺少候选来源或候选对象：routeProcessId=" + record.getRouteProcessId()
+                            + "，reportId=" + record.getBatchRecordReportId() + "。",
+                    "在工艺路线电子批记录页签补齐填写权限的候选来源和候选对象后再演练。");
+            return false;
+        }
+        return true;
     }
 
     private boolean checkRecordScopeAbilities(MesProEdhrRehearsalReadinessResult result,

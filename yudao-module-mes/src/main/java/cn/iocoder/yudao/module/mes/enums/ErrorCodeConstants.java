@@ -891,6 +891,14 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_IMPORT_TABLE_NOT_EXISTS = new ErrorCode(1_040_750_008, "鎸囧畾鐨勬潵婧愯〃鏍间笉瀛樺湪");
     ErrorCode PRO_BATCH_RECORD_TEMPLATE_NOT_EXISTS = new ErrorCode(1_040_750_100, "鎵瑰鐞嗘ā鏉夸笉瀛樺湪");
     ErrorCode PRO_BATCH_RECORD_TEMPLATE_CODE_DUPLICATE = new ErrorCode(1_040_750_101, "鎵瑰鐞嗘ā鏉跨紪鐮佸凡瀛樺湪");
+    ErrorCode PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY = new ErrorCode(1_040_750_200,
+            "工序表单权限规则候选人为空，请检查候选来源配置");
+    ErrorCode PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SOURCE_INVALID = new ErrorCode(1_040_750_201,
+            "工序表单权限规则候选来源不正确：{}");
+    ErrorCode PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_COMPLETION_POLICY_INVALID = new ErrorCode(1_040_750_202,
+            "工序表单权限规则完成策略不正确：{}");
+    ErrorCode PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_SIGNATURE_ROLE_INVALID = new ErrorCode(1_040_750_203,
+            "工序表单签名位角色不正确：{}");
     ErrorCode MD_PRODUCT_BOM_ERP_SYNC_ITEM_CODE_MISSING = new ErrorCode(1_040_107_004, "褰撳墠鐗╂枡/浜у搧缂栫爜缂哄け锛屾棤娉曟墽琛?ERP 鍚屾 BOM");
     ErrorCode MD_PRODUCT_BOM_ERP_SYNC_NOT_FOUND = new ErrorCode(1_040_107_005, "ERP 涓湭鎵惧埌鐗╂枡/浜у搧缂栫爜 {} 鐨勫凡瀹℃牳 BOM");
     ErrorCode MD_PRODUCT_BOM_ERP_SYNC_MULTI_VERSION = new ErrorCode(1_040_107_006, "ERP 涓墿鏂?浜у搧缂栫爜 {} 鍛戒腑浜嗗涓凡瀹℃牳 BOM 鐗堟湰锛歿}");
