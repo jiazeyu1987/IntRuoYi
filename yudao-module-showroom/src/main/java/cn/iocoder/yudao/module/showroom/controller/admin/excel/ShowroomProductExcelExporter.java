@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.framework.excel.core.handler.ColumnWidthMatchStyleStrategy;
 import cn.iocoder.yudao.framework.excel.core.handler.SelectSheetWriteHandler;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomWorkbookRowDTO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelExportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 import jakarta.servlet.http.HttpServletResponse;
@@ -44,6 +45,7 @@ public final class ShowroomProductExcelExporter {
     private static final String PRODUCT_IMAGE_HEADER = "产品图";
     private static final String SELLING_POINTS_COPY_HEADER = "卖点文案";
     private static final String AWARD_SHEET_NAME = "奖项";
+    private static final String PRODUCT_MASTER_SHEET_NAME = "产品主数据";
     private static final String NARRATION_SHEET_NAME = "讲解音频";
     private static final String KEYWORD_SHEET_NAME = "关键词中英对照";
     private static final int AWARD_SEQUENCE_COLUMN = 0;
@@ -59,7 +61,7 @@ public final class ShowroomProductExcelExporter {
 
     public static void write(HttpServletResponse response, String filename, String sheetName,
                              List<ShowroomProductExcelVO> rows, FileService fileService) throws IOException {
-        byte[] content = buildWorkbook(sheetName, rows, List.of(), List.of(), List.of(), fileService);
+        byte[] content = buildWorkbook(sheetName, rows, List.of(), List.of(), List.of(), List.of(), fileService);
         writeResponse(response, filename, content);
     }
 
@@ -69,7 +71,7 @@ public final class ShowroomProductExcelExporter {
                              List<ShowroomNarrationExcelRow> narrationRows,
                              List<ShowroomKeywordExcelRow> keywordRows,
                              FileService fileService) throws IOException {
-        byte[] content = buildWorkbook(productSheetName, productRows, awardRows, narrationRows, keywordRows,
+        byte[] content = buildWorkbook(productSheetName, productRows, List.of(), awardRows, narrationRows, keywordRows,
                 fileService);
         writeResponse(response, filename, content);
     }
@@ -80,7 +82,7 @@ public final class ShowroomProductExcelExporter {
         List<ShowroomAwardExcelExportRow> awardRows = List.of(new ShowroomAwardExcelExportRow(
                 "AWARD-001", "001", "示例奖项", "2026年度", "示例颁发单位", "",
                 TEMPLATE_AWARD_COVER_IMAGE));
-        byte[] content = buildWorkbook(productSheetName, productRows, awardRows, List.of(), keywordRows, null);
+        byte[] content = buildWorkbook(productSheetName, productRows, List.of(), awardRows, List.of(), keywordRows, null);
         writeResponse(response, filename, content);
     }
 
@@ -91,6 +93,7 @@ public final class ShowroomProductExcelExporter {
     }
 
     public static byte[] buildWorkbook(String sheetName, List<ShowroomProductExcelVO> rows,
+                                       List<MdmProductShowroomWorkbookRowDTO> productMasterRows,
                                        List<ShowroomAwardExcelExportRow> awardRows,
                                        List<ShowroomNarrationExcelRow> narrationRows,
                                        List<ShowroomKeywordExcelRow> keywordRows,
@@ -113,6 +116,7 @@ public final class ShowroomProductExcelExporter {
                 int productImageColumn = requireHeaderColumn(sheet, PRODUCT_IMAGE_HEADER);
                 applySellingPointsWrap(sheet, sellingPointsColumn);
                 embedProductImages(workbook, sheet, productImageColumn, rows, fileService);
+                writeProductMasterSheet(workbook, productMasterRows);
                 writeAwardSheet(workbook, awardRows, fileService);
                 writeNarrationSheet(workbook, narrationRows);
                 writeKeywordSheet(workbook, keywordRows);
@@ -187,6 +191,40 @@ public final class ShowroomProductExcelExporter {
             anchor.setRow2(rowIndex + 2);
             anchor.setAnchorType(ClientAnchor.AnchorType.MOVE_AND_RESIZE);
             drawing.createPicture(anchor, pictureIndex);
+        }
+    }
+
+    private static void writeProductMasterSheet(Workbook workbook, List<MdmProductShowroomWorkbookRowDTO> rows) {
+        Sheet existingSheet = workbook.getSheet(PRODUCT_MASTER_SHEET_NAME);
+        if (existingSheet != null) {
+            workbook.removeSheetAt(workbook.getSheetIndex(existingSheet));
+        }
+        Sheet sheet = workbook.createSheet(PRODUCT_MASTER_SHEET_NAME);
+        Row headerRow = sheet.createRow(0);
+        headerRow.createCell(0).setCellValue("产品编码");
+        headerRow.createCell(1).setCellValue("DCC产品编号");
+        headerRow.createCell(2).setCellValue("中文名称");
+        headerRow.createCell(3).setCellValue("英文名称");
+        headerRow.createCell(4).setCellValue("型号规格");
+        headerRow.createCell(5).setCellValue("产品分类");
+        sheet.setColumnWidth(0, 22 * 256);
+        sheet.setColumnWidth(1, 22 * 256);
+        sheet.setColumnWidth(2, 28 * 256);
+        sheet.setColumnWidth(3, 32 * 256);
+        sheet.setColumnWidth(4, 28 * 256);
+        sheet.setColumnWidth(5, 20 * 256);
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
+            MdmProductShowroomWorkbookRowDTO row = rows.get(rowIndex);
+            Row sheetRow = sheet.createRow(rowIndex + 1);
+            sheetRow.createCell(0).setCellValue(normalizeText(row == null ? null : row.getProductCode()));
+            sheetRow.createCell(1).setCellValue(normalizeText(row == null ? null : row.getDccProductCode()));
+            sheetRow.createCell(2).setCellValue(normalizeText(row == null ? null : row.getNameCn()));
+            sheetRow.createCell(3).setCellValue(normalizeText(row == null ? null : row.getNameEn()));
+            sheetRow.createCell(4).setCellValue(normalizeText(row == null ? null : row.getModelSpecification()));
+            sheetRow.createCell(5).setCellValue(normalizeText(row == null ? null : row.getCategory()));
         }
     }
 

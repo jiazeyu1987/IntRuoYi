@@ -9,6 +9,8 @@ import cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomWorkbookRowDTO;
 import cn.iocoder.yudao.module.showroom.configpackage.ShowroomHallConfigPackageService;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCommentAnchorType;
@@ -107,6 +109,7 @@ public class ShowroomAdminController {
     private final ShowroomApprovalActorResolver approvalActorResolver;
     private final ShowroomProductCommentService commentService;
     private final ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider;
+    private final ObjectProvider<MdmProductApi> mdmProductApiProvider;
     private final SecurityFrameworkService securityFrameworkService;
     private final FileService fileService;
     private final ShowroomHallConfigPackageService hallConfigPackageService;
@@ -117,6 +120,7 @@ public class ShowroomAdminController {
                                     ShowroomApprovalActorResolver approvalActorResolver,
                                     ShowroomProductCommentService commentService,
                                     ObjectProvider<ShowroomMdmProductMappingService> mdmProductMappingServiceProvider,
+                                    ObjectProvider<MdmProductApi> mdmProductApiProvider,
                                     SecurityFrameworkService securityFrameworkService,
                                     FileService fileService,
                                     ShowroomHallConfigPackageService hallConfigPackageService) {
@@ -126,6 +130,7 @@ public class ShowroomAdminController {
         this.approvalActorResolver = approvalActorResolver;
         this.commentService = commentService;
         this.mdmProductMappingServiceProvider = mdmProductMappingServiceProvider;
+        this.mdmProductApiProvider = mdmProductApiProvider;
         this.securityFrameworkService = securityFrameworkService;
         this.fileService = fileService;
         this.hallConfigPackageService = hallConfigPackageService;
@@ -297,6 +302,14 @@ public class ShowroomAdminController {
         return mappingService;
     }
 
+    private MdmProductApi requireMdmProductApi() {
+        MdmProductApi productApi = mdmProductApiProvider.getIfAvailable();
+        if (productApi == null) {
+            throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: mdm product api is required");
+        }
+        return productApi;
+    }
+
     @GetMapping("/product/page")
     public CommonResult<PageResult<ProductPageRespVO>> getProductPage(PageQueryReqVO reqVO) {
         Long operatorUserId = requireOperatorUserId();
@@ -360,7 +373,9 @@ public class ShowroomAdminController {
         List<ShowroomAwardExcelExportRow> awardRows = runtime.listAwardExcelRows();
         List<ShowroomNarrationExcelRow> narrationRows = runtime.listNarrationExcelRows(reqVO, rows);
         List<ShowroomKeywordExcelRow> keywordRows = runtime.listKeywordExcelRows();
-        byte[] content = ShowroomProductResourcePackage.build("产品列表", rows, awardRows, narrationRows,
+        List<MdmProductShowroomWorkbookRowDTO> productMasterRows = requireMdmProductApi()
+                .exportForShowroomWorkbook(rows.stream().map(ShowroomProductExcelVO::getProductCode).toList());
+        byte[] content = ShowroomProductResourcePackage.build("产品列表", rows, productMasterRows, awardRows, narrationRows,
                 keywordRows, fileService);
         response.addHeader("Content-Disposition",
                 "attachment;filename=" + HttpUtils.encodeUtf8("showroom-product-resource-package.zip"));
@@ -465,6 +480,12 @@ public class ShowroomAdminController {
                 .autoCloseStream(false)
                 .sheet(PRODUCT_IMPORT_SHEET_NAME)
                 .doReadSync();
+        List<MdmProductShowroomWorkbookRowDTO> productMasterRows = FastExcelFactory.read(
+                        new ByteArrayInputStream(content), MdmProductShowroomWorkbookRowDTO.class, null)
+                .autoCloseStream(false)
+                .sheet("产品主数据")
+                .doReadSync();
+        Map<String, Long> productMasterIdsByCode = requireMdmProductApi().importFromShowroomWorkbook(productMasterRows);
         Map<Integer, ShowroomProductImportExtra> extrasByRowNo = ShowroomProductExcelImportExtras.read(content);
         List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content, importMode);
         List<ShowroomNarrationExcelImportRow> narrationRows = ShowroomNarrationExcelImportExtras.read(content,
@@ -476,6 +497,7 @@ public class ShowroomAdminController {
         List<ShowroomKeywordExcelImportRow> keywordRows = ShowroomKeywordExcelImportExtras.read(content,
                 importMode);
         return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, narrationRows, keywordRows,
+                productMasterIdsByCode,
                 operatorUserId, resolvedSameProductAction, importMode, parsedPackage != null));
     }
 
@@ -508,6 +530,20 @@ public class ShowroomAdminController {
         Long operatorUserId = requireOperatorUserId();
         requireProductManageAccess(operatorUserId, "保存并发布产品");
         return success(runtime.publishProduct(reqVO, operatorUserId));
+    }
+
+    @PutMapping("/product/freeze")
+    public CommonResult<ProductFreezeRespVO> freezeProduct(@RequestBody ProductFreezeReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "冻结产品");
+        return success(runtime.freezeProduct(reqVO, operatorUserId));
+    }
+
+    @PutMapping("/product/unfreeze")
+    public CommonResult<ProductFreezeRespVO> unfreezeProduct(@RequestBody ProductFreezeReqVO reqVO) {
+        Long operatorUserId = requireOperatorUserId();
+        requireProductManageAccess(operatorUserId, "解冻产品");
+        return success(runtime.unfreezeProduct(reqVO, operatorUserId));
     }
 
     @PostMapping("/product/batch-publish")
@@ -1351,9 +1387,15 @@ public class ShowroomAdminController {
     public record ProductAssignmentRespVO(Long assignmentId, Long assigneeUserId, String status) {
     }
 
+    public record ProductFreezeReqVO(Long productId) {
+    }
+
+    public record ProductFreezeRespVO(Long productId, boolean frozen, List<Long> affectedHallIds) {
+    }
+
     public record ProductDetailRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
                                       Long currentRevisionId, boolean incomplete,
-                                      boolean live, Long revisionId, int revisionNo, String status, String nameCn,
+                                      boolean live, boolean frozen, Long revisionId, int revisionNo, String status, String nameCn,
                                       String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
                                       DiscussionSummaryRespVO discussionSummary,
                                       List<NarrationAvailabilityRespVO> narrations,
@@ -1372,11 +1414,26 @@ public class ShowroomAdminController {
                     status, nameCn, nameEn, fields, relatedProductIds, discussionSummary, narrations, activeAssignment,
                     editable, List.of(), List.of());
         }
+
+        public ProductDetailRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
+                                   Long currentRevisionId, boolean incomplete,
+                                   boolean live, Long revisionId, int revisionNo, String status, String nameCn,
+                                   String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
+                                   DiscussionSummaryRespVO discussionSummary,
+                                   List<NarrationAvailabilityRespVO> narrations,
+                                   ProductAssignmentRespVO activeAssignment,
+                                   boolean editable,
+                                   List<ProductAttachmentRespVO> attachments,
+                                   List<MaterialBlockerRespVO> materialBlockers) {
+            this(productId, productMasterId, productCode, legacyProductCode, currentRevisionId, incomplete, live,
+                    false, revisionId, revisionNo, status, nameCn, nameEn, fields, relatedProductIds,
+                    discussionSummary, narrations, activeAssignment, editable, attachments, materialBlockers);
+        }
     }
 
     public record ProductPageRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
                                     Long currentRevisionId, boolean incomplete,
-                                    boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
+                                    boolean live, boolean frozen, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                     LatestNarrationRespVO latestNarration,
                                     boolean editable) {
 
@@ -1384,8 +1441,17 @@ public class ShowroomAdminController {
                                  boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                  LatestNarrationRespVO latestNarration,
                                  boolean editable) {
-            this(productId, null, productCode, null, currentRevisionId, incomplete, live, revision, displayRevision,
+            this(productId, null, productCode, null, currentRevisionId, incomplete, live, false, revision, displayRevision,
                     latestNarration, editable);
+        }
+
+        public ProductPageRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
+                                 Long currentRevisionId, boolean incomplete,
+                                 boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
+                                 LatestNarrationRespVO latestNarration,
+                                 boolean editable) {
+            this(productId, productMasterId, productCode, legacyProductCode, currentRevisionId, incomplete, live,
+                    false, revision, displayRevision, latestNarration, editable);
         }
     }
 

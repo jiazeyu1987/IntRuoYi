@@ -2,14 +2,18 @@ package cn.iocoder.yudao.module.mdm.api.product;
 
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomWorkbookRowDTO;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomSyncReqDTO;
+import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductImportExcelVO;
 import cn.iocoder.yudao.module.mdm.dal.dataobject.product.MdmProductDO;
 import cn.iocoder.yudao.module.mdm.service.product.MdmProductService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Validated
@@ -47,6 +51,17 @@ public class MdmProductApiImpl implements MdmProductApi {
     @Override
     public MdmProductRespDTO saveProductFromShowroom(MdmProductShowroomSyncReqDTO reqDTO) {
         return toRespDTO(productService.saveProductFromShowroom(reqDTO));
+    }
+
+    @Override
+    public List<MdmProductShowroomWorkbookRowDTO> exportForShowroomWorkbook(Collection<String> productCodes) {
+        return BeanUtils.toBean(productService.exportForShowroomWorkbook(productCodes),
+                MdmProductShowroomWorkbookRowDTO.class);
+    }
+
+    @Override
+    public Map<String, Long> importFromShowroomWorkbook(List<MdmProductShowroomWorkbookRowDTO> rows) {
+        return productService.importFromShowroomWorkbook(BeanUtils.toBean(rows, MdmProductImportExcelVO.class));
     }
 
     private MdmProductRespDTO toRespDTO(MdmProductDO product) {

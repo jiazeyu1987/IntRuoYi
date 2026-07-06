@@ -13,6 +13,10 @@ import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
+import cn.iocoder.yudao.module.mdm.api.product.MdmProductApi;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomWorkbookRowDTO;
+import cn.iocoder.yudao.module.mdm.enums.MdmProductStatusConstants;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanyDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomCompanySnapshot;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
@@ -72,6 +76,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -112,7 +117,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             'R', 'I', 'F', 'F', 12, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' '
     };
     private static final List<String> REFERENCE_PRODUCT_HEADERS = List.of(
-            "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+            "展品编码", "旧产品编号", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
             "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单");
 
     @Resource
@@ -169,18 +174,26 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private ShowroomLegacyWebsiteConfigProjector legacyWebsiteConfigProjector;
     @MockBean
     private ShowroomHallConfigPackageService hallConfigPackageService;
+    @MockBean
+    private MdmProductApi mdmProductApi;
     @Resource
     private ShowroomKeywordMapper keywordMapper;
 
     private final AtomicLong narrationIds = new AtomicLong(10_000L);
     private final Map<Long, ShowroomNarrationVersion> narrationVersions = new HashMap<>();
     private final AtomicLong importedFileIds = new AtomicLong(50_000L);
+    private final AtomicLong productMasterIds = new AtomicLong(7_000L);
+    private final Map<Long, MdmProductRespDTO> productMastersById = new HashMap<>();
+    private final Map<String, Long> productMasterIdsByCode = new HashMap<>();
 
     @BeforeEach
     void setUp() {
         narrationIds.set(10_000L);
         importedFileIds.set(50_000L);
+        productMasterIds.set(7_000L);
         narrationVersions.clear();
+        productMastersById.clear();
+        productMasterIdsByCode.clear();
         when(commentService.pageByProduct(anyLong(), any(), any(), any())).thenReturn(List.of());
         when(narrationService.live(any(ShowroomNarrationKey.class))).thenReturn(Optional.empty());
         when(narrationService.draftScript(any())).thenAnswer(invocation -> {
@@ -225,6 +238,42 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         when(productCoverImageService.uploadImportedCoverImage(anyString(), any(byte[].class), anyString(), anyString()))
                 .thenAnswer(invocation -> "/admin-api/infra/file/28/get/showroom/product/"
                         + invocation.getArgument(0) + "-imported-cover.png");
+        when(mdmProductApi.exportForShowroomWorkbook(any())).thenAnswer(invocation -> {
+            Collection<String> productCodes = invocation.getArgument(0);
+            return productCodes.stream()
+                    .map(productCode -> MdmProductShowroomWorkbookRowDTO.builder()
+                            .productCode(productCode)
+                            .dccProductCode("DCC-" + productCode)
+                            .nameCn("主数据-" + productCode)
+                            .nameEn("Master " + productCode)
+                            .modelSpecification("规格-" + productCode)
+                            .category("展厅分类")
+                            .build())
+                    .toList();
+        });
+        when(mdmProductApi.importFromShowroomWorkbook(any())).thenAnswer(invocation -> {
+            List<MdmProductShowroomWorkbookRowDTO> rows = invocation.getArgument(0);
+            Map<String, Long> idsByCode = new LinkedHashMap<>();
+            for (MdmProductShowroomWorkbookRowDTO row : rows) {
+                String productCode = resolveShowroomImportProductCode(row.getProductCode());
+                Long productMasterId = productMasterIdsByCode.computeIfAbsent(productCode,
+                        ignored -> productMasterIds.incrementAndGet());
+                productMastersById.put(productMasterId, MdmProductRespDTO.builder()
+                        .id(productMasterId)
+                        .productCode(productCode)
+                        .dccProductCode(row.getDccProductCode())
+                        .nameCn(resolveShowroomImportNameCn(productCode, row.getNameCn()))
+                        .nameEn(resolveShowroomImportNameEn(productCode, row.getNameEn()))
+                        .modelSpecification(row.getModelSpecification())
+                        .category(row.getCategory())
+                        .status(MdmProductStatusConstants.ENABLE)
+                        .build());
+                idsByCode.put(productCode, productMasterId);
+            }
+            return idsByCode;
+        });
+        when(mdmProductApi.getProduct(anyLong())).thenAnswer(invocation ->
+                productMastersById.get(invocation.getArgument(0)));
         when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString()))
                 .thenAnswer(invocation -> {
                     Long fileId = importedFileIds.incrementAndGet();
@@ -258,7 +307,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
                 .thenReturn(ONE_PIXEL_PNG_BYTES);
         var first = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
-                null, "EXCEL-001", "产品一", "Product One",
+                null, null, "EXCEL-001", "产品一", "Product One", "product_001",
                 Map.of(
                         "owner_company_id", String.valueOf(ownerCompany.companyId()),
                         "product_owner_type", "YINGTAI",
@@ -313,13 +362,18 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertFalse(rows.stream().anyMatch(row -> "EXCEL-003".equals(row.getProductCode())));
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
         assertEquals("创新展柜", firstDataRow.get("展柜名称"));
+        assertEquals("product_001", firstDataRow.get("旧产品编号"));
         assertEquals("产品一", firstDataRow.get("产品名-中文"));
         assertEquals("中国", firstDataRow.get("在售国家"));
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
         assertEquals("", firstDataRow.get("产品图"));
         assertEquals(2, countEmbeddedPictures(workbookBytes));
-        assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"),
+        assertEquals(List.of("产品列表", "产品主数据", "奖项", "讲解音频", "关键词中英对照"),
                 readSheetNames(workbookBytes));
+        List<Map<String, String>> productMasterRows = readSheetRowsByHeader(workbookBytes, "产品主数据");
+        assertEquals(2, productMasterRows.size());
+        assertTrue(productMasterRows.stream().anyMatch(row ->
+                "EXCEL-001".equals(row.get("产品编码")) && "主数据-EXCEL-001".equals(row.get("中文名称"))));
         List<ShowroomAwardExcelImportRow> awardRows =
                 ShowroomAwardExcelImportExtras.read(workbookBytes);
         assertEquals(1, awardRows.size());
@@ -372,10 +426,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         });
 
         byte[] workbookBytes = productWorkbookBytes(response);
-        List<ShowroomProductExcelVO> rows = ExcelUtils.read(
-                new ByteArrayInputStream(workbookBytes),
-                ShowroomProductExcelVO.class
-        );
+        List<ShowroomProductExcelVO> rows = readProductRows(workbookBytes);
         Map<String, String> firstDataRow = readFirstDataRowByHeader(workbookBytes);
 
         assertEquals(1, rows.size());
@@ -622,7 +673,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         List<String> header = readHeader(response.getContentAsByteArray());
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
-        assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"),
+        assertEquals(List.of("产品列表", "产品主数据", "奖项", "讲解音频", "关键词中英对照"),
                 readSheetNames(response.getContentAsByteArray()));
         List<ShowroomAwardExcelImportRow> awardRows =
                 ShowroomAwardExcelImportExtras.read(response.getContentAsByteArray());
@@ -688,7 +739,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         List<Map<String, String>> keywordRows = readSheetRowsByHeader(workbookBytes, "关键词中英对照");
         List<Map<String, String>> narrationRows = readSheetRowsByHeader(workbookBytes, "讲解音频");
 
-        assertEquals(List.of("产品列表", "奖项", "讲解音频", "关键词中英对照"), sheetNames);
+        assertEquals(List.of("产品列表", "产品主数据", "奖项", "讲解音频", "关键词中英对照"), sheetNames);
         assertEquals(2, keywordRows.size());
         assertTrue(keywordRows.stream().anyMatch(row ->
                 "高分子材料".equals(row.get("中文关键词")) && "Polymer Material".equals(row.get("English Keyword"))));
@@ -2525,6 +2576,43 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 () -> adminController.importProductBaseWorkbook(file, sameProductAction).getCheckedData());
     }
 
+    private String resolveShowroomImportProductCode(String workbookProductCode) {
+        if (workbookProductCode == null) {
+            return null;
+        }
+        return contentService.listProducts().stream()
+                .filter(product -> workbookProductCode.equals(product.legacyProductCode()))
+                .map(ShowroomProductSnapshot::productCode)
+                .findFirst()
+                .orElse(workbookProductCode);
+    }
+
+    private String resolveShowroomImportNameCn(String productCode, String workbookNameCn) {
+        if (workbookNameCn != null && !workbookNameCn.isBlank() && !workbookNameCn.startsWith("主数据-")) {
+            return workbookNameCn;
+        }
+        return contentService.listProducts().stream()
+                .filter(product -> productCode.equals(product.productCode())
+                        || productCode.equals(product.legacyProductCode()))
+                .filter(product -> product.currentRevisionId().isPresent())
+                .findFirst()
+                .map(product -> contentService.requireCurrentProductRevision(product.productId()).nameCn())
+                .orElse(workbookNameCn);
+    }
+
+    private String resolveShowroomImportNameEn(String productCode, String workbookNameEn) {
+        if (workbookNameEn != null && !workbookNameEn.isBlank() && !workbookNameEn.startsWith("Master ")) {
+            return workbookNameEn;
+        }
+        return contentService.listProducts().stream()
+                .filter(product -> productCode.equals(product.productCode())
+                        || productCode.equals(product.legacyProductCode()))
+                .filter(product -> product.currentRevisionId().isPresent())
+                .findFirst()
+                .map(product -> contentService.requireCurrentProductRevision(product.productId()).nameEn())
+                .orElse(workbookNameEn);
+    }
+
     private static ReplacementProductRow replacementRow(String productCode, String nameCn, String nameEn,
                                                         String hallName, String ownerCompanyName,
                                                         String lifecycleStage, String pipelineLayout,
@@ -2538,7 +2626,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
     private static byte[] buildReplacementHeaderImportExcel(List<ReplacementProductRow> rows) throws IOException {
         String[] headers = {
-                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "旧产品编号", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
@@ -2552,7 +2640,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 ReplacementProductRow source = rows.get(rowIndex);
                 org.apache.poi.ss.usermodel.Row excelRow = sheet.createRow(rowIndex + 1);
                 String[] values = {
-                        source.productCode(), source.nameCn(), source.nameEn(), source.hallName(),
+                        source.productCode(), "", source.nameCn(), source.nameEn(), source.hallName(),
                         source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
                         source.coreSellingPoints(), source.indicationContent(), source.modelSpecification(),
                         source.registrationCertificate(), "", "", source.awards(), source.rawMaterialSheet()
@@ -2561,6 +2649,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                     excelRow.createCell(cellIndex).setCellValue(values[cellIndex] == null ? "" : values[cellIndex]);
                 }
             }
+            addProductMasterSheet(workbook, rows.stream()
+                    .map(row -> productMasterSheetRow(row.productCode(), row.nameCn(), row.nameEn(),
+                            row.modelSpecification(), row.ownerCompanyName()))
+                    .toList());
             addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
@@ -2611,7 +2703,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     private static byte[] buildProductMaterialImportExcelWithRows(boolean withImage, List<ProductMaterialRow> rows)
             throws IOException {
         String[] headers = {
-                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "旧产品编号", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
@@ -2625,7 +2717,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 ProductMaterialRow source = rows.get(rowIndex);
                 org.apache.poi.ss.usermodel.Row dataRow = sheet.createRow(rowIndex + 1);
                 String[] values = {
-                        source.productCode(), source.productName(), source.productNameEn(), source.hallName(),
+                        source.productCode(), "", source.productName(), source.productNameEn(), source.hallName(),
                         source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
                         source.salesCountry(), source.indicationContent(), source.modelSpecification(),
                         source.registrationCertificate(), source.sellingPointsCopy(), "", "", ""
@@ -2638,13 +2730,14 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 int imageIndex = workbook.addPicture(ONE_PIXEL_PNG_BYTES, org.apache.poi.ss.usermodel.Workbook.PICTURE_TYPE_PNG);
                 org.apache.poi.ss.usermodel.Drawing<?> drawing = sheet.createDrawingPatriarch();
                 org.apache.poi.ss.usermodel.ClientAnchor anchor = workbook.getCreationHelper().createClientAnchor();
-                anchor.setCol1(12);
+                anchor.setCol1(13);
                 anchor.setRow1(1);
-                anchor.setCol2(13);
+                anchor.setCol2(14);
                 anchor.setRow2(2);
                 anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
                 drawing.createPicture(anchor, imageIndex);
             }
+            addProductMasterSheet(workbook, productMasterSheetRowsFromProductRows(rows));
             addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
@@ -2658,12 +2751,12 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                                                                 String sellingPointsCopy)
             throws IOException {
         String[] headers = {
-                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "旧产品编号", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "产品", "卖点文案",
                 "产品图", "奖项", "原材料表单"
         };
         String[] values = {
-                productCode, productName, productNameEn, "创新展柜", "瑛泰",
+                productCode, "", productName, productNameEn, "创新展柜", "瑛泰",
                 "已注册", "新BU", salesCountry, "新适应症", "新型号", "新注册证",
                 legacyProductName, sellingPointsCopy, "", "", ""
         };
@@ -2682,13 +2775,15 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 int imageIndex = workbook.addPicture(ONE_PIXEL_PNG_BYTES, org.apache.poi.ss.usermodel.Workbook.PICTURE_TYPE_PNG);
                 org.apache.poi.ss.usermodel.Drawing<?> drawing = sheet.createDrawingPatriarch();
                 org.apache.poi.ss.usermodel.ClientAnchor anchor = workbook.getCreationHelper().createClientAnchor();
-                anchor.setCol1(13);
+                anchor.setCol1(14);
                 anchor.setRow1(1);
-                anchor.setCol2(14);
+                anchor.setCol2(15);
                 anchor.setRow2(2);
                 anchor.setAnchorType(org.apache.poi.ss.usermodel.ClientAnchor.AnchorType.MOVE_AND_RESIZE);
                 drawing.createPicture(anchor, imageIndex);
             }
+            addProductMasterSheet(workbook, List.of(productMasterSheetRow(productCode, productName, productNameEn,
+                    "新型号", "瑛泰")));
             addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
@@ -2700,12 +2795,12 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                                                                   String productNameEn)
             throws IOException {
         String[] headers = {
-                "展品编码", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "旧产品编号", "产品-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案",
                 "产品图", "奖项", "原材料表单"
         };
         String[] values = {
-                productCode, productName, productNameEn, "创新展柜", "瑛泰",
+                productCode, "", productName, productNameEn, "创新展柜", "瑛泰",
                 "已注册", "新BU", "中国", "新适应症", "新型号", "新注册证",
                 "卖点文案", "", "", ""
         };
@@ -2720,6 +2815,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             for (int index = 0; index < values.length; index++) {
                 dataRow.createCell(index).setCellValue(values[index]);
             }
+            addProductMasterSheet(workbook, List.of(productMasterSheetRow(productCode, productName, productNameEn,
+                    "新型号", "瑛泰")));
             addDefaultAwardSheet(workbook);
             workbook.write(outputStream);
             return outputStream.toByteArray();
@@ -2731,7 +2828,17 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
             EasyExcel.write(outputStream, ShowroomProductExcelVO.class)
                     .sheet("产品列表")
                     .doWrite(rows);
-            return addDefaultAwardSheet(outputStream.toByteArray());
+            try (org.apache.poi.ss.usermodel.Workbook workbook =
+                         org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(outputStream.toByteArray()));
+                 ByteArrayOutputStream finalOutput = new ByteArrayOutputStream()) {
+                addProductMasterSheet(workbook, rows.stream()
+                        .map(row -> productMasterSheetRow(row.getProductCode(), row.getNameCn(), row.getNameEn(),
+                                row.getModelSpecification(), row.getOwnerCompanyName()))
+                        .toList());
+                addDefaultAwardSheet(workbook);
+                workbook.write(finalOutput);
+                return finalOutput.toByteArray();
+            }
         }
     }
 
@@ -2739,7 +2846,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                                        List<BaseAwardRow> awardRows,
                                                        boolean withAwardCoverImages) throws IOException {
         String[] headers = {
-                "展品编码", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
+                "展品编码", "旧产品编号", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
         };
         try (org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
@@ -2753,7 +2860,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 ProductMaterialRow source = productRows.get(rowIndex);
                 org.apache.poi.ss.usermodel.Row dataRow = productSheet.createRow(rowIndex + 1);
                 String[] values = {
-                        source.productCode(), source.productName(), source.productNameEn(), source.hallName(),
+                        source.productCode(), "", source.productName(), source.productNameEn(), source.hallName(),
                         source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
                         source.salesCountry(), source.indicationContent(), source.modelSpecification(),
                         source.registrationCertificate(), source.sellingPointsCopy(), "", "", ""
@@ -2762,6 +2869,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                     dataRow.createCell(index).setCellValue(values[index] == null ? "" : values[index]);
                 }
             }
+            addProductMasterSheet(workbook, productMasterSheetRowsFromProductRows(productRows));
             addAwardSheet(workbook, awardRows, withAwardCoverImages);
             workbook.write(outputStream);
             return outputStream.toByteArray();
@@ -2841,6 +2949,42 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         drawing.createPicture(anchor, imageIndex);
         addNarrationSheet(workbook, List.of());
         addKeywordSheet(workbook, List.of());
+    }
+
+    private static List<ProductMasterSheetRow> productMasterSheetRowsFromProductRows(List<ProductMaterialRow> rows) {
+        return rows.stream()
+                .map(row -> productMasterSheetRow(row.productCode(), row.productName(), row.productNameEn(),
+                        row.modelSpecification(), row.ownerCompanyName()))
+                .toList();
+    }
+
+    private static ProductMasterSheetRow productMasterSheetRow(String productCode, String nameCn, String nameEn,
+                                                               String modelSpecification, String category) {
+        return new ProductMasterSheetRow(productCode, nameCn, nameEn, modelSpecification, category);
+    }
+
+    private static void addProductMasterSheet(org.apache.poi.ss.usermodel.Workbook workbook,
+                                              List<ProductMasterSheetRow> productRows) {
+        org.apache.poi.ss.usermodel.Sheet existing = workbook.getSheet("产品主数据");
+        if (existing != null) {
+            workbook.removeSheetAt(workbook.getSheetIndex(existing));
+        }
+        org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("产品主数据");
+        String[] headers = {"产品编码", "DCC产品编号", "中文名称", "英文名称", "型号规格", "产品分类"};
+        org.apache.poi.ss.usermodel.Row header = sheet.createRow(0);
+        for (int index = 0; index < headers.length; index++) {
+            header.createCell(index).setCellValue(headers[index]);
+        }
+        for (int rowIndex = 0; rowIndex < productRows.size(); rowIndex++) {
+            ProductMasterSheetRow product = productRows.get(rowIndex);
+            org.apache.poi.ss.usermodel.Row row = sheet.createRow(rowIndex + 1);
+            row.createCell(0).setCellValue(product.productCode() == null ? "" : product.productCode());
+            row.createCell(1).setCellValue("");
+            row.createCell(2).setCellValue(product.nameCn() == null ? "" : product.nameCn());
+            row.createCell(3).setCellValue(product.nameEn() == null ? "" : product.nameEn());
+            row.createCell(4).setCellValue(product.modelSpecification() == null ? "" : product.modelSpecification());
+            row.createCell(5).setCellValue(product.category() == null ? "" : product.category());
+        }
     }
 
     private static void addAwardSheet(org.apache.poi.ss.usermodel.Workbook workbook,
@@ -3109,6 +3253,10 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                                       String ownerCompanyName, String lifecycleStage, String pipelineLayout,
                                       String salesCountry, String indicationContent, String modelSpecification,
                                       String registrationCertificate, String sellingPointsCopy) {
+    }
+
+    private record ProductMasterSheetRow(String productCode, String nameCn, String nameEn,
+                                         String modelSpecification, String category) {
     }
 
     private static BaseAwardRow baseAwardRow(int sequence, String nameCn, String awardDateText, String issuer) {

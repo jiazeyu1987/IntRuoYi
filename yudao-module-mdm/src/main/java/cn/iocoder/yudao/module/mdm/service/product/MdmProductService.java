@@ -9,7 +9,9 @@ import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductReferen
 import cn.iocoder.yudao.module.mdm.controller.admin.product.vo.MdmProductSaveReqVO;
 import cn.iocoder.yudao.module.mdm.dal.dataobject.product.MdmProductDO;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public interface MdmProductService {
 
@@ -34,6 +36,10 @@ public interface MdmProductService {
     MdmProductImportPreviewRespVO previewImport(List<MdmProductImportExcelVO> rows);
 
     MdmProductImportPreviewRespVO confirmImport(Long batchId);
+
+    List<MdmProductImportExcelVO> exportForShowroomWorkbook(Collection<String> productCodes);
+
+    Map<String, Long> importFromShowroomWorkbook(List<MdmProductImportExcelVO> rows);
 
     MdmProductReferenceRespVO getReferences(Long productId);
 

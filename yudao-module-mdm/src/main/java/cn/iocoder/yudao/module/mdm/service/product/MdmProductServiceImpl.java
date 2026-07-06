@@ -27,6 +27,7 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -237,6 +238,108 @@ public class MdmProductServiceImpl implements MdmProductService {
         batch.setConfirmedAt(LocalDateTime.now());
         importBatchMapper.updateById(batch);
         return toPreviewResp(batch, rows);
+    }
+
+    @Override
+    public List<MdmProductImportExcelVO> exportForShowroomWorkbook(Collection<String> productCodes) {
+        if (CollUtil.isEmpty(productCodes)) {
+            return List.of();
+        }
+        List<String> normalizedCodes = productCodes.stream()
+                .map(MdmProductCodePolicy::normalize)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+        if (normalizedCodes.isEmpty()) {
+            return List.of();
+        }
+        Map<String, MdmProductDO> productsByCode = productMapper.selectListByProductCodes(normalizedCodes).stream()
+                .collect(Collectors.toMap(MdmProductDO::getProductCode, Function.identity(),
+                        (left, right) -> left, LinkedHashMap::new));
+        List<MdmProductImportExcelVO> rows = new ArrayList<>();
+        for (String productCode : normalizedCodes) {
+            MdmProductDO product = productsByCode.get(productCode);
+            if (product == null) {
+                throw new IllegalStateException("MDM_PRODUCT_SHOWROOM_WORKBOOK_EXPORT_MISSING: 产品主数据不存在："
+                        + productCode);
+            }
+            rows.add(MdmProductImportExcelVO.builder()
+                    .productCode(product.getProductCode())
+                    .dccProductCode(product.getDccProductCode())
+                    .nameCn(product.getNameCn())
+                    .nameEn(product.getNameEn())
+                    .modelSpecification(product.getModelSpecification())
+                    .category(product.getCategory())
+                    .build());
+        }
+        return rows;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Long> importFromShowroomWorkbook(List<MdmProductImportExcelVO> rows) {
+        if (CollUtil.isEmpty(rows)) {
+            throw new IllegalStateException("MDM_PRODUCT_IMPORT_EMPTY: 产品主数据导入文件不能为空");
+        }
+        List<MdmProductDO> existingProducts = productMapper.selectList();
+        Map<String, MdmProductDO> existingByCode = existingProducts.stream()
+                .collect(Collectors.toMap(MdmProductDO::getProductCode, Function.identity(),
+                        (left, right) -> left, LinkedHashMap::new));
+        Map<String, MdmProductDO> existingByDccCode = existingProducts.stream()
+                .filter(product -> StrUtil.isNotBlank(product.getDccProductCode()))
+                .collect(Collectors.toMap(MdmProductDO::getDccProductCode, Function.identity(),
+                        (left, right) -> left, LinkedHashMap::new));
+
+        Set<String> seenProductCodes = new LinkedHashSet<>();
+        Set<String> seenDccProductCodes = new LinkedHashSet<>();
+        Map<String, Long> productMasterIdsByCode = new LinkedHashMap<>();
+
+        for (int index = 0; index < rows.size(); index++) {
+            int rowNo = index + 2;
+            ImportRowDraft draft = normalizeImportRow(rows.get(index), rowNo);
+            String failure = validateImportRow(draft, seenProductCodes, seenDccProductCodes, existingByDccCode);
+            if (failure != null) {
+                throw new IllegalStateException("MDM_PRODUCT_SHOWROOM_WORKBOOK_IMPORT_ROW_INVALID: 第 "
+                        + rowNo + " 行" + failure);
+            }
+            MdmProductDO existing = existingByCode.get(draft.productCode());
+            if (existing == null) {
+                MdmProductDO product = MdmProductDO.builder()
+                        .productCode(draft.productCode())
+                        .dccProductCode(draft.dccProductCode())
+                        .nameCn(draft.nameCn())
+                        .nameEn(draft.nameEn())
+                        .modelSpecification(draft.modelSpecification())
+                        .category(draft.category())
+                        .status(MdmProductStatusConstants.ENABLE)
+                        .build();
+                productMapper.insert(product);
+                if (product.getId() == null) {
+                    throw new IllegalStateException("MDM_PRODUCT_SHOWROOM_WORKBOOK_IMPORT_MISSING: 产品主数据导入后未返回 ID："
+                            + draft.productCode());
+                }
+                productMasterIdsByCode.put(draft.productCode(), product.getId());
+                existingByCode.put(draft.productCode(), product);
+                if (StrUtil.isNotBlank(draft.dccProductCode())) {
+                    existingByDccCode.put(draft.dccProductCode(), product);
+                }
+                continue;
+            }
+            String action = resolveImportAction(draft, existing, null);
+            if (MdmProductImportActionConstants.UPDATE.equals(action)) {
+                productMapper.updateById(MdmProductDO.builder()
+                        .id(existing.getId())
+                        .dccProductCode(draft.dccProductCode())
+                        .nameCn(draft.nameCn())
+                        .nameEn(draft.nameEn())
+                        .modelSpecification(draft.modelSpecification())
+                        .category(draft.category())
+                        .status(MdmProductStatusConstants.ENABLE)
+                        .build());
+            }
+            productMasterIdsByCode.put(draft.productCode(), existing.getId());
+        }
+        return productMasterIdsByCode;
     }
 
     @Override

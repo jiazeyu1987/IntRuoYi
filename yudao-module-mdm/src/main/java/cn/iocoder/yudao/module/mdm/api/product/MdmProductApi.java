@@ -1,9 +1,12 @@
 package cn.iocoder.yudao.module.mdm.api.product;
 
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductRespDTO;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomWorkbookRowDTO;
 import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomSyncReqDTO;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 public interface MdmProductApi {
 
@@ -18,5 +21,9 @@ public interface MdmProductApi {
     List<MdmProductRespDTO> listSimpleProducts(String status, Boolean requireDccProductCode, String keyword);
 
     MdmProductRespDTO saveProductFromShowroom(MdmProductShowroomSyncReqDTO reqDTO);
+
+    List<MdmProductShowroomWorkbookRowDTO> exportForShowroomWorkbook(Collection<String> productCodes);
+
+    Map<String, Long> importFromShowroomWorkbook(List<MdmProductShowroomWorkbookRowDTO> rows);
 
 }

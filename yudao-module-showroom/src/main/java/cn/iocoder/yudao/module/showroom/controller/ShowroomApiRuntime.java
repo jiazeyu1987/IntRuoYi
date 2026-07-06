@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFreezeResult;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
@@ -1382,6 +1383,22 @@ public class ShowroomApiRuntime {
         contentService.deleteProduct(productId);
     }
 
+    public ShowroomAdminController.ProductFreezeRespVO freezeProduct(
+            ShowroomAdminController.ProductFreezeReqVO req, Long operatorUserId) {
+        Long productId = requireId(req.productId(), "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomProductFreezeResult result = contentService.freezeProduct(productId, operatorUserId);
+        return new ShowroomAdminController.ProductFreezeRespVO(result.productId(), result.frozen(),
+                result.affectedHallIds());
+    }
+
+    public ShowroomAdminController.ProductFreezeRespVO unfreezeProduct(
+            ShowroomAdminController.ProductFreezeReqVO req, Long operatorUserId) {
+        Long productId = requireId(req.productId(), "SHOWROOM_TARGET_NOT_FOUND: product id is required");
+        ShowroomProductFreezeResult result = contentService.unfreezeProduct(productId, operatorUserId);
+        return new ShowroomAdminController.ProductFreezeRespVO(result.productId(), result.frozen(),
+                result.affectedHallIds());
+    }
+
     public ShowroomAdminController.ProductDetailRespVO getProductDetail(Long productId, Long revisionId,
                                                                         boolean editable) {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
@@ -1603,6 +1620,7 @@ public class ShowroomApiRuntime {
                                                                                   List<ShowroomAwardExcelImportRow> awardRows,
                                                                                   List<ShowroomNarrationExcelImportRow> narrationRows,
                                                                                   List<ShowroomKeywordExcelImportRow> keywordRows,
+                                                                                  Map<String, Long> productMasterIdsByCode,
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction,
                                                                                   ShowroomProductImportMode importMode,
@@ -1619,6 +1637,9 @@ public class ShowroomApiRuntime {
         ShowroomProductImportMode resolvedImportMode = importMode == null
                 ? ShowroomProductImportMode.STANDARD
                 : importMode;
+        Map<String, Long> safeProductMasterIdsByCode = productMasterIdsByCode == null
+                ? Map.of()
+                : productMasterIdsByCode;
         Map<Integer, ShowroomProductImportExtra> safeExtrasByRowNo = extrasByRowNo == null ? Map.of() : extrasByRowNo;
         Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
         Map<String, ShowroomProductSnapshot> productsByLegacyCode = new LinkedHashMap<>();
@@ -1666,7 +1687,7 @@ public class ShowroomApiRuntime {
                         resolvedProductCode);
                 if (snapshot == null) {
                     ShowroomAdminController.ProductDraftReqVO createDraft = buildImportDraftForMissingProduct(
-                            row, rowExtra, rowNo, ownerCompanyContracts);
+                            row, rowExtra, rowNo, ownerCompanyContracts, safeProductMasterIdsByCode);
                     ShowroomAdminController.ProductDetailRespVO created = publishImportedNewProductTextOnly(
                             new ShowroomAdminController.ProductDraftReqVO(
                                     createDraft.productId(),
@@ -1697,7 +1718,7 @@ public class ShowroomApiRuntime {
                 ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
                         displayRevision, latestRevision.revisionId().equals(displayRevision.revisionId()));
                 ShowroomAdminController.ProductDraftReqVO importDraft = buildImportDraft(row, rowExtra, currentDetail,
-                        rowNo, ownerCompanyContracts);
+                        rowNo, ownerCompanyContracts, safeProductMasterIdsByCode);
                 if (!hasImportChanges(currentDetail, importDraft)
                         && sameProductAction == ShowroomAdminController.ShowroomProductImportSameAction.SKIP) {
                     skippedProductCodes.add(resolvedProductCode);
@@ -1836,7 +1857,7 @@ public class ShowroomApiRuntime {
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
         return importProductExcel(rows, extrasByRowNo, List.of(), List.of(), List.of(),
-                operatorUserId, sameProductAction,
+                Map.of(), operatorUserId, sameProductAction,
                 ShowroomProductImportMode.STANDARD, false);
     }
 
@@ -2703,7 +2724,7 @@ public class ShowroomApiRuntime {
                 editable && latestRevision.revisionId().equals(displayRevision.revisionId()));
         return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productMasterId(),
                 snapshot.productCode(), snapshot.legacyProductCode(), displayDetail.currentRevisionId(),
-                displayDetail.incomplete(), displayDetail.live(), detail,
+                displayDetail.incomplete(), displayDetail.live(), snapshot.frozen(), detail,
                 displayDetail, latestNarrationSummary(snapshot.productId(), displayRevision.revisionId()), editable);
     }
 
@@ -2714,6 +2735,7 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productMasterId(),
                 snapshot.productCode(), snapshot.legacyProductCode(),
                 snapshot.currentRevisionId().orElse(revision.revisionId()), revision.incomplete(), snapshot.live(),
+                snapshot.frozen(),
                 revision.revisionId(), revision.revisionNo(), resolveProductStatus(snapshot.productId(), revision),
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
                 discussionSummary(comments), narrationAvailabilities(ShowroomNarrationTargetType.PRODUCT,
@@ -2905,7 +2927,8 @@ public class ShowroomApiRuntime {
                                                                        ShowroomProductImportExtra rowExtra,
                                                                        ShowroomAdminController.ProductDetailRespVO currentDetail,
                                                                        int rowNo,
-                                                                       List<OwnerCompanyExcelContract> ownerCompanyContracts) {
+                                                                       List<OwnerCompanyExcelContract> ownerCompanyContracts,
+                                                                       Map<String, Long> productMasterIdsByCode) {
         String lifecycleStage = resolveImportLifecycleStage(row, currentDetail);
         ImportedOwnerCompany importedOwnerCompany = resolveImportedOwnerCompany(row.getOwnerCompanyName(),
                 currentDetail, rowNo, ownerCompanyContracts, lifecycleStage);
@@ -2928,7 +2951,9 @@ public class ShowroomApiRuntime {
             }
         }
         fields.put("cover_image", resolveImportCoverImage(row, rowExtra, currentDetail));
-        return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), currentDetail.productMasterId(),
+        Long importedProductMasterId = requireImportedProductMasterId(currentDetail.productCode(),
+                productMasterIdsByCode, rowNo);
+        return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), importedProductMasterId,
                 currentDetail.productCode(),
                 resolveImportNameCn(row, rowExtra, rowNo, currentDetail), resolveImportCell(row.getNameEn(),
                 currentDetail.nameEn()), currentDetail.legacyProductCode(), fields);
@@ -2937,7 +2962,8 @@ public class ShowroomApiRuntime {
     private ShowroomAdminController.ProductDraftReqVO buildImportDraftForMissingProduct(ShowroomProductExcelVO row,
                                                                                          ShowroomProductImportExtra rowExtra,
                                                                                          int rowNo,
-                                                                                         List<OwnerCompanyExcelContract> ownerCompanyContracts) {
+                                                                                         List<OwnerCompanyExcelContract> ownerCompanyContracts,
+                                                                                         Map<String, Long> productMasterIdsByCode) {
         String lifecycleStage = resolveImportLifecycleStage(row, null);
         ImportedOwnerCompany importedOwnerCompany = resolveImportedOwnerCompany(row.getOwnerCompanyName(), null,
                 rowNo, ownerCompanyContracts, lifecycleStage);
@@ -2954,14 +2980,27 @@ public class ShowroomApiRuntime {
         fields.put("clinical_effect", "");
         fields.put("fim_status", "");
         fields.put("cover_image", resolveImportCoverImage(row, rowExtra, null));
+        String productCode = requireExcelText(row.getProductCode(), "展品编码", rowNo);
+        Long productMasterId = requireImportedProductMasterId(productCode, productMasterIdsByCode, rowNo);
         return new ShowroomAdminController.ProductDraftReqVO(
                 null,
-                null,
-                requireExcelText(row.getProductCode(), "展品编码", rowNo),
+                productMasterId,
+                productCode,
                 resolveImportNameCn(row, rowExtra, rowNo, null),
                 requireExcelText(row.getNameEn(), "产品名-英文", rowNo),
                 fields
         );
+    }
+
+    private Long requireImportedProductMasterId(String productCode, Map<String, Long> productMasterIdsByCode,
+                                                int rowNo) {
+        String normalizedProductCode = normalizeExcelCell(productCode);
+        Long productMasterId = productMasterIdsByCode.get(normalizedProductCode);
+        if (productMasterId == null) {
+            throw new IllegalStateException("SHOWROOM_PRODUCT_MASTER_DATA_MISSING: 第 " + rowNo
+                    + " 行展品编码未在产品主数据中导入：" + normalizedProductCode);
+        }
+        return productMasterId;
     }
 
     private String resolveImportNameCn(ShowroomProductExcelVO row, ShowroomProductImportExtra rowExtra, int rowNo,

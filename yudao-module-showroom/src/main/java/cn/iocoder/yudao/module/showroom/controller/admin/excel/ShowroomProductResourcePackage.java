@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.showroom.controller.admin.excel;
 
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
+import cn.iocoder.yudao.module.mdm.api.product.dto.MdmProductShowroomWorkbookRowDTO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.ShowroomAwardExcelExportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.product.ShowroomProductExcelVO;
 
@@ -37,6 +38,7 @@ public final class ShowroomProductResourcePackage {
 
     public static byte[] build(String productSheetName,
                                List<ShowroomProductExcelVO> productRows,
+                               List<MdmProductShowroomWorkbookRowDTO> productMasterRows,
                                List<ShowroomAwardExcelExportRow> awardRows,
                                List<ShowroomNarrationExcelRow> narrationRows,
                                List<ShowroomKeywordExcelRow> keywordRows,
@@ -64,8 +66,8 @@ public final class ShowroomProductResourcePackage {
                     row.voice()));
             assets.put(manifestNarration.audioAssetPath(), manifestNarration.audioBytes());
         }
-        byte[] workbook = ShowroomProductExcelExporter.buildWorkbook(productSheetName, productRows, awardRows,
-                packageNarrationRows, keywordRows, fileService);
+        byte[] workbook = ShowroomProductExcelExporter.buildWorkbook(productSheetName, productRows, productMasterRows,
+                awardRows, packageNarrationRows, keywordRows, fileService);
         PackageManifest manifest = new PackageManifest(SCHEMA_VERSION, WORKBOOK_PATH,
                 manifestNarrations.stream().map(ManifestNarration::withoutBytes).toList());
         try (ByteArrayOutputStream output = new ByteArrayOutputStream();
