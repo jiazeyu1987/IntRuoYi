@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.ReflectUtil;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrCandidateResolver.MesProEdhrCandidateContract;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskArchiveRuleReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskAssignmentRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
@@ -24,14 +25,13 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskA
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.notify.NotifyMessageSendApi;
 import cn.iocoder.yudao.module.system.api.notify.dto.NotifySendSingleToUserReqDTO;
-import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.permission.RoleApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
-import cn.iocoder.yudao.module.system.api.dept.DeptApi;
-import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,12 +69,9 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     private static final String BUSINESS_SCOPE_TYPE_BATCH_TASK = "BATCH_TASK";
     private static final String BUSINESS_SCOPE_TYPE_BATCH_ARCHIVE = "BATCH_ARCHIVE";
     private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
-    private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
+    private static final String CANDIDATE_SOURCE_TYPE_USER = MesProEdhrCandidateResolver.CANDIDATE_SOURCE_TYPE_USER;
     private static final Set<String> SUPPORTED_CANDIDATE_SOURCE_TYPES =
             Set.of(CANDIDATE_SOURCE_TYPE_USER, "USER_GROUP", "ROLE_GROUP", "DEPT_GROUP");
-
-    private record MesProEdhrCandidateContract(String sourceType, Long sourceId, String userSnapshot) {
-    }
 
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
@@ -93,11 +90,11 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     @Resource
     private AdminUserApi adminUserApi;
     @Resource
-    private PermissionApi permissionApi;
-    @Resource
     private RoleApi roleApi;
     @Resource
     private DeptApi deptApi;
+    @Resource
+    private MesProEdhrCandidateResolver candidateResolver;
 
     @Override
     public PageResult<MesProEdhrWorkTaskRespVO> getMyPage(MesProEdhrWorkTaskPageReqVO reqVO) {
@@ -629,7 +626,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return;
         }
         MesProEdhrWorkTaskAssignmentRuleDO rule = requireRouteRule(batch.getRouteId(), TASK_TYPE_ARCHIVE);
-        MesProEdhrCandidateContract candidate = resolveCandidateContract(rule);
+        MesProEdhrCandidateContract candidate = candidateResolver.resolveAssignmentRule(rule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_ARCHIVE)
                 .setBatchExecutionId(batch.getId())
@@ -837,7 +834,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         if (processFormRule == null || !hasProcessFormCandidateSource(processFormRule)) {
             throw exception(PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING);
         }
-        MesProEdhrCandidateContract candidate = resolveCandidateContract(processFormRule);
+        MesProEdhrCandidateContract candidate = candidateResolver.resolveProcessFormRule(processFormRule);
         Long assigneeUserId = resolveFirstCandidateUserId(candidate.userSnapshot());
         MesProEdhrWorkTaskDO update = new MesProEdhrWorkTaskDO()
                 .setId(workTask.getId())
@@ -930,7 +927,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             return existing;
         }
         MesProEdhrWorkTaskAssignmentRuleDO rule = requireRule(reviewTask.getRouteProcessId(), TASK_TYPE_APPROVE);
-        MesProEdhrCandidateContract candidate = resolveCandidateContract(rule);
+        MesProEdhrCandidateContract candidate = candidateResolver.resolveAssignmentRule(rule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_APPROVE)
                 .setBatchExecutionId(reviewTask.getBatchExecutionId())
@@ -1085,7 +1082,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 ? findRule(batchTask.getRouteProcessId(), TASK_TYPE_FILL) : null;
         validateAdvancePrerequisites(batch, batchTask, processFormRule, rule, requiredSignatureCellKey);
         MesProEdhrCandidateContract candidate = processFormRule == null
-                ? resolveCandidateContract(rule) : resolveCandidateContract(processFormRule);
+                ? candidateResolver.resolveAssignmentRule(rule) : candidateResolver.resolveProcessFormRule(processFormRule);
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskType(TASK_TYPE_FILL)
                 .setBatchExecutionId(batch.getId())
@@ -1279,7 +1276,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private void validateCandidateSource(MesProEdhrWorkTaskAssignmentRuleDO rule) {
-        MesProEdhrCandidateContract candidate = resolveCandidateContract(rule);
+        MesProEdhrCandidateContract candidate = candidateResolver.resolveAssignmentRule(rule);
         String sourceType = candidate.sourceType();
         if (!SUPPORTED_CANDIDATE_SOURCE_TYPES.contains(sourceType)) {
             throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
@@ -1308,84 +1305,6 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         return rule.getCandidateSourceId() != null ? rule.getCandidateSourceId() : rule.getAssigneeUserId();
     }
 
-    private MesProEdhrCandidateContract resolveCandidateContract(MesProEdhrWorkTaskAssignmentRuleDO rule) {
-        String sourceType = resolveCandidateSourceType(rule);
-        if (CANDIDATE_SOURCE_TYPE_USER.equals(sourceType)) {
-            Long sourceId = resolveCandidateSourceId(rule);
-            if (sourceId == null) {
-                return new MesProEdhrCandidateContract(sourceType, null, "");
-            }
-            AdminUserRespDTO user = adminUserApi.getUser(sourceId);
-            if (user == null || !CommonStatusEnum.isEnable(user.getStatus())) {
-                throw exception(PRO_EDHR_WORK_TASK_ASSIGNEE_INVALID);
-            }
-            return new MesProEdhrCandidateContract(sourceType, sourceId, sourceId.toString());
-        }
-        Long sourceId = rule.getCandidateSourceId();
-        if (sourceId == null) {
-            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
-        }
-        List<AdminUserRespDTO> users;
-        if ("ROLE_GROUP".equals(sourceType)) {
-            Set<Long> userIds = permissionApi.getUserRoleIdListByRoleIds(Set.of(sourceId));
-            users = userIds == null || userIds.isEmpty() ? List.of() : adminUserApi.getUserList(userIds);
-        } else if ("DEPT_GROUP".equals(sourceType)) {
-            users = adminUserApi.getUserListByDeptIds(Set.of(sourceId));
-        } else {
-            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
-        }
-        String snapshot = users == null ? "" : users.stream()
-                .filter(Objects::nonNull)
-                .filter(user -> user.getId() != null && CommonStatusEnum.isEnable(user.getStatus()))
-                .map(AdminUserRespDTO::getId)
-                .distinct()
-                .sorted()
-                .map(String::valueOf)
-                .collect(Collectors.joining(","));
-        if (snapshot.isBlank()) {
-            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
-        }
-        return new MesProEdhrCandidateContract(sourceType, sourceId, snapshot);
-    }
-
-    private MesProEdhrCandidateContract resolveCandidateContract(MesProEdhrProcessFormPermissionRuleDO rule) {
-        List<Long> sourceIds = parseCandidateSourceIds(rule.getCandidateSourceIds());
-        if (sourceIds.isEmpty()) {
-            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
-        }
-        List<AdminUserRespDTO> users;
-        if ("USER".equals(rule.getCandidateSourceType()) || "USERS".equals(rule.getCandidateSourceType())) {
-            users = adminUserApi.getUserList(sourceIds);
-        } else if ("ROLE".equals(rule.getCandidateSourceType())) {
-            Set<Long> userIds = permissionApi.getUserRoleIdListByRoleIds(sourceIds);
-            users = userIds == null || userIds.isEmpty() ? List.of() : adminUserApi.getUserList(userIds);
-        } else if ("DEPT".equals(rule.getCandidateSourceType())) {
-            users = adminUserApi.getUserListByDeptIds(sourceIds);
-        } else if ("DEPT_LEADER".equals(rule.getCandidateSourceType())) {
-            List<Long> leaderUserIds = deptApi.getDeptList(sourceIds).stream()
-                    .filter(dept -> CommonStatusEnum.isEnable(dept.getStatus()))
-                    .map(DeptRespDTO::getLeaderUserId)
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
-            users = leaderUserIds.isEmpty() ? List.of() : adminUserApi.getUserList(leaderUserIds);
-        } else {
-            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_SOURCE_INVALID);
-        }
-        String snapshot = users == null ? "" : users.stream()
-                .filter(Objects::nonNull)
-                .filter(user -> user.getId() != null && CommonStatusEnum.isEnable(user.getStatus()))
-                .map(AdminUserRespDTO::getId)
-                .distinct()
-                .sorted()
-                .map(String::valueOf)
-                .collect(Collectors.joining(","));
-        if (snapshot.isBlank()) {
-            throw exception(PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY);
-        }
-        return new MesProEdhrCandidateContract(rule.getCandidateSourceType(), null, snapshot);
-    }
-
     private Long resolveCandidateAssigneeUserId(MesProEdhrCandidateContract candidate, Long explicitAssigneeUserId) {
         String snapshot = candidate.userSnapshot();
         if (explicitAssigneeUserId != null) {
@@ -1405,19 +1324,6 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         return Long.valueOf(snapshot.split(",")[0].trim());
     }
 
-    private List<Long> parseCandidateSourceIds(String rawIds) {
-        if (StrUtil.isBlank(rawIds)) {
-            return List.of();
-        }
-        List<Long> ids = new ArrayList<>();
-        for (String item : rawIds.split(",")) {
-            if (StrUtil.isBlank(item)) {
-                continue;
-            }
-            ids.add(Long.parseLong(item.trim()));
-        }
-        return ids;
-    }
 
     private boolean containsCandidate(String candidateUserSnapshot, Long userId) {
         if (StrUtil.isBlank(candidateUserSnapshot) || userId == null) {

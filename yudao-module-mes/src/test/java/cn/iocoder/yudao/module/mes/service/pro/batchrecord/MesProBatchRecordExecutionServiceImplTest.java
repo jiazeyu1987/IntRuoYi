@@ -132,7 +132,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@Import(MesProBatchRecordExecutionServiceImpl.class)
+@Import({MesProBatchRecordExecutionServiceImpl.class, MesProEdhrCandidateResolver.class})
 class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
 
     private static final String DOMAIN_TRACE_HASH =

@@ -58,7 +58,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-@Import(MesProEdhrWorkTaskServiceImpl.class)
+@Import({MesProEdhrWorkTaskServiceImpl.class, MesProEdhrCandidateResolver.class})
 class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
     @Resource
