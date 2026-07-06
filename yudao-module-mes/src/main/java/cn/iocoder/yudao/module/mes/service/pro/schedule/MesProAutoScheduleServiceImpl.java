@@ -3298,10 +3298,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         private String lineLabel() {
-            if (StrUtil.isNotBlank(lineCode) && StrUtil.isNotBlank(lineName)) {
-                return lineCode + " / " + lineName;
-            }
-            return StrUtil.blankToDefault(lineName, lineCode);
+            return StrUtil.blankToDefault(lineName, "--");
         }
     }
 

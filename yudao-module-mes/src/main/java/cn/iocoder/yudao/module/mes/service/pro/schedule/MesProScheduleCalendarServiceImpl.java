@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DatePattern;
 import cn.hutool.core.date.LocalDateTimeUtil;
 import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -1581,14 +1582,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     }
 
     private String buildCalendarLineLabel(String lineCode, String lineName) {
-        List<String> parts = new ArrayList<>();
-        if (lineCode != null && !lineCode.isBlank()) {
-            parts.add(lineCode);
-        }
-        if (lineName != null && !lineName.isBlank()) {
-            parts.add(lineName);
-        }
-        return parts.isEmpty() ? "--" : String.join(" / ", parts);
+        return StrUtil.blankToDefault(lineName, "--");
     }
 
     private String calendarLineProcessKey(Long lineId, Long processId) {

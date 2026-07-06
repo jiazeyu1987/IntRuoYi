@@ -1365,7 +1365,7 @@ class MesProScheduleCalendarServiceImplTest {
 
         assertFalse(readBooleanField(analysis, "conflict"));
         assertNull(readOptionalField(analysis, "lineId", Long.class));
-        assertEquals("LINE-01 / Line 01 / LINE-02 / Line 02", readRequiredField(analysis, "lineName", String.class));
+        assertEquals("Line 01 / Line 02", readRequiredField(analysis, "lineName", String.class));
         @SuppressWarnings("unchecked")
         List<Object> processes = readRequiredField(analysis, "processes", List.class);
         assertEquals(2, processes.size());
