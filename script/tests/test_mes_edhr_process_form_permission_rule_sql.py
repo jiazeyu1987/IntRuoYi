@@ -21,7 +21,7 @@ def test_process_form_permission_rule_migration_declares_publishable_contract() 
     assert "SIGNAL SQLSTATE '45000'" in text
     assert "Invalid system_tenant_package.menu_ids JSON" in text
     assert "Missing process batch record route menu 900221" in text
-    assert "Menu id 900301 or 900302 is already used by another permission" in text
+    assert "Menu id 900363 or 900364 is already used by another permission" in text
 
 
 def test_process_form_permission_rule_migration_declares_schema_and_indexes() -> None:
@@ -51,13 +51,13 @@ def test_process_form_permission_rule_migration_adds_menu_and_role_permissions_w
     text = read_sql()
 
     required_snippets = [
-        "900301, '工序表单权限查询', 'mes:pro-edhr-process-form-permission-rule:query'",
-        "900302, '工序表单权限维护', 'mes:pro-edhr-process-form-permission-rule:update'",
+        "900363, '工序表单权限查询', 'mes:pro-edhr-process-form-permission-rule:query'",
+        "900364, '工序表单权限维护', 'mes:pro-edhr-process-form-permission-rule:update'",
         "JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST('900221' AS JSON), '$')",
         "JOIN `system_role_menu` AS `route_role_menu`",
         "`route_role_menu`.`menu_id` = 900221",
         "JOIN `system_menu` AS `menu`",
-        "`menu`.`id` IN (900301, 900302)",
+        "`menu`.`id` IN (900363, 900364)",
         "NOT EXISTS",
         "DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_process_form_permission_package_menu_ids`",
         "DROP TEMPORARY TABLE IF EXISTS `tmp_mes_edhr_process_form_permission_packages`",

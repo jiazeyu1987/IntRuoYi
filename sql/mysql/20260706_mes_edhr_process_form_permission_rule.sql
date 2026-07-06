@@ -54,7 +54,7 @@ BEGIN
   IF EXISTS (
     SELECT 1
     FROM `system_menu`
-    WHERE `id` IN (900301, 900302)
+    WHERE `id` IN (900363, 900364)
       AND `deleted` = b'0'
       AND `permission` NOT IN (
         'mes:pro-edhr-process-form-permission-rule:query',
@@ -62,7 +62,7 @@ BEGIN
       )
   ) THEN
     SIGNAL SQLSTATE '45000'
-      SET MESSAGE_TEXT = 'Menu id 900301 or 900302 is already used by another permission; cannot create process form permission rule buttons';
+      SET MESSAGE_TEXT = 'Menu id 900363 or 900364 is already used by another permission; cannot create process form permission rule buttons';
   END IF;
 
   INSERT INTO `system_menu` (
@@ -71,11 +71,11 @@ BEGIN
     `creator`, `create_time`, `updater`, `update_time`, `deleted`
   ) VALUES
   (
-    900301, '工序表单权限查询', 'mes:pro-edhr-process-form-permission-rule:query', 3, 20, 900221,
+    900363, '工序表单权限查询', 'mes:pro-edhr-process-form-permission-rule:query', 3, 20, 900221,
     '', '', '', '', 0, b'1', b'1', b'1', 'edhr-process-form-permission', NOW(), 'edhr-process-form-permission', NOW(), b'0'
   ),
   (
-    900302, '工序表单权限维护', 'mes:pro-edhr-process-form-permission-rule:update', 3, 21, 900221,
+    900364, '工序表单权限维护', 'mes:pro-edhr-process-form-permission-rule:update', 3, 21, 900221,
     '', '', '', '', 0, b'1', b'1', b'1', 'edhr-process-form-permission', NOW(), 'edhr-process-form-permission', NOW(), b'0'
   )
   ON DUPLICATE KEY UPDATE
@@ -131,7 +131,7 @@ BEGIN
     `menu`.`id`
   FROM `tmp_mes_edhr_process_form_permission_packages` AS `target_package`
   JOIN `system_menu` AS `menu`
-    ON `menu`.`id` IN (900301, 900302)
+    ON `menu`.`id` IN (900363, 900364)
    AND `menu`.`deleted` = b'0';
 
   UPDATE `system_tenant_package` AS `package`
@@ -178,7 +178,7 @@ BEGIN
    AND `route_role_menu`.`menu_id` = 900221
    AND `route_role_menu`.`deleted` = b'0'
   JOIN `system_menu` AS `menu`
-    ON `menu`.`id` IN (900301, 900302)
+    ON `menu`.`id` IN (900363, 900364)
    AND `menu`.`deleted` = b'0'
   WHERE `role`.`deleted` = b'0'
     AND JSON_CONTAINS(CAST(`package`.`menu_ids` AS JSON), CAST(CONCAT('', `menu`.`id`) AS JSON), '$')
