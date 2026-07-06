@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionCl
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMappingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -114,7 +115,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             }
             recognitionVersion = requireRecognitionVersion();
             DirectoryContext directoryContext = buildDirectoryContext(controlledFile.getDirectoryId());
-            FileTypeLevels fileTypeLevels = resolveFileTypeLevels(directoryContext);
+            FileTypeLevels fileTypeLevels = resolveFileTypeLevels(directoryContext, sourceFile.getName());
             String sourceEvidenceContext = buildSourceFileContext(directoryContext, sourceFile.getName());
             List<DccProjectCodeAliasMappingDO> aliasMappings = normalizeAliasMappings(
                     projectCodeAliasMappingMapper.selectConfirmedActiveList(), candidates);
@@ -792,12 +793,12 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         }
     }
 
-    private FileTypeLevels resolveFileTypeLevels(DirectoryContext directoryContext) {
+    private FileTypeLevels resolveFileTypeLevels(DirectoryContext directoryContext, String sourceFileName) {
         if (directoryContext.segments().stream().anyMatch(this::isQmsRootDirectory)) {
             return new FileTypeLevels("QMS文档", null, null, null, null);
         }
         if (directoryContext.segments().stream().anyMatch(this::isTechnicalRootDirectory)) {
-            return new FileTypeLevels("技术文档", resolveTechnicalFileTypeLevel2(directoryContext), null, null, null);
+            return resolveTechnicalFileTypeLevels(directoryContext, sourceFileName);
         }
         return new FileTypeLevels(null, null, null, null, null);
     }
@@ -812,20 +813,63 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         return normalized != null && (normalized.contains("DMR") || normalized.contains("DHF"));
     }
 
-    private String resolveTechnicalFileTypeLevel2(DirectoryContext directoryContext) {
+    private FileTypeLevels resolveTechnicalFileTypeLevels(DirectoryContext directoryContext, String sourceFileName) {
         List<DccFileCategoryDO> categories = categoryMapper.selectList();
         if (CollUtil.isEmpty(categories)) {
-            return null;
+            return new FileTypeLevels("技术文档", null, null, null, null);
         }
-        String directoryPath = StrUtil.nullToEmpty(directoryContext.path());
-        return categories.stream()
+        DccFileCategoryDO matchedCategory = categories.stream()
                 .filter(category -> Boolean.TRUE.equals(category.getActive()))
-                .map(DccFileCategoryDO::getName)
-                .map(StrUtil::trimToNull)
-                .filter(Objects::nonNull)
-                .filter(directoryPath::contains)
+                .filter(category -> matchesFileCategory(directoryContext, sourceFileName, category))
                 .findFirst()
                 .orElse(null);
+        if (matchedCategory == null) {
+            return new FileTypeLevels("技术文档", null, null, null, null);
+        }
+        String categoryName = StrUtil.trimToNull(matchedCategory.getName());
+        String lifecycleStage = StrUtil.trimToNull(matchedCategory.getLifecycleStage());
+        String lifecycleStageLabel = resolveLifecycleStageLabel(lifecycleStage);
+        if (lifecycleStageLabel != null) {
+            return new FileTypeLevels("技术文档", lifecycleStageLabel, categoryName, null, null);
+        }
+        return new FileTypeLevels("技术文档", categoryName, null, null, null);
+    }
+
+    private boolean matchesFileCategory(DirectoryContext directoryContext, String sourceFileName,
+                                        DccFileCategoryDO category) {
+        String categoryName = StrUtil.trimToNull(category.getName());
+        if (categoryName == null) {
+            return false;
+        }
+        String directoryPath = StrUtil.nullToEmpty(directoryContext.path());
+        String normalizedCategoryName = normalizeCategoryMatchText(categoryName);
+        if (normalizedCategoryName == null) {
+            return false;
+        }
+        return normalizeCategoryMatchText(directoryPath).contains(normalizedCategoryName)
+                || normalizeCategoryMatchText(sourceFileName).contains(normalizedCategoryName);
+    }
+
+    private String resolveLifecycleStageLabel(String lifecycleStage) {
+        if (lifecycleStage == null) {
+            return null;
+        }
+        String normalizedStage = lifecycleStage.trim().toUpperCase(Locale.ROOT);
+        return DccFileCategoryLifecycleStageEnum.CODES.contains(normalizedStage)
+                ? DccFileCategoryLifecycleStageEnum.valueOf(normalizedStage).getLabel()
+                : null;
+    }
+
+    private String normalizeCategoryMatchText(String value) {
+        String normalized = StrUtil.trimToNull(value);
+        if (normalized == null) {
+            return "";
+        }
+        return normalized
+                .replace("（", "(")
+                .replace("）", ")")
+                .replace(" ", "")
+                .replace("\u3000", "");
     }
 
     private String normalizeProjectNameAlias(String value) {

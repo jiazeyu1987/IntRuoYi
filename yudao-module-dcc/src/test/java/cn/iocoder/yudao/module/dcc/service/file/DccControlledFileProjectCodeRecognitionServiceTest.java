@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRecognitionRecordMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAliasMappingMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -553,6 +554,35 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProjectCode_mapsMatchedFileCategoryLifecycleStageToFileTypePath() throws Exception {
+        DccProjectCodeDO project = projectCode(242L, "冠脉球囊扩张导管", "IRPTCA");
+        mockReadableFile(fileInDirectory(1003L),
+                sourceFile("05 项目立项书 R&D-IRPTCA-005.pdf"),
+                null,
+                List.of(project));
+        mockTechnicalDirectoryPath();
+        when(categoryMapper.selectList()).thenReturn(List.of(category(300L, "DCC_FVM_DHF_004", "项目立项书",
+                DccFileCategoryLifecycleStageEnum.PLAN.getCode())));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        recognitionService.recognizeProjectCode(99L, 900L);
+
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
+        assertEquals("项目立项书", updated.getFileTypeLevel3());
+        assertNull(updated.getFileTypeLevel4());
+        assertNull(updated.getFileTypeLevel5());
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("技术文档", record.getFileTypeLevel1());
+        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), record.getFileTypeLevel2());
+        assertEquals("项目立项书", record.getFileTypeLevel3());
+        assertNull(record.getFileTypeLevel4());
+        assertNull(record.getFileTypeLevel5());
+    }
+
+    @Test
     void recognizeProjectCode_qmsDirectorySetsOnlyFirstFileTypeLevel() throws Exception {
         DccProjectCodeDO project = projectCode(117L, "质量手册", "QMS-001");
         mockReadableFile(fileInDirectory(2002L), sourceFile("质量手册 QMS-001.pdf"), null, List.of(project));
@@ -840,11 +870,16 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     private DccFileCategoryDO category(Long id, String code, String name) {
+        return category(id, code, name, null);
+    }
+
+    private DccFileCategoryDO category(Long id, String code, String name, String lifecycleStage) {
         return DccFileCategoryDO.builder()
                 .id(id)
                 .code(code)
                 .name(name)
                 .active(Boolean.TRUE)
+                .lifecycleStage(lifecycleStage)
                 .build();
     }
 
