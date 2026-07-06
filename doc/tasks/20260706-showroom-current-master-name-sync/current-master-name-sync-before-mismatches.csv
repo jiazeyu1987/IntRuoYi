@@ -1,0 +1,44 @@
+﻿tenant_id,product_id,product_code,legacy_product_code,current_revision_id,current_revision_no,revision_deleted,cn_same,before_name_cn,target_name_cn,en_same,before_name_en,target_name_en,workbook_row_no
+1,1,INT-1,product_001,5679,56,0,False,三通旋塞,一次性使用三通旋塞,False,Manifold for Single,Manifold,2
+1,7,INT-7,product_007,5189,11,0,True,一次性使用血管鞘,一次性使用血管鞘,False,Introducer,Guiding Sheath,7
+1,15,INT-15,product_015,5680,12,0,False,按压式球囊扩张压力泵,按压式球囊扩充压力泵,True,Inflation Device II,Inflation Device II,15
+1,22,INT-22,product_022,5204,10,0,True,压力传感器,压力传感器,False,Extension Transducer,Pressure Transducer,22
+1,24,INT-24,product_024,5206,10,0,True,高压延长管,高压延长管,False,High Pressure Tubing,Extension Tube,24
+1,34,INT-34,product_033,5215,9,0,True,PTCA球囊扩张导管,PTCA球囊扩张导管,False,PTCA Balloon Catheter,Beyonder® Balloon Catheter,33
+1,35,INT-35,product_034,5216,9,0,True,指引导丝,指引导丝,False,Guidewire 0.014’,Finethrough® Guidewire,34
+1,37,INT-37,product_036,5218,10,0,True,冠脉微导管,冠脉微导管,False,RAD PASS Micro Catheter,RAD PASS® Micro Catheter,36
+1,63,INT-63,product_062,5243,12,0,True,长鞘,长鞘,False,Guiding introducer Sheath,Guiding Sheath,62
+1,77,INT-77,product_076,5257,10,0,True,鼻腔冲洗液,鼻腔冲洗液,False,Nasal Cleaner,Nasal Irrigation Fluid,68
+1,78,INT-78,product_077,5258,10,0,True,抗鼻腔过敏凝胶,抗鼻腔过敏凝胶,False,Anti Nasal Allerrgy Gel Dressing,Anti-Nasal Allergy Gel,69
+1,79,INT-79,product_078,5259,10,0,True,咽鼓管球囊扩张导管,咽鼓管球囊扩张导管,False,Eustachian Tube Balloon Dilation Catheter,Eustachian Tube Balloon Catheter,70
+1,81,INT-81,product_080,5690,15,0,False,可吸收耳鼻止血海绵,可降解耳鼻止血绵,False,Absorbable Hemostatic Sponge,Biodegradable  Nasal & Ear Hemostatic Sponge,72
+1,85,INT-85,product_084,5265,13,0,True,神经微导管,神经微导管,False,MicroCatheter（017）,Micro Catheter,76
+1,86,INT-86,product_085,5691,15,0,False,带球囊指引导管,球囊导引导管,False,Guiding Cathter with Balloon,Balloon Guide Catheter,77
+1,87,INT-87,product_086,5267,13,0,False,支撑导管(支持导管),一次性使用支撑导管,True,Support Catheter,Support Catheter,78
+1,91,INT-91,product_090,5271,11,0,True,微导丝CG,微导丝CG,False,Cooperative guide wire,Micro Guidewire CG,82
+1,92,INT-92,product_091,5272,13,0,True,微导丝TG,微导丝TG,False,Tracking guide wire,Micro Guidewire TG,83
+1,94,INT-94,product_093,5274,10,0,True,一次性使用血管内微导丝,一次性使用血管内微导丝,False,Microguide Wire,Micro Guidewire,85
+1,95,INT-95,product_094,5275,12,0,True,颅内取栓支架,颅内取栓支架,False,Intracranial thrombectomy,Intracranial thrombectomy Stent,86
+1,96,INT-96,product_095,5276,13,0,False,可吸收流体明胶基质,可吸收止血流体明胶,True,Absorbable Haemostatic Matrix,Absorbable Haemostatic Matrix,87
+1,97,INT-97,product_096,5692,15,0,False,血栓抽吸导管,颅内血栓抽吸导管,False,Neural Aspiration Catheter,Aspiration Catheter,88
+1,114,INT-114,product_113,5345,13,0,True,可降解镁合金骨钉,可降解镁合金骨钉,False,Bio-degradable Magnesium Alloy Screw,Bio-degradable Magnesium Alloy Bone Screw,105
+1,129,INT-129,product_128,5693,15,0,False,水凝胶饱腹微球,魔芋水凝胶微球,False,Hydrogel nicrospheres,Konjac Hydrogel Microspheres,120
+122,448,INT-7,product_007,5515,2,0,True,一次性使用血管鞘,一次性使用血管鞘,False,Introducer,Guiding Sheath,7
+122,456,INT-15,product_015,5523,2,0,False,按压式球囊扩张压力泵,按压式球囊扩充压力泵,True,Inflation Device II,Inflation Device II,15
+122,463,INT-22,product_022,5530,2,0,True,压力传感器,压力传感器,False,Extension Transducer,Pressure Transducer,22
+122,465,INT-24,product_024,5532,2,0,True,高压延长管,高压延长管,False,High Pressure Tubing,Extension Tube,24
+122,474,INT-34,product_033,5541,2,0,True,PTCA球囊扩张导管,PTCA球囊扩张导管,False,PTCA Balloon Catheter,Beyonder® Balloon Catheter,33
+122,475,INT-35,product_034,5542,2,0,True,指引导丝,指引导丝,False,Guidewire 0.014’,Finethrough® Guidewire,34
+122,477,INT-37,product_036,5544,2,0,True,冠脉微导管,冠脉微导管,False,RAD PASS Micro Catheter,RAD PASS® Micro Catheter,36
+122,502,INT-63,product_062,5570,2,0,True,长鞘,长鞘,False,Guiding introducer Sheath,Guiding Sheath,62
+122,516,INT-77,product_076,5584,2,0,True,鼻腔冲洗液,鼻腔冲洗液,False,Nasal Cleaner,Nasal Irrigation Fluid,68
+122,517,INT-78,product_077,5585,2,0,True,抗鼻腔过敏凝胶,抗鼻腔过敏凝胶,False,Anti Nasal Allerrgy Gel Dressing,Anti-Nasal Allergy Gel,69
+122,518,INT-79,product_078,5586,2,0,True,咽鼓管球囊扩张导管,咽鼓管球囊扩张导管,False,Eustachian Tube Balloon Dilation Catheter,Eustachian Tube Balloon Catheter,70
+122,524,INT-85,product_084,5592,2,0,True,神经微导管,神经微导管,False,MicroCatheter（017）,Micro Catheter,76
+122,526,INT-87,product_086,5594,2,0,False,支撑导管(支持导管),一次性使用支撑导管,True,Support Catheter,Support Catheter,78
+122,530,INT-91,product_090,5598,2,0,True,微导丝CG,微导丝CG,False,Cooperative guide wire,Micro Guidewire CG,82
+122,531,INT-92,product_091,5599,2,0,True,微导丝TG,微导丝TG,False,Tracking guide wire,Micro Guidewire TG,83
+122,533,INT-94,product_093,5601,2,0,True,一次性使用血管内微导丝,一次性使用血管内微导丝,False,Microguide Wire,Micro Guidewire,85
+122,534,INT-95,product_094,5602,2,0,True,颅内取栓支架,颅内取栓支架,False,Intracranial thrombectomy,Intracranial thrombectomy Stent,86
+122,535,INT-96,product_095,5603,2,0,False,可吸收流体明胶基质,可吸收止血流体明胶,True,Absorbable Haemostatic Matrix,Absorbable Haemostatic Matrix,87
+122,553,INT-114,product_113,5621,2,0,True,可降解镁合金骨钉,可降解镁合金骨钉,False,Bio-degradable Magnesium Alloy Screw,Bio-degradable Magnesium Alloy Bone Screw,105
