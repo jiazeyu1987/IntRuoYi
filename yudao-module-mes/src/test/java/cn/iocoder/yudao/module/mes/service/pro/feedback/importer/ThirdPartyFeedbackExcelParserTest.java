@@ -128,6 +128,26 @@ class ThirdPartyFeedbackExcelParserTest {
         assertEquals(0, result.rows().size());
     }
 
+    @Test
+    void parseLiPingDirectWorkReport_skipsBlankProductionOrderBeforeRequiringTaskCode() throws Exception {
+        byte[] workbookBytes;
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("李萍报工单");
+            createLiPingHeader(sheet);
+            fillLiPingRow(sheet.createRow(1), "", "", "3020110069", "外鞘管组件",
+                    "Z2570", "外鞘管组件包装", "组装", "A2020002", "李萍", "李萍",
+                    "2026/4/9 15:20:00", 10);
+            workbook.write(outputStream);
+            workbookBytes = outputStream.toByteArray();
+        }
+
+        DirectWorkReportExcelParseResult result = parser.parseLiPingDirectWorkReport(new ByteArrayInputStream(workbookBytes));
+
+        assertEquals(1, result.sheetCount());
+        assertEquals(1, result.skippedRows());
+        assertEquals(0, result.rows().size());
+    }
+
     private byte[] buildWorkbook() throws Exception {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             var first = workbook.createSheet("棘突球囊报工");
