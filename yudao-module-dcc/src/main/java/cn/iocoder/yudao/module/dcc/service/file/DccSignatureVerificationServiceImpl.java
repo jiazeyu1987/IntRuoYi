@@ -55,6 +55,8 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
     private DccElectronicSignatureFailureAuditService electronicSignatureFailureAuditService;
     @Resource
     private DccControlledFileSignatureEvidenceService signatureEvidenceService;
+    @Resource
+    private DccElectronicSignatureImageService signatureImageService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -82,6 +84,7 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
         }
         LocalDateTime signedAt = LocalDateTime.now();
         SignatureActorSnapshot actorSnapshot = buildActorSnapshot(user, meaningCode);
+        DccElectronicSignatureImageSnapshot imageSnapshot = signatureImageService.requireActiveSnapshot(actorId);
         DccControlledFileSignatureEvidence evidence = signatureEvidenceService.createEvidence(
                 DccControlledFileSignatureEvidenceCreateReq.builder()
                         .tenantId(TenantContextHolder.getRequiredTenantId())
@@ -102,6 +105,15 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                         .signedAt(signedAt)
                         .reasonText(comment)
                         .controlledCopyHashStatus(DccControlledFileSignatureEvidenceServiceImpl.COPY_HASH_STATUS_NOT_APPLICABLE)
+                        .signatureImageId(imageSnapshot.getImageId())
+                        .signatureImageVersionNo(imageSnapshot.getVersionNo())
+                        .signatureImageFileId(imageSnapshot.getFileId())
+                        .signatureImageFileUrl(imageSnapshot.getFileUrl())
+                        .signatureImageSha256(imageSnapshot.getSha256())
+                        .signatureImageContentType(imageSnapshot.getContentType())
+                        .signatureImageFileSize(imageSnapshot.getFileSize())
+                        .signatureImageStatusSnapshot(imageSnapshot.getImageStatus())
+                        .signatureImageVerifiedStatus(imageSnapshot.getVerifiedStatus())
                         .build());
         int inserted = signatureMapper.insert(DccControlledFileSignatureDO.builder()
                 .controlledFileId(controlledFileId)
@@ -138,6 +150,15 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                 .controlledCopyHash(evidence.getControlledCopyHash())
                 .controlledCopyHashAlgorithm(evidence.getControlledCopyHashAlgorithm())
                 .controlledCopyHashStatus(evidence.getControlledCopyHashStatus())
+                .signatureImageId(evidence.getSignatureImageId())
+                .signatureImageVersionNo(evidence.getSignatureImageVersionNo())
+                .signatureImageFileId(evidence.getSignatureImageFileId())
+                .signatureImageFileUrl(evidence.getSignatureImageFileUrl())
+                .signatureImageSha256(evidence.getSignatureImageSha256())
+                .signatureImageContentType(evidence.getSignatureImageContentType())
+                .signatureImageFileSize(evidence.getSignatureImageFileSize())
+                .signatureImageStatusSnapshot(evidence.getSignatureImageStatusSnapshot())
+                .signatureImageVerifiedStatus(evidence.getSignatureImageVerifiedStatus())
                 .evidencePayloadVersion(evidence.getEvidencePayloadVersion())
                 .evidenceKeyVersion(evidence.getEvidenceKeyVersion())
                 .evidenceHash(evidence.getEvidenceHash())
@@ -147,6 +168,7 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
         if (inserted <= 0) {
             throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
         }
+        signatureImageService.markReferenced(imageSnapshot.getImageId());
     }
 
     private SignatureActorSnapshot buildActorSnapshot(AdminUserDO user, String meaningCode) {

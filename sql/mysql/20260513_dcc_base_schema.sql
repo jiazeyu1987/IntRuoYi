@@ -379,6 +379,15 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   `controlled_copy_hash` varchar(128) DEFAULT NULL,
   `controlled_copy_hash_algorithm` varchar(32) DEFAULT NULL,
   `controlled_copy_hash_status` varchar(32) DEFAULT 'NOT_APPLICABLE',
+  `signature_image_id` bigint DEFAULT NULL,
+  `signature_image_version_no` int DEFAULT NULL,
+  `signature_image_file_id` bigint DEFAULT NULL,
+  `signature_image_file_url` varchar(512) DEFAULT NULL,
+  `signature_image_sha256` varchar(128) DEFAULT NULL,
+  `signature_image_content_type` varchar(128) DEFAULT NULL,
+  `signature_image_file_size` bigint DEFAULT NULL,
+  `signature_image_status_snapshot` varchar(32) DEFAULT NULL,
+  `signature_image_verified_status` varchar(32) DEFAULT NULL,
   `evidence_payload_version` varchar(32) DEFAULT NULL,
   `evidence_key_version` varchar(64) DEFAULT NULL,
   `evidence_hash` varchar(128) DEFAULT NULL,
@@ -393,6 +402,37 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_signature` (
   PRIMARY KEY (`id`),
   KEY `idx_dcc_signature_file` (`controlled_file_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC controlled file signature evidence';
+
+CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_image` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` bigint NOT NULL,
+  `version_no` int NOT NULL,
+  `file_id` bigint NOT NULL,
+  `file_url` varchar(512) NOT NULL,
+  `storage_path` varchar(512) NOT NULL,
+  `file_name` varchar(255) NOT NULL,
+  `content_type` varchar(128) NOT NULL,
+  `file_size` bigint NOT NULL,
+  `sha256` varchar(128) NOT NULL,
+  `image_status` varchar(32) NOT NULL,
+  `active` tinyint NOT NULL DEFAULT 0,
+  `uploaded_by` bigint NOT NULL,
+  `uploaded_at` datetime NOT NULL,
+  `enabled_at` datetime DEFAULT NULL,
+  `disabled_at` datetime DEFAULT NULL,
+  `disable_reason` varchar(500) DEFAULT NULL,
+  `referenced_count` int NOT NULL DEFAULT 0,
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `updater` varchar(64) DEFAULT NULL,
+  `deleted` tinyint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_dcc_signature_image_user_version` (`tenant_id`, `user_id`, `version_no`, `deleted`),
+  KEY `idx_dcc_signature_image_user_active` (`tenant_id`, `user_id`, `active`, `deleted`),
+  KEY `idx_dcc_signature_image_file` (`file_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='DCC electronic signature image versions';
 
 CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_authorization` (
   `id` bigint NOT NULL AUTO_INCREMENT,

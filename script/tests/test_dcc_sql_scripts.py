@@ -21,6 +21,7 @@ FILE_TYPE_LEVEL_MIGRATION = ROOT / "sql" / "mysql" / "20260702_dcc_recognition_f
 ALIAS_MAPPING_MIGRATION = ROOT / "sql" / "mysql" / "20260703_dcc_project_code_alias_mapping.sql"
 TRACEABLE_FAILURE_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_recognition_traceable_failure_messages.sql"
 EXISTING_RECORD_POLICY_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_batch_recognition_existing_record_policy.sql"
+SIGNATURE_IMAGE_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_signature_image_evidence_chain.sql"
 LEDGER_TABLE_COLUMNS = [
     "controlled_file_id",
     "recognition_scope",
@@ -64,6 +65,34 @@ ALIAS_MAPPING_COLUMNS = [
     "status",
     "active",
     "tenant_id",
+]
+SIGNATURE_IMAGE_TABLE_COLUMNS = [
+    "user_id",
+    "version_no",
+    "file_id",
+    "file_url",
+    "storage_path",
+    "file_name",
+    "content_type",
+    "file_size",
+    "sha256",
+    "image_status",
+    "active",
+    "uploaded_by",
+    "uploaded_at",
+    "referenced_count",
+    "tenant_id",
+]
+SIGNATURE_IMAGE_SNAPSHOT_COLUMNS = [
+    "signature_image_id",
+    "signature_image_version_no",
+    "signature_image_file_id",
+    "signature_image_file_url",
+    "signature_image_sha256",
+    "signature_image_content_type",
+    "signature_image_file_size",
+    "signature_image_status_snapshot",
+    "signature_image_verified_status",
 ]
 
 
@@ -196,6 +225,44 @@ def test_dcc_batch_recognition_existing_record_policy_is_in_schema_paths():
     assert re.search(r"`existing_record_policy`\s+varchar\(32\)\s+NOT NULL", test_schema, re.I)
     assert "'RETRY_FAILED'" in migration
     assert "'OVERWRITE_ALL'" in migration
+
+
+def test_dcc_signature_image_evidence_chain_is_in_all_schema_paths():
+    assert SIGNATURE_IMAGE_MIGRATION.exists(), "signature image migration must exist"
+    migration = read(SIGNATURE_IMAGE_MIGRATION)
+    base_schema = read(BASE_SCHEMA)
+    test_schema = read(TEST_SCHEMA)
+
+    assert_non_destructive(migration)
+    assert "CREATE TABLE IF NOT EXISTS `dcc_electronic_signature_image`" in migration
+    assert "CREATE PROCEDURE ensure_dcc_column" in migration
+    assert "DROP PROCEDURE IF EXISTS ensure_dcc_column" in migration
+    for column in SIGNATURE_IMAGE_TABLE_COLUMNS:
+        for schema in [migration, base_schema, test_schema]:
+            assert re.search(
+                rf"`{column}`\s+",
+                schema,
+                re.I,
+            ), f"missing signature image column {column}"
+
+    for column in SIGNATURE_IMAGE_SNAPSHOT_COLUMNS:
+        assert re.search(
+            rf"ensure_dcc_column\s*\(\s*'dcc_controlled_file_signature'\s*,\s*'{column}'",
+            migration,
+            re.I | re.S,
+        ), f"missing idempotent signature snapshot migration patch for {column}"
+        for schema in [base_schema, test_schema]:
+            assert re.search(
+                rf"`{column}`\s+",
+                schema,
+                re.I,
+            ), f"schema missing signature snapshot column {column}"
+
+    assert "uk_dcc_signature_image_user_version" in migration
+    assert "idx_dcc_signature_image_user_active" in migration
+    assert "`tenant_id`, `user_id`, `version_no`, `deleted`" in migration
+    assert re.search(r"`sha256`\s+varchar\(128\)\s+NOT NULL", migration, re.I)
+    assert re.search(r"`signature_image_sha256`\s+varchar\(128\)", base_schema, re.I)
 
 
 def test_dcc_recognition_claim_migration_is_idempotent_and_non_destructive():

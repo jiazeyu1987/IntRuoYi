@@ -50,7 +50,16 @@ class DccBaseSchemaTest {
                     "signature_mode", "password_verified", "comment", "signed_at",
                     "actor_post_names_snapshot", "actor_role_names_snapshot", "signature_purpose",
                     "authorization_basis", "authentication_method", "record_version_snapshot",
-                    "record_hash_snapshot", "client_ip_snapshot", "user_agent_snapshot", "snapshot_status")),
+                    "record_hash_snapshot", "client_ip_snapshot", "user_agent_snapshot", "snapshot_status",
+                    "signature_image_id", "signature_image_version_no", "signature_image_file_id",
+                    "signature_image_file_url", "signature_image_sha256", "signature_image_content_type",
+                    "signature_image_file_size", "signature_image_status_snapshot",
+                    "signature_image_verified_status")),
+            Map.entry("dcc_electronic_signature_image", List.of(
+                    "user_id", "version_no", "file_id", "file_url", "storage_path", "file_name",
+                    "content_type", "file_size", "sha256", "image_status", "active",
+                    "uploaded_by", "uploaded_at", "enabled_at", "disabled_at", "disable_reason",
+                    "referenced_count")),
             Map.entry("dcc_electronic_signature_authorization", List.of(
                     "user_id", "electronic_signature_enabled")),
             Map.entry("dcc_controlled_file_distribution", List.of(

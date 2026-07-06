@@ -132,6 +132,36 @@ public class DccElectronicSignatureRespVO {
     @Schema(description = "受控副本版本ID", example = "A.1")
     private String controlledCopyVersionId;
 
+    @Schema(description = "签名图片ID", example = "9001")
+    private Long signatureImageId;
+
+    @Schema(description = "签名图片版本号", example = "2")
+    private Integer signatureImageVersionNo;
+
+    @Schema(description = "签名图片文件ID", example = "6001")
+    private Long signatureImageFileId;
+
+    @Schema(description = "签名图片文件URL")
+    private String signatureImageFileUrl;
+
+    @Schema(description = "签名图片SHA-256")
+    private String signatureImageSha256;
+
+    @Schema(description = "签名图片SHA-256短码")
+    private String signatureImageSha256Short;
+
+    @Schema(description = "签名图片MIME类型", example = "image/png")
+    private String signatureImageContentType;
+
+    @Schema(description = "签名图片文件大小", example = "10240")
+    private Long signatureImageFileSize;
+
+    @Schema(description = "签名图片状态快照", example = "ACTIVE")
+    private String signatureImageStatusSnapshot;
+
+    @Schema(description = "签名图片校验状态", example = "VALID")
+    private String signatureImageVerifiedStatus;
+
     @Schema(description = "证据载荷版本", example = "v1")
     private String payloadVersion;
 

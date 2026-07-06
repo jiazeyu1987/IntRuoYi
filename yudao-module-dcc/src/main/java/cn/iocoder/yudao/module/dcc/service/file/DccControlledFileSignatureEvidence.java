@@ -21,6 +21,15 @@ public class DccControlledFileSignatureEvidence {
     private String controlledCopyHash;
     private String controlledCopyHashAlgorithm;
     private String controlledCopyHashStatus;
+    private Long signatureImageId;
+    private Integer signatureImageVersionNo;
+    private Long signatureImageFileId;
+    private String signatureImageFileUrl;
+    private String signatureImageSha256;
+    private String signatureImageContentType;
+    private Long signatureImageFileSize;
+    private String signatureImageStatusSnapshot;
+    private String signatureImageVerifiedStatus;
     private String evidencePayloadVersion;
     private String evidenceKeyVersion;
     private String evidenceHash;

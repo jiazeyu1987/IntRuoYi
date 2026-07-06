@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSi
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationAuditRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureImageRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationUnlockReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureAuthorizationRespVO;
@@ -21,8 +22,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
@@ -61,6 +64,38 @@ public class DccElectronicSignatureAuthorizationController {
             @PathVariable("userId") Long userId,
             @Valid DccElectronicSignatureAuthorizationAuditPageReqVO reqVO) {
         return success(managementService.getAuthorizationAuditPage(userId, reqVO));
+    }
+
+    @GetMapping("/my-image")
+    @Operation(summary = "获取当前用户DCC电子签名图片")
+    public CommonResult<DccElectronicSignatureImageRespVO> getMySignatureImage() {
+        return success(managementService.getMySignatureImage(getLoginUserId()));
+    }
+
+    @PostMapping("/my-image/upload")
+    @Operation(summary = "上传当前用户DCC电子签名图片")
+    public CommonResult<DccElectronicSignatureImageRespVO> uploadMySignatureImage(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Long loginUserId = getLoginUserId();
+        return success(managementService.uploadMySignatureImage(loginUserId, file, loginUserId, reason));
+    }
+
+    @PostMapping("/my-image/{imageId}/enable")
+    @Operation(summary = "启用当前用户DCC电子签名图片")
+    public CommonResult<DccElectronicSignatureImageRespVO> enableMySignatureImage(
+            @PathVariable("imageId") Long imageId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Long loginUserId = getLoginUserId();
+        return success(managementService.enableMySignatureImage(loginUserId, imageId, loginUserId, reason));
+    }
+
+    @PostMapping("/my-image/disable")
+    @Operation(summary = "停用当前用户DCC电子签名图片")
+    public CommonResult<DccElectronicSignatureImageRespVO> disableMySignatureImage(
+            @RequestParam(value = "reason", required = false) String reason) {
+        Long loginUserId = getLoginUserId();
+        return success(managementService.disableMySignatureImage(loginUserId, loginUserId, reason));
     }
 
     @PostMapping("/{userId}/unlock")

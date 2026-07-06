@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSi
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationAuditRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureImageRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignaturePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureAuthorizationRespVO;
@@ -38,9 +39,11 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.multipart.MultipartFile;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -98,6 +101,15 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
             "processInstanceId", "taskId", "taskActionResult", "meaningCode", "signerUserId", "signerUsername",
             "signerNickname", "signerDeptId", "signerDeptName", "signerPostNames", "signerRoleNames",
             "signaturePurpose", "authorizationBasis", "authenticationMethod", "signedAt", "reasonText");
+    private static final List<String> CANONICAL_PAYLOAD_FIELD_ORDER_V3_IMAGE = List.of(
+            "payloadVersion", "hashAlgorithm", "keyVersion", "tenantId", "controlledFileId", "fileNumber",
+            "revisionId", "versionNo", "sourceFileHash", "controlledCopyHashStatus", "controlledCopyHash",
+            "signatureImageId", "signatureImageVersionNo", "signatureImageFileId", "signatureImageSha256",
+            "signatureImageContentType", "signatureImageFileSize", "signatureImageStatusSnapshot",
+            "signatureImageVerifiedStatus", "processInstanceId", "taskId", "taskActionResult", "meaningCode",
+            "signerUserId", "signerUsername", "signerNickname", "signerDeptId", "signerDeptName",
+            "signerPostNames", "signerRoleNames", "signaturePurpose", "authorizationBasis",
+            "authenticationMethod", "signedAt", "reasonText");
 
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
@@ -119,6 +131,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
     private DccSignatureEvidenceProperties signatureEvidenceProperties;
     @Resource
     private FileService fileService;
+    @Resource
+    private DccElectronicSignatureImageService signatureImageService;
 
     @Override
     public PageResult<DccElectronicSignatureRespVO> getSignaturePage(DccElectronicSignaturePageReqVO reqVO) {
@@ -244,6 +258,28 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
     }
 
     @Override
+    public DccElectronicSignatureImageRespVO getMySignatureImage(Long userId) {
+        return signatureImageService.getMySignatureImage(userId);
+    }
+
+    @Override
+    public DccElectronicSignatureImageRespVO uploadMySignatureImage(Long userId, MultipartFile file,
+                                                                    Long operatorId, String reason) {
+        return signatureImageService.uploadMySignatureImage(userId, file, operatorId, reason);
+    }
+
+    @Override
+    public DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId,
+                                                                    String reason) {
+        return signatureImageService.enableMySignatureImage(userId, imageId, operatorId, reason);
+    }
+
+    @Override
+    public DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId, String reason) {
+        return signatureImageService.disableMySignatureImage(userId, operatorId, reason);
+    }
+
+    @Override
     public DccSignatureEvidenceRespVO getSignatureEvidenceDetail(Long signatureId) {
         DccControlledFileSignatureDO signature = requireSignature(signatureId);
         DccControlledFileDO controlledFile = requireControlledFile(signature.getControlledFileId());
@@ -251,7 +287,7 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         copySignatureFields(respVO, signature, controlledFile, null);
         respVO.setSignatureId(signature.getId());
         VerificationComputation computation = verifySignature(signature, controlledFile);
-        respVO.setCanonicalPayloadFieldOrder(CANONICAL_PAYLOAD_FIELD_ORDER);
+        respVO.setCanonicalPayloadFieldOrder(canonicalPayloadFieldOrder(signature));
         respVO.setCanonicalPayload(computation.canonicalPayload());
         respVO.setVerificationStatus(computation.verificationStatus());
         respVO.setVerifiedAt(computation.verifiedAt());
@@ -472,6 +508,16 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         respVO.setControlledCopyHashShort(shortHashNullable(signature.getControlledCopyHash()));
         respVO.setControlledCopyObjectKey(resolveFileObjectKey(signature.getControlledCopyFileId()));
         respVO.setControlledCopyVersionId(resolveFileVersionId(signature));
+        respVO.setSignatureImageId(signature.getSignatureImageId());
+        respVO.setSignatureImageVersionNo(signature.getSignatureImageVersionNo());
+        respVO.setSignatureImageFileId(signature.getSignatureImageFileId());
+        respVO.setSignatureImageFileUrl(signature.getSignatureImageFileUrl());
+        respVO.setSignatureImageSha256(signature.getSignatureImageSha256());
+        respVO.setSignatureImageSha256Short(shortHashNullable(signature.getSignatureImageSha256()));
+        respVO.setSignatureImageContentType(signature.getSignatureImageContentType());
+        respVO.setSignatureImageFileSize(signature.getSignatureImageFileSize());
+        respVO.setSignatureImageStatusSnapshot(signature.getSignatureImageStatusSnapshot());
+        respVO.setSignatureImageVerifiedStatus(signature.getSignatureImageVerifiedStatus());
         respVO.setPayloadVersion(signature.getEvidencePayloadVersion());
         respVO.setHashAlgorithm(signature.getEvidenceHashAlgorithm());
         respVO.setKeyVersion(signature.getEvidenceKeyVersion());
@@ -574,16 +620,27 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                                                     DccControlledFileDO controlledFile) {
         LocalDateTime verifiedAt = LocalDateTime.now();
         if (!hasCompleteVerifiableEvidence(signature, controlledFile)) {
-            return new VerificationComputation(null, null, missingEvidenceVerificationStatus(signature), verifiedAt);
+            return new VerificationComputation(null, null, missingEvidenceVerificationStatus(signature), verifiedAt, null);
         }
         signatureEvidenceProperties.validateRuntimeConfig();
+        boolean signatureImageValid = true;
+        DccElectronicSignatureImageSnapshot signatureImageSnapshot = null;
+        if (isImageEvidencePayload(signature)) {
+            try {
+                signatureImageSnapshot = signatureImageService.verifySignatureSnapshot(signature);
+            } catch (RuntimeException ex) {
+                signatureImageValid = false;
+            }
+        }
         String canonicalPayload = buildCanonicalPayload(signature, controlledFile);
         String recomputedHash = hmacSha256Hex(canonicalPayload);
         String verificationStatus = StrUtil.equalsIgnoreCase(signature.getEvidenceHash(), recomputedHash)
                 && STATUS_VALID.equals(signature.getEvidenceStatus())
+                && signatureImageValid
                 ? STATUS_VALID
                 : STATUS_INVALID;
-        return new VerificationComputation(canonicalPayload, recomputedHash, verificationStatus, verifiedAt);
+        return new VerificationComputation(canonicalPayload, recomputedHash, verificationStatus, verifiedAt,
+                signatureImageSnapshot == null ? null : signatureImageSnapshot.getContent());
     }
 
     private boolean hasCompleteVerifiableEvidence(DccControlledFileSignatureDO signature,
@@ -604,10 +661,27 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                 || signature.getActorId() == null || signature.getSignedAt() == null) {
             return false;
         }
+        if (isImageEvidencePayload(signature) && !hasCompleteSignatureImageEvidence(signature)) {
+            return false;
+        }
         if (COPY_HASH_STATUS_BOUND.equals(signature.getControlledCopyHashStatus())) {
             return StrUtil.isNotBlank(signature.getControlledCopyHash());
         }
         return COPY_HASH_STATUS_NOT_APPLICABLE.equals(signature.getControlledCopyHashStatus());
+    }
+
+    private boolean isImageEvidencePayload(DccControlledFileSignatureDO signature) {
+        return signature != null && (DccControlledFileSignatureEvidenceServiceImpl.PAYLOAD_VERSION_V3_IMAGE
+                .equals(signature.getEvidencePayloadVersion()) || signature.getSignatureImageId() != null);
+    }
+
+    private boolean hasCompleteSignatureImageEvidence(DccControlledFileSignatureDO signature) {
+        return signature.getSignatureImageId() != null
+                && signature.getSignatureImageVersionNo() != null
+                && signature.getSignatureImageFileId() != null
+                && signature.getSignatureImageFileSize() != null
+                && !StrUtil.hasBlank(signature.getSignatureImageSha256(), signature.getSignatureImageContentType(),
+                signature.getSignatureImageStatusSnapshot(), signature.getSignatureImageVerifiedStatus());
     }
 
     private String buildCanonicalPayload(DccControlledFileSignatureDO signature,
@@ -625,6 +699,16 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         append(payload, "controlledCopyHashStatus", signature.getControlledCopyHashStatus());
         append(payload, "controlledCopyHash", COPY_HASH_STATUS_NOT_APPLICABLE.equals(signature.getControlledCopyHashStatus())
                 ? "" : signature.getControlledCopyHash());
+        if (isImageEvidencePayload(signature)) {
+            append(payload, "signatureImageId", signature.getSignatureImageId());
+            append(payload, "signatureImageVersionNo", signature.getSignatureImageVersionNo());
+            append(payload, "signatureImageFileId", signature.getSignatureImageFileId());
+            append(payload, "signatureImageSha256", signature.getSignatureImageSha256());
+            append(payload, "signatureImageContentType", signature.getSignatureImageContentType());
+            append(payload, "signatureImageFileSize", signature.getSignatureImageFileSize());
+            append(payload, "signatureImageStatusSnapshot", signature.getSignatureImageStatusSnapshot());
+            append(payload, "signatureImageVerifiedStatus", signature.getSignatureImageVerifiedStatus());
+        }
         append(payload, "processInstanceId", controlledFile.getProcessInstanceId());
         append(payload, "taskId", signature.getTaskId());
         append(payload, "taskActionResult", normalizeTaskActionResult(signature.getActionType()));
@@ -701,6 +785,16 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         item.put("sourceFileHash", signature.getSourceFileHash());
         item.put("controlledCopyHashStatus", signature.getControlledCopyHashStatus());
         item.put("controlledCopyHash", signature.getControlledCopyHash());
+        item.put("signatureImageId", signature.getSignatureImageId());
+        item.put("signatureImageVersionNo", signature.getSignatureImageVersionNo());
+        item.put("signatureImageFileId", signature.getSignatureImageFileId());
+        item.put("signatureImageFileUrl", signature.getSignatureImageFileUrl());
+        item.put("signatureImageSha256", signature.getSignatureImageSha256());
+        item.put("signatureImageContentType", signature.getSignatureImageContentType());
+        item.put("signatureImageFileSize", signature.getSignatureImageFileSize());
+        item.put("signatureImageStatusSnapshot", signature.getSignatureImageStatusSnapshot());
+        item.put("signatureImageVerifiedStatus", signature.getSignatureImageVerifiedStatus());
+        item.put("signatureImageContent", computation.signatureImageContent());
         item.put("payloadVersion", signature.getEvidencePayloadVersion());
         item.put("hashAlgorithm", signature.getEvidenceHashAlgorithm());
         item.put("keyVersion", signature.getEvidenceKeyVersion());
@@ -764,11 +858,21 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                         field("签名时间", value(signature.get("signedAt"))),
                         field("客户端 IP", value(signature.get("clientIpSnapshot"))),
                         field("User-Agent", value(signature.get("userAgentSnapshot"))),
+                        field("签名图片版本", value(signature.get("signatureImageVersionNo"))),
+                        field("签名图片文件 ID", value(signature.get("signatureImageFileId"))),
+                        field("签名图片哈希", value(signature.get("signatureImageSha256"))),
+                        field("签名图片状态", value(signature.get("signatureImageStatusSnapshot"))),
+                        field("签名图片校验", value(signature.get("signatureImageVerifiedStatus"))),
                         field("源文件哈希", value(signature.get("sourceFileHash"))),
                         field("证据哈希", value(signature.get("storedEvidenceHash"))),
                         field("复算证据哈希", value(signature.get("recomputedEvidenceHash"))),
                         field("校验状态", value(signature.get("verificationStatus")))
                 ));
+                byte[] imageContent = (byte[]) signature.get("signatureImageContent");
+                if (imageContent != null && imageContent.length > 0) {
+                    writer.signatureImage("签名图片 / 手写签名图", imageContent,
+                            value(signature.get("signatureImageFileId")));
+                }
             }
             writer.footer(SIGNATURE_EVIDENCE_SYSTEM_STATEMENT);
             writer.close();
@@ -787,6 +891,10 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
 
     private static SignatureEvidencePdfField field(String label, String value) {
         return new SignatureEvidencePdfField(label, value);
+    }
+
+    private List<String> canonicalPayloadFieldOrder(DccControlledFileSignatureDO signature) {
+        return isImageEvidencePayload(signature) ? CANONICAL_PAYLOAD_FIELD_ORDER_V3_IMAGE : CANONICAL_PAYLOAD_FIELD_ORDER;
     }
 
     private static String readableSignerName(Map<String, Object> signature) {
@@ -894,6 +1002,29 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                 valueY -= LEADING;
             }
             y -= rowHeight;
+        }
+
+        private void signatureImage(String label, byte[] imageBytes, String imageId) throws IOException {
+            PDImageXObject image = PDImageXObject.createFromByteArray(document, imageBytes,
+                    "signature-image-" + value(imageId));
+            float maxWidth = 190F;
+            float maxHeight = 82F;
+            float width = image.getWidth();
+            float height = image.getHeight();
+            float scale = Math.min(maxWidth / width, maxHeight / height);
+            float drawWidth = Math.max(1F, width * scale);
+            float drawHeight = Math.max(1F, height * scale);
+            float blockHeight = drawHeight + 44F;
+            ensureSpace(blockHeight);
+            textAt(label, MARGIN + 8F, y - 10F, BODY_FONT_SIZE, MUTED_GRAY);
+            float imageX = MARGIN + FIELD_LABEL_WIDTH;
+            float imageY = y - 22F - drawHeight;
+            contentStream.setStrokingColor(BORDER_GRAY);
+            contentStream.addRect(imageX - 6F, imageY - 6F, drawWidth + 12F, drawHeight + 12F);
+            contentStream.stroke();
+            contentStream.drawImage(image, imageX, imageY, drawWidth, drawHeight);
+            y -= blockHeight;
+            blank();
         }
 
         private void line(String text) throws IOException {
@@ -1064,6 +1195,11 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         payload.append(value);
     }
 
+    private static void append(StringBuilder payload, String field, Integer value) {
+        appendName(payload, field);
+        payload.append(value);
+    }
+
     private static void appendName(StringBuilder payload, String field) {
         if (payload.length() > 1) {
             payload.append(',');
@@ -1148,6 +1284,7 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
     }
 
     private record VerificationComputation(String canonicalPayload, String recomputedEvidenceHash,
-                                           String verificationStatus, LocalDateTime verifiedAt) {
+                                           String verificationStatus, LocalDateTime verifiedAt,
+                                           byte[] signatureImageContent) {
     }
 }

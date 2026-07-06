@@ -6,11 +6,13 @@ import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSi
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationAuditRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationPageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureAuthorizationRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureImageRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignaturePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccElectronicSignatureRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureAuthorizationRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureEvidenceRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.signature.vo.DccSignatureVerifyRespVO;
+import org.springframework.web.multipart.MultipartFile;
 
 public interface DccElectronicSignatureManagementService {
 
@@ -25,6 +27,14 @@ public interface DccElectronicSignatureManagementService {
 
     PageResult<DccElectronicSignatureAuthorizationAuditRespVO> getAuthorizationAuditPage(
             Long userId, DccElectronicSignatureAuthorizationAuditPageReqVO reqVO);
+
+    DccElectronicSignatureImageRespVO getMySignatureImage(Long userId);
+
+    DccElectronicSignatureImageRespVO uploadMySignatureImage(Long userId, MultipartFile file, Long operatorId, String reason);
+
+    DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId, String reason);
+
+    DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId, String reason);
 
     DccSignatureEvidenceRespVO getSignatureEvidenceDetail(Long signatureId);
 

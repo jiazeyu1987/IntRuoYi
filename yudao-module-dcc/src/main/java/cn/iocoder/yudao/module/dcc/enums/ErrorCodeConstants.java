@@ -212,5 +212,13 @@ public interface ErrorCodeConstants {
     ErrorCode CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN = new ErrorCode(1_080_000_137,
             "Review and approve permission rules must be maintained in DCC review matrix");
     ErrorCode CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED = new ErrorCode(1_080_000_046, "Current user is not authorized for DCC electronic signature");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_IMAGE_MISSING = new ErrorCode(1_080_000_151,
+            "DCC electronic signature image is missing or not enabled");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_IMAGE_INVALID = new ErrorCode(1_080_000_152,
+            "DCC electronic signature image is invalid");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_IMAGE_HASH_MISMATCH = new ErrorCode(1_080_000_153,
+            "DCC electronic signature image hash verification failed");
+    ErrorCode CONTROLLED_FILE_SIGNATURE_IMAGE_PERSIST_FAILED = new ErrorCode(1_080_000_154,
+            "DCC electronic signature image persist failed");
 
 }

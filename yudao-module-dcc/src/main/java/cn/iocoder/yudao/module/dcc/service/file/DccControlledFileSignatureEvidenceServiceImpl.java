@@ -26,6 +26,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 public class DccControlledFileSignatureEvidenceServiceImpl implements DccControlledFileSignatureEvidenceService {
 
     public static final String PAYLOAD_VERSION_V2 = "v2";
+    public static final String PAYLOAD_VERSION_V3_IMAGE = "v3-image";
     public static final String EVIDENCE_HASH_ALGORITHM = "HMAC_SHA256";
     public static final String FILE_HASH_ALGORITHM = "SHA-256";
     public static final String STATUS_VALID = "VALID";
@@ -44,6 +45,7 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
         validateConfig();
         validateBaseReq(req);
         validateControlledCopyReq(req);
+        validateSignatureImageReq(req);
         DccControlledFileDO revision = controlledFileMapper.selectById(req.getControlledFileId());
         if (revision == null
                 || revision.getSourceFileId() == null
@@ -68,7 +70,16 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                 .controlledCopyHash(controlledCopyEvidence.hash())
                 .controlledCopyHashAlgorithm(controlledCopyEvidence.hashAlgorithm())
                 .controlledCopyHashStatus(req.getControlledCopyHashStatus())
-                .evidencePayloadVersion(PAYLOAD_VERSION_V2)
+                .signatureImageId(req.getSignatureImageId())
+                .signatureImageVersionNo(req.getSignatureImageVersionNo())
+                .signatureImageFileId(req.getSignatureImageFileId())
+                .signatureImageFileUrl(req.getSignatureImageFileUrl())
+                .signatureImageSha256(req.getSignatureImageSha256())
+                .signatureImageContentType(req.getSignatureImageContentType())
+                .signatureImageFileSize(req.getSignatureImageFileSize())
+                .signatureImageStatusSnapshot(req.getSignatureImageStatusSnapshot())
+                .signatureImageVerifiedStatus(req.getSignatureImageVerifiedStatus())
+                .evidencePayloadVersion(PAYLOAD_VERSION_V3_IMAGE)
                 .evidenceKeyVersion(signatureEvidenceProperties.getKeyVersion())
                 .evidenceHash(hmacSha256Hex(canonicalPayload))
                 .evidenceHashAlgorithm(EVIDENCE_HASH_ALGORITHM)
@@ -119,6 +130,16 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
         throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
     }
 
+    private static void validateSignatureImageReq(DccControlledFileSignatureEvidenceCreateReq req) {
+        if (req.getSignatureImageId() == null
+                || req.getSignatureImageVersionNo() == null
+                || req.getSignatureImageFileId() == null
+                || StrUtil.hasBlank(req.getSignatureImageSha256(), req.getSignatureImageContentType(),
+                req.getSignatureImageStatusSnapshot(), req.getSignatureImageVerifiedStatus())) {
+            throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+        }
+    }
+
     private ControlledCopyEvidence resolveControlledCopyEvidence(DccControlledFileSignatureEvidenceCreateReq req) {
         if (COPY_HASH_STATUS_NOT_APPLICABLE.equals(req.getControlledCopyHashStatus())) {
             return new ControlledCopyEvidence(null, null, null, "");
@@ -162,7 +183,7 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                                          String controlledCopyHash,
                                          String signedAtText) {
         StringBuilder payload = new StringBuilder("{");
-        append(payload, "payloadVersion", PAYLOAD_VERSION_V2);
+        append(payload, "payloadVersion", PAYLOAD_VERSION_V3_IMAGE);
         append(payload, "hashAlgorithm", EVIDENCE_HASH_ALGORITHM);
         append(payload, "keyVersion", signatureEvidenceProperties.getKeyVersion());
         append(payload, "tenantId", req.getTenantId());
@@ -173,6 +194,14 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
         append(payload, "sourceFileHash", sourceFileHash);
         append(payload, "controlledCopyHashStatus", req.getControlledCopyHashStatus());
         append(payload, "controlledCopyHash", controlledCopyHash);
+        append(payload, "signatureImageId", req.getSignatureImageId());
+        append(payload, "signatureImageVersionNo", req.getSignatureImageVersionNo());
+        append(payload, "signatureImageFileId", req.getSignatureImageFileId());
+        append(payload, "signatureImageSha256", req.getSignatureImageSha256());
+        append(payload, "signatureImageContentType", req.getSignatureImageContentType());
+        append(payload, "signatureImageFileSize", req.getSignatureImageFileSize());
+        append(payload, "signatureImageStatusSnapshot", req.getSignatureImageStatusSnapshot());
+        append(payload, "signatureImageVerifiedStatus", req.getSignatureImageVerifiedStatus());
         append(payload, "processInstanceId", revision.getProcessInstanceId());
         append(payload, "taskId", req.getTaskId());
         append(payload, "taskActionResult", req.getTaskActionResult());
@@ -199,6 +228,11 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
     }
 
     private static void append(StringBuilder payload, String field, Long value) {
+        appendName(payload, field);
+        payload.append(value);
+    }
+
+    private static void append(StringBuilder payload, String field, Integer value) {
         appendName(payload, field);
         payload.append(value);
     }
