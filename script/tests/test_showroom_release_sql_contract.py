@@ -10,6 +10,7 @@ SHOWROOM_PRODUCT_ATTACHMENT_SQL = REPO_ROOT / "sql" / "showroom" / "20260605_sho
 SHOWROOM_AWARD_SQL = REPO_ROOT / "sql" / "showroom" / "20260613_showroom_award_and_hall_item_schema.sql"
 SHOWROOM_HALL_BACKGROUND_SQL = REPO_ROOT / "sql" / "showroom" / "20260615_showroom_hall_canvas_background.sql"
 SHOWROOM_TARGET_MARKET_SQL = REPO_ROOT / "sql" / "showroom" / "20260703_showroom_product_target_market_text.sql"
+SHOWROOM_PRODUCT_FREEZE_SQL = REPO_ROOT / "sql" / "showroom" / "20260706_showroom_product_freeze_schema.sql"
 SHOWROOM_AWARD_DO = (
     REPO_ROOT
     / "yudao-module-showroom"
@@ -74,6 +75,7 @@ def test_showroom_runtime_schema_gaps_have_release_metadata() -> None:
     product_attachment_sql = SHOWROOM_PRODUCT_ATTACHMENT_SQL.read_text(encoding="utf-8")
     hall_background_sql = SHOWROOM_HALL_BACKGROUND_SQL.read_text(encoding="utf-8")
     target_market_sql = SHOWROOM_TARGET_MARKET_SQL.read_text(encoding="utf-8")
+    product_freeze_sql = SHOWROOM_PRODUCT_FREEZE_SQL.read_text(encoding="utf-8")
 
     assert product_attachment_sql.startswith(
         "-- release-migration: allowedEnvironments=test,backup,prod; "
@@ -96,6 +98,14 @@ def test_showroom_runtime_schema_gaps_have_release_metadata() -> None:
     assert "ALTER TABLE `showroom_product_revision`" in target_market_sql
     assert "MODIFY COLUMN `target_market` text DEFAULT NULL" in target_market_sql
 
+    assert product_freeze_sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260613_showroom_award_and_hall_item_schema; type=schema; riskLevel=medium"
+    )
+    assert "showroom_product_frozen_hall_mapping" in product_freeze_sql
+    assert "frozen_flag" in product_freeze_sql
+    assert "frozen_hall_count" in product_freeze_sql
+
 
 def test_publish_required_sql_contract_includes_showroom_award_schema_source_path() -> None:
     text = read_publish_script()
@@ -109,6 +119,7 @@ def test_publish_required_sql_contract_includes_showroom_award_schema_source_pat
     assert "20260605_showroom_product_revision_attachment_schema.sql" in roots_body
     assert "20260613_showroom_award_and_hall_item_schema.sql" in roots_body
     assert "20260615_showroom_hall_canvas_background.sql" in roots_body
+    assert "20260706_showroom_product_freeze_schema.sql" in roots_body
     assert "sql/showroom" in roots_body
     assert "Read-ReleaseMigrationMetadata -SqlPath $file.FullName" in collect_body
     assert "sourcePath = $relativePath" in manifest_body
@@ -124,12 +135,12 @@ def test_publish_required_sql_contract_includes_showroom_award_schema_source_pat
 def test_policy_gate_accepts_explicit_showroom_award_sql_file_with_source_prefix() -> None:
     report = run_migration_policy_gate(
         REPO_ROOT / "sql" / "showroom",
-        sql_paths=[SHOWROOM_HALL_CANVAS_SQL, SHOWROOM_AWARD_SQL],
+        sql_paths=[SHOWROOM_HALL_CANVAS_SQL, SHOWROOM_AWARD_SQL, SHOWROOM_PRODUCT_FREEZE_SQL],
         file_prefix="sql/showroom",
     )
 
     assert report["status"] == "passed"
-    assert report["migrationCount"] == 2
+    assert report["migrationCount"] == 3
     migrations = {migration["migrationId"]: migration for migration in report["migrations"]}
     assert migrations["20260606_showroom_hall_product_canvas_layout"]["file"] == (
         "sql/showroom/20260606_showroom_hall_product_canvas_layout.sql"
@@ -139,6 +150,12 @@ def test_policy_gate_accepts_explicit_showroom_award_sql_file_with_source_prefix
     )
     assert migrations["20260613_showroom_award_and_hall_item_schema"]["dependsOn"] == [
         "20260606_showroom_hall_product_canvas_layout"
+    ]
+    assert migrations["20260706_showroom_product_freeze_schema"]["file"] == (
+        "sql/showroom/20260706_showroom_product_freeze_schema.sql"
+    )
+    assert migrations["20260706_showroom_product_freeze_schema"]["dependsOn"] == [
+        "20260613_showroom_award_and_hall_item_schema"
     ]
 
 
@@ -151,8 +168,11 @@ def test_deploy_release_checks_showroom_award_schema_before_backend_start() -> N
         "showroom_award_revision",
         "showroom_hall_item",
         "showroom_product_revision_attachment",
+        "showroom_product_frozen_hall_mapping",
         "showroom_hall",
         "canvas_background_image_url",
+        "frozen_flag",
+        "frozen_hall_count",
         "uk_showroom_award_code",
         "uk_showroom_award_revision_no",
         "idx_showroom_award_revision_award",
@@ -162,6 +182,8 @@ def test_deploy_release_checks_showroom_award_schema_before_backend_start() -> N
         "uk_showroom_product_revision_attachment_file",
         "idx_showroom_product_revision_attachment_revision",
         "idx_showroom_product_revision_attachment_product",
+        "uk_showroom_product_frozen_hall_mapping",
+        "idx_showroom_product_frozen_hall_mapping_hall",
         "SHOWROOM_AWARD_SCHEMA_MISSING",
         "information_schema.TABLES",
         "information_schema.STATISTICS",

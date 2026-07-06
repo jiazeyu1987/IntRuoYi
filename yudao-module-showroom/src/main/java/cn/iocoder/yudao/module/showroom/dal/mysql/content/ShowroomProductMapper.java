@@ -23,7 +23,8 @@ public interface ShowroomProductMapper extends BaseMapperX<ShowroomProductDO> {
 
     @Select("""
             SELECT id, product_master_id, current_revision_id, current_revision_no, product_code, legacy_product_code,
-                   incomplete_flag, status, creator, create_time, updater, update_time, deleted, tenant_id
+                   incomplete_flag, frozen_flag, frozen_hall_count, status, creator, create_time, updater, update_time,
+                   deleted, tenant_id
             FROM showroom_product
             WHERE tenant_id = #{tenantId}
               AND product_code = #{productCode}
@@ -40,6 +41,8 @@ public interface ShowroomProductMapper extends BaseMapperX<ShowroomProductDO> {
                 product_code = #{product.productCode},
                 legacy_product_code = #{product.legacyProductCode},
                 incomplete_flag = #{product.incompleteFlag},
+                frozen_flag = #{product.frozenFlag},
+                frozen_hall_count = #{product.frozenHallCount},
                 status = #{product.status},
                 updater = #{product.updater},
                 update_time = #{product.updateTime}
