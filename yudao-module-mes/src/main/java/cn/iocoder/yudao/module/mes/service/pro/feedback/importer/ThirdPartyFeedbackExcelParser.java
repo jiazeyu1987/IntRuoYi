@@ -201,7 +201,7 @@ public class ThirdPartyFeedbackExcelParser {
                 continue;
             }
             int rowNo = rowIndex + 1;
-            String workOrderCode = normalize(formatter.formatCellValue(row.getCell(1)));
+            String workOrderCode = normalizeLiPingWorkOrderCode(formatter.formatCellValue(row.getCell(1)));
             if (workOrderCode.isBlank()) {
                 skippedRows++;
                 continue;
@@ -280,6 +280,14 @@ public class ThirdPartyFeedbackExcelParser {
 
     private String normalize(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private String normalizeLiPingWorkOrderCode(String value) {
+        String normalized = normalize(value);
+        if (normalized.matches(".+-\\d+")) {
+            return normalized.substring(0, normalized.lastIndexOf('-'));
+        }
+        return normalized;
     }
 
     private record LiPingSheetRows(int skippedRows, List<DirectWorkReportExcelRow> rows) {

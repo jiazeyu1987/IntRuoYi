@@ -235,7 +235,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
-                .id(100L).code("881MO093613-1").productId(1000L).build();
+                .id(100L).code("881MO093613").productId(1000L).build();
         MesMdItemDO item = MesMdItemDO.builder().id(1000L).code("3020110069").name("外鞘管组件").build();
         MesProTaskDO task = MesProTaskDO.builder()
                 .id(300L)
@@ -266,7 +266,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
         when(importRecordMapper.selectBySourceFingerprint(any(), any(), any())).thenReturn(null);
-        when(workOrderMapper.selectListByCodes(List.of("881MO093613-1"))).thenReturn(List.of(workOrder));
+        when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
         when(taskMapper.selectListByCodes(List.of("881MO093613-1-11"))).thenReturn(List.of(task));
         when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));

@@ -97,13 +97,24 @@ class ThirdPartyFeedbackExcelParserTest {
         assertEquals("李萍报工单", row.sheetName());
         assertEquals(3, row.rowNo());
         assertEquals("881MO093613-1-11", row.taskCode());
-        assertEquals("881MO093613-1", row.workOrderCode());
+        assertEquals("881MO093613", row.workOrderCode());
         assertEquals("3020110069", row.itemCode());
         assertEquals("Z2570", row.processCode());
         assertEquals("A2020002", row.feedbackUserCode());
         assertEquals("李萍", row.approverName());
         assertEquals(LocalDateTime.of(2026, 4, 9, 15, 27, 17), row.feedbackTime());
         assertEquals(0, new BigDecimal("213").compareTo(row.feedbackQuantity()));
+    }
+
+    @Test
+    void parseLiPingDirectWorkReport_normalizesProductionOrderSuffixOnly() throws Exception {
+        byte[] workbookBytes = buildLiPingWorkbook();
+
+        DirectWorkReportExcelParseResult result = parser.parseLiPingDirectWorkReport(new ByteArrayInputStream(workbookBytes));
+
+        DirectWorkReportExcelRow row = result.rows().get(0);
+        assertEquals("881MO093613-1-11", row.taskCode());
+        assertEquals("881MO093613", row.workOrderCode());
     }
 
     @Test
