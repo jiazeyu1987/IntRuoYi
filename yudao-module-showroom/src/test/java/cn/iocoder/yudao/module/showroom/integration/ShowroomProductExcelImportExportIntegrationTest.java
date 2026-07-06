@@ -1454,6 +1454,45 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldOverwriteLegacyProductCodeFromProductList() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        var product = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "IMPORT-LEGACY-OVERWRITE", "导入前旧编号产品", "Legacy Before Product", null,
+                Map.ofEntries(
+                        Map.entry("owner_company_id", String.valueOf(ownerCompany.companyId())),
+                        Map.entry("product_owner_type", "YINGTAI"),
+                        Map.entry("lifecycle_stage", "REGISTERED"),
+                        Map.entry("pipeline_layout", "旧BU"),
+                        Map.entry("indication_content", "旧适应症"),
+                        Map.entry("target_market", "旧国家"),
+                        Map.entry("core_selling_points", "旧卖点"),
+                        Map.entry("model_specification", "旧型号"),
+                        Map.entry("registration_certificate", "旧注册证"),
+                        Map.entry("cover_image", "/admin-api/infra/file/28/get/showroom/product/old-cover.png"))))
+                .revisionId(), 904L);
+        mockProductPublishNarrations(product.productId(), product.revisionId());
+
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("IMPORT-LEGACY-OVERWRITE", "导入后旧编号产品", "Legacy After Product",
+                        "创新展柜", "瑛泰", "已注册", "旧BU", "旧国家", "旧适应症",
+                        "旧型号", "旧注册证", "旧编号奖项", "原材料")
+        ), "product_legacy_overwrite");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes, "OVERWRITE");
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        assertEquals("product_legacy_overwrite", contentService.getProduct(product.productId()).legacyProductCode());
+        assertEquals("product_legacy_overwrite",
+                contentService.listProducts().stream()
+                        .filter(item -> "product_legacy_overwrite".equals(item.legacyProductCode()))
+                        .findFirst()
+                        .orElseThrow()
+                        .legacyProductCode());
+    }
+
+    @Test
     void importProductExcelShouldRejectUnknownSameProductAction() throws Exception {
         byte[] excelBytes = buildProductMaterialImportExcelWithValues(false,
                 "IMPORT-SAME-ACTION", "", "", "", "", "", "", "", "", "", "", "");
@@ -2626,6 +2665,11 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     private static byte[] buildReplacementHeaderImportExcel(List<ReplacementProductRow> rows) throws IOException {
+        return buildReplacementHeaderImportExcel(rows, "");
+    }
+
+    private static byte[] buildReplacementHeaderImportExcel(List<ReplacementProductRow> rows,
+                                                            String legacyProductCode) throws IOException {
         String[] headers = {
                 "展品编码", "旧产品编号", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
                 "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单"
@@ -2641,7 +2685,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 ReplacementProductRow source = rows.get(rowIndex);
                 org.apache.poi.ss.usermodel.Row excelRow = sheet.createRow(rowIndex + 1);
                 String[] values = {
-                        source.productCode(), "", source.nameCn(), source.nameEn(), source.hallName(),
+                        source.productCode(), legacyProductCode, source.nameCn(), source.nameEn(), source.hallName(),
                         source.ownerCompanyName(), source.lifecycleStage(), source.pipelineLayout(),
                         source.coreSellingPoints(), source.indicationContent(), source.modelSpecification(),
                         source.registrationCertificate(), "", "", source.awards(), source.rawMaterialSheet()

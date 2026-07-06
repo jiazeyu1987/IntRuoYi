@@ -2956,12 +2956,21 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.ProductDraftReqVO(currentDetail.productId(), importedProductMasterId,
                 currentDetail.productCode(),
                 resolveImportNameCn(row, rowExtra, rowNo, currentDetail), resolveImportCell(row.getNameEn(),
-                currentDetail.nameEn()), currentDetail.legacyProductCode(), fields);
+                currentDetail.nameEn()), resolveImportLegacyProductCode(row, currentDetail), fields);
+    }
+
+    private String resolveImportLegacyProductCode(ShowroomProductExcelVO row,
+                                                  ShowroomAdminController.ProductDetailRespVO currentDetail) {
+        String importedLegacyProductCode = normalizeExcelCell(row.getLegacyProductCode());
+        if (hasText(importedLegacyProductCode)) {
+            return importedLegacyProductCode;
+        }
+        return currentDetail.legacyProductCode();
     }
 
     private ShowroomAdminController.ProductDraftReqVO buildImportDraftForMissingProduct(ShowroomProductExcelVO row,
-                                                                                         ShowroomProductImportExtra rowExtra,
-                                                                                         int rowNo,
+                                                                                          ShowroomProductImportExtra rowExtra,
+                                                                                          int rowNo,
                                                                                          List<OwnerCompanyExcelContract> ownerCompanyContracts,
                                                                                          Map<String, Long> productMasterIdsByCode) {
         String lifecycleStage = resolveImportLifecycleStage(row, null);
