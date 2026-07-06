@@ -1,0 +1,1227 @@
+{
+  "workbook": "C:\\Users\\BJB110\\Desktop\\展厅讲解软件产品资料更新底表.xlsx",
+  "database": "127.0.0.1:23306/ruoyi-vue-pro",
+  "current_product_count": 326,
+  "blank_legacy_current_count": 38,
+  "workbook_product_count": 156,
+  "recognized_count": 24,
+  "blocked_count": 14,
+  "recognition_rule_counts": {
+    "SAME_NUMBER_ONLY_REVIEW": 8,
+    "CN_EN_UNIQUE": 10,
+    "EN_UNIQUE": 5,
+    "CN_UNIQUE": 1
+  },
+  "block_reason_counts": {
+    "NO_CANDIDATE": 10,
+    "AMBIGUOUS_OR_WEAK_MATCH": 2,
+    "MULTIPLE_SAME_NUMBER_CANDIDATES": 2
+  },
+  "recognitions": [
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-64",
+      "target_name_cn": "按压式球囊扩张压力泵40ml/40atm",
+      "target_name_en": "FastFlator Inflation Device",
+      "current_revision_no": 10,
+      "candidate_count": 2,
+      "top_candidates": [
+        {
+          "product_code": "product_064",
+          "name_cn": "微导管（外周）",
+          "name_en": "RAD CROSS® Micro Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 63
+        },
+        {
+          "product_code": "product_065",
+          "name_cn": "超滑导丝",
+          "name_en": "Hydrophilic Guide wire",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 64
+        }
+      ],
+      "recognized_product_code": "product_064",
+      "recognized_name_cn": "微导管（外周）",
+      "recognized_name_en": "RAD CROSS® Micro Catheter",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 63
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-67",
+      "target_name_cn": "血栓抽吸导管",
+      "target_name_en": "Neural Aspiration Catheter",
+      "current_revision_no": 12,
+      "candidate_count": 2,
+      "top_candidates": [
+        {
+          "product_code": "product_066",
+          "name_cn": "血栓抽吸导管",
+          "name_en": "Neural Aspiration Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 65
+        },
+        {
+          "product_code": "product_067",
+          "name_cn": "负压抽吸泵",
+          "name_en": "Aspiration Pump",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 66
+        }
+      ],
+      "recognized_product_code": "product_066",
+      "recognized_name_cn": "血栓抽吸导管",
+      "recognized_name_en": "Neural Aspiration Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 65
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-75",
+      "target_name_cn": "一次性内窥镜吸引活检针",
+      "target_name_en": "ATV®FleXNeedleCN",
+      "current_revision_no": 13,
+      "candidate_count": 2,
+      "top_candidates": [
+        {
+          "product_code": "product_075",
+          "name_cn": "可降解鼻窦药物支架",
+          "name_en": "Biodegradable Drug Eluting Sinus Stent",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 67
+        },
+        {
+          "product_code": "product_076",
+          "name_cn": "鼻腔冲洗液",
+          "name_en": "Nasal Irrigation Fluid",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 68
+        }
+      ],
+      "recognized_product_code": "product_075",
+      "recognized_name_cn": "可降解鼻窦药物支架",
+      "recognized_name_en": "Biodegradable Drug Eluting Sinus Stent",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 67
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-82",
+      "target_name_cn": "输送导管",
+      "target_name_en": "Delivery Catheter",
+      "current_revision_no": 10,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 73
+        },
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 74
+        },
+        {
+          "product_code": "product_083",
+          "name_cn": "可调弯造影导管",
+          "name_en": "Steerable Angiography Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 75
+        }
+      ],
+      "recognized_product_code": "product_081",
+      "recognized_name_cn": "输送导管",
+      "recognized_name_en": "Delivery Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 73
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-83",
+      "target_name_cn": "可调弯导管",
+      "target_name_en": "Steerable Catheter",
+      "current_revision_no": 12,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_149",
+          "name_cn": "可调弯导管",
+          "name_en": "Steerable Catheter",
+          "score": 200,
+          "reasons": "CN+EN",
+          "distance": 66,
+          "row_no": 141
+        },
+        {
+          "product_code": "product_083",
+          "name_cn": "可调弯造影导管",
+          "name_en": "Steerable Angiography Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 75
+        },
+        {
+          "product_code": "product_084",
+          "name_cn": "神经微导管",
+          "name_en": "Micro Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 76
+        }
+      ],
+      "recognized_product_code": "product_149",
+      "recognized_name_cn": "可调弯导管",
+      "recognized_name_en": "Steerable Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 66,
+      "source_row_no": 141
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-86",
+      "target_name_cn": "带球囊指引导管",
+      "target_name_en": "Guiding Cathter with Balloon",
+      "current_revision_no": 13,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_086",
+          "name_cn": "一次性使用支撑导管",
+          "name_en": "Support Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 78
+        },
+        {
+          "product_code": "product_085",
+          "name_cn": "球囊导引导管",
+          "name_en": "Balloon Guide Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 77
+        },
+        {
+          "product_code": "product_087",
+          "name_cn": "颅内支架系统",
+          "name_en": "Intraluminal Support Device",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 79
+        }
+      ],
+      "recognized_product_code": "product_086",
+      "recognized_name_cn": "一次性使用支撑导管",
+      "recognized_name_en": "Support Catheter",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 78
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-87",
+      "target_name_cn": "支撑导管(支持导管)",
+      "target_name_en": "Support Catheter",
+      "current_revision_no": 13,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_086",
+          "name_cn": "一次性使用支撑导管",
+          "name_en": "Support Catheter",
+          "score": 120,
+          "reasons": "EN+NUM1",
+          "distance": 1,
+          "row_no": 78
+        },
+        {
+          "product_code": "product_087",
+          "name_cn": "颅内支架系统",
+          "name_en": "Intraluminal Support Device",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 79
+        },
+        {
+          "product_code": "product_088",
+          "name_cn": "神经介入手术器械包(治疗)",
+          "name_en": "Neurovascular surgical instrument set",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 80
+        }
+      ],
+      "recognized_product_code": "product_086",
+      "recognized_name_cn": "一次性使用支撑导管",
+      "recognized_name_en": "Support Catheter",
+      "rule": "EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 78
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-96",
+      "target_name_cn": "可吸收流体明胶基质",
+      "target_name_en": "Absorbable Haemostatic Matrix",
+      "current_revision_no": 13,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_095",
+          "name_cn": "可吸收止血流体明胶",
+          "name_en": "Absorbable Haemostatic Matrix",
+          "score": 120,
+          "reasons": "EN+NUM1",
+          "distance": 1,
+          "row_no": 87
+        },
+        {
+          "product_code": "product_096",
+          "name_cn": "颅内血栓抽吸导管",
+          "name_en": "Aspiration Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 88
+        },
+        {
+          "product_code": "product_097",
+          "name_cn": "磷酰胆碱涂层密网支架",
+          "name_en": "Flow diverter with PC coating",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 89
+        }
+      ],
+      "recognized_product_code": "product_095",
+      "recognized_name_cn": "可吸收止血流体明胶",
+      "recognized_name_en": "Absorbable Haemostatic Matrix",
+      "rule": "EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 87
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-97",
+      "target_name_cn": "血栓抽吸导管",
+      "target_name_en": "Neural Aspiration Catheter",
+      "current_revision_no": 13,
+      "candidate_count": 4,
+      "top_candidates": [
+        {
+          "product_code": "product_066",
+          "name_cn": "血栓抽吸导管",
+          "name_en": "Neural Aspiration Catheter",
+          "score": 200,
+          "reasons": "CN+EN",
+          "distance": 31,
+          "row_no": 65
+        },
+        {
+          "product_code": "product_097",
+          "name_cn": "磷酰胆碱涂层密网支架",
+          "name_en": "Flow diverter with PC coating",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 89
+        },
+        {
+          "product_code": "product_096",
+          "name_cn": "颅内血栓抽吸导管",
+          "name_en": "Aspiration Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 88
+        },
+        {
+          "product_code": "product_098",
+          "name_cn": "无创透皮系统",
+          "name_en": "NFTD",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 90
+        }
+      ],
+      "recognized_product_code": "product_066",
+      "recognized_name_cn": "血栓抽吸导管",
+      "recognized_name_en": "Neural Aspiration Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 31,
+      "source_row_no": 65
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-129",
+      "target_name_cn": "水凝胶饱腹微球",
+      "target_name_en": "Hydrogel nicrospheres",
+      "current_revision_no": 13,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_129",
+          "name_cn": "液体创口贴",
+          "name_en": "Bioadhesive Hydrogel Bandage",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 121
+        },
+        {
+          "product_code": "product_128",
+          "name_cn": "魔芋水凝胶微球",
+          "name_en": "Konjac Hydrogel Microspheres",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 120
+        },
+        {
+          "product_code": "product_130",
+          "name_cn": "光控可吸收粘合剂",
+          "name_en": "Light-initiated Absorbable Dural & Spine Sealant",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 122
+        }
+      ],
+      "recognized_product_code": "product_129",
+      "recognized_name_cn": "液体创口贴",
+      "recognized_name_en": "Bioadhesive Hydrogel Bandage",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 121
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-150",
+      "target_name_cn": "可调弯导管",
+      "target_name_en": "Steerable Catheter",
+      "current_revision_no": 10,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_149",
+          "name_cn": "可调弯导管",
+          "name_en": "Steerable Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 141
+        },
+        {
+          "product_code": "product_150",
+          "name_cn": "亲水涂层溶液",
+          "name_en": "Hydrophilic Coating Solution",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 142
+        },
+        {
+          "product_code": "product_151",
+          "name_cn": "海波管",
+          "name_en": "Hypotube",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 143
+        }
+      ],
+      "recognized_product_code": "product_149",
+      "recognized_name_cn": "可调弯导管",
+      "recognized_name_en": "Steerable Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 141
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-1",
+      "target_name_cn": "三通旋塞",
+      "target_name_en": "Manifold for Single",
+      "current_revision_no": 2,
+      "candidate_count": 2,
+      "top_candidates": [
+        {
+          "product_code": "product_163",
+          "name_cn": "三通旋塞",
+          "name_en": "Stopcock",
+          "score": 100,
+          "reasons": "CN",
+          "distance": 162,
+          "row_no": 155
+        },
+        {
+          "product_code": "product_001",
+          "name_cn": "一次性使用三通旋塞",
+          "name_en": "Manifold",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 2
+        }
+      ],
+      "recognized_product_code": "product_163",
+      "recognized_name_cn": "三通旋塞",
+      "recognized_name_en": "Stopcock",
+      "rule": "CN_UNIQUE",
+      "distance": 162,
+      "source_row_no": 155
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-15",
+      "target_name_cn": "按压式球囊扩张压力泵",
+      "target_name_en": "Inflation Device II",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_015",
+          "name_cn": "按压式球囊扩充压力泵",
+          "name_en": "Inflation Device II",
+          "score": 130,
+          "reasons": "EN+NUM0",
+          "distance": 0,
+          "row_no": 15
+        },
+        {
+          "product_code": "product_014",
+          "name_cn": "按压式球囊扩张压力泵",
+          "name_en": "FastFlator™ Inflation Device",
+          "score": 120,
+          "reasons": "CN+NUM1",
+          "distance": 1,
+          "row_no": 14
+        },
+        {
+          "product_code": "product_016",
+          "name_cn": "造影剂推入器",
+          "name_en": "Angiography Syringe",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 16
+        }
+      ],
+      "recognized_product_code": "product_015",
+      "recognized_name_cn": "按压式球囊扩充压力泵",
+      "recognized_name_en": "Inflation Device II",
+      "rule": "EN_UNIQUE",
+      "distance": 0,
+      "source_row_no": 15
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-64",
+      "target_name_cn": "按压式球囊扩张压力泵40ml/40atm",
+      "target_name_en": "FastFlator Inflation Device",
+      "current_revision_no": 2,
+      "candidate_count": 2,
+      "top_candidates": [
+        {
+          "product_code": "product_064",
+          "name_cn": "微导管（外周）",
+          "name_en": "RAD CROSS® Micro Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 63
+        },
+        {
+          "product_code": "product_065",
+          "name_cn": "超滑导丝",
+          "name_en": "Hydrophilic Guide wire",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 64
+        }
+      ],
+      "recognized_product_code": "product_064",
+      "recognized_name_cn": "微导管（外周）",
+      "recognized_name_en": "RAD CROSS® Micro Catheter",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 63
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-67",
+      "target_name_cn": "血栓抽吸导管",
+      "target_name_en": "Neural Aspiration Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 2,
+      "top_candidates": [
+        {
+          "product_code": "product_066",
+          "name_cn": "血栓抽吸导管",
+          "name_en": "Neural Aspiration Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 65
+        },
+        {
+          "product_code": "product_067",
+          "name_cn": "负压抽吸泵",
+          "name_en": "Aspiration Pump",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 66
+        }
+      ],
+      "recognized_product_code": "product_066",
+      "recognized_name_cn": "血栓抽吸导管",
+      "recognized_name_en": "Neural Aspiration Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 65
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-75",
+      "target_name_cn": "一次性内窥镜吸引活检针",
+      "target_name_en": "ATV®FleXNeedleCN",
+      "current_revision_no": 2,
+      "candidate_count": 2,
+      "top_candidates": [
+        {
+          "product_code": "product_075",
+          "name_cn": "可降解鼻窦药物支架",
+          "name_en": "Biodegradable Drug Eluting Sinus Stent",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 67
+        },
+        {
+          "product_code": "product_076",
+          "name_cn": "鼻腔冲洗液",
+          "name_en": "Nasal Irrigation Fluid",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 68
+        }
+      ],
+      "recognized_product_code": "product_075",
+      "recognized_name_cn": "可降解鼻窦药物支架",
+      "recognized_name_en": "Biodegradable Drug Eluting Sinus Stent",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 67
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-82",
+      "target_name_cn": "输送导管",
+      "target_name_en": "Delivery Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 73
+        },
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 74
+        },
+        {
+          "product_code": "product_083",
+          "name_cn": "可调弯造影导管",
+          "name_en": "Steerable Angiography Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 75
+        }
+      ],
+      "recognized_product_code": "product_081",
+      "recognized_name_cn": "输送导管",
+      "recognized_name_en": "Delivery Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 73
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-83",
+      "target_name_cn": "可调弯导管",
+      "target_name_en": "Steerable Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_149",
+          "name_cn": "可调弯导管",
+          "name_en": "Steerable Catheter",
+          "score": 200,
+          "reasons": "CN+EN",
+          "distance": 66,
+          "row_no": 141
+        },
+        {
+          "product_code": "product_083",
+          "name_cn": "可调弯造影导管",
+          "name_en": "Steerable Angiography Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 75
+        },
+        {
+          "product_code": "product_084",
+          "name_cn": "神经微导管",
+          "name_en": "Micro Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 76
+        }
+      ],
+      "recognized_product_code": "product_149",
+      "recognized_name_cn": "可调弯导管",
+      "recognized_name_en": "Steerable Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 66,
+      "source_row_no": 141
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-86",
+      "target_name_cn": "带球囊指引导管",
+      "target_name_en": "Guiding Cathter with Balloon",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_086",
+          "name_cn": "一次性使用支撑导管",
+          "name_en": "Support Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 78
+        },
+        {
+          "product_code": "product_085",
+          "name_cn": "球囊导引导管",
+          "name_en": "Balloon Guide Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 77
+        },
+        {
+          "product_code": "product_087",
+          "name_cn": "颅内支架系统",
+          "name_en": "Intraluminal Support Device",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 79
+        }
+      ],
+      "recognized_product_code": "product_086",
+      "recognized_name_cn": "一次性使用支撑导管",
+      "recognized_name_en": "Support Catheter",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 78
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-87",
+      "target_name_cn": "支撑导管(支持导管)",
+      "target_name_en": "Support Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_086",
+          "name_cn": "一次性使用支撑导管",
+          "name_en": "Support Catheter",
+          "score": 120,
+          "reasons": "EN+NUM1",
+          "distance": 1,
+          "row_no": 78
+        },
+        {
+          "product_code": "product_087",
+          "name_cn": "颅内支架系统",
+          "name_en": "Intraluminal Support Device",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 79
+        },
+        {
+          "product_code": "product_088",
+          "name_cn": "神经介入手术器械包(治疗)",
+          "name_en": "Neurovascular surgical instrument set",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 80
+        }
+      ],
+      "recognized_product_code": "product_086",
+      "recognized_name_cn": "一次性使用支撑导管",
+      "recognized_name_en": "Support Catheter",
+      "rule": "EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 78
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-96",
+      "target_name_cn": "可吸收流体明胶基质",
+      "target_name_en": "Absorbable Haemostatic Matrix",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_095",
+          "name_cn": "可吸收止血流体明胶",
+          "name_en": "Absorbable Haemostatic Matrix",
+          "score": 120,
+          "reasons": "EN+NUM1",
+          "distance": 1,
+          "row_no": 87
+        },
+        {
+          "product_code": "product_096",
+          "name_cn": "颅内血栓抽吸导管",
+          "name_en": "Aspiration Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 88
+        },
+        {
+          "product_code": "product_097",
+          "name_cn": "磷酰胆碱涂层密网支架",
+          "name_en": "Flow diverter with PC coating",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 89
+        }
+      ],
+      "recognized_product_code": "product_095",
+      "recognized_name_cn": "可吸收止血流体明胶",
+      "recognized_name_en": "Absorbable Haemostatic Matrix",
+      "rule": "EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 87
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-97",
+      "target_name_cn": "血栓抽吸导管",
+      "target_name_en": "Neural Aspiration Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 4,
+      "top_candidates": [
+        {
+          "product_code": "product_066",
+          "name_cn": "血栓抽吸导管",
+          "name_en": "Neural Aspiration Catheter",
+          "score": 200,
+          "reasons": "CN+EN",
+          "distance": 31,
+          "row_no": 65
+        },
+        {
+          "product_code": "product_097",
+          "name_cn": "磷酰胆碱涂层密网支架",
+          "name_en": "Flow diverter with PC coating",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 89
+        },
+        {
+          "product_code": "product_096",
+          "name_cn": "颅内血栓抽吸导管",
+          "name_en": "Aspiration Catheter",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 88
+        },
+        {
+          "product_code": "product_098",
+          "name_cn": "无创透皮系统",
+          "name_en": "NFTD",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 90
+        }
+      ],
+      "recognized_product_code": "product_066",
+      "recognized_name_cn": "血栓抽吸导管",
+      "recognized_name_en": "Neural Aspiration Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 31,
+      "source_row_no": 65
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-129",
+      "target_name_cn": "水凝胶饱腹微球",
+      "target_name_en": "Hydrogel nicrospheres",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_129",
+          "name_cn": "液体创口贴",
+          "name_en": "Bioadhesive Hydrogel Bandage",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 121
+        },
+        {
+          "product_code": "product_128",
+          "name_cn": "魔芋水凝胶微球",
+          "name_en": "Konjac Hydrogel Microspheres",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 120
+        },
+        {
+          "product_code": "product_130",
+          "name_cn": "光控可吸收粘合剂",
+          "name_en": "Light-initiated Absorbable Dural & Spine Sealant",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 122
+        }
+      ],
+      "recognized_product_code": "product_129",
+      "recognized_name_cn": "液体创口贴",
+      "recognized_name_en": "Bioadhesive Hydrogel Bandage",
+      "rule": "SAME_NUMBER_ONLY_REVIEW",
+      "distance": 0,
+      "source_row_no": 121
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-150",
+      "target_name_cn": "可调弯导管",
+      "target_name_en": "Steerable Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_149",
+          "name_cn": "可调弯导管",
+          "name_en": "Steerable Catheter",
+          "score": 220,
+          "reasons": "CN+EN+NUM1",
+          "distance": 1,
+          "row_no": 141
+        },
+        {
+          "product_code": "product_150",
+          "name_cn": "亲水涂层溶液",
+          "name_en": "Hydrophilic Coating Solution",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 142
+        },
+        {
+          "product_code": "product_151",
+          "name_cn": "海波管",
+          "name_en": "Hypotube",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 143
+        }
+      ],
+      "recognized_product_code": "product_149",
+      "recognized_name_cn": "可调弯导管",
+      "recognized_name_en": "Steerable Catheter",
+      "rule": "CN_EN_UNIQUE",
+      "distance": 1,
+      "source_row_no": 141
+    }
+  ],
+  "blocked": [
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-69",
+      "target_name_cn": "雾泉®一次性使用内窥镜雾化微导管",
+      "target_name_en": "Mist Fountain\nDisposable nebulizing micro-catheter for endoscope",
+      "current_revision_no": 10,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-70",
+      "target_name_cn": "智衡®肺部射频消融导管",
+      "target_name_en": "BroncAblate® Disposable Pulmonaryrasiofrequency Ablation Catheter",
+      "current_revision_no": 11,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-71",
+      "target_name_cn": "TLD肺部靶向去神经消融导管",
+      "target_name_en": "TLD Targeted Lung Denervation Ablation Catheter",
+      "current_revision_no": 10,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-72",
+      "target_name_cn": "InterVapor®一次性使用经支气管内窥镜热蒸汽治疗导管",
+      "target_name_en": "InterVapor® Disposable Transbronchoscopic Thermal Vapor Ablation Catheter",
+      "current_revision_no": 10,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-73",
+      "target_name_cn": "途扩™一次性使用经支气管镜穿刺扩张导管",
+      "target_name_en": "BroncTru™ Disposable Transbronchial Puncturedilation Catheter",
+      "current_revision_no": 12,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-74",
+      "target_name_cn": "BioStar®一次性内窥镜吸引活检针",
+      "target_name_en": "BioStar® Ebus Aapiration Needle",
+      "current_revision_no": 12,
+      "candidate_count": 1,
+      "top_candidates": [
+        {
+          "product_code": "product_075",
+          "name_cn": "可降解鼻窦药物支架",
+          "name_en": "Biodegradable Drug Eluting Sinus Stent",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 67
+        }
+      ],
+      "reason": "AMBIGUOUS_OR_WEAK_MATCH"
+    },
+    {
+      "tenant_id": 1,
+      "target_product_code": "INT-81",
+      "target_name_cn": "可吸收耳鼻止血海绵",
+      "target_name_en": "Absorbable Hemostatic Sponge",
+      "current_revision_no": 13,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 73
+        },
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 74
+        },
+        {
+          "product_code": "product_080",
+          "name_cn": "可降解耳鼻止血绵",
+          "name_en": "Biodegradable  Nasal & Ear Hemostatic Sponge",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 72
+        }
+      ],
+      "reason": "MULTIPLE_SAME_NUMBER_CANDIDATES"
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-69",
+      "target_name_cn": "雾泉®一次性使用内窥镜雾化微导管",
+      "target_name_en": "Mist Fountain\nDisposable nebulizing micro-catheter for endoscope",
+      "current_revision_no": 2,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-70",
+      "target_name_cn": "智衡®肺部射频消融导管",
+      "target_name_en": "BroncAblate® Disposable Pulmonaryrasiofrequency Ablation Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-71",
+      "target_name_cn": "TLD肺部靶向去神经消融导管",
+      "target_name_en": "TLD Targeted Lung Denervation Ablation Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-72",
+      "target_name_cn": "InterVapor®一次性使用经支气管内窥镜热蒸汽治疗导管",
+      "target_name_en": "InterVapor® Disposable Transbronchoscopic Thermal Vapor Ablation Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-73",
+      "target_name_cn": "途扩™一次性使用经支气管镜穿刺扩张导管",
+      "target_name_en": "BroncTru™ Disposable Transbronchial Puncturedilation Catheter",
+      "current_revision_no": 2,
+      "candidate_count": 0,
+      "top_candidates": [],
+      "reason": "NO_CANDIDATE"
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-74",
+      "target_name_cn": "BioStar®一次性内窥镜吸引活检针",
+      "target_name_en": "BioStar® Ebus Aapiration Needle",
+      "current_revision_no": 2,
+      "candidate_count": 1,
+      "top_candidates": [
+        {
+          "product_code": "product_075",
+          "name_cn": "可降解鼻窦药物支架",
+          "name_en": "Biodegradable Drug Eluting Sinus Stent",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 67
+        }
+      ],
+      "reason": "AMBIGUOUS_OR_WEAK_MATCH"
+    },
+    {
+      "tenant_id": 122,
+      "target_product_code": "INT-81",
+      "target_name_cn": "可吸收耳鼻止血海绵",
+      "target_name_en": "Absorbable Hemostatic Sponge",
+      "current_revision_no": 2,
+      "candidate_count": 3,
+      "top_candidates": [
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 73
+        },
+        {
+          "product_code": "product_081",
+          "name_cn": "输送导管",
+          "name_en": "Delivery Catheter",
+          "score": 30,
+          "reasons": "NUM0",
+          "distance": 0,
+          "row_no": 74
+        },
+        {
+          "product_code": "product_080",
+          "name_cn": "可降解耳鼻止血绵",
+          "name_en": "Biodegradable  Nasal & Ear Hemostatic Sponge",
+          "score": 20,
+          "reasons": "NUM1",
+          "distance": 1,
+          "row_no": 72
+        }
+      ],
+      "reason": "MULTIPLE_SAME_NUMBER_CANDIDATES"
+    }
+  ]
+}
