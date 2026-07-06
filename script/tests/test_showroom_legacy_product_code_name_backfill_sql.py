@@ -50,6 +50,23 @@ def test_showroom_legacy_product_code_name_backfill_updates_current_int_products
     assert any("tenant_id = 122" in line for line in update_lines)
 
 
+def test_showroom_legacy_product_code_name_backfill_has_only_sql_or_comment_lines():
+    sql = BACKFILL_SQL.read_text(encoding="utf-8")
+    allowed_prefixes = (
+        "--",
+        "START TRANSACTION;",
+        "COMMIT;",
+        "UPDATE showroom_product SET legacy_product_code",
+    )
+    executable_lines = [
+        (line_number, line.strip())
+        for line_number, line in enumerate(sql.splitlines(), start=1)
+        if line.strip() and not line.strip().startswith(allowed_prefixes)
+    ]
+
+    assert executable_lines == []
+
+
 def test_showroom_legacy_product_code_manual_template_is_comment_only():
     sql = MANUAL_TEMPLATE_SQL.read_text(encoding="utf-8")
     executable_lines = [

@@ -178,7 +178,7 @@ UPDATE showroom_product SET legacy_product_code = 'product_106' WHERE tenant_id 
 -- verified_name_cn: 瑛之秘赋活凝萃精华液
 UPDATE showroom_product SET legacy_product_code = 'product_107' WHERE tenant_id = 1 AND product_code = 'INT-108' AND deleted = 0;
 -- verified_name_cn: 台车
-（聚焦超声无创治疗顽固性高血压系统）
+-- verified_name_cn_cont: （聚焦超声无创治疗顽固性高血压系统）
 UPDATE showroom_product SET legacy_product_code = 'product_108' WHERE tenant_id = 1 AND product_code = 'INT-109' AND deleted = 0;
 -- verified_name_cn: 关节介入手术器械
 UPDATE showroom_product SET legacy_product_code = 'product_109' WHERE tenant_id = 1 AND product_code = 'INT-110' AND deleted = 0;
@@ -219,7 +219,7 @@ UPDATE showroom_product SET legacy_product_code = 'product_126' WHERE tenant_id 
 -- verified_name_cn: 斑马导丝
 UPDATE showroom_product SET legacy_product_code = 'product_127' WHERE tenant_id = 1 AND product_code = 'INT-128' AND deleted = 0;
 -- verified_name_cn: 台车
-（控温控压软镜系统）
+-- verified_name_cn_cont: （控温控压软镜系统）
 UPDATE showroom_product SET legacy_product_code = 'product_129' WHERE tenant_id = 1 AND product_code = 'INT-130' AND deleted = 0;
 -- verified_name_cn: 液体创口贴
 UPDATE showroom_product SET legacy_product_code = 'product_130' WHERE tenant_id = 1 AND product_code = 'INT-131' AND deleted = 0;
@@ -240,7 +240,7 @@ UPDATE showroom_product SET legacy_product_code = 'product_137' WHERE tenant_id 
 -- verified_name_cn: CT造影套件
 UPDATE showroom_product SET legacy_product_code = 'product_138' WHERE tenant_id = 1 AND product_code = 'INT-139' AND deleted = 0;
 -- verified_name_cn: 输入接头及附件
-(加药延长管、加药接头)
+-- verified_name_cn_cont: (加药延长管、加药接头)
 UPDATE showroom_product SET legacy_product_code = 'product_139' WHERE tenant_id = 1 AND product_code = 'INT-140' AND deleted = 0;
 -- verified_name_cn: 颅内血栓抽吸导管
 UPDATE showroom_product SET legacy_product_code = 'product_140' WHERE tenant_id = 1 AND product_code = 'INT-141' AND deleted = 0;
@@ -467,7 +467,7 @@ UPDATE showroom_product SET legacy_product_code = 'product_106' WHERE tenant_id 
 -- verified_name_cn: 瑛之秘赋活凝萃精华液
 UPDATE showroom_product SET legacy_product_code = 'product_107' WHERE tenant_id = 122 AND product_code = 'INT-108' AND deleted = 0;
 -- verified_name_cn: 台车
-（聚焦超声无创治疗顽固性高血压系统）
+-- verified_name_cn_cont: （聚焦超声无创治疗顽固性高血压系统）
 UPDATE showroom_product SET legacy_product_code = 'product_108' WHERE tenant_id = 122 AND product_code = 'INT-109' AND deleted = 0;
 -- verified_name_cn: 关节介入手术器械
 UPDATE showroom_product SET legacy_product_code = 'product_109' WHERE tenant_id = 122 AND product_code = 'INT-110' AND deleted = 0;
@@ -508,7 +508,7 @@ UPDATE showroom_product SET legacy_product_code = 'product_126' WHERE tenant_id 
 -- verified_name_cn: 斑马导丝
 UPDATE showroom_product SET legacy_product_code = 'product_127' WHERE tenant_id = 122 AND product_code = 'INT-128' AND deleted = 0;
 -- verified_name_cn: 台车
-（控温控压软镜系统）
+-- verified_name_cn_cont: （控温控压软镜系统）
 UPDATE showroom_product SET legacy_product_code = 'product_129' WHERE tenant_id = 122 AND product_code = 'INT-130' AND deleted = 0;
 -- verified_name_cn: 液体创口贴
 UPDATE showroom_product SET legacy_product_code = 'product_130' WHERE tenant_id = 122 AND product_code = 'INT-131' AND deleted = 0;
@@ -529,7 +529,7 @@ UPDATE showroom_product SET legacy_product_code = 'product_137' WHERE tenant_id 
 -- verified_name_cn: CT造影套件
 UPDATE showroom_product SET legacy_product_code = 'product_138' WHERE tenant_id = 122 AND product_code = 'INT-139' AND deleted = 0;
 -- verified_name_cn: 输入接头及附件
-(加药延长管、加药接头)
+-- verified_name_cn_cont: (加药延长管、加药接头)
 UPDATE showroom_product SET legacy_product_code = 'product_139' WHERE tenant_id = 122 AND product_code = 'INT-140' AND deleted = 0;
 -- verified_name_cn: 颅内血栓抽吸导管
 UPDATE showroom_product SET legacy_product_code = 'product_140' WHERE tenant_id = 122 AND product_code = 'INT-141' AND deleted = 0;
