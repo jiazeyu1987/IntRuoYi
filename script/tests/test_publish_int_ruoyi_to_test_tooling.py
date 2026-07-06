@@ -1222,7 +1222,7 @@ def test_publish_dockerfiles_point_at_current_workspace_artifacts() -> None:
     backend_base_dockerfile = (deploy_root / "Dockerfile.backend-base").read_text(encoding="utf-8")
     frontend_dockerfile = (deploy_root / "Dockerfile.frontend").read_text(encoding="utf-8")
 
-    assert "COPY ruoyi-vue-pro/yudao-server/target/yudao-server.jar app.jar" in backend_dockerfile
+    assert "COPY ruoyi-vue-pro/yudao-server/target/yudao-server-exec.jar app.jar" in backend_dockerfile
     assert "ARG BACKEND_RUNTIME_BASE_IMAGE" in backend_dockerfile
     assert "FROM ${BACKEND_RUNTIME_BASE_IMAGE}" in backend_dockerfile
     assert "apt-get" not in backend_dockerfile
@@ -1282,7 +1282,7 @@ def test_publish_script_loads_and_verifies_internal_backend_runtime_base_image()
 def test_publish_script_fails_fast_when_backend_target_jar_is_locked_before_maven_clean() -> None:
     text = read_publish_script()
 
-    assert "$backendJar = Join-Path $backendRepo 'yudao-server\\target\\yudao-server.jar'" in text
+    assert "$backendJar = Join-Path $backendRepo 'yudao-server\\target\\yudao-server-exec.jar'" in text
     assert "function Assert-BackendJarAvailableForMavenClean" in text
     assert "Backend jar is locked before Maven clean" in text
     assert "restart-ruoyi-backend.bat" in text

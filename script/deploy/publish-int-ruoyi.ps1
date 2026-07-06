@@ -129,7 +129,7 @@ function New-ReleaseDockerBuildContext {
     if ($IncludeBackend) {
         $backendJarTargetDir = Join-Path $ContextRoot 'ruoyi-vue-pro\yudao-server\target'
         New-Item -ItemType Directory -Force -Path $backendJarTargetDir | Out-Null
-        Copy-Item -LiteralPath $BackendJarPath -Destination (Join-Path $backendJarTargetDir 'yudao-server.jar') -Force
+        Copy-Item -LiteralPath $BackendJarPath -Destination (Join-Path $backendJarTargetDir 'yudao-server-exec.jar') -Force
     }
 
     if ($IncludeFrontend) {
@@ -3518,7 +3518,7 @@ $websiteRepo = (Resolve-Path $WebsiteRepo).Path
 $publishBackend = $Component -in @('full', 'intruoyi', 'backend')
 $publishFrontend = $Component -in @('full', 'intruoyi', 'frontend')
 $publishWebsite = $Component -in @('full', 'website')
-$backendJar = Join-Path $backendRepo 'yudao-server\target\yudao-server.jar'
+$backendJar = Join-Path $backendRepo 'yudao-server\target\yudao-server-exec.jar'
 $backendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.backend'
 $frontendDockerfile = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\Dockerfile.frontend'
 $composeTemplate = Join-Path $backendRepo 'script\deploy\int-ruoyi-test\docker-compose.yml'
