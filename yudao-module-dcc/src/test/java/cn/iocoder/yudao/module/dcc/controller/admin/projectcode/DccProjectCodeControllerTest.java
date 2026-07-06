@@ -1,19 +1,25 @@
 package cn.iocoder.yudao.module.dcc.controller.admin.projectcode;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeUpdateReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -93,5 +99,33 @@ class DccProjectCodeControllerTest extends BaseMockitoUnitTest {
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertTrue(Boolean.TRUE.equals(result.getData()));
         verify(projectCodeService).deleteProjectCode(101L);
+    }
+
+    @Test
+    void getProjectCodePage_mapsAssociatedFileCountToResponse() throws Exception {
+        Method method = DccProjectCodeController.class.getDeclaredMethod("getProjectCodePage",
+                DccProjectCodePageReqVO.class);
+        GetMapping mapping = method.getAnnotation(GetMapping.class);
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+
+        assertNotNull(mapping);
+        assertEquals("/page", mapping.value()[0]);
+        assertNotNull(preAuthorize);
+        assertTrue(preAuthorize.value().contains("dcc:project-code:query"));
+
+        DccProjectCodePageReqVO reqVO = new DccProjectCodePageReqVO();
+        DccProjectCodeDO row = DccProjectCodeDO.builder()
+                .id(101L)
+                .projectCode("IRPTCA")
+                .projectName("IRPTCA")
+                .status("ENABLE")
+                .associatedFileCount(7L)
+                .build();
+        when(projectCodeService.getProjectCodePage(reqVO)).thenReturn(new PageResult<>(List.of(row), 1L));
+
+        CommonResult<PageResult<DccProjectCodeRespVO>> result = controller.getProjectCodePage(reqVO);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        assertEquals(7L, result.getData().getList().get(0).getAssociatedFileCount());
     }
 }

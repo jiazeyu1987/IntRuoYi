@@ -229,6 +229,35 @@ class DccControlledFileMapperTest extends BaseDbUnitTest {
                 .toList());
     }
 
+    @Test
+    void selectWorkflowList_filtersProjectCodeByLatestSuccessfulRecognitionWhenDirectFieldMissing() {
+        DccControlledFileDO ledgerOnly = insertControlledFile(711L, "账本详情文件", "ledger-detail.pdf", "LD-001");
+        DccControlledFileDO direct = insertControlledFile(712L, "直接详情文件", "direct-detail.pdf", "DD-001");
+        DccControlledFileDO other = insertControlledFile(713L, "其他项目文件", "other-project.pdf", "OP-001");
+        executeUpdate("UPDATE dcc_controlled_file SET dcc_project_code_id = ? WHERE id = ?",
+                1002L, direct.getId());
+        executeUpdate("UPDATE dcc_controlled_file SET dcc_project_code_id = ? WHERE id = ?",
+                1003L, other.getId());
+        executeUpdate("""
+                INSERT INTO dcc_controlled_file_recognition_record
+                (controlled_file_id, recognition_scope, recognition_method, recognition_version, status,
+                 matched_project_code_id, recognized_time, tenant_id, create_time, update_time, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?, ?)
+                """, ledgerOnly.getId(), "BASIC_INFO", "FILE_NAME_ALIAS", "project-code-v1", "SUCCESS",
+                1002L, 0L, "1", "1", 0);
+
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(20);
+        reqVO.setDccProjectCodeId(1002L);
+
+        List<Long> ids = controlledFileMapper.selectWorkflowList(reqVO).stream()
+                .map(DccControlledFileDO::getId)
+                .toList();
+
+        assertEquals(List.of(direct.getId(), ledgerOnly.getId()), ids);
+    }
+
     private DccControlledFileDO insertControlledFile(Long masterId, String title, String fileName, String fileNumber) {
         executeUpdate("""
                 INSERT INTO dcc_controlled_file_master

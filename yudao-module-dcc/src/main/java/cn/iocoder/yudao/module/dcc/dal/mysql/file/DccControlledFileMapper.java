@@ -163,8 +163,8 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
                 .eqIfPresent(DccControlledFileDO::getDirectoryId, reqVO.getDirectoryId())
                 .eqIfPresent(DccControlledFileDO::getRequesterId, reqVO.getRequesterId())
                 .eqIfPresent(DccControlledFileDO::getStatus, reqVO.getStatus())
-                .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType())
-                .eqIfPresent(DccControlledFileDO::getDccProjectCodeId, reqVO.getDccProjectCodeId());
+                .eqIfPresent(DccControlledFileDO::getProcessType, reqVO.getProcessType());
+        applyEffectiveProjectCodeFilter(query, reqVO.getDccProjectCodeId());
         String keyword = normalizeKeyword(reqVO.getKeyword());
         if (keyword != null) {
             query.and(wrapper -> wrapper.like(DccControlledFileDO::getTitle, keyword)
@@ -176,6 +176,33 @@ public interface DccControlledFileMapper extends BaseMapperX<DccControlledFileDO
         return query
                 .orderByDesc(DccControlledFileDO::getCreateTime)
                 .orderByDesc(DccControlledFileDO::getId);
+    }
+
+    private void applyEffectiveProjectCodeFilter(LambdaQueryWrapperX<DccControlledFileDO> query, Long dccProjectCodeId) {
+        if (dccProjectCodeId == null) {
+            return;
+        }
+        String projectCodeIdLiteral = String.valueOf(dccProjectCodeId);
+        query.and(wrapper -> wrapper
+                .eq(DccControlledFileDO::getDccProjectCodeId, dccProjectCodeId)
+                .or()
+                .inSql(DccControlledFileDO::getId, """
+                        SELECT recognition_record.controlled_file_id
+                        FROM dcc_controlled_file_recognition_record recognition_record
+                        JOIN (
+                            SELECT controlled_file_id,
+                                   MAX(id) AS latest_id
+                            FROM dcc_controlled_file_recognition_record
+                            WHERE deleted = 0
+                              AND status = 'SUCCESS'
+                              AND matched_project_code_id IS NOT NULL
+                            GROUP BY controlled_file_id
+                        ) latest
+                          ON latest.latest_id = recognition_record.id
+                        WHERE recognition_record.deleted = 0
+                          AND recognition_record.status = 'SUCCESS'
+                          AND recognition_record.matched_project_code_id = %s
+                        """.formatted(projectCodeIdLiteral)));
     }
 
     private String normalizeKeyword(String keyword) {
