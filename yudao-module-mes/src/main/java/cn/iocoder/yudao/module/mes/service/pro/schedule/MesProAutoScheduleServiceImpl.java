@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -92,6 +93,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 
 @Service
 @Validated
@@ -113,6 +115,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_PROTECTED = "PROTECTED_TASK";
     private static final String ISSUE_TYPE_LATEST_START = "LATEST_START";
     private static final String ISSUE_TYPE_MANUAL_NIGHT_SHIFT_CANCEL = "MANUAL_NIGHT_SHIFT_CANCEL";
+    private static final String ISSUE_TYPE_EDHR_BATCH_CREATION = "EDHR_BATCH_CREATION";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
     private static final String ISSUE_SEVERITY_WARNING = "WARNING";
     private static final int MAX_SHIFT_CAPACITY_ISSUES = 12;
@@ -335,7 +338,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
         syncQuantityScheduled(reqVO.getWorkOrderIds());
         syncScheduleOrderPlanFields(computation);
-        createEdhrBatchExecutionsAfterScheduleCompletion(computation);
+        List<ScheduleIssueDraft> edhrBatchCreationIssues = createEdhrBatchExecutionsAfterScheduleCompletion(computation);
+        if (CollUtil.isNotEmpty(edhrBatchCreationIssues)) {
+            computation.issues.addAll(edhrBatchCreationIssues);
+            scheduleIssueMapper.insertBatch(edhrBatchCreationIssues.stream()
+                    .map(issue -> issue.toDO(null))
+                    .toList());
+        }
 
         MesProAutoScheduleApplyRespVO respVO = new MesProAutoScheduleApplyRespVO();
         respVO.setApplied(Boolean.TRUE);
@@ -379,7 +388,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return "DAY";
     }
 
-    private void createEdhrBatchExecutionsAfterScheduleCompletion(ScheduleComputation computation) {
+    private List<ScheduleIssueDraft> createEdhrBatchExecutionsAfterScheduleCompletion(ScheduleComputation computation) {
+        List<ScheduleIssueDraft> issues = new ArrayList<>();
         Map<Long, MesProWorkOrderDO> workOrderMap = computation.scheduleOrders.stream()
                 .map(MesProScheduleOrderDO::getWorkOrderId)
                 .filter(Objects::nonNull)
@@ -402,15 +412,25 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 continue;
             }
             MesProWorkOrderDO workOrder = workOrderMap.get(scheduleOrder.getWorkOrderId());
-            edhrBatchExecutionService.openOrCreateFromScheduleCompletion(new EdhrScheduleCompletionCreateCommand()
-                    .setScheduleOrderId(scheduleOrder.getId())
-                    .setScheduleOrderCode(scheduleOrder.getCode())
-                    .setWorkOrderId(scheduleOrder.getWorkOrderId())
-                    .setBatchCode(workOrder == null ? null : workOrder.getBatchCode())
-                    .setProductId(scheduleOrder.getProductId())
-                    .setRouteId(scheduleOrder.getRouteId())
-                    .setRemark("排产完成自动创建"));
+            try {
+                edhrBatchExecutionService.openOrCreateFromScheduleCompletion(new EdhrScheduleCompletionCreateCommand()
+                        .setScheduleOrderId(scheduleOrder.getId())
+                        .setScheduleOrderCode(scheduleOrder.getCode())
+                        .setWorkOrderId(scheduleOrder.getWorkOrderId())
+                        .setBatchCode(workOrder == null ? null : workOrder.getBatchCode())
+                        .setProductId(scheduleOrder.getProductId())
+                        .setRouteId(scheduleOrder.getRouteId())
+                        .setRemark("排产完成自动创建"));
+            } catch (ServiceException ex) {
+                if (!Objects.equals(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING.getCode(), ex.getCode())) {
+                    throw ex;
+                }
+                issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_EDHR_BATCH_CREATION,
+                        scheduleOrder.getWorkOrderId(), null, null, null,
+                        "eDHR 执行批次创建未完成：" + ex.getMessage()));
+            }
         }
+        return issues;
     }
 
     private boolean hasEnabledEdhrBatchConfig(Long routeId) {

@@ -158,3 +158,17 @@
 - 移除 `MesProScheduleOrderServiceImpl` 中排产前检查对批记录路线、批次号和批记录模板绑定的阻断校验。
 - `mvn.cmd -pl yudao-module-mes -Dtest=MesProScheduleOrderPreflightServiceTest test` -> GREEN PASS，4 tests, 0 failures, 0 errors。
 - 清理测试中 RED 阶段遗留的批记录 stub 后，重新运行 `mvn.cmd -pl yudao-module-mes -Dtest=MesProScheduleOrderPreflightServiceTest test` -> REGRESSION PASS，4 tests, 0 failures, 0 errors。
+
+
+# 2026-07-06 排产完成 eDHR 批次号非阻断
+
+## User Requests
+- “排产完成创建 eDHR 批次缺少前置条件：批次号”。
+
+## Commands / Actions
+- 读取 `docs/powershell-memory.md` 与 `docs/experience-index.md`，确认 PowerShell 与任务门禁。
+- 搜索 `openOrCreateFromScheduleCompletion`、`EdhrScheduleCompletionCreateCommand`、`PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING` 定位排产完成触发 eDHR 批次创建的异常来源。
+- 创建并更新 `doc/tasks/20260706-schedule-edhr-batchcode-nonblocking/` 任务记录、BDD/TDD 证据与设计约束检查。
+- 更新 `MesProAutoScheduleServiceImplTest#apply_shouldNotRollbackScheduleWhenEdhrBatchCreationMissesBatchCode`，覆盖 eDHR 批次号缺失时排产仍成功、任务创建、已排数量同步，并写入 `EDHR_BATCH_CREATION` 警告。
+- 更新 `MesProAutoScheduleServiceImpl#createEdhrBatchExecutionsAfterScheduleCompletion`，仅将 eDHR 批次创建缺少前置条件错误码转为排产告警；其他 `ServiceException` 继续抛出。
+- `mvn.cmd -pl yudao-module-mes -am "-Dtest=MesProAutoScheduleServiceImplTest#apply_shouldNotRollbackScheduleWhenEdhrBatchCreationMissesBatchCode" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dmaven.compiler.testExcludes=**/MesProFeedbackApprovalTaskAdapterTest.java,**/ApprovalCenterServiceImplTest.java" test` -> GREEN PASS，1 test, 0 failures, 0 errors。

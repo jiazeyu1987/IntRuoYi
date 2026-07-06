@@ -83,12 +83,14 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_REASON_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_FROZEN_WORK_ORDER;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_CALENDAR_CONTEXT_CHANGED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_ORDER_BLOCKED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_AUTO_SCHEDULE_PRODUCTION_MATERIAL_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_CALENDAR_INVALID_DATE_SHIFT_MODE;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -668,7 +670,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void apply_shouldPropagateEdhrPrerequisiteFailureWhenRouteHasEnabledBatchConfig() {
+    void apply_shouldNotRollbackScheduleWhenEdhrBatchCreationMissesBatchCode() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
@@ -692,17 +694,24 @@ class MesProAutoScheduleServiceImplTest {
             storedTasks.add(task);
             return 1;
         }).when(taskMapper).insert(any(MesProTaskDO.class));
-        doThrow(new IllegalStateException("eDHR prerequisite missing"))
+        doThrow(exception(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING, "批次号"))
                 .when(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
         MesProAutoSchedulePreviewReqVO applyReq = buildReq();
         writeRequiredStringField(applyReq, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> autoScheduleService.apply(applyReq));
+        var response = assertDoesNotThrow(() -> autoScheduleService.apply(applyReq));
 
-        assertEquals("eDHR prerequisite missing", ex.getMessage());
+        assertTrue(response.getApplied());
+        assertEquals(1, response.getCreatedTaskIds().size());
+        verify(workOrderMapper).updateQuantityScheduled(eq(1L), any(BigDecimal.class));
+        ArgumentCaptor<List<MesProScheduleIssueDO>> issueCaptor = ArgumentCaptor.forClass(List.class);
+        verify(scheduleIssueMapper).insertBatch(issueCaptor.capture());
+        assertTrue(issueCaptor.getValue().stream()
+                .anyMatch(issue -> "EDHR_BATCH_CREATION".equals(issue.getIssueType())
+                        && "WARNING".equals(issue.getSeverity())
+                        && issue.getMessage().contains("批次号")));
         verify(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
     }
 
