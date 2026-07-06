@@ -742,7 +742,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         ScheduleComputation computation = new ScheduleComputation();
         computation.replanMode = reqVO instanceof MesProAutoScheduleReplanReqVO;
         computation.capacityMode = normalizeCapacityMode(reqVO.getCapacityMode());
-        computation.requestStartTime = reqVO.getStartTime();
+        computation.requestStartTime = normalizeRequestStartTime(reqVO.getStartTime(), computation.replanMode);
         computation.preserveManualLockedTasks = ObjUtil.defaultIfNull(reqVO.getPreserveManualLockedTasks(), Boolean.TRUE);
         resolveScheduleOrderScope(computation, reqVO);
         if (CollUtil.isEmpty(computation.scheduleOrders)) {
@@ -848,7 +848,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 scheduleCalendarService.getRules(),
                 "Schedule calendar rules are required for auto schedule");
         computation.processCalendarSummariesByRuleId = loadProcessCalendarSummaries(computation);
-        computation.requestStartTime = resolveEffectiveRequestStartTime(computation.requestStartTime, computation.calendarSummary);
+        computation.requestStartTime = resolveEffectiveRequestStartTime(computation.requestStartTime,
+                computation.calendarSummary, computation.replanMode);
         LocalDateTime capacityStart = reqDateStart(computation.requestStartTime);
         if (CAPACITY_MODE_PLANNED.equals(computation.capacityMode)) {
             ensurePlannedCapacityCoverage(computation, lineIds, capacityStart.toLocalDate());
@@ -1863,11 +1864,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     }
 
     private List<ScheduleIssueDraft> buildPreviewIssues(List<ScheduleIssueDraft> issues) {
-        return issues.stream()
-                .map(issue -> ISSUE_TYPE_MATERIAL_DEMAND.equals(issue.issueType)
-                        ? issue.copyWithSeverity(ISSUE_SEVERITY_WARNING)
-                        : issue)
-                .toList();
+        return issues;
     }
 
     private List<MesProAutoScheduleProtectedTaskRespVO> buildProtectedTaskRespList(ScheduleComputation computation) {
@@ -2407,9 +2404,20 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
     }
 
+    private LocalDateTime normalizeRequestStartTime(LocalDateTime requestStartTime, boolean replanMode) {
+        if (requestStartTime == null || !replanMode) {
+            return requestStartTime;
+        }
+        return requestStartTime.toLocalDate().atStartOfDay();
+    }
+
     private LocalDateTime resolveEffectiveRequestStartTime(LocalDateTime requestStartTime,
-                                                           MesProScheduleCalendarRulesRespVO calendarSummary) {
+                                                           MesProScheduleCalendarRulesRespVO calendarSummary,
+                                                           boolean replanMode) {
         if (requestStartTime == null || calendarSummary == null || calendarSummary.getSimulationCurrentDate() == null) {
+            return requestStartTime;
+        }
+        if (replanMode) {
             return requestStartTime;
         }
         LocalDate simulationCurrentDate = parseCalendarDate(calendarSummary.getSimulationCurrentDate());

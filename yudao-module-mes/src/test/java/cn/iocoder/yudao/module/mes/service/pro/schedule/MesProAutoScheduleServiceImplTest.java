@@ -79,6 +79,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -406,7 +407,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldWarnWhenProductionMaterialListMissing() {
+    void preview_shouldBlockWhenProductionMaterialListMissing() {
         when(productionMaterialListMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(Collections.emptyList());
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
@@ -418,10 +419,10 @@ class MesProAutoScheduleServiceImplTest {
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
-        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(1, preview.getSummary().getBlockingIssueCount());
         assertEquals(0, preview.getSummary().getShortageCount());
         assertEquals("MATERIAL_DEMAND", preview.getIssues().get(0).getIssueType());
-        assertEquals("WARNING", preview.getIssues().get(0).getSeverity());
+        assertEquals("BLOCKING", preview.getIssues().get(0).getSeverity());
         assertEquals("工单缺少生产用料清单", preview.getIssues().get(0).getMessage());
         assertTrue(preview.getTasks() != null);
     }
@@ -933,6 +934,82 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(1, response.getPreservedTaskIds().size());
         assertEquals(21L, response.getPreservedTaskIds().get(0));
         verify(taskMapper, never()).deleteById(eq(21L));
+    }
+
+    @Test
+    void replanPreview_shouldNormalizeRequestStartTimeToWholeDayDate() {
+        workOrder.setQuantity(new BigDecimal("8"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("8"));
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("8"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setStartTime(LocalDateTime.of(2026, 5, 14, 15, 30));
+
+        autoScheduleService.replanPreview(reqVO);
+
+        ArgumentCaptor<LocalDateTime> capacityStartCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(capacityPlanMapper).selectListByLineIdsAndDate(any(), capacityStartCaptor.capture());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 0, 0), capacityStartCaptor.getValue());
+    }
+
+    @Test
+    void replanPreview_shouldStartFromTomorrowWholeDayWhenTomorrowDateIsSelected() {
+        LocalDate tomorrow = LocalDate.of(2026, 5, 15);
+        MesProCapacityPlanDO tomorrowCapacityPlan = MesProCapacityPlanDO.builder()
+                .id(71L)
+                .lineId(40L)
+                .calendarDate(tomorrow.atStartOfDay())
+                .shiftId(11L)
+                .capacityMinutes(480)
+                .enabled(Boolean.TRUE)
+                .build();
+        workOrder.setQuantity(new BigDecimal("8"));
+        scheduleOrderProcess.setRemainingQuantity(new BigDecimal("8"));
+        scheduleOrderProcess.setPlannedQuantity(new BigDecimal("8"));
+        scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any()))
+                .thenReturn(List.of(capacityPlan, tomorrowCapacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+        when(workstationCapacityService.getCapacityMetrics(any(), any()))
+                .thenReturn(Map.of(30L, buildCapacityMetrics(1, 1, BigDecimal.ZERO, BigDecimal.ONE)));
+        MesProAutoScheduleReplanReqVO reqVO = buildReplanReq();
+        reqVO.setStartTime(LocalDateTime.of(2026, 5, 15, 15, 30));
+
+        autoScheduleService.replanPreview(reqVO);
+
+        ArgumentCaptor<LocalDateTime> capacityStartCaptor = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(capacityPlanMapper).selectListByLineIdsAndDate(any(), capacityStartCaptor.capture());
+        assertEquals(LocalDateTime.of(2026, 5, 15, 0, 0), capacityStartCaptor.getValue());
+    }
+
+    @Test
+    void preview_shouldKeepExactRequestStartTimeForNormalAutoSchedule() {
+        workOrder.setQuantity(new BigDecimal("1"));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
+        when(planService.getPlanMap(any())).thenReturn(Map.of(50L, plan));
+        when(planShiftService.getPlanShiftListByPlanId(50L)).thenReturn(List.of(shift));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(capacityPlan));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
+
+        assertEquals(LocalDateTime.of(2026, 5, 14, 8, 0), preview.getSummary().getStartTime());
     }
 
     @Test
