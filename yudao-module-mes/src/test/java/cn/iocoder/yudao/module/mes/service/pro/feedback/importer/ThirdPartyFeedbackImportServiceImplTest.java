@@ -8,6 +8,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
@@ -17,12 +19,15 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
@@ -47,6 +52,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_SOURCE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_SOURCE_NOT_ENOUGH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,6 +63,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -80,6 +88,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
     private MesMdItemMapper itemMapper;
     @Mock
     private MesProProcessMapper processMapper;
+    @Mock
+    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    @Mock
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Mock
     private MesProTaskScheduleExtMapper taskScheduleExtMapper;
     @Mock
@@ -251,11 +263,13 @@ class ThirdPartyFeedbackImportServiceImplTest {
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(10L)
                 .workOrderId(100L)
+                .routeId(500L)
                 .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
                 .build();
         MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
                 .id(20L)
                 .scheduleOrderId(10L)
+                .routeProcessId(600L)
                 .processId(2000L)
                 .processCode("Z2570")
                 .enabled(true)
@@ -268,12 +282,17 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(importRecordMapper.selectBySourceFingerprint(any(), any(), any())).thenReturn(null);
         when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
-        when(taskMapper.selectListByCodes(List.of("881MO093613-1-11"))).thenReturn(List.of(task));
         when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
         when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
         when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder()
+                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
@@ -311,6 +330,101 @@ class ThirdPartyFeedbackImportServiceImplTest {
         verify(importRecordMapper).updateById(org.mockito.ArgumentMatchers.argThat((MesProFeedbackImportRecordDO record) ->
                 Long.valueOf(700L).equals(record.getId()) && Long.valueOf(900L).equals(record.getFeedbackId())
                         && MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED.equals(record.getAttributionStatus())));
+        verify(taskMapper, never()).selectListByCodes(List.of("881MO093613-1-11"));
+    }
+
+    @Test
+    void importDirectWorkReportWorkbook_shouldFailWhenScheduleRouteProcessDisabled() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(100L).code("881MO093613").productId(1000L).build();
+        MesMdItemDO item = MesMdItemDO.builder().id(1000L).code("3020110069").name("外鞘管组件").build();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(10L)
+                .workOrderId(100L)
+                .routeId(500L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L)
+                .scheduleOrderId(10L)
+                .routeProcessId(600L)
+                .processId(2000L)
+                .processCode("Z2570")
+                .enabled(true)
+                .remainingQuantity(new BigDecimal("300"))
+                .build();
+        MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
+        AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
+
+        when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
+        when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
+        when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
+        when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder()
+                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(false).build());
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L))).thenReturn(List.of());
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.importDirectWorkReportWorkbook(file));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS.getCode(), ex.getCode());
+        verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
+    }
+
+    @Test
+    void importDirectWorkReportWorkbook_shouldFailWhenScheduleProcessLinksMultipleTasks() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(100L).code("881MO093613").productId(1000L).build();
+        MesMdItemDO item = MesMdItemDO.builder().id(1000L).code("3020110069").name("外鞘管组件").build();
+        MesProTaskDO taskA = MesProTaskDO.builder()
+                .id(300L).code("TASK-A").workOrderId(100L).routeId(500L).processId(2000L).itemId(1000L)
+                .status(MesProTaskStatusEnum.IN_PROGRESS.getStatus()).build();
+        MesProTaskDO taskB = MesProTaskDO.builder()
+                .id(301L).code("TASK-B").workOrderId(100L).routeId(500L).processId(2000L).itemId(1000L)
+                .status(MesProTaskStatusEnum.IN_PROGRESS.getStatus()).build();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(10L).workOrderId(100L).routeId(500L).status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus()).build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L).scheduleOrderId(10L).routeProcessId(600L).processId(2000L).processCode("Z2570")
+                .enabled(true).remainingQuantity(new BigDecimal("300")).build();
+        MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
+        AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
+
+        when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
+        when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
+        when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
+        when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder()
+                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
+                .thenReturn(List.of(
+                        MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build(),
+                        MesProTaskScheduleExtDO.builder().taskId(301L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L, 301L))).thenReturn(List.of(taskA, taskB));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.importDirectWorkReportWorkbook(file));
+
+        assertEquals(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE.getCode(), ex.getCode());
+        verify(feedbackService, never()).createFeedbackWithScheduleSnapshot(any());
     }
 
     @Test
