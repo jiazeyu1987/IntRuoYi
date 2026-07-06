@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
@@ -56,6 +57,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecut
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,6 +104,7 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesWmMaterialStockMapper materialStockMapper;
     @Mock private MesProRouteProductService routeProductService;
     @Mock private MesProRouteProcessService routeProcessService;
+    @Mock private MesProRouteService routeService;
     @Mock private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Mock private MesProScheduleOrderService scheduleOrderService;
     @Mock private MesMdProductionLineService productionLineService;
@@ -157,6 +160,8 @@ class MesProAutoScheduleAlgorithmContractTest {
         lenient().when(routeProcessService.getRouteProcessListByRouteId(200L)).thenReturn(List.of(
                 MesProRouteProcessDO.builder().id(30L).routeId(200L).processId(300L).sort(1).prepareTime(0).waitTime(0).colorCode("#1677ff").build(),
                 MesProRouteProcessDO.builder().id(31L).routeId(200L).processId(301L).sort(2).prepareTime(0).waitTime(0).colorCode("#52c41a").build()));
+        lenient().when(routeService.getRouteMapIgnoreDeleted(any())).thenReturn(Map.of(200L,
+                MesProRouteDO.builder().id(200L).code("ROUTE-A").name("路线A").build()));
         lenient().when(itemService.getItemMap(any())).thenAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, MesMdItemDO> map = new LinkedHashMap<>();
@@ -415,6 +420,76 @@ class MesProAutoScheduleAlgorithmContractTest {
                 .toList();
         assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(0).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(0).getEndDate());
+    }
+
+    @Test
+    void preview_shouldMatchScheduleOrderProcessByRouteSortWhenRouteProcessIdDrifted() {
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(routeProcessService.getRouteProcessListByRouteId(200L)).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(9300L).routeId(200L).processId(3300L).sort(1)
+                        .prepareTime(0).waitTime(0).colorCode("#1677ff").build(),
+                MesProRouteProcessDO.builder().id(9301L).routeId(200L).processId(3301L).sort(2)
+                        .prepareTime(0).waitTime(0).colorCode("#52c41a").build()));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
+                        new BigDecimal("5"), null, null, false),
+                scheduleOrderProcess(602L, 501L, 301L, 2, MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(),
+                        null, new BigDecimal("0"), new BigDecimal("30"), false)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+        lenient().when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(800L).name("P1").processId(3300L).productionLineId(900L)
+                        .status(0).singleStandardHourlyCapacity(BigDecimal.ZERO).build(),
+                MesMdWorkstationDO.builder().id(801L).name("P2").processId(3301L).productionLineId(900L)
+                        .status(0).singleStandardHourlyCapacity(BigDecimal.ZERO).build()));
+        lenient().when(workstationCapacityService.getCapacityMetrics(any(), any())).thenReturn(Map.of(
+                800L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ZERO).build(),
+                801L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ONE).build()));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(
+                req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        List<GanttDataRespVO> tasks = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .toList();
+        assertEquals(2, tasks.size());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 10, 0), tasks.get(0).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 0), tasks.get(1).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 8, 30), tasks.get(1).getEndDate());
+    }
+
+    @Test
+    void preview_shouldScheduleRemainingSnapshotProcessWhenCurrentRouteRemovedIt() {
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(routeProcessService.getRouteProcessListByRouteId(200L)).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(9300L).routeId(200L).processId(300L).sort(1)
+                        .prepareTime(0).waitTime(0).colorCode("#1677ff").build()));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
+                        new BigDecimal("5"), null, null, false),
+                scheduleOrderProcess(602L, 501L, 301L, 2, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
+                        new BigDecimal("5"), null, null, false)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+        lenient().when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(800L).name("P1").processId(300L).productionLineId(900L)
+                        .status(0).singleStandardHourlyCapacity(BigDecimal.ONE).build(),
+                MesMdWorkstationDO.builder().id(801L).name("P2").processId(301L).productionLineId(900L)
+                        .status(0).singleStandardHourlyCapacity(BigDecimal.ONE).build()));
+        lenient().when(workstationCapacityService.getCapacityMetrics(any(), any())).thenReturn(Map.of(
+                800L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ONE).build(),
+                801L, MesMdWorkstationCapacityMetrics.builder().configuredWorkerCount(1).currentWorkerCount(1).todayCapacity(BigDecimal.ONE).build()));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(
+                req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
+
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(2, preview.getSummary().getGeneratedTaskCount());
+        List<GanttDataRespVO> tasks = preview.getTasks().stream()
+                .filter(task -> Integer.valueOf(303).equals(task.getType()))
+                .toList();
+        assertEquals(2, tasks.size());
+        assertFalse(preview.getIssues().stream().anyMatch(issue -> "ACTIVE_TASK".equals(issue.getIssueType())));
     }
 
     @Test
