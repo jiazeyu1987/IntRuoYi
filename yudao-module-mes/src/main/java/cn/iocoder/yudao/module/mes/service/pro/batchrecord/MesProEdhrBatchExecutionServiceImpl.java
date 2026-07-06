@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
@@ -78,7 +79,9 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -98,6 +101,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -175,6 +179,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String WORK_TASK_TYPE_CLOSE = "CLOSE";
     private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
     private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
+    private static final String CANDIDATE_SOURCE_TYPE_ROLE_GROUP = "ROLE_GROUP";
+    private static final String CANDIDATE_SOURCE_TYPE_DEPT_GROUP = "DEPT_GROUP";
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String EXECUTION_MODE_PARALLEL = "PARALLEL";
     private static final String PRINTABLE_ARCHIVE_SCHEMA_VERSION = "EDHR_BATCH_PRINTABLE_ARCHIVE_V1";
@@ -272,6 +278,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private FileService fileService;
     @Resource
     private AdminUserApi adminUserApi;
+    @Resource
+    private PermissionApi permissionApi;
     @Resource
     private MesProEdhrBatchStageResolver batchStageResolver;
 
@@ -1683,6 +1691,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         MesProEdhrBatchExecutionDO latest = batchExecutionMapper.selectById(batch.getId());
         List<MesProEdhrBatchExecutionTaskDO> tasks = batchTaskMapper.selectListByBatchExecutionId(batch.getId());
         Map<Long, TaskGate> taskGateMap = buildTaskGateMap(tasks);
+        Map<Long, MesProEdhrWorkTaskDO> fillableWorkTaskMap = buildFillableWorkTaskMap(batch.getId());
+        Map<Long, MesProEdhrWorkTaskAssignmentRuleDO> fillableRuleMap = buildFillableRuleMap(tasks, fillableWorkTaskMap);
+        Map<Long, AdminUserRespDTO> fillableUserMap = buildFillableUserMap(fillableWorkTaskMap.values(), fillableRuleMap.values());
         List<String> blockers = Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                 || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED) ? List.of() : collectCloseBlockers(batch.getId());
         var releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
@@ -1713,7 +1724,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setCanArchive(Objects.equals(latest.getStatus(), BATCH_STATUS_CLOSED)
                         || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED))
                 .setCloseBlockers(blockers)
-                .setTasks(tasks.stream().map(task -> toTaskResp(task, taskGateMap.get(task.getId()))).toList())
+                .setTasks(tasks.stream()
+                        .map(task -> toTaskResp(task, taskGateMap.get(task.getId()),
+                                fillableWorkTaskMap.get(task.getId()), fillableRuleMap.get(task.getId()),
+                                fillableUserMap))
+                        .toList())
                 .setClosedBy(latest.getClosedBy())
                 .setClosedAt(latest.getClosedAt())
                 .setCloseSignatureId(latest.getCloseSignatureId())
@@ -1732,7 +1747,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
     }
 
-    private EdhrBatchExecutionTaskRespVO toTaskResp(MesProEdhrBatchExecutionTaskDO task, TaskGate taskGate) {
+    private EdhrBatchExecutionTaskRespVO toTaskResp(MesProEdhrBatchExecutionTaskDO task, TaskGate taskGate,
+                                                    MesProEdhrWorkTaskDO fillableWorkTask,
+                                                    MesProEdhrWorkTaskAssignmentRuleDO fillableRule,
+                                                    Map<Long, AdminUserRespDTO> fillableUserMap) {
         TaskGate resolvedGate = taskGate == null ? new TaskGate(false, "任务门禁状态缺失") : taskGate;
         return new EdhrBatchExecutionTaskRespVO()
                 .setId(task.getId())
@@ -1763,7 +1781,130 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setApprovedAt(task.getApprovedAt())
                 .setSkippedBy(task.getSkippedBy())
                 .setSkippedAt(task.getSkippedAt())
-                .setSpecialPayloadJson(task.getSpecialPayloadJson());
+                .setSpecialPayloadJson(task.getSpecialPayloadJson())
+                .setFillableUsers(resolveFillableUsers(fillableWorkTask, fillableRule, fillableUserMap));
+    }
+
+    private Map<Long, MesProEdhrWorkTaskDO> buildFillableWorkTaskMap(Long batchExecutionId) {
+        return workTaskMapper.selectActiveListByBatchExecutionId(batchExecutionId).stream()
+                .filter(task -> WORK_TASK_TYPE_FILL.equals(task.getTaskType())
+                        || WORK_TASK_TYPE_REWORK.equals(task.getTaskType()))
+                .filter(task -> task.getBatchTaskId() != null)
+                .collect(Collectors.toMap(
+                        MesProEdhrWorkTaskDO::getBatchTaskId,
+                        task -> task,
+                        (existing, replacement) -> existing,
+                        LinkedHashMap::new));
+    }
+
+    private Map<Long, MesProEdhrWorkTaskAssignmentRuleDO> buildFillableRuleMap(
+            List<MesProEdhrBatchExecutionTaskDO> tasks, Map<Long, MesProEdhrWorkTaskDO> fillableWorkTaskMap) {
+        Map<Long, MesProEdhrWorkTaskAssignmentRuleDO> result = new LinkedHashMap<>();
+        for (MesProEdhrBatchExecutionTaskDO task : tasks) {
+            if (task.getId() == null || task.getRouteProcessId() == null
+                    || fillableWorkTaskMap.containsKey(task.getId()) || !isRouteForm(task)) {
+                continue;
+            }
+            MesProEdhrWorkTaskAssignmentRuleDO rule =
+                    workTaskAssignmentRuleMapper.selectEnabledByRouteProcessAndType(
+                            task.getRouteProcessId(), WORK_TASK_TYPE_FILL);
+            if (rule != null) {
+                result.put(task.getId(), rule);
+            }
+        }
+        return result;
+    }
+
+    private Map<Long, AdminUserRespDTO> buildFillableUserMap(Iterable<MesProEdhrWorkTaskDO> workTasks,
+                                                             Iterable<MesProEdhrWorkTaskAssignmentRuleDO> rules) {
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (MesProEdhrWorkTaskDO workTask : workTasks) {
+            userIds.addAll(resolveFillableUserIds(workTask));
+        }
+        for (MesProEdhrWorkTaskAssignmentRuleDO rule : rules) {
+            userIds.addAll(resolveFillableUserIds(rule));
+        }
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        return Objects.requireNonNull(adminUserApi.getUserMap(userIds),
+                "EDHR_FILLABLE_USER_MAP_REQUIRED: admin user map is required");
+    }
+
+    private List<EdhrBatchExecutionTaskRespVO.FillableUser> resolveFillableUsers(
+            MesProEdhrWorkTaskDO workTask, MesProEdhrWorkTaskAssignmentRuleDO rule,
+            Map<Long, AdminUserRespDTO> userMap) {
+        List<Long> userIds = workTask == null ? resolveFillableUserIds(rule) : resolveFillableUserIds(workTask);
+        return userIds.stream()
+                .map(userId -> new EdhrBatchExecutionTaskRespVO.FillableUser()
+                        .setUserId(userId)
+                        .setDisplayName(resolveFillableUserDisplayName(userMap, userId)))
+                .toList();
+    }
+
+    private List<Long> resolveFillableUserIds(MesProEdhrWorkTaskDO workTask) {
+        if (workTask == null) {
+            return List.of();
+        }
+        Set<Long> userIds = new LinkedHashSet<>();
+        if (StrUtil.isNotBlank(workTask.getCandidateUserSnapshot())) {
+            for (String item : workTask.getCandidateUserSnapshot().split(",")) {
+                String token = StrUtil.trim(item);
+                if (StrUtil.isBlank(token)) {
+                    continue;
+                }
+                try {
+                    userIds.add(Long.valueOf(token));
+                } catch (NumberFormatException ex) {
+                    throw new IllegalStateException("EDHR_FILLABLE_USER_SNAPSHOT_INVALID: workTaskId="
+                            + workTask.getId() + ", token=" + token, ex);
+                }
+            }
+        }
+        if (userIds.isEmpty() && workTask.getAssigneeUserId() != null) {
+            userIds.add(workTask.getAssigneeUserId());
+        }
+        return List.copyOf(userIds);
+    }
+
+    private List<Long> resolveFillableUserIds(MesProEdhrWorkTaskAssignmentRuleDO rule) {
+        if (rule == null) {
+            return List.of();
+        }
+        String sourceType = StrUtil.blankToDefault(rule.getCandidateSourceType(), CANDIDATE_SOURCE_TYPE_USER);
+        Long sourceId = rule.getCandidateSourceId() == null ? rule.getAssigneeUserId() : rule.getCandidateSourceId();
+        if (sourceId == null) {
+            return List.of();
+        }
+        if (CANDIDATE_SOURCE_TYPE_USER.equals(sourceType)) {
+            return List.of(sourceId);
+        }
+        if (CANDIDATE_SOURCE_TYPE_ROLE_GROUP.equals(sourceType)) {
+            Set<Long> userIds = Objects.requireNonNull(permissionApi.getUserRoleIdListByRoleIds(Set.of(sourceId)),
+                    "EDHR_FILLABLE_ROLE_USER_IDS_REQUIRED: role user ids are required");
+            return userIds.stream().filter(Objects::nonNull).sorted().toList();
+        }
+        if (CANDIDATE_SOURCE_TYPE_DEPT_GROUP.equals(sourceType)) {
+            List<AdminUserRespDTO> users = Objects.requireNonNull(adminUserApi.getUserListByDeptIds(Set.of(sourceId)),
+                    "EDHR_FILLABLE_DEPT_USERS_REQUIRED: dept users are required");
+            return users.stream()
+                    .filter(Objects::nonNull)
+                    .filter(user -> user.getId() != null && CommonStatusEnum.isEnable(user.getStatus()))
+                    .map(AdminUserRespDTO::getId)
+                    .distinct()
+                    .sorted()
+                    .toList();
+        }
+        throw new IllegalStateException("EDHR_FILLABLE_RULE_SOURCE_INVALID: ruleId=" + rule.getId()
+                + ", sourceType=" + sourceType);
+    }
+
+    private String resolveFillableUserDisplayName(Map<Long, AdminUserRespDTO> userMap, Long userId) {
+        AdminUserRespDTO user = userMap.get(userId);
+        if (user == null) {
+            return String.valueOf(userId);
+        }
+        return StrUtil.blankToDefault(user.getNickname(), String.valueOf(userId));
     }
 
     private EdhrBatchExecutionArchiveRespVO toArchiveResp(MesProEdhrBatchExecutionArchiveDO archive) {

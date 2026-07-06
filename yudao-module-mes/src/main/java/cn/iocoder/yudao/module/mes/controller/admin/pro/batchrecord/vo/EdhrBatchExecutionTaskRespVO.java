@@ -4,6 +4,7 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Accessors(chain = true)
@@ -66,4 +67,15 @@ public class EdhrBatchExecutionTaskRespVO {
     private LocalDateTime skippedAt;
 
     private String specialPayloadJson;
+
+    private List<FillableUser> fillableUsers;
+
+    @Data
+    @Accessors(chain = true)
+    public static class FillableUser {
+
+        private Long userId;
+
+        private String displayName;
+    }
 }

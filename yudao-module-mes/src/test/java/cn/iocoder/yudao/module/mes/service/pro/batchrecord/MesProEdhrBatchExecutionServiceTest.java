@@ -68,7 +68,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -86,6 +88,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -188,6 +191,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private FileService fileService;
     @MockitoBean
     private AdminUserApi adminUserApi;
+    @MockitoBean
+    private PermissionApi permissionApi;
 
     @BeforeEach
     void setTenant() {
@@ -1921,10 +1926,83 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals("待审批", workbench.getReleaseSummary().getReleaseStatusLabel());
     }
 
+    @Test
+    void detailTask_includesFillableUsersFromActiveFillWorkTask() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-FILLABLE-USERS")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO task = routeTask(batch, 0);
+        workTaskMapper.insert(MesProEdhrWorkTaskDO.builder()
+                .taskCode("WT-FILLABLE")
+                .taskType(MesProEdhrWorkTaskService.TASK_TYPE_FILL)
+                .batchExecutionId(batch.getId())
+                .batchTaskId(task.getId())
+                .businessScopeType("BATCH_TASK")
+                .businessScopeId(task.getId())
+                .workOrderId(fixture.workOrderId())
+                .workOrderCode("WO-FILLABLE")
+                .batchCode("BATCH-FILLABLE-USERS")
+                .routeId(fixture.routeId())
+                .routeProcessId(task.getRouteProcessId())
+                .processId(task.getProcessId())
+                .processName(task.getProcessName())
+                .assigneeUserId(113L)
+                .candidateSourceType("ROLE_GROUP")
+                .candidateSourceId(9001L)
+                .candidateUserSnapshot("113,910245")
+                .status(MesProEdhrWorkTaskStatus.TODO)
+                .actionUrl("/mes/pro/feedback/edhr-batch-execution/detail?id=" + batch.getId())
+                .remark("eDHR填写任务")
+                .build());
+        when(adminUserApi.getUserMap(argThat(ids ->
+                ids != null && ids.size() == 2 && ids.containsAll(List.of(113L, 910245L))))).thenReturn(Map.of(
+                113L, user(113L, "奥特曼"),
+                910245L, user(910245L, "复核员")));
+
+        EdhrBatchExecutionRespVO result = batchExecutionService.get(batch.getId());
+
+        EdhrBatchExecutionTaskRespVO resolvedTask = routeTask(result, 0);
+        assertEquals(List.of("奥特曼", "复核员"), resolvedTask.getFillableUsers().stream()
+                .map(EdhrBatchExecutionTaskRespVO.FillableUser::getDisplayName)
+                .toList());
+        assertEquals(List.of(113L, 910245L), resolvedTask.getFillableUsers().stream()
+                .map(EdhrBatchExecutionTaskRespVO.FillableUser::getUserId)
+                .toList());
+    }
+
+    @Test
+    void detailTask_includesFillableUsersFromAssignmentRuleWhenWorkTaskNotCreated() {
+        Fixture fixture = insertRouteFixture(true, true);
+        insertInitialFillAssignmentRule(fixture.routeId());
+        when(adminUserApi.getUserMap(argThat(ids ->
+                ids != null && ids.size() == 1 && ids.contains(10001L)))).thenReturn(Map.of(
+                10001L, user(10001L, "首工序填写员")));
+
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-FILLABLE-RULE")
+                .setRouteId(fixture.routeId()));
+
+        assertEquals(List.of("首工序填写员"), routeTask(batch, 0).getFillableUsers().stream()
+                .map(EdhrBatchExecutionTaskRespVO.FillableUser::getDisplayName)
+                .toList());
+        assertTrue(routeTask(batch, 1).getFillableUsers().isEmpty());
+    }
+
     private List<EdhrBatchExecutionTaskRespVO> routeTasks(EdhrBatchExecutionRespVO batch) {
         return batch.getTasks().stream()
                 .filter(task -> task.getBatchRecordReportId() != null)
                 .toList();
+    }
+
+    private AdminUserRespDTO user(Long id, String nickname) {
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(id);
+        user.setNickname(nickname);
+        user.setStatus(0);
+        return user;
     }
 
     private void assertCloseBlocked(Executable executable) {
