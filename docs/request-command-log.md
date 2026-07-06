@@ -172,3 +172,17 @@
 - 更新 `MesProAutoScheduleServiceImplTest#apply_shouldNotRollbackScheduleWhenEdhrBatchCreationMissesBatchCode`，覆盖 eDHR 批次号缺失时排产仍成功、任务创建、已排数量同步，并写入 `EDHR_BATCH_CREATION` 警告。
 - 更新 `MesProAutoScheduleServiceImpl#createEdhrBatchExecutionsAfterScheduleCompletion`，仅将 eDHR 批次创建缺少前置条件错误码转为排产告警；其他 `ServiceException` 继续抛出。
 - `mvn.cmd -pl yudao-module-mes -am "-Dtest=MesProAutoScheduleServiceImplTest#apply_shouldNotRollbackScheduleWhenEdhrBatchCreationMissesBatchCode" "-Dsurefire.failIfNoSpecifiedTests=false" "-Dmaven.compiler.testExcludes=**/MesProFeedbackApprovalTaskAdapterTest.java,**/ApprovalCenterServiceImplTest.java" test` -> GREEN PASS，1 test, 0 failures, 0 errors。
+# 2026-07-06 MES 手动重排应用系统异常
+
+## User Requests
+- `手动重排里面应用重排报错 index.vue:2395 [MES] 应用重排失败 Error: 系统异常 ... replanApply ... applyReplan`
+- `继续`
+
+## Commands / Actions
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/login-access.md`，创建 `doc/tasks/20260706-mes-replan-apply-system-error/` 任务记录。
+- 搜索前端 `applyReplan/replanApply` 与后端 `/mes/pro/auto-schedule/replan/apply` 调用链，定位到 `MesProAutoScheduleServiceImpl#createEdhrBatchExecutionsAfterScheduleCompletion`。
+- 检查运行日志 `E:\Int\CacheData\IntRuoyi\runtime\backend-20260706-125836.out.log`，确认根因为 eDHR 批次号缺失业务异常被外层捕获后，事务仍被标记 rollback-only 并在提交阶段抛出 `UnexpectedRollbackException`。
+- 新增 `MesProEdhrBatchExecutionService#getScheduleCompletionMissingItems` 非事务前置条件检查，并在排产服务进入 eDHR 创建事务前先校验缺少批次号等前置条件。
+- 更新 `MesProAutoScheduleServiceImplTest#apply_shouldNotEnterTransactionalEdhrCreationWhenSchedulePrerequisiteMissing`，验证缺少批次号时应用重排成功、写入警告且不进入事务创建方法。
+- `mvn --% -pl yudao-module-mes -am -Dtest=MesProAutoScheduleServiceImplTest#apply_shouldNotEnterTransactionalEdhrCreationWhenSchedulePrerequisiteMissing -Dsurefire.failIfNoSpecifiedTests=false test` -> GREEN PASS，1 test, 0 failures, 0 errors。
+- `mvn --% -pl yudao-module-mes -am -Dtest=MesProAutoScheduleServiceImplTest -Dsurefire.failIfNoSpecifiedTests=false test` -> REGRESSION PASS，47 tests, 0 failures, 0 errors。

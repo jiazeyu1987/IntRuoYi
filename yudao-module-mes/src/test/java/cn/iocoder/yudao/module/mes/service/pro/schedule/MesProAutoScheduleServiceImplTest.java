@@ -670,8 +670,9 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void apply_shouldNotRollbackScheduleWhenEdhrBatchCreationMissesBatchCode() {
+    void apply_shouldNotEnterTransactionalEdhrCreationWhenSchedulePrerequisiteMissing() {
         List<MesProTaskDO> storedTasks = new ArrayList<>();
+        workOrder.setBatchCode(null);
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Map.of(40L, productionLine));
@@ -694,8 +695,8 @@ class MesProAutoScheduleServiceImplTest {
             storedTasks.add(task);
             return 1;
         }).when(taskMapper).insert(any(MesProTaskDO.class));
-        doThrow(exception(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING, "批次号"))
-                .when(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
+        when(edhrBatchExecutionService.getScheduleCompletionMissingItems(any()))
+                .thenReturn(List.of("批次号"));
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
         MesProAutoSchedulePreviewReqVO applyReq = buildReq();
@@ -712,7 +713,8 @@ class MesProAutoScheduleServiceImplTest {
                 .anyMatch(issue -> "EDHR_BATCH_CREATION".equals(issue.getIssueType())
                         && "WARNING".equals(issue.getSeverity())
                         && issue.getMessage().contains("批次号")));
-        verify(edhrBatchExecutionService).openOrCreateFromScheduleCompletion(any());
+        verify(edhrBatchExecutionService).getScheduleCompletionMissingItems(any());
+        verify(edhrBatchExecutionService, never()).openOrCreateFromScheduleCompletion(any());
     }
 
     @Test

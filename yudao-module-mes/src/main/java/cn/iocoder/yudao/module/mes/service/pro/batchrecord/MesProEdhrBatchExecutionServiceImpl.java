@@ -365,15 +365,20 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public EdhrBatchExecutionRespVO openOrCreateFromScheduleCompletion(EdhrScheduleCompletionCreateCommand command) {
+    public List<String> getScheduleCompletionMissingItems(EdhrScheduleCompletionCreateCommand command) {
         MesProWorkOrderDO workOrder = command == null || command.getWorkOrderId() == null
                 ? null : workOrderMapper.selectById(command.getWorkOrderId());
         MesProRouteDO route = command == null || command.getRouteId() == null
                 ? null : routeMapper.selectById(command.getRouteId());
         List<MesProRouteProcessDO> routeProcesses = route == null
                 ? Collections.emptyList() : routeProcessMapper.selectListByRouteId(route.getId());
-        List<String> missingItems = collectScheduleCompletionMissingItems(command, workOrder, route, routeProcesses);
+        return collectScheduleCompletionMissingItems(command, workOrder, route, routeProcesses);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public EdhrBatchExecutionRespVO openOrCreateFromScheduleCompletion(EdhrScheduleCompletionCreateCommand command) {
+        List<String> missingItems = getScheduleCompletionMissingItems(command);
         if (!missingItems.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING,
                     String.join("、", missingItems));

@@ -4,7 +4,6 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -93,7 +92,6 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
-import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING;
 
 @Service
 @Validated
@@ -412,23 +410,23 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 continue;
             }
             MesProWorkOrderDO workOrder = workOrderMap.get(scheduleOrder.getWorkOrderId());
-            try {
-                edhrBatchExecutionService.openOrCreateFromScheduleCompletion(new EdhrScheduleCompletionCreateCommand()
-                        .setScheduleOrderId(scheduleOrder.getId())
-                        .setScheduleOrderCode(scheduleOrder.getCode())
-                        .setWorkOrderId(scheduleOrder.getWorkOrderId())
-                        .setBatchCode(workOrder == null ? null : workOrder.getBatchCode())
-                        .setProductId(scheduleOrder.getProductId())
-                        .setRouteId(scheduleOrder.getRouteId())
-                        .setRemark("排产完成自动创建"));
-            } catch (ServiceException ex) {
-                if (!Objects.equals(PRO_EDHR_BATCH_EXECUTION_SCHEDULE_PREREQUISITE_MISSING.getCode(), ex.getCode())) {
-                    throw ex;
-                }
+            EdhrScheduleCompletionCreateCommand command = new EdhrScheduleCompletionCreateCommand()
+                    .setScheduleOrderId(scheduleOrder.getId())
+                    .setScheduleOrderCode(scheduleOrder.getCode())
+                    .setWorkOrderId(scheduleOrder.getWorkOrderId())
+                    .setBatchCode(workOrder == null ? null : workOrder.getBatchCode())
+                    .setProductId(scheduleOrder.getProductId())
+                    .setRouteId(scheduleOrder.getRouteId())
+                    .setRemark("排产完成自动创建");
+            List<String> missingItems = edhrBatchExecutionService.getScheduleCompletionMissingItems(command);
+            if (CollUtil.isNotEmpty(missingItems)) {
                 issues.add(ScheduleIssueDraft.warning(ISSUE_TYPE_EDHR_BATCH_CREATION,
                         scheduleOrder.getWorkOrderId(), null, null, null,
-                        "eDHR 执行批次创建未完成：" + ex.getMessage()));
+                        "eDHR 执行批次创建未完成：排产完成创建 eDHR 批次缺少前置条件："
+                                + String.join("、", missingItems)));
+                continue;
             }
+            edhrBatchExecutionService.openOrCreateFromScheduleCompletion(command);
         }
         return issues;
     }
