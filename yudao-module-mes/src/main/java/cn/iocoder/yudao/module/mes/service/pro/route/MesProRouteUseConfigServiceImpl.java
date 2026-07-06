@@ -231,6 +231,9 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 replaceBatchRecordReports(route, routeUseType, existingConfig, saveConfig);
             }
         }
+        if (routeUseType == MesProRouteUseTypeEnum.SCHEDULE) {
+            syncBatchRouteUseEnabledState(route, routeProcesses, saveMap);
+        }
         operationAuditService.record(new MesProEdhrOperationAuditCommand()
                 .setRequestId("EDHR-AUD-" + java.util.UUID.randomUUID())
                 .setObjectType("ROUTE_USE_CONFIG")
@@ -244,6 +247,42 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 .setPermissionDecision("ALLOW")
                 .setResultStatus("SUCCESS")
                 .setMetadataJson("{\"processConfigCount\":" + saveReqVO.getProcessConfigs().size() + "}"));
+    }
+
+    private void syncBatchRouteUseEnabledState(MesProRouteDO route, List<MesProRouteProcessDO> routeProcesses,
+                                               Map<Long, MesProRouteUseProcessConfigSaveReqVO> scheduleSaveMap) {
+        MesProRouteUseConfigDO batchUseConfig =
+                routeUseConfigMapper.selectByRouteIdAndUseType(route.getId(), MesProRouteUseTypeEnum.BATCH.getType());
+        if (batchUseConfig == null) {
+            return;
+        }
+        for (MesProRouteProcessDO routeProcess : routeProcesses) {
+            MesProRouteUseProcessConfigSaveReqVO scheduleConfig = scheduleSaveMap.get(routeProcess.getId());
+            if (scheduleConfig == null) {
+                continue;
+            }
+            MesProRouteUseProcessConfigDO batchConfig =
+                    routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcess.getId(),
+                            MesProRouteUseTypeEnum.BATCH.getType());
+            if (batchConfig == null) {
+                routeUseProcessConfigMapper.insert(MesProRouteUseProcessConfigDO.builder()
+                        .routeUseConfigId(batchUseConfig.getId())
+                        .routeId(route.getId())
+                        .routeProcessId(routeProcess.getId())
+                        .useType(MesProRouteUseTypeEnum.BATCH.getType())
+                        .enabled(scheduleConfig.getEnabled())
+                        .executionMode(EXECUTION_MODE_SEQUENTIAL)
+                        .batchRecordReportId(null)
+                        .build());
+                continue;
+            }
+            if (!Objects.equals(batchConfig.getEnabled(), scheduleConfig.getEnabled())) {
+                routeUseProcessConfigMapper.updateById(MesProRouteUseProcessConfigDO.builder()
+                        .id(batchConfig.getId())
+                        .enabled(scheduleConfig.getEnabled())
+                        .build());
+            }
+        }
     }
 
     private Long currentUserId() {

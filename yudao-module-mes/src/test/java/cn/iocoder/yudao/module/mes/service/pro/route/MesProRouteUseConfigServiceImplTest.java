@@ -199,6 +199,54 @@ class MesProRouteUseConfigServiceImplTest {
     }
 
     @Test
+    void saveScheduleRouteUseConfig_shouldSyncBatchRouteUseEnabledState() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO firstProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteProcessDO secondProcess = MesProRouteProcessDO.builder()
+                .id(101L).routeId(10L).processId(1001L).sort(2).build();
+        MesProRouteUseConfigSaveReqVO reqVO = new MesProRouteUseConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteUseTypeEnum.SCHEDULE.getType());
+        reqVO.setConfigVersion("ROUTE-1-SCHEDULE-V1");
+        MesProRouteUseProcessConfigSaveReqVO firstConfig = new MesProRouteUseProcessConfigSaveReqVO();
+        firstConfig.setRouteProcessId(100L);
+        firstConfig.setEnabled(Boolean.FALSE);
+        MesProRouteUseProcessConfigSaveReqVO secondConfig = new MesProRouteUseProcessConfigSaveReqVO();
+        secondConfig.setRouteProcessId(101L);
+        secondConfig.setEnabled(Boolean.TRUE);
+        reqVO.setProcessConfigs(List.of(firstConfig, secondConfig));
+
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(firstProcess, secondProcess));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(10L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(MesProRouteUseConfigDO.builder().id(900L).routeId(10L)
+                        .useType(MesProRouteUseTypeEnum.BATCH.getType()).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(100L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder().id(801L).routeProcessId(100L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(101L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder().id(802L).routeProcessId(101L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(Boolean.FALSE).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(100L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder().id(901L).routeProcessId(100L)
+                        .useType(MesProRouteUseTypeEnum.BATCH.getType()).enabled(Boolean.TRUE).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(101L, MesProRouteUseTypeEnum.BATCH.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder().id(902L).routeProcessId(101L)
+                        .useType(MesProRouteUseTypeEnum.BATCH.getType()).enabled(Boolean.FALSE).build());
+
+        service.saveRouteUseConfig(reqVO);
+
+        verify(routeUseProcessConfigMapper).updateById(argThat((MesProRouteUseProcessConfigDO config) ->
+                Long.valueOf(901L).equals(config.getId()) && Boolean.FALSE.equals(config.getEnabled())));
+        verify(routeUseProcessConfigMapper).updateById(argThat((MesProRouteUseProcessConfigDO config) ->
+                Long.valueOf(902L).equals(config.getId()) && Boolean.TRUE.equals(config.getEnabled())));
+    }
+
+    @Test
     void saveRouteUseConfig_shouldAllowEnabledBatchProcessWithoutReportBinding() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
