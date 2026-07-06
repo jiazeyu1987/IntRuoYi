@@ -19,6 +19,7 @@ public class DccControlledFileBatchRecognitionTaskRespVO {
     private String statusFilter;
     private Long categoryId;
     private Boolean overwriteExisting;
+    private String existingRecordPolicy;
     private Boolean syncFileNameTitle;
     private Integer workerCount;
     private Integer activeWorkerCount;

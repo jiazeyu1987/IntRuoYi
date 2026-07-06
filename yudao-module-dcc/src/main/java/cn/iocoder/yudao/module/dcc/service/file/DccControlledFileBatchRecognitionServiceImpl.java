@@ -55,6 +55,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     static final String SCOPE_CURRENT = "CURRENT";
     static final String SCOPE_GLOBAL = "GLOBAL";
     static final String RECOGNITION_METHOD_BATCH_PROJECT_CODE = "BATCH_PROJECT_CODE";
+    static final String EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING = "SKIP_ALL_EXISTING";
+    static final String EXISTING_RECORD_POLICY_RETRY_FAILED = "RETRY_FAILED";
+    static final String EXISTING_RECORD_POLICY_OVERWRITE_ALL = "OVERWRITE_ALL";
     private static final String STARTUP_INTERRUPTED_REASON = "Interrupted by application restart before batch recognition completed";
     private static final String USER_STOPPED_REASON = "Stopped by user";
     private static final int MAX_LAST_FAILURE_MESSAGE_LENGTH = 2048;
@@ -88,6 +91,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         String scope = normalizeScope(reqVO.getScope());
         String recognitionVersion = requireRecognitionVersion();
         Long directoryId = resolveDirectoryId(scope, reqVO.getDirectoryId());
+        String existingRecordPolicy = normalizeExistingRecordPolicy(reqVO);
         String directoryPathSnapshot = directoryId == null ? null : buildDirectoryPathSnapshot(directoryId);
         DccControlledFilePageReqVO pageReqVO = buildBrowserCandidateReq(reqVO, scope, directoryId);
         List<DccControlledFileDO> candidates = queryService.listControlledFileBrowserCandidates(userId, pageReqVO);
@@ -107,7 +111,8 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                     .keyword(normalizeKeyword(reqVO.getKeyword()))
                     .statusFilter(normalizeKeyword(reqVO.getStatus()))
                     .categoryId(reqVO.getCategoryId())
-                    .overwriteExisting(Boolean.TRUE.equals(reqVO.getOverwriteExisting()))
+                    .overwriteExisting(EXISTING_RECORD_POLICY_OVERWRITE_ALL.equals(existingRecordPolicy))
+                    .existingRecordPolicy(existingRecordPolicy)
                     .syncFileNameTitle(!Boolean.FALSE.equals(reqVO.getSyncFileNameTitle()))
                     .workerCount(workerCountSnapshot)
                     .candidateIdsJson(JsonUtils.toJsonString(candidateIds))
@@ -286,7 +291,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 throw new IllegalStateException("controlled file not found: " + fileId);
             }
             DccControlledFileRecognitionRecordDO existingRecord = findExistingRecognition(file, task);
-            if (!Boolean.TRUE.equals(task.getOverwriteExisting()) && existingRecord != null) {
+            if (shouldUseExistingRecognition(task, existingRecord)) {
                 ProgressOutcome outcome = resolveExistingRecognitionOutcome(existingRecord);
                 return new CandidateOutcome(outcome, resolveExistingFailureMessage(existingRecord));
             } else {
@@ -450,6 +455,21 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         return scope;
     }
 
+    private String normalizeExistingRecordPolicy(DccControlledFileBatchRecognitionCreateReqVO reqVO) {
+        String policy = StrUtil.trimToNull(reqVO.getExistingRecordPolicy());
+        if (policy == null) {
+            throw new IllegalStateException("batch recognition existing record policy is required");
+        }
+        policy = policy.toUpperCase(Locale.ROOT);
+        if (EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING.equals(policy)
+                || EXISTING_RECORD_POLICY_RETRY_FAILED.equals(policy)
+                || EXISTING_RECORD_POLICY_OVERWRITE_ALL.equals(policy)) {
+            return policy;
+        }
+        throw new IllegalStateException("unsupported batch recognition existing record policy: "
+                + reqVO.getExistingRecordPolicy());
+    }
+
     private Long resolveDirectoryId(String scope, Long directoryId) {
         if (SCOPE_GLOBAL.equals(scope)) {
             return null;
@@ -505,6 +525,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setStatusFilter(task.getStatusFilter());
         respVO.setCategoryId(task.getCategoryId());
         respVO.setOverwriteExisting(task.getOverwriteExisting());
+        respVO.setExistingRecordPolicy(resolveExistingRecordPolicy(task));
         respVO.setSyncFileNameTitle(task.getSyncFileNameTitle());
         respVO.setWorkerCount(task.getWorkerCount());
         respVO.setActiveWorkerCount(resolveActiveWorkerCount(task));
@@ -519,6 +540,36 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
         respVO.setStartedAt(task.getStartedAt());
         respVO.setCompletedAt(task.getCompletedAt());
         return respVO;
+    }
+
+    private boolean shouldUseExistingRecognition(DccControlledFileBatchRecognitionTaskDO task,
+                                                 DccControlledFileRecognitionRecordDO existingRecord) {
+        if (existingRecord == null) {
+            return false;
+        }
+        String policy = resolveExistingRecordPolicy(task);
+        if (EXISTING_RECORD_POLICY_OVERWRITE_ALL.equals(policy)) {
+            return false;
+        }
+        if (EXISTING_RECORD_POLICY_RETRY_FAILED.equals(policy)) {
+            return resolveExistingRecognitionOutcome(existingRecord) == ProgressOutcome.SUCCESS;
+        }
+        return true;
+    }
+
+    private String resolveExistingRecordPolicy(DccControlledFileBatchRecognitionTaskDO task) {
+        String policy = StrUtil.trimToNull(task.getExistingRecordPolicy());
+        if (policy == null) {
+            throw new IllegalStateException("batch recognition existing record policy is required: " + task.getId());
+        }
+        policy = policy.toUpperCase(Locale.ROOT);
+        if (EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING.equals(policy)
+                || EXISTING_RECORD_POLICY_RETRY_FAILED.equals(policy)
+                || EXISTING_RECORD_POLICY_OVERWRITE_ALL.equals(policy)) {
+            return policy;
+        }
+        throw new IllegalStateException("unsupported batch recognition existing record policy: "
+                + task.getExistingRecordPolicy());
     }
 
     private boolean isTerminalStatus(String status) {

@@ -31,6 +31,10 @@ public class DccControlledFileBatchRecognitionCreateReqVO {
     @Schema(description = "是否覆盖已有产品名称/编号")
     private Boolean overwriteExisting;
 
+    @Schema(description = "已有识别记录策略：SKIP_ALL_EXISTING、RETRY_FAILED、OVERWRITE_ALL", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotBlank
+    private String existingRecordPolicy;
+
     @Schema(description = "识别成功后是否同步文件名称和标题")
     private Boolean syncFileNameTitle;
 

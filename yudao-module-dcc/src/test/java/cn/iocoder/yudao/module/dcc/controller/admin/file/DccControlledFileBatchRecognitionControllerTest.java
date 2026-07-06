@@ -90,9 +90,11 @@ class DccControlledFileBatchRecognitionControllerTest extends BaseMockitoUnitTes
     @Test
     void createRequestSupportsWorkerCount() throws Exception {
         assertNotNull(DccControlledFileBatchRecognitionCreateReqVO.class.getDeclaredField("workerCount"));
+        assertNotNull(DccControlledFileBatchRecognitionCreateReqVO.class.getDeclaredField("existingRecordPolicy"));
         assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("workerCount"));
         assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("activeWorkerCount"));
         assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("recordedFileCount"));
+        assertNotNull(DccControlledFileBatchRecognitionTaskRespVO.class.getDeclaredField("existingRecordPolicy"));
     }
 
     private void assertDocControl(Method method) {

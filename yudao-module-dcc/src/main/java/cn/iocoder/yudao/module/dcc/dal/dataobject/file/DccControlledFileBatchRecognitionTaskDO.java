@@ -44,6 +44,8 @@ public class DccControlledFileBatchRecognitionTaskDO extends BaseDO {
 
     private Boolean overwriteExisting;
 
+    private String existingRecordPolicy;
+
     private Boolean syncFileNameTitle;
 
     private Integer workerCount;

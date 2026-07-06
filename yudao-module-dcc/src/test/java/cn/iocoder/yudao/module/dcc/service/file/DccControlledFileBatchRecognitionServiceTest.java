@@ -145,9 +145,50 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
 
         assertEquals(201L, respVO.getTaskId());
         assertEquals(5, respVO.getWorkerCount());
+        assertEquals(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING,
+                holder[0].getExistingRecordPolicy());
+        assertEquals(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING,
+                respVO.getExistingRecordPolicy());
         assertEquals("[900,901]", holder[0].getCandidateIdsJson());
         assertEquals(2L, holder[0].getTotalCount());
         assertEquals(2L, holder[0].getRemainingCount());
+    }
+
+    @Test
+    void createTaskPersistsRetryFailedPolicyWithoutLegacyOverwriteFlag() {
+        when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
+        when(taskMapper.selectActiveTask()).thenReturn(null);
+        when(directoryMapper.selectList()).thenReturn(List.of(
+                DccFileDirectoryDO.builder().id(1L).name("父目录").build(),
+                DccFileDirectoryDO.builder().id(2L).parentId(1L).name("子目录").build()
+        ));
+        when(queryService.listControlledFileBrowserCandidates(eq(99L), any(DccControlledFilePageReqVO.class)))
+                .thenReturn(List.of(DccControlledFileDO.builder().id(900L).build()));
+        DccControlledFileBatchRecognitionCreateReqVO reqVO = createReq();
+        reqVO.setExistingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_RETRY_FAILED);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = new DccControlledFileBatchRecognitionTaskDO[1];
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO task = invocation.getArgument(0);
+            task.setId(202L);
+            holder[0] = cloneTask(task);
+            return 1;
+        }).when(taskMapper).insert(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(taskMapper.selectById(202L)).thenAnswer(invocation -> holder[0]);
+
+        TenantContextHolder.setTenantId(0L);
+        DccControlledFileBatchRecognitionTaskRespVO respVO;
+        try {
+            respVO = service.createTask(99L, reqVO);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_RETRY_FAILED,
+                holder[0].getExistingRecordPolicy());
+        assertEquals(false, holder[0].getOverwriteExisting());
+        assertEquals(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_RETRY_FAILED,
+                respVO.getExistingRecordPolicy());
+        assertEquals(false, respVO.getOverwriteExisting());
     }
 
     @Test
@@ -273,6 +314,68 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals(0L, holder[0].getSkippedExistingCount());
         assertEquals("previous failed", holder[0].getLastFailureMessage());
         verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any(), any());
+    }
+
+    @Test
+    void processWaitingTasksRetriesFailedAndUnrecognizedFilesWhenPolicyRetryFailed() {
+        DccControlledFileBatchRecognitionTaskDO task = task(308L);
+        task.setCandidateIdsJson("[916,917,918]");
+        task.setTotalCount(3L);
+        task.setRemainingCount(3L);
+        task.setOverwriteExisting(false);
+        task.setExistingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_RETRY_FAILED);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(308L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(308L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(controlledFileMapper.selectById(916L)).thenReturn(DccControlledFileDO.builder()
+                .id(916L).tenantId(0L).build());
+        when(controlledFileMapper.selectById(917L)).thenReturn(DccControlledFileDO.builder()
+                .id(917L).tenantId(0L).build());
+        when(controlledFileMapper.selectById(918L)).thenReturn(DccControlledFileDO.builder()
+                .id(918L).tenantId(0L).build());
+        when(recognitionRecordMapper.selectLatestByFileAndVersion(916L, "BASIC_INFO", "project-code-v1"))
+                .thenReturn(DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(916L)
+                        .recognitionScope("BASIC_INFO")
+                        .recognitionVersion("project-code-v1")
+                        .status("SUCCESS")
+                        .build());
+        when(recognitionRecordMapper.selectLatestByFileAndVersion(917L, "BASIC_INFO", "project-code-v1"))
+                .thenReturn(DccControlledFileRecognitionRecordDO.builder()
+                        .controlledFileId(917L)
+                        .recognitionScope("BASIC_INFO")
+                        .recognitionVersion("project-code-v1")
+                        .status("FAILED")
+                        .failureMessage("previous failed")
+                        .build());
+        when(recognitionRecordMapper.selectLatestByFileAndVersion(918L, "BASIC_INFO", "project-code-v1"))
+                .thenReturn(null);
+        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 917L, 308L))
+                .thenReturn(new DccControlledFileProjectCodeRecognitionRespVO());
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 918L, 308L))
+                .thenReturn(new DccControlledFileProjectCodeRecognitionRespVO());
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(3L, holder[0].getProcessedCount());
+        assertEquals(3L, holder[0].getSuccessCount());
+        assertEquals(0L, holder[0].getFailedCount());
+        assertEquals(0L, holder[0].getSkippedExistingCount());
+        verify(projectCodeRecognitionService, never()).recognizeProjectCode(99L, 916L, 308L);
+        verify(projectCodeRecognitionService).recognizeProjectCode(99L, 917L, 308L);
+        verify(projectCodeRecognitionService).recognizeProjectCode(99L, 918L, 308L);
     }
 
     @Test
@@ -795,6 +898,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         reqVO.setDirectoryId(2L);
         reqVO.setIncludeDescendantDirectories(true);
         reqVO.setOverwriteExisting(false);
+        reqVO.setExistingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING);
         reqVO.setSyncFileNameTitle(true);
         reqVO.setWorkerCount(5);
         return reqVO;
@@ -809,6 +913,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 .directoryPathSnapshot("QMS documents/3-1 RE 可编辑")
                 .recognitionVersionSnapshot("project-code-v1")
                 .overwriteExisting(false)
+                .existingRecordPolicy(DccControlledFileBatchRecognitionServiceImpl.EXISTING_RECORD_POLICY_SKIP_ALL_EXISTING)
                 .syncFileNameTitle(true)
                 .workerCount(1)
                 .status("WAITING")
@@ -834,6 +939,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 .statusFilter(task.getStatusFilter())
                 .categoryId(task.getCategoryId())
                 .overwriteExisting(task.getOverwriteExisting())
+                .existingRecordPolicy(task.getExistingRecordPolicy())
                 .syncFileNameTitle(task.getSyncFileNameTitle())
                 .workerCount(task.getWorkerCount())
                 .candidateIdsJson(task.getCandidateIdsJson())

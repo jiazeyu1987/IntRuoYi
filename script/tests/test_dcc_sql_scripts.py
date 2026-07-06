@@ -20,6 +20,7 @@ CLAIM_MIGRATION = ROOT / "sql" / "mysql" / "20260629_dcc_controlled_file_recogni
 FILE_TYPE_LEVEL_MIGRATION = ROOT / "sql" / "mysql" / "20260702_dcc_recognition_file_type_levels.sql"
 ALIAS_MAPPING_MIGRATION = ROOT / "sql" / "mysql" / "20260703_dcc_project_code_alias_mapping.sql"
 TRACEABLE_FAILURE_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_recognition_traceable_failure_messages.sql"
+EXISTING_RECORD_POLICY_MIGRATION = ROOT / "sql" / "mysql" / "20260706_dcc_batch_recognition_existing_record_policy.sql"
 LEDGER_TABLE_COLUMNS = [
     "controlled_file_id",
     "recognition_scope",
@@ -183,6 +184,18 @@ def test_dcc_recognition_failure_message_columns_are_traceable_length():
     assert "MODIFY COLUMN `failure_message` varchar(2048)" in migration
     assert re.search(r"`last_failure_message`\s+varchar\(2048\)", test_schema, re.I)
     assert re.search(r"`failure_message`\s+varchar\(2048\)", test_schema, re.I)
+
+
+def test_dcc_batch_recognition_existing_record_policy_is_in_schema_paths():
+    migration = read(EXISTING_RECORD_POLICY_MIGRATION)
+    test_schema = read(TEST_SCHEMA)
+
+    assert_non_destructive(migration)
+    assert "INFORMATION_SCHEMA.COLUMNS" in migration
+    assert re.search(r"`existing_record_policy`\s+varchar\(32\)\s+NOT NULL", migration, re.I)
+    assert re.search(r"`existing_record_policy`\s+varchar\(32\)\s+NOT NULL", test_schema, re.I)
+    assert "'RETRY_FAILED'" in migration
+    assert "'OVERWRITE_ALL'" in migration
 
 
 def test_dcc_recognition_claim_migration_is_idempotent_and_non_destructive():
