@@ -179,6 +179,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Resource
     private MesMdWorkstationMapper workstationMapper;
     @Resource
     private MesMdWorkstationMachineMapper workstationMachineMapper;
