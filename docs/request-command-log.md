@@ -143,3 +143,18 @@
 - `mvn.cmd -pl yudao-module-dcc -am "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest,DccControlledFileBatchRecognitionServiceTest,DccControlledFileProjectCodeRecognitionControllerTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> GREEN PASS，47 tests, 0 failures。
 - `python -X utf8 C:\Users\BJB110\.codex\skills\backend-api-delivery\scripts\validate_backend_api.py --evidence D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260706-dcc-recognition-no-match-success\backend-api-evidence.md` -> 初次 FAIL，缺少 `BDD:` 标记，随后补齐。
 - `python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --workspace D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro --task-id 20260706-dcc-recognition-no-match-success --mode preview` -> PASS，delete/blocked/warnings 均为 `<none>`。
+
+
+# 2026-07-06 排产与批记录前置检查解耦
+
+## User Requests
+- “排产与批记录系统分开,两个不要互相限制”。
+
+## Commands / Actions
+- 读取 `docs/experience-index.md`、`docs/powershell-memory.md`，确认任务门禁与 PowerShell UTF-8 要求。
+- 搜索 `appendBatchPreflightIssues`、`BLOCKED_BATCH_CODE_REQUIRED`、`BLOCKED_BATCH_ROUTE_CONFIG_INVALID` 定位阻断来源。
+- 创建 `doc/tasks/20260706-schedule-batchrecord-decouple/` 任务记录与 BDD/TDD 日志。
+- `mvn.cmd -pl yudao-module-mes -Dtest=MesProScheduleOrderPreflightServiceTest test` -> RED FAIL，两条批记录解耦测试仍返回 `BLOCKED`。
+- 移除 `MesProScheduleOrderServiceImpl` 中排产前检查对批记录路线、批次号和批记录模板绑定的阻断校验。
+- `mvn.cmd -pl yudao-module-mes -Dtest=MesProScheduleOrderPreflightServiceTest test` -> GREEN PASS，4 tests, 0 failures, 0 errors。
+- 清理测试中 RED 阶段遗留的批记录 stub 后，重新运行 `mvn.cmd -pl yudao-module-mes -Dtest=MesProScheduleOrderPreflightServiceTest test` -> REGRESSION PASS，4 tests, 0 failures, 0 errors。

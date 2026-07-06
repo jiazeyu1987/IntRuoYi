@@ -29,7 +29,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationWorkerDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrderReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderCreateFromWorkOrdersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO;
@@ -39,14 +38,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessM
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMachineMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationWorkerMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
@@ -63,7 +60,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
@@ -151,10 +147,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG = "WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG";
     private static final String PERMISSION_ROUTE_UPDATE = "mes:pro-schedule-route:update";
     private static final String PERMISSION_ROUTE_CONFIG_UPDATE = "mes:pro-route-schedule-config:update";
-    private static final String PERMISSION_BATCH_ROUTE_UPDATE = "mes:pro-batch-record-route:update";
     private static final String PERMISSION_CALENDAR_UPDATE = "mes:pro-schedule-calendar:update";
-    private static final String BATCH_EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
-    private static final String BATCH_EXECUTION_MODE_PARALLEL = "PARALLEL";
 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -186,11 +179,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
-    @Resource
-    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
-    @Resource
-    private MesProBatchRecordReportMapper batchRecordReportMapper;
-    @Resource
     private MesMdWorkstationMapper workstationMapper;
     @Resource
     private MesMdWorkstationMachineMapper workstationMachineMapper;
@@ -626,7 +614,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrders.stream()
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getId, item -> item,
                         (left, right) -> left, LinkedHashMap::new));
-        Map<Long, MesProWorkOrderDO> workOrderMap = buildWorkOrderMap(scheduleOrders);
         Map<Long, MesMdItemDO> productMap = buildProductMap(scheduleOrders);
         List<MesProScheduleOrderProcessDO> processes =
                 scheduleOrderProcessMapper.selectListByScheduleOrderIds(scheduleOrderIds);
@@ -644,7 +631,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 continue;
             }
             int beforeIssueCount = issues.size();
-            appendPreflightIssues(scheduleOrder, workOrderMap.get(scheduleOrder.getWorkOrderId()),
+            appendPreflightIssues(scheduleOrder,
                     processesByOrderId.getOrDefault(scheduleOrderId, Collections.emptyList()), issues);
             List<MesProScheduleOrderPreflightIssueRespVO> orderIssues = issues.subList(beforeIssueCount, issues.size());
             if (orderIssues.stream().anyMatch(issue -> PREFLIGHT_BLOCKED.equals(issue.getSeverity()))) {
@@ -668,20 +655,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         scope.setScheduleOrderCount(scheduleOrderIds.size());
         result.setScope(scope);
         return result;
-    }
-
-    private Map<Long, MesProWorkOrderDO> buildWorkOrderMap(List<MesProScheduleOrderDO> scheduleOrders) {
-        List<Long> workOrderIds = scheduleOrders.stream()
-                .map(MesProScheduleOrderDO::getWorkOrderId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        if (CollUtil.isEmpty(workOrderIds)) {
-            return Collections.emptyMap();
-        }
-        return workOrderMapper.selectListByIds(workOrderIds).stream()
-                .collect(Collectors.toMap(MesProWorkOrderDO::getId, item -> item, (left, right) -> left,
-                        LinkedHashMap::new));
     }
 
     private Map<Long, MesMdItemDO> buildProductMap(List<MesProScheduleOrderDO> scheduleOrders) {
@@ -953,7 +926,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private void appendPreflightIssues(MesProScheduleOrderDO scheduleOrder,
-                                       MesProWorkOrderDO workOrder,
                                        List<MesProScheduleOrderProcessDO> processes,
                                        List<MesProScheduleOrderPreflightIssueRespVO> issues) {
         if (!Boolean.TRUE.equals(scheduleOrder.getAutoSchedulable())
@@ -985,90 +957,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         for (MesProScheduleOrderProcessDO process : enabledProcesses) {
             appendProcessPreflightIssues(scheduleOrder, process, issues);
         }
-        appendBatchPreflightIssues(scheduleOrder, workOrder, enabledProcesses, issues);
         appendErpSyncWarning(scheduleOrder, issues);
-    }
-
-    private void appendBatchPreflightIssues(MesProScheduleOrderDO scheduleOrder,
-                                            MesProWorkOrderDO workOrder,
-                                            List<MesProScheduleOrderProcessDO> enabledProcesses,
-                                            List<MesProScheduleOrderPreflightIssueRespVO> issues) {
-        List<MesProRouteUseProcessConfigDO> enabledBatchConfigs = routeUseProcessConfigMapper
-                .selectListByRouteIdAndUseType(scheduleOrder.getRouteId(), MesProRouteUseTypeEnum.BATCH.getType())
-                .stream()
-                .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
-                .toList();
-        if (CollUtil.isEmpty(enabledBatchConfigs)) {
-            return;
-        }
-        if (workOrder == null || StrUtil.isBlank(workOrder.getBatchCode())) {
-            issues.add(buildPreflightIssue(scheduleOrder, null, "BLOCKED_BATCH_CODE_REQUIRED", PREFLIGHT_BLOCKED,
-                    "WORK_ORDER", scheduleOrder.getWorkOrderId(), "工艺批记录路线已启用，生产工单必须先维护批次号",
-                    "生产计划", workOrderAction(scheduleOrder, "维护批次号")));
-            return;
-        }
-        BatchRouteValidationResult validationResult = validateBatchRouteBindings(enabledBatchConfigs, enabledProcesses);
-        if (!validationResult.passed()) {
-            issues.add(buildPreflightIssue(scheduleOrder, validationResult.process(), "BLOCKED_BATCH_ROUTE_CONFIG_INVALID",
-                    PREFLIGHT_BLOCKED, "ROUTE_USE_CONFIG", scheduleOrder.getRouteId(),
-                    "工艺批记录路线缺少默认批记录或绑定无效，不能进入排产应用",
-                    "工艺维护", batchRouteAction(scheduleOrder, validationResult.process(), "维护批记录路线")));
-        }
-    }
-
-    private BatchRouteValidationResult validateBatchRouteBindings(List<MesProRouteUseProcessConfigDO> enabledBatchConfigs,
-                                                                  List<MesProScheduleOrderProcessDO> enabledProcesses) {
-        Map<Long, MesProScheduleOrderProcessDO> processMap = enabledProcesses.stream()
-                .filter(process -> process.getRouteProcessId() != null)
-                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getRouteProcessId, item -> item,
-                        (left, right) -> left, LinkedHashMap::new));
-        Set<Long> routeProcessIds = new LinkedHashSet<>();
-        for (MesProRouteUseProcessConfigDO config : enabledBatchConfigs) {
-            if (config.getRouteProcessId() == null || !processMap.containsKey(config.getRouteProcessId())
-                    || !isValidBatchExecutionMode(config.getExecutionMode())) {
-                return BatchRouteValidationResult.invalid(processMap.get(config.getRouteProcessId()));
-            }
-            routeProcessIds.add(config.getRouteProcessId());
-        }
-        List<MesProRouteUseProcessBatchRecordDO> batchRecords =
-                routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(routeProcessIds,
-                        MesProRouteUseTypeEnum.BATCH.getType());
-        if (CollUtil.isEmpty(batchRecords)) {
-            return BatchRouteValidationResult.invalid(processMap.get(routeProcessIds.iterator().next()));
-        }
-        Map<Long, List<MesProRouteUseProcessBatchRecordDO>> recordMap = batchRecords.stream()
-                .collect(Collectors.groupingBy(MesProRouteUseProcessBatchRecordDO::getRouteProcessId,
-                        LinkedHashMap::new, Collectors.toList()));
-        Set<String> reportIds = batchRecords.stream()
-                .map(MesProRouteUseProcessBatchRecordDO::getBatchRecordReportId)
-                .filter(StrUtil::isNotBlank)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<String, MesProBatchRecordReportDO> reportMap = reportIds.isEmpty() ? Collections.emptyMap()
-                : batchRecordReportMapper.selectListByReportIds(reportIds).stream()
-                .collect(Collectors.toMap(MesProBatchRecordReportDO::getReportId, item -> item,
-                        (left, right) -> left, LinkedHashMap::new));
-        for (MesProRouteUseProcessConfigDO config : enabledBatchConfigs) {
-            List<MesProRouteUseProcessBatchRecordDO> records =
-                    recordMap.getOrDefault(config.getRouteProcessId(), Collections.emptyList());
-            if (CollUtil.isEmpty(records)) {
-                return BatchRouteValidationResult.invalid(processMap.get(config.getRouteProcessId()));
-            }
-            for (MesProRouteUseProcessBatchRecordDO record : records) {
-                if (StrUtil.isBlank(record.getBatchRecordReportId())
-                        || record.getReportSort() == null
-                        || record.getReportSort() <= 0
-                        || !reportMap.containsKey(record.getBatchRecordReportId())) {
-                    return BatchRouteValidationResult.invalid(processMap.get(config.getRouteProcessId()));
-                }
-            }
-        }
-        return BatchRouteValidationResult.valid();
-    }
-
-    private boolean isValidBatchExecutionMode(String executionMode) {
-        String normalizedMode = StrUtil.trim(executionMode);
-        return BATCH_EXECUTION_MODE_SEQUENTIAL.equals(normalizedMode)
-                || BATCH_EXECUTION_MODE_PARALLEL.equals(normalizedMode);
     }
 
     private void appendProcessPreflightIssues(MesProScheduleOrderDO scheduleOrder,
@@ -1197,19 +1086,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             query.put("routeProcessId", routeProcessId);
         }
         return buildIssueAction(label, "MesProScheduleRoute", query, PERMISSION_ROUTE_CONFIG_UPDATE);
-    }
-
-    private MesProScheduleOrderIssueActionRespVO batchRouteAction(MesProScheduleOrderDO scheduleOrder,
-                                                                  MesProScheduleOrderProcessDO process,
-                                                                  String label) {
-        Map<String, Object> query = new LinkedHashMap<>();
-        if (scheduleOrder.getRouteId() != null) {
-            query.put("routeId", scheduleOrder.getRouteId());
-        }
-        if (process != null && process.getRouteProcessId() != null) {
-            query.put("routeProcessId", process.getRouteProcessId());
-        }
-        return buildIssueAction(label, "MesProEdhrBatchRoute", query, PERMISSION_BATCH_ROUTE_UPDATE);
     }
 
     private MesProScheduleOrderIssueActionRespVO calendarAction(MesProScheduleOrderDO scheduleOrder,
@@ -2232,16 +2108,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private record ResourceSnapshotContext(Map<Long, ResourceSnapshot> snapshotByRouteProcessId) {
         private static ResourceSnapshotContext empty() {
             return new ResourceSnapshotContext(new HashMap<>());
-        }
-    }
-
-    private record BatchRouteValidationResult(boolean passed, MesProScheduleOrderProcessDO process) {
-        private static BatchRouteValidationResult valid() {
-            return new BatchRouteValidationResult(true, null);
-        }
-
-        private static BatchRouteValidationResult invalid(MesProScheduleOrderProcessDO process) {
-            return new BatchRouteValidationResult(false, process);
         }
     }
 
