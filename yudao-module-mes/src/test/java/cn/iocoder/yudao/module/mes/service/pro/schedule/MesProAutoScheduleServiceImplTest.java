@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.cal.plan.MesCalPlanShiftDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProductionLineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
@@ -61,6 +62,7 @@ import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdProductionLineSer
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
@@ -118,6 +120,8 @@ class MesProAutoScheduleServiceImplTest {
     private MesProRouteProductService routeProductService;
     @Mock
     private MesProRouteProcessService routeProcessService;
+    @Mock
+    private MesProRouteService routeService;
     @Mock
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock
@@ -284,6 +288,8 @@ class MesProAutoScheduleServiceImplTest {
         lenient().when(workOrderService.getWorkOrderMap(any())).thenReturn(Map.of(workOrder.getId(), workOrder));
         lenient().when(routeProductService.getRouteProductByItemId(100L)).thenReturn(routeProduct);
         lenient().when(routeProcessService.getRouteProcessListByRouteId(20L)).thenReturn(List.of(routeProcess));
+        lenient().when(routeService.getRouteMapIgnoreDeleted(any())).thenReturn(Map.of(20L,
+                MesProRouteDO.builder().id(20L).code("ROUTE-20").name("球囊扩张导管").build()));
         lenient().when(itemService.getItemMap(any())).thenAnswer(invocation -> {
             Collection<Long> ids = invocation.getArgument(0);
             Map<Long, MesMdItemDO> map = new LinkedHashMap<>();
@@ -501,7 +507,7 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(2L, preview.getTasks().stream()
                 .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, readRequiredField(task, "type", Integer.class)))
                 .count());
-        assertEquals(Set.of("LINE-1", "LINE-2"), preview.getTasks().stream()
+        assertEquals(Set.of("球囊扩张导管"), preview.getTasks().stream()
                 .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK, readRequiredField(task, "type", Integer.class)))
                 .map(task -> readRequiredStringField(task, "line"))
                 .collect(Collectors.toSet()));
@@ -1340,6 +1346,8 @@ class MesProAutoScheduleServiceImplTest {
 
     @Test
     void preview_shouldKeepWholeRouteOnSingleLineAndExposeWorkOrderAnalysis() {
+        productionLine.setCode("AUTO-LINE-01");
+        productionLine.setName("AutoScheduleLine");
         workOrder.setQuantity(new BigDecimal("99"));
         routeProcess = MesProRouteProcessDO.builder()
                 .id(3L)
@@ -1412,11 +1420,12 @@ class MesProAutoScheduleServiceImplTest {
                 .map(task -> task.getLine())
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        assertEquals(Set.of("LINE-1"), lineNames);
+        assertEquals(Set.of("球囊扩张导管"), lineNames);
 
         @SuppressWarnings("unchecked")
         List<Object> analyses = readRequiredField(preview, "workOrderAnalyses", List.class);
         assertEquals(1, analyses.size());
+        assertEquals("球囊扩张导管", readRequiredField(analyses.get(0), "lineName", String.class));
     }
 
     @Test

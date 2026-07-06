@@ -1110,7 +1110,7 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals("Workshop 01", resp.getWorkshops().get(0).getWorkshopName());
         assertEquals(1, resp.getWorkshops().get(0).getLines().size());
         assertNull(resp.getWorkshops().get(0).getLines().get(0).getLineId());
-        assertEquals("未绑定产线", resp.getWorkshops().get(0).getLines().get(0).getLineName());
+        assertEquals("未绑定工艺路线", resp.getWorkshops().get(0).getLines().get(0).getLineName());
         assertEquals(1, resp.getWorkshops().get(0).getLines().get(0).getTasks().size());
     }
 
@@ -1241,7 +1241,7 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals("工作站不存在", resp.getWorkshops().get(0).getWorkshopName());
         assertEquals(1, resp.getWorkshops().get(0).getLines().size());
         assertNull(resp.getWorkshops().get(0).getLines().get(0).getLineId());
-        assertEquals("工作站不存在", resp.getWorkshops().get(0).getLines().get(0).getLineName());
+        assertEquals("未绑定工艺路线", resp.getWorkshops().get(0).getLines().get(0).getLineName());
         assertEquals(1, resp.getWorkshops().get(0).getLines().get(0).getTasks().size());
     }
 
@@ -1257,6 +1257,7 @@ class MesProScheduleCalendarServiceImplTest {
                 .id(100L)
                 .code("PT-1")
                 .workOrderId(200L)
+                .routeId(900L)
                 .workstationId(300L)
                 .processId(400L)
                 .itemId(500L)
@@ -1268,6 +1269,7 @@ class MesProScheduleCalendarServiceImplTest {
                 .id(101L)
                 .code("PT-2")
                 .workOrderId(200L)
+                .routeId(900L)
                 .workstationId(301L)
                 .processId(401L)
                 .itemId(500L)
@@ -1294,6 +1296,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(machineDriven, workerDriven));
         when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(List.of(machineDriven, workerDriven));
         when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, line));
+        when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Map.of(900L,
+                MesProRouteDO.builder().id(900L).code("ROUTE-900").name("球囊扩张导管").build()));
         when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L, process1, 401L, process2));
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, product));
         when(workstationCapacityService.getCapacityMetrics(anyCollection(), any())).thenReturn(Map.of(
@@ -1304,7 +1308,9 @@ class MesProScheduleCalendarServiceImplTest {
         var analysis = service.getWorkOrderAnalysis(200L);
 
         assertFalse(readBooleanField(analysis, "conflict"));
-        assertEquals(600L, readLongField(analysis, "lineId"));
+        assertEquals(900L, readLongField(analysis, "lineId"));
+        assertEquals("ROUTE-900", readRequiredField(analysis, "lineCode", String.class));
+        assertEquals("球囊扩张导管", readRequiredField(analysis, "lineName", String.class));
         assertEquals(401L, readLongField(analysis, "bottleneckProcessId"));
         @SuppressWarnings("unchecked")
         List<Object> processes = readRequiredField(analysis, "processes", List.class);
@@ -1323,6 +1329,7 @@ class MesProScheduleCalendarServiceImplTest {
                 .id(100L)
                 .code("PT-1")
                 .workOrderId(200L)
+                .routeId(900L)
                 .workstationId(300L)
                 .processId(400L)
                 .itemId(500L)
@@ -1334,6 +1341,7 @@ class MesProScheduleCalendarServiceImplTest {
                 .id(101L)
                 .code("PT-2")
                 .workOrderId(200L)
+                .routeId(900L)
                 .workstationId(301L)
                 .processId(401L)
                 .itemId(500L)
@@ -1356,6 +1364,8 @@ class MesProScheduleCalendarServiceImplTest {
         when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(line1Process, line2Process));
         when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(List.of(line1Process, line2Process));
         when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, line1, 601L, line2));
+        when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Map.of(900L,
+                MesProRouteDO.builder().id(900L).code("ROUTE-900").name("球囊扩张导管").build()));
         when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(
                 400L, MesProProcessDO.builder().id(400L).name("工序1").build(),
                 401L, MesProProcessDO.builder().id(401L).name("工序2").build()));
@@ -1364,11 +1374,77 @@ class MesProScheduleCalendarServiceImplTest {
         var analysis = service.getWorkOrderAnalysis(200L);
 
         assertFalse(readBooleanField(analysis, "conflict"));
-        assertNull(readOptionalField(analysis, "lineId", Long.class));
-        assertEquals("Line 01 / Line 02", readRequiredField(analysis, "lineName", String.class));
+        assertEquals(900L, readLongField(analysis, "lineId"));
+        assertEquals("ROUTE-900", readRequiredField(analysis, "lineCode", String.class));
+        assertEquals("球囊扩张导管", readRequiredField(analysis, "lineName", String.class));
         @SuppressWarnings("unchecked")
         List<Object> processes = readRequiredField(analysis, "processes", List.class);
         assertEquals(2, processes.size());
+    }
+
+    @Test
+    void getDayDetail_shouldDisplayScheduleRouteNameAsLineName() {
+        stubRuleAndSimulation();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-ROUTE-LINE")
+                .workOrderId(200L)
+                .routeId(900L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 16, 0))
+                .build();
+        task.setUpdateTime(LocalDateTime.of(2026, 5, 13, 9, 0));
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder()
+                .id(300L).name("WS-1").processId(400L).productionLineId(600L).workshopId(700L).status(0).build();
+        MesMdProductionLineDO line = MesMdProductionLineDO.builder()
+                .id(600L).code("AUTO-LINE-01").name("AutoScheduleLine").calendarPlanId(800L).workshopId(700L).status(0).build();
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(task));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleOrderDO.builder().id(10L).workOrderId(200L).status(1).build()));
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
+                MesProWorkOrderDO.builder().id(200L).code("WO-001").productId(500L).quantity(BigDecimal.ONE).build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L, line));
+        when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
+                MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L,
+                MesProProcessDO.builder().id(400L).name("Cut").build()));
+        when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Map.of(900L,
+                MesProRouteDO.builder().id(900L).code("ROUTE-900").name("球囊扩张导管").build()));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(anyCollection(), any())).thenReturn(List.of(
+                MesProCapacityPlanDO.builder()
+                        .id(70L)
+                        .lineId(600L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 13, 0, 0))
+                        .capacityMinutes(480)
+                        .enabled(Boolean.TRUE)
+                        .build()));
+        MesMdItemDO productItem = new MesMdItemDO();
+        productItem.setId(500L);
+        productItem.setCode("ITEM-01");
+        productItem.setName("Item 01");
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("AUTO").locked(false).riskStatus("NONE").build()));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        var resp = service.getDayDetail("2026-05-13");
+
+        assertEquals(1, resp.getWorkshops().size());
+        assertEquals(1, resp.getWorkshops().get(0).getLines().size());
+        var lineItem = resp.getWorkshops().get(0).getLines().get(0);
+        assertEquals(900L, lineItem.getLineId());
+        assertEquals("ROUTE-900", lineItem.getLineCode());
+        assertEquals("球囊扩张导管", lineItem.getLineName());
+        assertEquals("球囊扩张导管", lineItem.getTasks().get(0).getRouteName());
     }
 
     private MesMdWorkstationCapacityMetrics buildCapacityMetrics(int configuredWorkerCount,

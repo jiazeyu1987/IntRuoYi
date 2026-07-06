@@ -403,7 +403,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             List<MesProScheduleCalendarDayDetailRespVO.LineDetailItem> lines = new ArrayList<>();
             for (Map.Entry<Optional<Long>, List<TaskCalendarRow>> lineEntry : rowsByLine.entrySet()) {
                 Long lineId = lineEntry.getKey().orElse(null);
-                MesMdProductionLineDO line = lineId != null ? context.lineMap.get(lineId) : null;
                 TaskCalendarRow lineSource = lineEntry.getValue().get(0);
                 List<MesProScheduleCalendarDayDetailRespVO.TaskDetailItem> tasks = lineEntry.getValue().stream()
                         .map(row -> MesProScheduleCalendarDayDetailRespVO.TaskDetailItem.builder()
@@ -432,8 +431,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                         .toList();
                 lines.add(MesProScheduleCalendarDayDetailRespVO.LineDetailItem.builder()
                         .lineId(lineId)
-                        .lineCode(line != null ? line.getCode() : "")
-                        .lineName(line != null ? line.getName() : lineSource.lineName)
+                        .lineCode(StrUtil.blankToDefault(lineSource.lineCode, ""))
+                        .lineName(StrUtil.blankToDefault(lineSource.lineName, "未绑定工艺路线"))
                         .taskCount(tasks.size())
                         .orderCount((int) lineEntry.getValue().stream().map(TaskCalendarRow::getWorkOrderId).distinct().count())
                         .tasks(tasks)
@@ -644,6 +643,10 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(lineIds);
         validateIdsFound(lineIds, lineMap, MD_PRODUCTION_LINE_NOT_EXISTS);
+        Set<Long> routeIds = tasks.stream().map(MesProTaskDO::getRouteId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesProRouteDO> routeMap = routeIds.isEmpty() ? Collections.emptyMap()
+                : ObjUtil.defaultIfNull(TenantUtils.executeIgnore(() -> routeService.getRouteMapIgnoreDeleted(routeIds)), Collections.emptyMap());
         Map<Long, MesProProcessDO> processMap = processService.getProcessMap(tasks.stream()
                 .map(MesProTaskDO::getProcessId)
                 .filter(Objects::nonNull)
@@ -655,7 +658,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.groupingBy(MesProTaskDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
 
         List<MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem> processItems = new ArrayList<>();
-        LinkedHashSet<String> lineLabels = new LinkedHashSet<>();
         int processSort = 1;
         for (Map.Entry<Long, List<MesProTaskDO>> entry : tasksByProcess.entrySet()) {
             Long processId = entry.getKey();
@@ -668,12 +670,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .map(MesMdWorkstationDO::getProductionLineId)
                     .filter(Objects::nonNull)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
-            processLineIds.stream()
-                    .map(lineMap::get)
-                    .filter(Objects::nonNull)
-                    .sorted(Comparator.comparing(MesMdProductionLineDO::getId))
-                    .map(lineItem -> buildCalendarLineLabel(lineItem.getCode(), lineItem.getName()))
-                    .forEach(lineLabels::add);
             CalendarProcessResourcePool pool = selectCalendarProcessPool(resourcePoolMap, processLineIds, processId);
             LocalDateTime startTime = processTasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null);
             LocalDateTime endTime = processTasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
@@ -703,8 +699,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .filter(item -> Boolean.TRUE.equals(item.getBottleneck()))
                 .findFirst()
                 .orElse(null);
-        Long lineId = lineIds.size() == 1 ? lineIds.iterator().next() : null;
-        MesMdProductionLineDO line = lineId == null ? null : lineMap.get(lineId);
+        Long lineId = routeIds.size() == 1 ? routeIds.iterator().next() : null;
+        MesProRouteDO route = lineId == null ? null : routeMap.get(lineId);
         return MesProScheduleCalendarWorkOrderAnalysisRespVO.builder()
                 .workOrderId(workOrder.getId())
                 .workOrderCode(workOrder.getCode())
@@ -714,9 +710,9 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .quantity(workOrder.getQuantity())
                 .conflict(Boolean.FALSE)
                 .conflictMessage(null)
-                .lineId(line != null ? line.getId() : null)
-                .lineCode(line != null ? line.getCode() : null)
-                .lineName(line != null ? line.getName() : String.join(" / ", lineLabels))
+                .lineId(lineId)
+                .lineCode(lineId == null ? null : buildScheduleRouteLineCode(lineId, route))
+                .lineName(buildScheduleRouteLineSummary(routeIds, routeMap))
                 .startTime(tasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null))
                 .endTime(tasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null))
                 .bottleneckProcessId(bottleneck != null ? bottleneck.getProcessId() : null)
@@ -961,7 +957,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         String shiftCode = resolveShiftCode(task, line, shiftsByPlanId);
         String processName = process != null ? process.getName() : (task.getProcessId() != null ? "工序不存在" : "");
         boolean workshopMissing = workstation != null && workstation.getWorkshopId() != null && workshop == null;
-        boolean lineMissing = workstation != null && workstation.getProductionLineId() != null && line == null;
 
         return TaskCalendarRow.builder()
                 .taskId(task.getId())
@@ -969,13 +964,14 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .workOrderId(task.getWorkOrderId())
                 .workOrderCode(workOrder != null ? workOrder.getCode() : "")
                 .routeId(task.getRouteId())
-                .routeName(route != null ? route.getName() : "")
+                .routeName(task.getRouteId() == null ? "" : buildScheduleRouteLineLabel(task.getRouteId(), route))
                 .workshopId(workshop != null ? workshop.getId() : null)
                 .workshopCode(workshop != null ? workshop.getCode() : "")
                 .workshopName(workshop != null ? workshop.getName() : (workstationMissing ? "工作站不存在" : (workshopMissing ? "车间不存在" : "未绑定车间")))
-                .lineId(line != null ? line.getId() : null)
-                .lineCode(line != null ? line.getCode() : "")
-                .lineName(line != null ? line.getName() : (workstationMissing ? "工作站不存在" : (lineMissing ? "产线不存在" : "未绑定产线")))
+                .resourceLineId(line != null ? line.getId() : null)
+                .lineId(task.getRouteId())
+                .lineCode(buildScheduleRouteLineCode(task.getRouteId(), route))
+                .lineName(task.getRouteId() == null ? "未绑定工艺路线" : buildScheduleRouteLineLabel(task.getRouteId(), route))
                 .processName(processName)
                 .itemCode(item != null ? item.getCode() : "")
                 .itemName(item != null ? item.getName() : (task.getItemId() != null ? "物料不存在" : ""))
@@ -1460,12 +1456,12 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             return;
         }
         List<TaskCalendarRow> rowsWithLine = taskRows.stream()
-                .filter(row -> row.getLineId() != null)
+                .filter(row -> row.getResourceLineId() != null)
                 .toList();
         if (rowsWithLine.isEmpty()) {
             return;
         }
-        Set<Long> lineIds = rowsWithLine.stream().map(TaskCalendarRow::getLineId).collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<Long> lineIds = rowsWithLine.stream().map(TaskCalendarRow::getResourceLineId).collect(Collectors.toCollection(LinkedHashSet::new));
         LocalDate requiredStartDate = rowsWithLine.stream()
                 .map(row -> row.startTime.toLocalDate())
                 .min(LocalDate::compareTo)
@@ -1486,7 +1482,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             LocalDate cursor = row.startTime.toLocalDate();
             LocalDate occupancyEnd = resolveTaskEndDate(row);
             while (!cursor.isAfter(occupancyEnd)) {
-                if (!availableKeys.contains(buildLineDateKey(row.getLineId(), cursor))) {
+                if (!availableKeys.contains(buildLineDateKey(row.getResourceLineId(), cursor))) {
                     throw exception(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED);
                 }
                 cursor = cursor.plusDays(1);
@@ -1581,8 +1577,31 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         }
     }
 
-    private String buildCalendarLineLabel(String lineCode, String lineName) {
-        return StrUtil.blankToDefault(lineName, "--");
+    private String buildScheduleRouteLineSummary(Set<Long> routeIds, Map<Long, MesProRouteDO> routeMap) {
+        if (CollUtil.isEmpty(routeIds)) {
+            return "未绑定工艺路线";
+        }
+        return routeIds.stream()
+                .map(routeId -> buildScheduleRouteLineLabel(routeId, routeMap.get(routeId)))
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.joining(" / "));
+    }
+
+    private String buildScheduleRouteLineLabel(Long routeId, MesProRouteDO route) {
+        if (routeId == null) {
+            return "未绑定工艺路线";
+        }
+        if (route == null) {
+            return "工艺路线不存在";
+        }
+        return StrUtil.blankToDefault(route.getName(), StrUtil.blankToDefault(route.getCode(), "工艺路线#" + routeId));
+    }
+
+    private String buildScheduleRouteLineCode(Long routeId, MesProRouteDO route) {
+        if (routeId == null || route == null) {
+            return "";
+        }
+        return StrUtil.blankToDefault(route.getCode(), String.valueOf(routeId));
     }
 
     private String calendarLineProcessKey(Long lineId, Long processId) {
@@ -1713,6 +1732,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         private Long workshopId;
         private String workshopCode;
         private String workshopName;
+        private Long resourceLineId;
         private Long lineId;
         private String lineCode;
         private String lineName;

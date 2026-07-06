@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdProduction
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
@@ -70,6 +71,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecut
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteService;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
@@ -146,6 +148,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProRouteProductService routeProductService;
     @Resource
     private MesProRouteProcessService routeProcessService;
+    @Resource
+    private MesProRouteService routeService;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Resource
@@ -796,6 +800,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             computation.routeProcessesByWorkOrderId.put(workOrder.getId(), routeProcesses);
             routeIds.add(routeProduct.getRouteId());
         }
+        if (CollUtil.isNotEmpty(routeIds)) {
+            computation.routeMap = Objects.requireNonNull(
+                    routeService.getRouteMapIgnoreDeleted(routeIds), "route map must not be null");
+        }
     }
 
     private void collectMasterData(ScheduleComputation computation) {
@@ -1260,8 +1268,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .processes(new ArrayList<>())
                 .build();
 
-        Set<Long> usedLineIds = new LinkedHashSet<>();
-        List<String> usedLineLabels = new ArrayList<>();
         for (MesProRouteProcessDO routeProcess : routeProcesses) {
             String workOrderProcessKey = taskKey(workOrder.getId(), routeProcess.getProcessId());
             List<MesProTaskDO> protectedTasks = computation.preservedTaskByWorkOrderProcess.getOrDefault(
@@ -1299,8 +1305,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 } else {
                     candidate.analysis.getProcesses().add(buildProcessAnalysis(routeProcess, processCandidate.pool,
                             protectedTask.getQuantity(), null, protectedTask.getStartTime(), protectedTask.getEndTime()));
-                    usedLineIds.add(processCandidate.lineId);
-                    usedLineLabels.add(processCandidate.lineLabel());
                     continue;
                 }
             }
@@ -1315,8 +1319,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         processScheduleQuantity, processCandidate.requiredMinutes,
                         processCandidate.plans.get(0).startTime, lastPlan.endTime));
             }
-            usedLineIds.add(processCandidate.lineId);
-            usedLineLabels.add(processCandidate.lineLabel());
         }
 
         candidate.startTime = candidate.steps.stream()
@@ -1331,7 +1333,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .orElse(null);
         candidate.analysis.setStartTime(candidate.startTime);
         candidate.analysis.setEndTime(candidate.endTime);
-        applyAnalysisLineSummary(candidate.analysis, usedLineIds, usedLineLabels, computation.lineMap);
+        applyAnalysisLineSummary(candidate.analysis, routeProduct, computation.routeMap);
         markBottleneck(candidate.analysis);
         return candidate;
     }
@@ -1418,6 +1420,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
         int requiredMinutes = calculateRequiredProcessMinutes(processScheduleQuantity, routeProcess,
                 effectiveHourlyCapacity, scheduleOrderProcess);
+        String businessLineName = buildScheduleRouteLineLabel(computation, routeProduct.getRouteId());
+        String businessLineCode = buildScheduleRouteLineCode(computation, routeProduct.getRouteId());
         LocalDateTime availableFrom = computation.requestStartTime;
         availableFrom = maxTime(availableFrom, computation.lineProcessAvailableFrom.get(lineProcessKey(lineId, routeProcess.getProcessId())));
         List<ShiftWindow> processWindows = filterWindowsForScheduleProcess(computation, windows, scheduleOrderProcess);
@@ -1428,41 +1432,53 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         List<PlannedTask> processPlans = infiniteCapacity
                 ? allocateInfiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct,
-                routeProcess, pool, lineId, line.getName(), scheduleOrderProcess, processScheduleQuantity)
+                routeProcess, pool, lineId, businessLineName, scheduleOrderProcess, processScheduleQuantity)
                 : allocateFiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct,
-                routeProcess, pool, lineId, line.getName(), scheduleOrderProcess, processScheduleQuantity);
+                routeProcess, pool, lineId, businessLineName, scheduleOrderProcess, processScheduleQuantity);
         if (CollUtil.isEmpty(processPlans)) {
             return ProcessLineCandidate.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(),
                     routeProcess.getProcessId(), null, null, "产线可用班次产能不足"));
         }
-        return ProcessLineCandidate.success(lineId, line.getCode(), line.getName(), pool, processPlans, requiredMinutes);
+        return ProcessLineCandidate.success(lineId, businessLineCode, businessLineName, pool, processPlans, requiredMinutes);
     }
 
     private void applyAnalysisLineSummary(MesProScheduleCalendarWorkOrderAnalysisRespVO analysis,
-                                          Set<Long> usedLineIds,
-                                          List<String> usedLineLabels,
-                                          Map<Long, MesMdProductionLineDO> lineMap) {
-        if (analysis == null || CollUtil.isEmpty(usedLineIds)) {
+                                          MesProRouteProductDO routeProduct,
+                                          Map<Long, MesProRouteDO> routeMap) {
+        if (analysis == null || routeProduct == null || routeProduct.getRouteId() == null) {
             return;
         }
-        if (usedLineIds.size() == 1) {
-            Long lineId = usedLineIds.iterator().next();
-            MesMdProductionLineDO line = lineMap.get(lineId);
-            analysis.setLineId(lineId);
-            analysis.setLineCode(line != null ? line.getCode() : null);
-            analysis.setLineName(line != null ? line.getName() : null);
-            analysis.setConflict(Boolean.FALSE);
-            analysis.setConflictMessage(null);
-            return;
-        }
-        LinkedHashSet<String> labels = usedLineLabels.stream()
-                .filter(StrUtil::isNotBlank)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        analysis.setLineId(null);
-        analysis.setLineCode(null);
-        analysis.setLineName(labels.isEmpty() ? "多产线" : String.join(" / ", labels));
+        MesProRouteDO route = routeMap.get(routeProduct.getRouteId());
+        analysis.setLineId(routeProduct.getRouteId());
+        analysis.setLineCode(buildScheduleRouteLineCode(routeProduct.getRouteId(), route));
+        analysis.setLineName(buildScheduleRouteLineLabel(routeProduct.getRouteId(), route));
         analysis.setConflict(Boolean.FALSE);
         analysis.setConflictMessage(null);
+    }
+
+    private String buildScheduleRouteLineLabel(ScheduleComputation computation, Long routeId) {
+        return buildScheduleRouteLineLabel(routeId, routeId == null ? null : computation.routeMap.get(routeId));
+    }
+
+    private String buildScheduleRouteLineLabel(Long routeId, MesProRouteDO route) {
+        if (routeId == null) {
+            return "未绑定工艺路线";
+        }
+        if (route == null) {
+            return "工艺路线不存在";
+        }
+        return StrUtil.blankToDefault(route.getName(), StrUtil.blankToDefault(route.getCode(), "工艺路线#" + routeId));
+    }
+
+    private String buildScheduleRouteLineCode(ScheduleComputation computation, Long routeId) {
+        return buildScheduleRouteLineCode(routeId, routeId == null ? null : computation.routeMap.get(routeId));
+    }
+
+    private String buildScheduleRouteLineCode(Long routeId, MesProRouteDO route) {
+        if (routeId == null || route == null) {
+            return "";
+        }
+        return StrUtil.blankToDefault(route.getCode(), String.valueOf(routeId));
     }
 
     private MesProScheduleOrderProcessDO findScheduleOrderProcess(ScheduleComputation computation, Long workOrderId, Long processId) {
@@ -3009,6 +3025,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         private Map<Long, MesProScheduleOrderDO> scheduleOrderMap = new LinkedHashMap<>();
         private Map<Long, List<MesProScheduleOrderProcessDO>> scheduleOrderProcessesByOrderId = new LinkedHashMap<>();
         private Map<Long, MesProRouteProductDO> routeProductByWorkOrderId = new LinkedHashMap<>();
+        private Map<Long, MesProRouteDO> routeMap = new LinkedHashMap<>();
         private Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
         private Map<Long, Map<Long, BigDecimal>> materialDemandByWorkOrderId = new LinkedHashMap<>();
         private Set<Long> workOrderIdsWithProductionMaterialList = new LinkedHashSet<>();
