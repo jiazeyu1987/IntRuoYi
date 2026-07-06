@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260705_showroom_legacy_product_code_name_backfill; type=data; riskLevel=medium
 -- 20260706 showroom legacy product code English-name backfill
 -- Generated from strict unique normalized English-name matches only.
 -- Safe guards: target legacy_product_code must still be NULL and product_* must not be occupied.

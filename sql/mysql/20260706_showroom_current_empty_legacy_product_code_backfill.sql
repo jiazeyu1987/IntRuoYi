@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260706_showroom_legacy_product_code_english_name_backfill; type=data; riskLevel=medium
 -- 20260706 showroom current empty legacy product code backfill
 -- Generated from current-db empty legacy recognition with strict name/proximity gates.
 -- Safe guards: target legacy_product_code must still be NULL and product_* must not be occupied.

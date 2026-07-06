@@ -86,7 +86,7 @@
 ### 模板产物
 - Excel 模板：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template.xlsx`
 - CSV 模板：`doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-manual-decision-template.csv`
-- 只读 SQL 注释模板：`sql/mysql/20260705_showroom_legacy_product_code_manual_decision_template.sql`
+- 只读 SQL 注释模板：`doc/tasks/20260705-showroom-legacy-product-code-mapping/20260705_showroom_legacy_product_code_manual_decision_template.sql`
 
 ### 门禁结论
 - 不自动写入剩余项：这些行要么名称不完全一致，要么同名候选数量无法证明唯一对应。
@@ -182,3 +182,8 @@
 ### 当前状态
 - 已完成：代码与定向回归均通过。
 - 本轮不修改服务器、数据库或桌面样本文件。
+
+
+## 发布契约修复记录
+
+- 2026-07-06：人工确认 SQL 注释模板已移出 sql/mysql 可发布目录，保留为任务证据；可执行展厅旧编号 SQL 已补充 elease-migration 元数据，避免发布门禁误扫不可执行模板或缺少迁移契约。

@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260705_showroom_legacy_product_code_mapping; type=data; riskLevel=medium
 -- 20260705 showroom legacy product code name backfill
 -- Rule: write product_* only when product and current INT product names are exactly matched; duplicate same-name groups require equal cardinality and are paired by numeric code order.
 -- Generated from: D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro/doc/tasks/20260705-showroom-legacy-product-code-mapping/product-int-name-cardinality-mapping.csv
