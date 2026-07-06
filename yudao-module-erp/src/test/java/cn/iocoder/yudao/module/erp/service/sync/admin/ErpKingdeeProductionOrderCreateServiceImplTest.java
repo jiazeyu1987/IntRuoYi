@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -74,6 +76,19 @@ class ErpKingdeeProductionOrderCreateServiceImplTest {
         assertEquals(LocalDateTime.of(2026, 6, 16, 18, 0), request.getPlannedFinishDate());
         assertEquals("SMOKE-SO-001", request.getSourceBillNo());
         assertEquals("BATCH-SMOKE-001", request.getBatchNumber());
+    }
+
+    @Test
+    void createProductionOrder_rejectsWhenExternalWriteDisabledBeforeCallingKingdee() {
+        doThrow(new RuntimeException("ERP写权限已关闭")).when(kingdeeConfigService).assertExternalWriteEnabled();
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> service.createProductionOrder(buildReqVO()));
+
+        assertTrue(exception.getMessage().contains("ERP写权限已关闭"));
+        verify(kingdeeConfigService).assertExternalWriteEnabled();
+        verify(kingdeeConfigService, never()).getEffectiveProperties();
+        verifyNoInteractions(productionOrderClient);
     }
 
     @Test

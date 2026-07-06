@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -110,6 +111,18 @@ class MesKingdeeProductionOrderCreateServiceImplTest {
         assertEquals(new BigDecimal("256"), requestCaptor.getValue().getQuantity());
         assertEquals("TEMPLATE-MO-001", requestCaptor.getValue().getTemplateBillNo());
         verifyNoInteractions(syncRecordMapper);
+    }
+
+    @Test
+    void createAndSubmitProductionOrder_rejectsWhenExternalWriteDisabledBeforeLoadingWorkOrder() {
+        doThrow(new RuntimeException("ERP写权限已关闭")).when(kingdeeConfigService).assertExternalWriteEnabled();
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> createService.createAndSubmitProductionOrder(100L));
+
+        org.assertj.core.api.Assertions.assertThat(exception.getMessage()).contains("ERP写权限已关闭");
+        verify(kingdeeConfigService).assertExternalWriteEnabled();
+        verifyNoInteractions(workOrderService, itemService, unitMeasureService, productionOrderClient, syncRecordMapper);
     }
 
     @Test

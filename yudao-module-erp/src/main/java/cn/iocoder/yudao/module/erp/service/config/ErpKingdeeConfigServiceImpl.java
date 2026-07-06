@@ -12,14 +12,20 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_EXTERNAL_WRITE_DISABLED;
+
 @Service
 @Validated
 public class ErpKingdeeConfigServiceImpl implements ErpKingdeeConfigService {
 
     public static final String CONFIG_KEY = "yudao.erp.kingdee.config";
+    public static final String EXTERNAL_WRITE_ENABLED_CONFIG_KEY = "yudao.erp.kingdee.external-write-enabled";
     private static final String CONFIG_CATEGORY = "erp";
     private static final String CONFIG_NAME = "ERP金蝶连接配置";
     private static final String CONFIG_REMARK = "ERP Kingdee config JSON";
+    private static final String EXTERNAL_WRITE_ENABLED_CONFIG_NAME = "ERP外部写入权限开关";
+    private static final String EXTERNAL_WRITE_ENABLED_CONFIG_REMARK = "ERP external write permission switch";
 
     @Resource
     private ErpKingdeeProperties defaultKingdeeProperties;
@@ -71,6 +77,37 @@ public class ErpKingdeeConfigServiceImpl implements ErpKingdeeConfigService {
         }
         applyOverrides(properties, saveReqVO);
         return properties;
+    }
+
+    @Override
+    public boolean isExternalWriteEnabled() {
+        ConfigDO config = configService.getConfigByKey(EXTERNAL_WRITE_ENABLED_CONFIG_KEY);
+        return config != null && Boolean.parseBoolean(StrUtil.trim(config.getValue()));
+    }
+
+    @Override
+    public void updateExternalWriteEnabled(Boolean enabled) {
+        ConfigDO existingConfig = configService.getConfigByKey(EXTERNAL_WRITE_ENABLED_CONFIG_KEY);
+        ConfigSaveReqVO configSaveReqVO = new ConfigSaveReqVO();
+        configSaveReqVO.setId(existingConfig != null ? existingConfig.getId() : null);
+        configSaveReqVO.setCategory(CONFIG_CATEGORY);
+        configSaveReqVO.setName(EXTERNAL_WRITE_ENABLED_CONFIG_NAME);
+        configSaveReqVO.setKey(EXTERNAL_WRITE_ENABLED_CONFIG_KEY);
+        configSaveReqVO.setValue(String.valueOf(Boolean.TRUE.equals(enabled)));
+        configSaveReqVO.setVisible(Boolean.FALSE);
+        configSaveReqVO.setRemark(EXTERNAL_WRITE_ENABLED_CONFIG_REMARK);
+        if (existingConfig == null) {
+            configService.createConfig(configSaveReqVO);
+        } else {
+            configService.updateConfig(configSaveReqVO);
+        }
+    }
+
+    @Override
+    public void assertExternalWriteEnabled() {
+        if (!isExternalWriteEnabled()) {
+            throw exception(KINGDEE_EXTERNAL_WRITE_DISABLED);
+        }
     }
 
     private ErpKingdeeProperties cloneDefaultProperties() {

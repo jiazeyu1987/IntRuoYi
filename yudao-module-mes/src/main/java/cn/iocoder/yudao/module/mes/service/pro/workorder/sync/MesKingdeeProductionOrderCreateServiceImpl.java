@@ -47,6 +47,7 @@ public class MesKingdeeProductionOrderCreateServiceImpl implements MesKingdeePro
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesKingdeeProductionOrderCreateResult createAndSubmitProductionOrder(Long workOrderId) {
+        kingdeeConfigService.assertExternalWriteEnabled();
         MesProWorkOrderDO workOrder = workOrderService.validateWorkOrderExists(workOrderId);
         validateWorkOrderEligible(workOrder);
         MesMdItemDO product = validateProduct(workOrder);

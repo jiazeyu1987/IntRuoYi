@@ -13,4 +13,10 @@ public interface ErpKingdeeConfigService {
 
     ErpKingdeeProperties getEffectiveProperties();
 
+    boolean isExternalWriteEnabled();
+
+    void updateExternalWriteEnabled(Boolean enabled);
+
+    void assertExternalWriteEnabled();
+
 }

@@ -26,6 +26,7 @@ public class ErpKingdeeProductionOrderCreateServiceImpl implements ErpKingdeePro
     public ErpKingdeeProductionOrderCreateRespVO createProductionOrder(
             ErpKingdeeProductionOrderCreateReqVO reqVO) {
         validateReqVO(reqVO);
+        kingdeeConfigService.assertExternalWriteEnabled();
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         ErpKingdeeProductionOrderCreateResult result = productionOrderClient.createAndSubmitProductionOrder(
                 properties, buildClientRequest(properties, reqVO));

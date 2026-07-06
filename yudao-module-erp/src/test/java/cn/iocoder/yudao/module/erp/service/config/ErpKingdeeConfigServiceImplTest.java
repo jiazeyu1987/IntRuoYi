@@ -15,6 +15,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -106,6 +110,50 @@ class ErpKingdeeConfigServiceImplTest {
         assertEquals(1500, properties.getProductionOrder().getQueryLimit());
         assertEquals("990", properties.getPurchaseOrder().getPurchaseOrgNumber());
         assertEquals(45, properties.getSaleOrder().getQueryDays());
+    }
+
+    @Test
+    void isExternalWriteEnabled_returnsFalseWhenConfigMissing() {
+        when(configService.getConfigByKey(ErpKingdeeConfigServiceImpl.EXTERNAL_WRITE_ENABLED_CONFIG_KEY))
+                .thenReturn(null);
+
+        assertFalse(kingdeeConfigService.isExternalWriteEnabled());
+    }
+
+    @Test
+    void updateExternalWriteEnabled_createsDedicatedHiddenConfigWhenMissing() {
+        when(configService.getConfigByKey(ErpKingdeeConfigServiceImpl.EXTERNAL_WRITE_ENABLED_CONFIG_KEY))
+                .thenReturn(null);
+
+        kingdeeConfigService.updateExternalWriteEnabled(Boolean.TRUE);
+
+        org.mockito.ArgumentCaptor<ConfigSaveReqVO> captor = org.mockito.ArgumentCaptor.forClass(ConfigSaveReqVO.class);
+        verify(configService).createConfig(captor.capture());
+        assertEquals(ErpKingdeeConfigServiceImpl.EXTERNAL_WRITE_ENABLED_CONFIG_KEY, captor.getValue().getKey());
+        assertEquals("true", captor.getValue().getValue());
+        assertEquals(Boolean.FALSE, captor.getValue().getVisible());
+    }
+
+    @Test
+    void assertExternalWriteEnabled_failsFastWhenSwitchClosed() {
+        when(configService.getConfigByKey(ErpKingdeeConfigServiceImpl.EXTERNAL_WRITE_ENABLED_CONFIG_KEY))
+                .thenReturn(null);
+
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> kingdeeConfigService.assertExternalWriteEnabled());
+
+        assertTrue(exception.getMessage().contains("ERP写权限已关闭"));
+    }
+
+    @Test
+    void assertExternalWriteEnabled_passesWhenSwitchOpen() {
+        ConfigDO configDO = new ConfigDO();
+        configDO.setConfigKey(ErpKingdeeConfigServiceImpl.EXTERNAL_WRITE_ENABLED_CONFIG_KEY);
+        configDO.setValue("true");
+        when(configService.getConfigByKey(ErpKingdeeConfigServiceImpl.EXTERNAL_WRITE_ENABLED_CONFIG_KEY))
+                .thenReturn(configDO);
+
+        assertDoesNotThrow(() -> kingdeeConfigService.assertExternalWriteEnabled());
     }
 
     private static ErpKingdeeConfigSaveReqVO buildSaveReqVO() {

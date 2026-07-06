@@ -36,6 +36,7 @@ ErrorCode PURCHASE_ORDER_ITEM_RETURN_FAIL_IN_EXCEED = new ErrorCode(1_030_101_00
     ErrorCode KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL = new ErrorCode(1_030_101_019, "Kingdee K3Cloud生产订单请求失败：{}");
     ErrorCode KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID = new ErrorCode(1_030_101_020, "Kingdee K3Cloud生产订单响应无效：{}");
     ErrorCode KINGDEE_PRODUCTION_ORDER_REQUEST_INVALID = new ErrorCode(1_030_101_021, "Kingdee K3Cloud生产订单请求无效：{}");
+    ErrorCode KINGDEE_EXTERNAL_WRITE_DISABLED = new ErrorCode(1_030_101_022, "ERP写权限已关闭，禁止写入外部 ERP");
 
     // ========== ERP Kingdee 事件回调（1-030-901-000） ==========
     ErrorCode KINGDEE_EVENT_CALLBACK_SECRET_MISSING = new ErrorCode(1_030_901_000, "Kingdee事件回调密钥未配置：{}");
