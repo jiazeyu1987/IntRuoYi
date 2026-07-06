@@ -94,4 +94,12 @@ public class MesProEdhrWorkTaskController {
         workTaskService.completeCandidateSignatureTask(workTaskId, executionId);
         return success(true);
     }
+
+    @PostMapping("/fill-task/reassign")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-work-task:update')")
+    public CommonResult<Boolean> reassignFillTask(@RequestParam("workTaskId") Long workTaskId,
+                                                  @RequestParam("reason") String reason) {
+        workTaskService.reassignFillTask(workTaskId, reason);
+        return success(true);
+    }
 }

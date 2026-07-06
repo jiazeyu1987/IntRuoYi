@@ -10,11 +10,13 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrWorkTaskCloseRuleReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
@@ -45,6 +47,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWork
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_ADVANCE_PREREQUISITE_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_CANDIDATE_POOL_EMPTY;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_REVIEW_CONTEXT_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_WORK_TASK_STATUS_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -68,6 +71,8 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
     @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
+    @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
     @Resource
     private MesProRouteMapper routeMapper;
 
@@ -128,6 +133,29 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals("ROLE_GROUP", fillTask.getCandidateSourceType());
         assertEquals(7001L, fillTask.getCandidateSourceId());
         assertEquals("188,189", fillTask.getCandidateUserSnapshot());
+    }
+
+    @Test
+    void createInitialFillTask_usesProcessFormPermissionRuleCandidateSnapshot() {
+        MesProEdhrBatchExecutionDO batch = batchForInitialFill(3020L, 4120L);
+        MesProEdhrBatchExecutionTaskDO routeTask = batchTask(3020L, 9120L, 5120L,
+                "REPORT-PERM-001", "ROUTE_FORM", "光固I", 10);
+        batchTaskMapper.insert(routeTask);
+        insertProcessFormFillRule(5120L, "REPORT-PERM-001", "USERS", "288,289", 180);
+        when(adminUserApi.getUserList(List.of(288L, 289L))).thenReturn(List.of(
+                adminUser(288L, CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(289L, CommonStatusEnum.ENABLE.getStatus())));
+
+        workTaskService.createInitialFillTask(batch);
+
+        MesProEdhrWorkTaskDO fillTask = workTaskMapper.selectList().get(0);
+        assertEquals(MesProEdhrWorkTaskService.TASK_TYPE_FILL, fillTask.getTaskType());
+        assertEquals(routeTask.getId(), fillTask.getBatchTaskId());
+        assertEquals(5120L, fillTask.getRouteProcessId());
+        assertEquals("USERS", fillTask.getCandidateSourceType());
+        assertNull(fillTask.getCandidateSourceId());
+        assertEquals("288,289", fillTask.getCandidateUserSnapshot());
+        assertEquals(288L, fillTask.getAssigneeUserId());
     }
 
     @Test
@@ -819,6 +847,55 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals(MesProEdhrWorkTaskStatus.DONE, workTaskMapper.selectById(done.getId()).getStatus());
     }
 
+    @Test
+    void reassignFillTask_usesCurrentProcessFormPermissionRuleForUnfinishedTask() {
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTask(3090L, 9190L, 5190L,
+                "REPORT-REASSIGN-001", "ROUTE_FORM", "光固I", 10);
+        batchTaskMapper.insert(batchTask);
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(8090L, batchTask.getId(), "reassign")
+                .setRouteProcessId(5190L)
+                .setCandidateSourceType("USERS")
+                .setCandidateUserSnapshot("288")
+                .setAssigneeUserId(288L);
+        workTaskMapper.updateById(fillTask);
+        insertProcessFormFillRule(5190L, "REPORT-REASSIGN-001", "USERS", "389,390", 90);
+        when(adminUserApi.getUserList(List.of(389L, 390L))).thenReturn(List.of(
+                adminUser(389L, CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(390L, CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            MesProEdhrWorkTaskDO reassigned =
+                    workTaskService.reassignFillTask(fillTask.getId(), "规则变更后重新派发");
+
+            assertEquals(389L, reassigned.getAssigneeUserId());
+            assertEquals("USERS", reassigned.getCandidateSourceType());
+            assertNull(reassigned.getCandidateSourceId());
+            assertEquals("389,390", reassigned.getCandidateUserSnapshot());
+            assertEquals(99L, reassigned.getSourceUserId());
+            assertEquals("规则变更后重新派发", reassigned.getReason());
+        }
+    }
+
+    @Test
+    void reassignFillTask_rejectsCompletedTaskAndKeepsSnapshot() {
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTask(3091L, 9191L, 5191L,
+                "REPORT-REASSIGN-002", "ROUTE_FORM", "光固I", 10);
+        batchTaskMapper.insert(batchTask);
+        MesProEdhrWorkTaskDO doneTask = insertFillTask(8091L, batchTask.getId(), "reassign-done")
+                .setRouteProcessId(5191L)
+                .setStatus(MesProEdhrWorkTaskStatus.DONE)
+                .setCandidateUserSnapshot("288");
+        workTaskMapper.updateById(doneTask);
+        insertProcessFormFillRule(5191L, "REPORT-REASSIGN-002", "USERS", "389,390", 90);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> workTaskService.reassignFillTask(doneTask.getId(), "已完成任务不允许重新派发"));
+
+        assertEquals(PRO_EDHR_WORK_TASK_STATUS_INVALID.getCode(), exception.getCode());
+        assertEquals("288", workTaskMapper.selectById(doneTask.getId()).getCandidateUserSnapshot());
+    }
+
     private MesProEdhrWorkTaskDO insertFillTask(Long executionId, Long batchTaskId, String suffix) {
         MesProEdhrWorkTaskDO task = new MesProEdhrWorkTaskDO()
                 .setTaskCode("EDHRT-FILL-" + suffix)
@@ -952,6 +1029,20 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                         .setDueMinutes(dueMinutes)
                         .setEnabled(true);
         assignmentRuleMapper.insert(rule);
+    }
+
+    private void insertProcessFormFillRule(Long routeProcessId, String batchRecordReportId, String candidateSourceType,
+                                           String candidateSourceIds, Integer dueMinutes) {
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(routeProcessId)
+                .setBatchRecordReportId(batchRecordReportId)
+                .setRuleType("FILL")
+                .setSignatureCellKey("")
+                .setCandidateSourceType(candidateSourceType)
+                .setCandidateSourceIds(candidateSourceIds)
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(dueMinutes)
+                .setEnabled(true));
     }
 
     private void insertArchiveAssignmentRule(Long routeId, Long assigneeUserId, Integer dueMinutes) {

@@ -43,6 +43,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRec
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordTemplateDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
@@ -56,6 +57,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordEx
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordTemplateMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -64,6 +66,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.batch.MesWmBatchMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -160,6 +163,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     @Resource
     private MesProBatchRecordExecutionAttachmentMapper attachmentMapper;
     @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Resource
     private MesWmBatchMapper batchMapper;
 
     @MockitoBean
@@ -180,6 +185,8 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     private MesProEdhrPermissionGateService permissionGateService;
     @MockitoBean
     private AdminUserApi adminUserApi;
+    @MockitoBean
+    private DeptApi deptApi;
     @MockitoBean
     private PermissionApi permissionApi;
 
@@ -678,6 +685,70 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertTrue(commands.stream().allMatch(command -> "ROLE_GROUP".equals(command.getCandidateSourceType())));
         assertTrue(commands.stream().allMatch(command -> Long.valueOf(7001L).equals(command.getCandidateSourceId())));
         assertTrue(commands.stream().allMatch(command -> "88,89".equals(command.getCandidateUserSnapshot())));
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void submitBatchRecordExecution_processFormSignatureRuleOverridesSnapshotReviewSource() {
+        MesProBatchRecordExecutionDO execution = insertExecution(0, "BRE-SUBMIT-PERMISSION-RULE", "BATCH-SUBMIT-PERMISSION-RULE");
+        attachDefaultApprovalContext(execution.getId());
+        execution = executionMapper.selectById(execution.getId());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(reviewSourceExecutionSnapshotJson("ROLE", 7001L, "旧快照角色")));
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(execution.getRouteProcessId())
+                .setBatchRecordReportId(execution.getBatchRecordReportId())
+                .setRuleType("SIGNATURE")
+                .setSignatureCellKey("R1C1")
+                .setSignatureRole("APPROVAL")
+                .setCandidateSourceType("USERS")
+                .setCandidateSourceIds("188,189")
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(120)
+                .setEnabled(true)
+                .setRemark("测试签名位规则覆盖快照来源"));
+        when(adminUserApi.getUserList(Set.of(188L, 189L))).thenReturn(List.of(
+                enabledReviewUser(188L, "配置审批人A"),
+                enabledReviewUser(189L, "配置审批人B")));
+        Task task = mockTask("task-submit-permission-rule", "process-submit-permission-rule",
+                "approveNode", "审批", "189");
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交审批")).thenReturn(1351L);
+        when(processInstanceApi.createProcessInstance(eq(99L), any(BpmProcessInstanceCreateReqDTO.class)))
+                .thenReturn("process-submit-permission-rule");
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId("process-submit-permission-rule", null, "approveNode"))
+                .thenReturn(List.of(task));
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交审批")
+                    .setReviewAssigneeSelections(List.of(new MesProBatchRecordExecutionSubmitReqVO.ReviewAssigneeSelection()
+                            .setSignatureCellKey("R1C1")
+                            .setSelectedUserId(189L))));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        ArgumentCaptor<BpmProcessInstanceCreateReqDTO> bpmCaptor = ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
+        verify(processInstanceApi).createProcessInstance(eq(99L), bpmCaptor.capture());
+        assertEquals(List.of(189L), bpmCaptor.getValue().getStartUserSelectAssignees().get("approveNode"));
+
+        ArgumentCaptor<List> reviewTasksCaptor = ArgumentCaptor.forClass(List.class);
+        verify(workTaskService).createReviewTasks(eq(8001L), eq(execution.getId()), reviewTasksCaptor.capture());
+        List<MesProEdhrReviewTaskCreateCommand> commands =
+                (List<MesProEdhrReviewTaskCreateCommand>) reviewTasksCaptor.getValue();
+        assertEquals(1, commands.size());
+        assertEquals("USERS", commands.get(0).getReviewSourceType());
+        assertEquals(null, commands.get(0).getReviewSourceId());
+        assertEquals("USER", commands.get(0).getCandidateSourceType());
+        assertEquals(null, commands.get(0).getCandidateSourceId());
+        assertEquals("188,189", commands.get(0).getCandidateUserSnapshot());
+        assertEquals(189L, commands.get(0).getAssigneeUserId());
     }
 
     @Test

@@ -6,7 +6,9 @@ import cn.iocoder.yudao.module.bpm.dal.dataobject.definition.BpmProcessDefinitio
 import cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionService;
 import cn.iocoder.yudao.module.dcc.service.file.DccElectronicSignatureAuthorizationService;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
@@ -91,6 +93,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     @Resource
     private MesProEdhrWorkTaskAssignmentRuleMapper assignmentRuleMapper;
     @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Resource
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
     private NotifyTemplateMapper notifyTemplateMapper;
@@ -113,6 +117,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         insertRouteRecord(8001L, 1001L);
         insertPermissionScope(1001L);
         insertReport("RPT-1");
+        insertProcessFormFillRule(9902L, 9001L, String.valueOf(EXECUTOR_ID));
         seedBpmNotifyTemplates();
         when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
         when(signatureAuthorizationService.getAuthorizationMap(List.of(EXECUTOR_ID, APPROVER_ID, ARCHIVER_ID)))
@@ -135,7 +140,8 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
                 .setApproverUserId(APPROVER_ID)
                 .setArchiverUserId(ARCHIVER_ID));
 
-        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_PASS, result.getOverallStatus());
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_PASS, result.getOverallStatus(),
+                () -> "unexpected blockers: " + result.getItems());
         assertTrue(result.getItems().stream().noneMatch(item ->
                 MesProEdhrRehearsalReadinessResult.ITEM_STATUS_BLOCKER.equals(item.getStatus())));
     }
@@ -318,6 +324,26 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void preflight_reportsMissingProcessFormFillRuleBeforeCreatingFillTask() {
+        seedHappyPathMenusAndSignatures();
+        insertRouteRecord(8001L, 1001L);
+        insertPermissionScope(1001L);
+        insertReport("RPT-1");
+        when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
+        insertArchiveAssignmentRule(ARCHIVER_ID);
+        seedBpmStartAllowed();
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "PROCESS_FORM_FILL_RULE_MISSING", "executor");
+    }
+
+    @Test
     void preflight_reportsDisabledBpmNotifyTemplateBeforeRehearsal() {
         seedHappyPathMenusSignaturesAndTemplate();
         notifyTemplateMapper.updateById(new NotifyTemplateDO()
@@ -371,6 +397,7 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         insertRouteRecord(8001L, 1001L);
         insertPermissionScope(1001L);
         insertReport("RPT-1");
+        insertProcessFormFillRule(9901L, 9001L, String.valueOf(EXECUTOR_ID));
         when(jimuReportGateway.getReportJson("RPT-1")).thenReturn(reviewedReportJson());
     }
 
@@ -475,6 +502,20 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
                 .setDueMinutes(1440)
                 .setEnabled(true)
                 .setRemark("演练归档责任规则"));
+    }
+
+    private void insertProcessFormFillRule(Long id, Long routeProcessId, String candidateSourceIds) {
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setId(id)
+                .setRouteProcessId(routeProcessId)
+                .setBatchRecordReportId("RPT-1")
+                .setRuleType("FILL")
+                .setCandidateSourceType("USER")
+                .setCandidateSourceIds(candidateSourceIds)
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(480)
+                .setEnabled(true)
+                .setRemark("演练填写权限规则"));
     }
 
     private void mockRecordScopeAbilitiesAllowed() {

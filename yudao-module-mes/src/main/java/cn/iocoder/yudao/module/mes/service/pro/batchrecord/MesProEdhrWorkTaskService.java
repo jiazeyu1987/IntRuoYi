@@ -81,6 +81,8 @@ public interface MesProEdhrWorkTaskService {
 
     void cancelActiveTasksByBatch(Long batchExecutionId, String reason);
 
+    MesProEdhrWorkTaskDO reassignFillTask(Long workTaskId, String reason);
+
     boolean hasActiveReviewTasks(Long executionId);
 
     boolean hasActiveReviewTasksByBpmTaskId(Long executionId, String bpmTaskId);
