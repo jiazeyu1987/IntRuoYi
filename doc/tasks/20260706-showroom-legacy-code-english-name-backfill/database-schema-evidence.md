@@ -39,8 +39,9 @@
 
 - 生成 SQL 文件：`sql/mysql/20260706_showroom_legacy_product_code_english_name_backfill.sql`。
 - 生成报告：`doc/tasks/20260706-showroom-legacy-code-english-name-backfill/english-name-backfill-report.json`。
-- 报告结果：`status=PASS_WITH_BLOCKERS`、`mapping_count=8`、`blocker_count=16`。
-- SQL 检查：8 条 `UPDATE showroom_product`；0 条 `showroom_product_revision` 更新；每条 UPDATE 都带 `tenant_id`、`product_code`、`deleted = 0`、`legacy_product_code IS NULL` 和 `NOT EXISTS` 占用保护。
+- 初始英文名唯一阶段报告结果：`status=PASS_WITH_BLOCKERS`、`mapping_count=8`、`blocker_count=16`。
+- 后续任务 `20260706-showroom-legacy-code-proximity-backfill` 已在同一生成器中加入邻近编号推理，将当前 SQL/报告扩展为 `mapping_count=12`、`blocker_count=12`。
+- SQL 检查：每条 `UPDATE showroom_product` 都带 `tenant_id`、`product_code`、`deleted = 0`、`legacy_product_code IS NULL` 和 `NOT EXISTS` 占用保护；0 条 `showroom_product_revision` 更新。
 - 本任务未执行 SQL 写库。
 
 ## Blockers

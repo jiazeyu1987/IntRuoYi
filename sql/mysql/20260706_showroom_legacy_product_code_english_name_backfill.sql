@@ -20,6 +20,23 @@ AND NOT EXISTS (
     ) occupied
 );
 
+-- tenant_id=1 product_066 -> INT-67
+-- product_name_en=Neural Aspiration Catheter
+UPDATE showroom_product
+SET legacy_product_code = 'product_066'
+WHERE tenant_id = 1
+AND product_code = 'INT-67'
+AND deleted = 0
+AND legacy_product_code IS NULL
+AND NOT EXISTS (
+    SELECT 1 FROM (
+        SELECT id FROM showroom_product
+        WHERE tenant_id = 1
+        AND legacy_product_code = 'product_066'
+        AND deleted = 0
+    ) occupied
+);
+
 -- tenant_id=1 product_081 -> INT-82
 -- product_name_en=Delivery Catheter
 UPDATE showroom_product
@@ -71,6 +88,23 @@ AND NOT EXISTS (
     ) occupied
 );
 
+-- tenant_id=1 product_149 -> INT-150
+-- product_name_en=Steerable Catheter
+UPDATE showroom_product
+SET legacy_product_code = 'product_149'
+WHERE tenant_id = 1
+AND product_code = 'INT-150'
+AND deleted = 0
+AND legacy_product_code IS NULL
+AND NOT EXISTS (
+    SELECT 1 FROM (
+        SELECT id FROM showroom_product
+        WHERE tenant_id = 1
+        AND legacy_product_code = 'product_149'
+        AND deleted = 0
+    ) occupied
+);
+
 -- tenant_id=122 product_015 -> INT-15
 -- product_name_en=Inflation Device II
 UPDATE showroom_product
@@ -84,6 +118,23 @@ AND NOT EXISTS (
         SELECT id FROM showroom_product
         WHERE tenant_id = 122
         AND legacy_product_code = 'product_015'
+        AND deleted = 0
+    ) occupied
+);
+
+-- tenant_id=122 product_066 -> INT-67
+-- product_name_en=Neural Aspiration Catheter
+UPDATE showroom_product
+SET legacy_product_code = 'product_066'
+WHERE tenant_id = 122
+AND product_code = 'INT-67'
+AND deleted = 0
+AND legacy_product_code IS NULL
+AND NOT EXISTS (
+    SELECT 1 FROM (
+        SELECT id FROM showroom_product
+        WHERE tenant_id = 122
+        AND legacy_product_code = 'product_066'
         AND deleted = 0
     ) occupied
 );
@@ -135,6 +186,23 @@ AND NOT EXISTS (
         SELECT id FROM showroom_product
         WHERE tenant_id = 122
         AND legacy_product_code = 'product_095'
+        AND deleted = 0
+    ) occupied
+);
+
+-- tenant_id=122 product_149 -> INT-150
+-- product_name_en=Steerable Catheter
+UPDATE showroom_product
+SET legacy_product_code = 'product_149'
+WHERE tenant_id = 122
+AND product_code = 'INT-150'
+AND deleted = 0
+AND legacy_product_code IS NULL
+AND NOT EXISTS (
+    SELECT 1 FROM (
+        SELECT id FROM showroom_product
+        WHERE tenant_id = 122
+        AND legacy_product_code = 'product_149'
         AND deleted = 0
     ) occupied
 );

@@ -58,6 +58,11 @@ class Mapping:
     target_int_code: str
     target_int_name_cn: str
     target_int_name_en: str
+    resolution: str
+    proximity_distance: int | None = None
+
+
+MAX_PROXIMITY_DISTANCE = 1
 
 
 def read_rows(path: Path) -> list[dict[str, str]]:
@@ -85,6 +90,16 @@ def require_int_code(value: str) -> bool:
     return bool(re.fullmatch(r"INT-\d+", value or "", flags=re.IGNORECASE))
 
 
+def product_number(value: str) -> int | None:
+    match = re.fullmatch(r"product_(\d+)", value or "", flags=re.IGNORECASE)
+    return int(match.group(1)) if match else None
+
+
+def int_number(value: str) -> int | None:
+    match = re.fullmatch(r"INT-(\d+)", value or "", flags=re.IGNORECASE)
+    return int(match.group(1)) if match else None
+
+
 def to_candidate(row: dict[str, str]) -> CandidateRow:
     return CandidateRow(
         tenant_id=int(row.get("tenant_id", "0")),
@@ -107,6 +122,21 @@ def blocker(row: CandidateRow, reason: str, details: str = "") -> dict[str, str 
         "reason": reason,
         "details": details,
     }
+
+
+def build_mapping(source: CandidateRow, selected: CandidateRow, resolution: str,
+                  proximity_distance: int | None = None) -> Mapping:
+    return Mapping(
+        tenant_id=source.tenant_id,
+        product_code=source.product_code,
+        product_name_cn=source.product_name_cn,
+        product_name_en=source.product_name_en,
+        target_int_code=selected.candidate_int_code.upper(),
+        target_int_name_cn=selected.candidate_int_name_cn,
+        target_int_name_en=selected.candidate_int_name_en,
+        resolution=resolution,
+        proximity_distance=proximity_distance,
+    )
 
 
 def select_mappings(rows: list[dict[str, str]]) -> tuple[list[Mapping], list[dict[str, str | int]]]:
@@ -169,7 +199,46 @@ def select_mappings(rows: list[dict[str, str]]) -> tuple[list[Mapping], list[dic
             blockers.append(blocker(source, "ENGLISH_NAME_MATCH_NOT_FOUND"))
             continue
         if len(target_codes) != 1:
-            blockers.append(blocker(source, "ENGLISH_NAME_MATCH_NOT_UNIQUE", ",".join(target_codes)))
+            product_num = product_number(source.product_code)
+            product_name_cn = normalize_english(source.product_name_cn)
+            exact_name_matches = [
+                candidate for candidate in matched
+                if normalize_english(candidate.candidate_int_name_cn) == product_name_cn
+                and int_number(candidate.candidate_int_code) is not None
+            ]
+            proximity_candidates = sorted(
+                (
+                    abs(int_number(candidate.candidate_int_code) - product_num),
+                    int_number(candidate.candidate_int_code),
+                    candidate,
+                )
+                for candidate in exact_name_matches
+                if product_num is not None
+            )
+            exact_codes = sorted({candidate.candidate_int_code.upper() for candidate in exact_name_matches})
+            if len(exact_codes) != len(target_codes):
+                blockers.append(blocker(source, "ENGLISH_NAME_MATCH_NOT_UNIQUE", ",".join(target_codes)))
+                continue
+            if not proximity_candidates:
+                blockers.append(blocker(source, "PROXIMITY_CANDIDATE_NUMBER_MISSING", ",".join(target_codes)))
+                continue
+            if len(proximity_candidates) > 1 and proximity_candidates[0][0] == proximity_candidates[1][0]:
+                blockers.append(blocker(source, "PROXIMITY_NEAREST_DISTANCE_TIED", ",".join(target_codes)))
+                continue
+            best_distance, _, selected = proximity_candidates[0]
+            if best_distance > MAX_PROXIMITY_DISTANCE:
+                blockers.append(blocker(
+                    source,
+                    "PROXIMITY_NEAREST_DISTANCE_TOO_LARGE",
+                    f"distance={best_distance}; candidates={','.join(target_codes)}",
+                ))
+                continue
+            target_key = (source.tenant_id, selected.candidate_int_code.upper())
+            if target_key in used_targets:
+                blockers.append(blocker(source, "TARGET_INT_ALREADY_SELECTED", selected.candidate_int_code.upper()))
+                continue
+            used_targets.add(target_key)
+            mappings.append(build_mapping(source, selected, "PROXIMITY_UNIQUE_NEAREST", best_distance))
             continue
         target_code = target_codes[0]
         target_key = (source.tenant_id, target_code)
@@ -178,15 +247,7 @@ def select_mappings(rows: list[dict[str, str]]) -> tuple[list[Mapping], list[dic
             continue
         selected = next(candidate for candidate in matched if candidate.candidate_int_code.upper() == target_code)
         used_targets.add(target_key)
-        mappings.append(Mapping(
-            tenant_id=source.tenant_id,
-            product_code=source.product_code,
-            product_name_cn=source.product_name_cn,
-            product_name_en=source.product_name_en,
-            target_int_code=target_code,
-            target_int_name_cn=selected.candidate_int_name_cn,
-            target_int_name_en=selected.candidate_int_name_en,
-        ))
+        mappings.append(build_mapping(source, selected, "ENGLISH_NAME_UNIQUE"))
 
     return mappings, blockers
 

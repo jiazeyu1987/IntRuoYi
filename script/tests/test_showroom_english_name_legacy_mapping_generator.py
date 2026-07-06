@@ -142,6 +142,55 @@ def test_english_name_generator_emits_sql_for_unique_matches_and_reports_remaini
     assert payload["blockers"][0]["reason"] == "ENGLISH_NAME_MATCH_NOT_UNIQUE"
 
 
+def test_english_name_generator_resolves_exact_name_multi_candidate_by_unique_nearest_number(tmp_path):
+    input_csv = tmp_path / "audit.csv"
+    output_sql = tmp_path / "english.sql"
+    report = tmp_path / "report.json"
+    write_audit_csv(input_csv, [
+        row(candidate_int_code="INT-67", product_code="product_066", product_name_cn="血栓抽吸导管",
+            product_name_en="Neural Aspiration Catheter", candidate_int_name_cn="血栓抽吸导管",
+            candidate_int_name_en="Neural Aspiration Catheter"),
+        row(candidate_int_code="INT-97", product_code="product_066", product_name_cn="血栓抽吸导管",
+            product_name_en="Neural Aspiration Catheter", candidate_int_name_cn="血栓抽吸导管",
+            candidate_int_name_en="Neural Aspiration Catheter"),
+    ])
+
+    result = run_generator(input_csv, output_sql, report)
+
+    assert result.returncode == 0, result.stdout
+    sql = output_sql.read_text(encoding="utf-8")
+    assert "SET legacy_product_code = 'product_066'" in sql
+    assert "product_code = 'INT-67'" in sql
+    assert "product_code = 'INT-97'" not in sql
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["status"] == "PASS"
+    assert payload["mapping_count"] == 1
+    assert payload["mappings"][0]["resolution"] == "PROXIMITY_UNIQUE_NEAREST"
+    assert payload["mappings"][0]["target_int_code"] == "INT-67"
+
+
+def test_english_name_generator_blocks_proximity_when_distance_is_not_close(tmp_path):
+    input_csv = tmp_path / "audit.csv"
+    output_sql = tmp_path / "english.sql"
+    report = tmp_path / "report.json"
+    write_audit_csv(input_csv, [
+        row(candidate_int_code="INT-72", product_code="product_066", product_name_cn="血栓抽吸导管",
+            product_name_en="Neural Aspiration Catheter", candidate_int_name_cn="血栓抽吸导管",
+            candidate_int_name_en="Neural Aspiration Catheter"),
+        row(candidate_int_code="INT-97", product_code="product_066", product_name_cn="血栓抽吸导管",
+            product_name_en="Neural Aspiration Catheter", candidate_int_name_cn="血栓抽吸导管",
+            candidate_int_name_en="Neural Aspiration Catheter"),
+    ])
+
+    result = run_generator(input_csv, output_sql, report)
+
+    assert result.returncode == 2
+    assert not output_sql.exists()
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["status"] == "BLOCKED"
+    assert payload["blockers"][0]["reason"] == "PROXIMITY_NEAREST_DISTANCE_TOO_LARGE"
+
+
 def test_english_name_generator_blocks_missing_occupied_and_non_int_candidates(tmp_path):
     input_csv = tmp_path / "audit.csv"
     output_sql = tmp_path / "english.sql"

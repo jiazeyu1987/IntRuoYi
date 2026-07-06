@@ -2,8 +2,8 @@
   "status": "PASS_WITH_BLOCKERS",
   "input": "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\doc\\tasks\\20260705-showroom-legacy-product-code-mapping\\product-int-name-unmapped-candidate-audit.csv",
   "output_sql": "D:\\ProjectPackage\\Int\\IntRuoyi\\ruoyi-vue-pro\\sql\\mysql\\20260706_showroom_legacy_product_code_english_name_backfill.sql",
-  "mapping_count": 8,
-  "blocker_count": 16,
+  "mapping_count": 12,
+  "blocker_count": 12,
   "mappings": [
     {
       "tenant_id": 1,
@@ -12,7 +12,20 @@
       "product_name_en": "Inflation Device II",
       "target_int_code": "INT-15",
       "target_int_name_cn": "按压式球囊扩张压力泵",
-      "target_int_name_en": "Inflation Device II"
+      "target_int_name_en": "Inflation Device II",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_066",
+      "product_name_cn": "血栓抽吸导管",
+      "product_name_en": "Neural Aspiration Catheter",
+      "target_int_code": "INT-67",
+      "target_int_name_cn": "血栓抽吸导管",
+      "target_int_name_en": "Neural Aspiration Catheter",
+      "resolution": "PROXIMITY_UNIQUE_NEAREST",
+      "proximity_distance": 1
     },
     {
       "tenant_id": 1,
@@ -21,7 +34,9 @@
       "product_name_en": "Delivery Catheter",
       "target_int_code": "INT-82",
       "target_int_name_cn": "输送导管",
-      "target_int_name_en": "Delivery Catheter"
+      "target_int_name_en": "Delivery Catheter",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
     },
     {
       "tenant_id": 1,
@@ -30,7 +45,9 @@
       "product_name_en": "Support Catheter",
       "target_int_code": "INT-87",
       "target_int_name_cn": "支撑导管(支持导管)",
-      "target_int_name_en": "Support Catheter"
+      "target_int_name_en": "Support Catheter",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
     },
     {
       "tenant_id": 1,
@@ -39,7 +56,20 @@
       "product_name_en": "Absorbable Haemostatic Matrix",
       "target_int_code": "INT-96",
       "target_int_name_cn": "可吸收流体明胶基质",
-      "target_int_name_en": "Absorbable Haemostatic Matrix"
+      "target_int_name_en": "Absorbable Haemostatic Matrix",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
+    },
+    {
+      "tenant_id": 1,
+      "product_code": "product_149",
+      "product_name_cn": "可调弯导管",
+      "product_name_en": "Steerable Catheter",
+      "target_int_code": "INT-150",
+      "target_int_name_cn": "可调弯导管",
+      "target_int_name_en": "Steerable Catheter",
+      "resolution": "PROXIMITY_UNIQUE_NEAREST",
+      "proximity_distance": 1
     },
     {
       "tenant_id": 122,
@@ -48,7 +78,20 @@
       "product_name_en": "Inflation Device II",
       "target_int_code": "INT-15",
       "target_int_name_cn": "按压式球囊扩张压力泵",
-      "target_int_name_en": "Inflation Device II"
+      "target_int_name_en": "Inflation Device II",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_066",
+      "product_name_cn": "血栓抽吸导管",
+      "product_name_en": "Neural Aspiration Catheter",
+      "target_int_code": "INT-67",
+      "target_int_name_cn": "血栓抽吸导管",
+      "target_int_name_en": "Neural Aspiration Catheter",
+      "resolution": "PROXIMITY_UNIQUE_NEAREST",
+      "proximity_distance": 1
     },
     {
       "tenant_id": 122,
@@ -57,7 +100,9 @@
       "product_name_en": "Delivery Catheter",
       "target_int_code": "INT-82",
       "target_int_name_cn": "输送导管",
-      "target_int_name_en": "Delivery Catheter"
+      "target_int_name_en": "Delivery Catheter",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
     },
     {
       "tenant_id": 122,
@@ -66,7 +111,9 @@
       "product_name_en": "Support Catheter",
       "target_int_code": "INT-87",
       "target_int_name_cn": "支撑导管(支持导管)",
-      "target_int_name_en": "Support Catheter"
+      "target_int_name_en": "Support Catheter",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
     },
     {
       "tenant_id": 122,
@@ -75,7 +122,20 @@
       "product_name_en": "Absorbable Haemostatic Matrix",
       "target_int_code": "INT-96",
       "target_int_name_cn": "可吸收流体明胶基质",
-      "target_int_name_en": "Absorbable Haemostatic Matrix"
+      "target_int_name_en": "Absorbable Haemostatic Matrix",
+      "resolution": "ENGLISH_NAME_UNIQUE",
+      "proximity_distance": null
+    },
+    {
+      "tenant_id": 122,
+      "product_code": "product_149",
+      "product_name_cn": "可调弯导管",
+      "product_name_en": "Steerable Catheter",
+      "target_int_code": "INT-150",
+      "target_int_name_cn": "可调弯导管",
+      "target_int_name_en": "Steerable Catheter",
+      "resolution": "PROXIMITY_UNIQUE_NEAREST",
+      "proximity_distance": 1
     }
   ],
   "blockers": [
@@ -97,14 +157,6 @@
     },
     {
       "tenant_id": 1,
-      "product_code": "product_066",
-      "product_name_cn": "血栓抽吸导管",
-      "product_name_en": "Neural Aspiration Catheter",
-      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
-      "details": "INT-67,INT-97"
-    },
-    {
-      "tenant_id": 1,
       "product_code": "product_080",
       "product_name_cn": "可降解耳鼻止血绵",
       "product_name_en": "Biodegradable  Nasal & Ear Hemostatic Sponge",
@@ -134,14 +186,6 @@
       "product_name_en": "Konjac Hydrogel Microspheres",
       "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
       "details": ""
-    },
-    {
-      "tenant_id": 1,
-      "product_code": "product_149",
-      "product_name_cn": "可调弯导管",
-      "product_name_en": "Steerable Catheter",
-      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
-      "details": "INT-150,INT-83"
     },
     {
       "tenant_id": 122,
@@ -161,14 +205,6 @@
     },
     {
       "tenant_id": 122,
-      "product_code": "product_066",
-      "product_name_cn": "血栓抽吸导管",
-      "product_name_en": "Neural Aspiration Catheter",
-      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
-      "details": "INT-67,INT-97"
-    },
-    {
-      "tenant_id": 122,
       "product_code": "product_080",
       "product_name_cn": "可降解耳鼻止血绵",
       "product_name_en": "Biodegradable  Nasal & Ear Hemostatic Sponge",
@@ -198,14 +234,6 @@
       "product_name_en": "Konjac Hydrogel Microspheres",
       "reason": "ENGLISH_NAME_MATCH_NOT_FOUND",
       "details": ""
-    },
-    {
-      "tenant_id": 122,
-      "product_code": "product_149",
-      "product_name_cn": "可调弯导管",
-      "product_name_en": "Steerable Catheter",
-      "reason": "ENGLISH_NAME_MATCH_NOT_UNIQUE",
-      "details": "INT-150,INT-83"
     }
   ]
 }

@@ -42,10 +42,10 @@
 
 - SQL：`sql/mysql/20260706_showroom_legacy_product_code_english_name_backfill.sql`
 - 报告：`doc/tasks/20260706-showroom-legacy-code-english-name-backfill/english-name-backfill-report.json`
-- 可补齐映射：8 条。
+- 初始英文名唯一可补齐映射：8 条。
   - 租户 1：`product_015 -> INT-15`、`product_081 -> INT-82`、`product_086 -> INT-87`、`product_095 -> INT-96`
   - 租户 122：`product_015 -> INT-15`、`product_081 -> INT-82`、`product_086 -> INT-87`、`product_095 -> INT-96`
-- 继续阻塞：16 条，原因包括英文名无唯一候选或英文名多候选。
+- 后续任务 `20260706-showroom-legacy-code-proximity-backfill` 已在同一生成器中加入邻近编号推理，将总 SQL 扩展为 12 条；本节保留初始英文名唯一阶段记录。
 
 ## 验证结果
 
