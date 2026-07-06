@@ -67,4 +67,15 @@ ode tests\e2e\edhr-batch-pending-form-entry-static.spec.js, result=edhr batch pe
 - GREEN: role-verification-approver -> PASS, APPROVE workTask=1110 DONE，execution=778 status=3 approvedBy=914521 closedAt 非空，repeat approve bodyCode=1040750202.
 - GREEN: role-verification-production-owner -> PASS, 特殊节点写接口和页面按钮均由 CLOSE 负责人/allowedActions=CLOSE 驱动，非负责人直接写入被拒绝。
 - GREEN: role-verification-unrelated -> PASS, 同租户 zhaojie(913324) detail code=403/open bodyCode=403，跨租户 admin bodyCode=1040750400。
-+- GREEN: sql-contract-work-task-flow -> PASS, command=python -X utf8 -m pytest script\tests\test_edhr_work_task_flow_sql.py -q, 覆盖 MES_EDHR_APPROVE_TASK_ASSIGNED 批准通知模板与发布 SQL 契约。
+- GREEN: sql-contract-work-task-flow -> PASS, command=python -X utf8 -m pytest script\tests\test_edhr_work_task_flow_sql.py -q, 覆盖 MES_EDHR_APPROVE_TASK_ASSIGNED 批准通知模板与发布 SQL 契约。
+
+## 合并后验证证据 - 2026-07-06 21:20:00 +08:00
+- GREEN: merge-backend-fast-forward -> PASS，后端 `edhr_batch_improve` 已快进融合到 `int_main`，融合提交 `c7a6b7ecdc`。
+- INFO: merge-backend-direct-mes-test -> BLOCKED_BY_UNRELATED_STALE_DEP，单独 `-pl yudao-module-mes` 首次验证命中本地旧 ERP 依赖，`ErpKingdeeConfigService.assertExternalWriteEnabled()` 符号缺失；源码中 ERP 接口已存在该方法，且本任务提交未触碰 ERP/金蝶同步文件。
+- GREEN: merge-backend-targeted-regression -> PASS，command=mvn.cmd -pl yudao-module-erp,yudao-module-mes "-Dtest=MesProEdhrWorkTaskServiceImplTest#createInitialFillTask_usesProcessFormPermissionRuleCandidateSnapshot+createInitialFillTask_prefersExplicitAssigneeInsideRoleGroupCandidateSnapshot+createInitialFillTask_failsFastWhenExplicitAssigneeIsOutsideRoleGroupCandidateSnapshot,MesProEdhrBatchExecutionServiceTest#openTask_rejectsAlreadyApprovedRouteTask+openTask_rejectsClosedBatch" "-Dsurefire.failIfNoSpecifiedTests=false" "-DforkCount=0" test，result=Tests run: 5, Failures: 0, Errors: 0, Skipped: 0。
+- GREEN: merge-sql-contract -> PASS，command=python -X utf8 -m pytest script\tests\test_edhr_work_task_flow_sql.py -q，result=4 passed。
+
+## 收尾清理证据 - 2026-07-06 21:24:00 +08:00
+- GREEN: worktree-runtime-stop -> PASS，已停止本次 worktree 后端 `48095` 与前端 `8095` 运行进程。
+- GREEN: worktree-remove -> PASS，已删除 `D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_batch_improve`，`git worktree list` 不再包含 `edhr_batch_improve`。
+- GREEN: final-status -> PASS，本任务后端工作完成；主工作区仍保留与本任务无关的既有未提交改动，未纳入本任务提交。

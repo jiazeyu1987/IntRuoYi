@@ -10,7 +10,7 @@
 - [ ] 实现后端能力字段与写操作强校验
 - [x] 运行后端单元/集成/契约回归
 - [ ] 支撑真实 E2E 和 5 个角色子 agent 验收（阻塞：测试租户真实待办规则指向不存在历史用户）
-- [ ] 提交、融合 `int_main`、合并后回归和 worktree 清理
+- [x] 提交、融合 `int_main`、合并后回归和 worktree 清理
 
 ## Expected Verification
 - 后端详情/任务接口返回当前用户维度的 `visible / currentUserRole / allowedActions / disabledReason / assignee / reviewer / approver` 等能力字段。
@@ -20,10 +20,10 @@
 - 后端测试、真实 E2E 和 5 个角色验收均通过。
 
 ## Current Status
-verified_pending_merge
+completed
 
 ## 当前状态
-后端与前端角色化能力字段、审核/批准拆分、孤儿责任人 fail-fast 保护、特殊节点 CLOSE 负责人强校验、关闭态 openTask 写入拒绝均已实现。路线 900025 / 批次 900000000462 / 执行 778 已通过 worktree 真实数据 E2E；填写人、审核人、批准人、生产负责人、无关人员 5 个角色独立复核均 PASS。当前待提交、融合 `int_main`、合并后回归和 worktree 清理。
+后端与前端角色化能力字段、审核/批准拆分、孤儿责任人 fail-fast 保护、特殊节点 CLOSE 负责人强校验、关闭态 openTask 写入拒绝均已实现。路线 900025 / 批次 900000000462 / 执行 778 已通过 worktree 真实数据 E2E；填写人、审核人、批准人、生产负责人、无关人员 5 个角色独立复核均 PASS。后端提交 `c7a6b7ecdc` 已快进融合 `int_main`，合并后 ERP+MES reactor 关键回归、SQL 契约、前端静态检查均 PASS；`edhr_batch_improve` worktree 已删除。本任务完成。
 
 ## Previous Task Check
 - 后端 worktree 从 `int_main` 创建；仓库内既有任务文档很多，最近文档为 checkout 时间戳，不足以可靠判定唯一“上一任务”。
@@ -76,3 +76,14 @@ BDD: 无关人员隔离 -> Given 当前用户不是任务处理人、审核人�
 - 真实 E2E 已基于 worktree 后端 48095 / 前端 8095 重跑通过，证据顶层记录 routeCode=900025、routeId=922046、routeProcessId=922339、batchExecutionId=900000000462、batchTaskId=2732。
 - 角色复核全部 PASS：填写人关闭态 reopen/resubmit 被拒绝；审核人 REVIEW 任务 DONE 且审核阶段动作限定为 REVIEW_APPROVE/REVIEW_REJECT；批准人 APPROVE 任务 DONE 且重复 approve 被拒绝；生产负责人特殊节点只由 CLOSE 动作驱动；无关人员同租户 403 或只读无动作、跨租户不可见。
 - 当前进入提交、融合 `int_main`、合并后验证和 worktree 清理阶段。
+
+## 合并后验证证据 - 2026-07-06 21:20:00 +08:00
+- GREEN: merge-backend-fast-forward -> PASS，后端 `edhr_batch_improve` 已快进融合到 `int_main`，融合提交 `c7a6b7ecdc`。
+- INFO: merge-backend-direct-mes-test -> BLOCKED_BY_UNRELATED_STALE_DEP，单独 `-pl yudao-module-mes` 首次验证命中本地旧 ERP 依赖，`ErpKingdeeConfigService.assertExternalWriteEnabled()` 符号缺失；源码中 ERP 接口已存在该方法，且本任务提交未触碰 ERP/金蝶同步文件。
+- GREEN: merge-backend-targeted-regression -> PASS，command=mvn.cmd -pl yudao-module-erp,yudao-module-mes "-Dtest=MesProEdhrWorkTaskServiceImplTest#createInitialFillTask_usesProcessFormPermissionRuleCandidateSnapshot+createInitialFillTask_prefersExplicitAssigneeInsideRoleGroupCandidateSnapshot+createInitialFillTask_failsFastWhenExplicitAssigneeIsOutsideRoleGroupCandidateSnapshot,MesProEdhrBatchExecutionServiceTest#openTask_rejectsAlreadyApprovedRouteTask+openTask_rejectsClosedBatch" "-Dsurefire.failIfNoSpecifiedTests=false" "-DforkCount=0" test，result=Tests run: 5, Failures: 0, Errors: 0, Skipped: 0。
+- GREEN: merge-sql-contract -> PASS，command=python -X utf8 -m pytest script\tests\test_edhr_work_task_flow_sql.py -q，result=4 passed。
+
+## 收尾清理证据 - 2026-07-06 21:24:00 +08:00
+- GREEN: worktree-runtime-stop -> PASS，已停止本次 worktree 后端 `48095` 与前端 `8095` 运行进程。
+- GREEN: worktree-remove -> PASS，已删除 `D:\ProjectPackage\Int\IntRuoyiWorktrees\edhr_batch_improve`，`git worktree list` 不再包含 `edhr_batch_improve`。
+- GREEN: final-status -> PASS，本任务后端工作完成；主工作区仍保留与本任务无关的既有未提交改动，未纳入本任务提交。
