@@ -44,6 +44,7 @@ import org.springframework.validation.annotation.Validated;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -727,45 +728,49 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             PDFont font = PDType0Font.load(document, new File(SIGNATURE_EVIDENCE_PDF_FONT_PATH));
             SignatureEvidencePdfWriter writer = new SignatureEvidencePdfWriter(document, font);
-            writer.title("电子签名证据页");
-            writer.section("Record Tracking");
-            writer.line("记录状态: Original");
-            writer.line("业务模块: DCC");
-            writer.line("文件编号: " + value(file.getFileNumber()));
-            writer.line("文件名称: " + value(file.getFileName()));
-            writer.line("版本: " + value(file.getVersionNo()));
-            writer.line("修订 ID: " + value(file.getId()));
-            writer.line("流程实例: " + value(file.getProcessInstanceId()));
-            writer.line("导出时间: " + value(toBeijingOffsetString(exportedAt)));
-            writer.line("租户 ID: " + value(TenantContextHolder.getRequiredTenantId()));
-            writer.blank();
-            writer.section("System Verification");
-            writer.line("校验声明: 本系统认证并可校验");
-            writer.line("校验规则: 规范化载荷 + 证据哈希/HMAC 复算");
-            writer.line("校验时间: " + value(toBeijingOffsetString(exportedAt)));
-            writer.line(SIGNATURE_EVIDENCE_SYSTEM_STATEMENT);
-            writer.blank();
+            writer.title("电子签名证据页", "本系统认证并可校验");
+            writer.section("Record Tracking / 记录追踪");
+            writer.fieldRows(List.of(
+                    field("记录状态", "Original"),
+                    field("业务模块", "DCC"),
+                    field("文件编号", value(file.getFileNumber())),
+                    field("文件名称", value(file.getFileName())),
+                    field("版本", value(file.getVersionNo())),
+                    field("修订 ID", value(file.getId())),
+                    field("流程实例", value(file.getProcessInstanceId())),
+                    field("导出时间", value(toBeijingOffsetString(exportedAt))),
+                    field("租户 ID", value(TenantContextHolder.getRequiredTenantId()))
+            ));
+            writer.section("System Verification / 系统校验");
+            writer.fieldRows(List.of(
+                    field("校验声明", "本系统认证并可校验"),
+                    field("校验规则", "规范化载荷 + 证据哈希/HMAC 复算"),
+                    field("校验时间", value(toBeijingOffsetString(exportedAt))),
+                    field("证据说明", SIGNATURE_EVIDENCE_SYSTEM_STATEMENT)
+            ));
             for (int index = 0; index < signatureArtifacts.size(); index++) {
                 Map<String, Object> signature = signatureArtifacts.get(index);
-                writer.section("Signature " + (index + 1));
-                writer.line("签名 ID: " + value(signature.get("signatureId")));
-                writer.line("签名人: " + value(signature.get("signerNickname")));
-                writer.line("账号: " + value(signature.get("signerUsername")));
-                writer.line("部门: " + value(signature.get("signerDeptName")));
-                writer.line("岗位: " + value(signature.get("signerPostNames")));
-                writer.line("角色: " + value(signature.get("signerRoleNames")));
-                writer.line("认证方式: " + value(signature.get("authenticationMethod")));
-                writer.line("签名动作: " + value(signature.get("taskActionResult")));
-                writer.line("签名原因: " + value(signature.get("reasonText")));
-                writer.line("签名时间: " + value(signature.get("signedAt")));
-                writer.line("客户端 IP: " + value(signature.get("clientIpSnapshot")));
-                writer.line("User-Agent: " + value(signature.get("userAgentSnapshot")));
-                writer.line("源文件哈希: " + value(signature.get("sourceFileHash")));
-                writer.line("证据哈希: " + value(signature.get("storedEvidenceHash")));
-                writer.line("复算证据哈希: " + value(signature.get("recomputedEvidenceHash")));
-                writer.line("校验状态: " + value(signature.get("verificationStatus")));
-                writer.blank();
+                writer.section("Signer Events / 签名事件 " + (index + 1));
+                writer.fieldRows(List.of(
+                        field("签名 ID", value(signature.get("signatureId"))),
+                        field("签名人", readableSignerName(signature)),
+                        field("账号", value(signature.get("signerUsername"))),
+                        field("部门", value(signature.get("signerDeptName"))),
+                        field("岗位", value(signature.get("signerPostNames"))),
+                        field("角色", value(signature.get("signerRoleNames"))),
+                        field("认证方式", value(signature.get("authenticationMethod"))),
+                        field("签名动作", value(signature.get("taskActionResult"))),
+                        field("签名原因", value(signature.get("reasonText"))),
+                        field("签名时间", value(signature.get("signedAt"))),
+                        field("客户端 IP", value(signature.get("clientIpSnapshot"))),
+                        field("User-Agent", value(signature.get("userAgentSnapshot"))),
+                        field("源文件哈希", value(signature.get("sourceFileHash"))),
+                        field("证据哈希", value(signature.get("storedEvidenceHash"))),
+                        field("复算证据哈希", value(signature.get("recomputedEvidenceHash"))),
+                        field("校验状态", value(signature.get("verificationStatus")))
+                ));
             }
+            writer.footer(SIGNATURE_EVIDENCE_SYSTEM_STATEMENT);
             writer.close();
             document.save(outputStream);
             return outputStream.toByteArray();
@@ -776,16 +781,59 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
 
     private static String value(Object value) {
         String text = Objects.toString(value, "");
+        text = text.replaceAll("[\\p{Cntrl}&&[^\r\n\t]]", "").trim();
         return StrUtil.isBlank(text) ? "-" : text;
+    }
+
+    private static SignatureEvidencePdfField field(String label, String value) {
+        return new SignatureEvidencePdfField(label, value);
+    }
+
+    private static String readableSignerName(Map<String, Object> signature) {
+        String nickname = value(signature.get("signerNickname"));
+        if (isUnreadablePdfValue(nickname)) {
+            String username = value(signature.get("signerUsername"));
+            if (!isUnreadablePdfValue(username)) {
+                return username;
+            }
+            return "用户 " + value(signature.get("signerUserId"));
+        }
+        return nickname;
+    }
+
+    private static boolean isUnreadablePdfValue(String value) {
+        if (StrUtil.isBlank(value) || "-".equals(value)) {
+            return true;
+        }
+        if (value.contains("?") || value.contains("�") || value.contains("□")) {
+            return true;
+        }
+        String compact = value.replace("?", "")
+                .replace("�", "")
+                .replace("□", "")
+                .trim();
+        return StrUtil.isBlank(compact);
+    }
+
+    private record SignatureEvidencePdfField(String label, String value) {
     }
 
     private static final class SignatureEvidencePdfWriter {
 
-        private static final float MARGIN = 42F;
-        private static final float LEADING = 15F;
+        private static final float MARGIN = 38F;
+        private static final float CONTENT_WIDTH = PDRectangle.A4.getWidth() - MARGIN * 2;
+        private static final float LEADING = 14F;
+        private static final float ROW_GAP = 5F;
+        private static final float FIELD_LABEL_WIDTH = 92F;
         private static final float BODY_FONT_SIZE = 10F;
-        private static final float TITLE_FONT_SIZE = 16F;
-        private static final float SECTION_FONT_SIZE = 12F;
+        private static final float TITLE_FONT_SIZE = 18F;
+        private static final float SUBTITLE_FONT_SIZE = 11F;
+        private static final float SECTION_FONT_SIZE = 11F;
+        private static final Color DARK_BLUE = new Color(31, 48, 79);
+        private static final Color SECTION_BLUE = new Color(229, 237, 247);
+        private static final Color BORDER_GRAY = new Color(190, 198, 210);
+        private static final Color TEXT_GRAY = new Color(40, 45, 52);
+        private static final Color MUTED_GRAY = new Color(96, 106, 122);
         private final PDDocument document;
         private final PDFont font;
         private PDPage page;
@@ -798,18 +846,58 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
             newPage();
         }
 
-        private void title(String text) throws IOException {
-            write(text, TITLE_FONT_SIZE, true);
-            blank();
+        private void title(String text, String subtitle) throws IOException {
+            ensureSpace(56F);
+            contentStream.setNonStrokingColor(DARK_BLUE);
+            contentStream.addRect(MARGIN, y - 42F, CONTENT_WIDTH, 42F);
+            contentStream.fill();
+            textAt(text, MARGIN + 16F, y - 18F, TITLE_FONT_SIZE, Color.WHITE);
+            textAt(subtitle, MARGIN + 16F, y - 35F, SUBTITLE_FONT_SIZE, Color.WHITE);
+            y -= 58F;
         }
 
         private void section(String text) throws IOException {
-            ensureSpace(LEADING * 2);
-            write(text, SECTION_FONT_SIZE, true);
+            ensureSpace(34F);
+            contentStream.setNonStrokingColor(SECTION_BLUE);
+            contentStream.addRect(MARGIN, y - 22F, CONTENT_WIDTH, 22F);
+            contentStream.fill();
+            contentStream.setStrokingColor(BORDER_GRAY);
+            contentStream.addRect(MARGIN, y - 22F, CONTENT_WIDTH, 22F);
+            contentStream.stroke();
+            textAt(text, MARGIN + 10F, y - 15F, SECTION_FONT_SIZE, DARK_BLUE);
+            y -= 31F;
+        }
+
+        private void fieldRows(List<SignatureEvidencePdfField> rows) throws IOException {
+            for (SignatureEvidencePdfField row : rows) {
+                field(row.label(), row.value());
+            }
+            blank();
+        }
+
+        private void field(String label, String value) throws IOException {
+            String normalizedValue = value(value);
+            String fullLine = label + ": " + normalizedValue;
+            List<String> lines = wrap(fullLine, BODY_FONT_SIZE, CONTENT_WIDTH - 18F);
+            float rowHeight = Math.max(LEADING + ROW_GAP, lines.size() * LEADING + ROW_GAP);
+            ensureSpace(rowHeight + 3F);
+            contentStream.setStrokingColor(BORDER_GRAY);
+            contentStream.moveTo(MARGIN, y + 3F);
+            contentStream.lineTo(MARGIN + CONTENT_WIDTH, y + 3F);
+            contentStream.stroke();
+            textAt(label + ":", MARGIN + 8F, y - 9F, BODY_FONT_SIZE, MUTED_GRAY);
+            float valueY = y - 9F;
+            float valueX = MARGIN + FIELD_LABEL_WIDTH;
+            List<String> valueLines = wrap(normalizedValue, BODY_FONT_SIZE, CONTENT_WIDTH - FIELD_LABEL_WIDTH - 10F);
+            for (String valueLine : valueLines) {
+                textAt(valueLine, valueX, valueY, BODY_FONT_SIZE, TEXT_GRAY);
+                valueY -= LEADING;
+            }
+            y -= rowHeight;
         }
 
         private void line(String text) throws IOException {
-            for (String line : wrap(text, BODY_FONT_SIZE)) {
+            for (String line : wrap(text, BODY_FONT_SIZE, CONTENT_WIDTH)) {
                 write(line, BODY_FONT_SIZE, false);
             }
         }
@@ -821,11 +909,7 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
 
         private void write(String text, float fontSize, boolean bold) throws IOException {
             ensureSpace(LEADING);
-            contentStream.beginText();
-            contentStream.setFont(font, fontSize);
-            contentStream.newLineAtOffset(MARGIN, y);
-            contentStream.showText(text);
-            contentStream.endText();
+            textAt(text, MARGIN, y, fontSize, TEXT_GRAY);
             if (bold) {
                 contentStream.moveTo(MARGIN, y - 2);
                 contentStream.lineTo(PDRectangle.A4.getWidth() - MARGIN, y - 2);
@@ -834,9 +918,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
             y -= LEADING;
         }
 
-        private List<String> wrap(String text, float fontSize) throws IOException {
+        private List<String> wrap(String text, float fontSize, float maxWidth) throws IOException {
             List<String> lines = new ArrayList<>();
-            float maxWidth = PDRectangle.A4.getWidth() - MARGIN * 2;
             StringBuilder current = new StringBuilder();
             for (int i = 0; i < text.length(); i++) {
                 char ch = text.charAt(i);
@@ -852,6 +935,28 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                 lines.add(current.toString());
             }
             return lines.isEmpty() ? List.of("") : lines;
+        }
+
+        private void footer(String text) throws IOException {
+            ensureSpace(32F);
+            contentStream.setStrokingColor(BORDER_GRAY);
+            contentStream.moveTo(MARGIN, y);
+            contentStream.lineTo(MARGIN + CONTENT_WIDTH, y);
+            contentStream.stroke();
+            y -= 15F;
+            for (String line : wrap(text, 8.5F, CONTENT_WIDTH)) {
+                textAt(line, MARGIN, y, 8.5F, MUTED_GRAY);
+                y -= 11F;
+            }
+        }
+
+        private void textAt(String text, float x, float y, float fontSize, Color color) throws IOException {
+            contentStream.beginText();
+            contentStream.setNonStrokingColor(color);
+            contentStream.setFont(font, fontSize);
+            contentStream.newLineAtOffset(x, y);
+            contentStream.showText(value(text));
+            contentStream.endText();
         }
 
         private void ensureSpace(float requiredHeight) throws IOException {

@@ -885,6 +885,35 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void exportSignatureEvidenceUsesAccountNameWhenNicknameSnapshotIsUnreadable() throws Exception {
+        when(signatureEvidenceProperties.getHmacSecret()).thenReturn("secret");
+        DccControlledFileDO file = signedFile();
+        String canonicalPayload = canonicalPayload(file, 20L, "APPROVED", "REVIEW_APPROVE", "??1");
+        DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
+        signature.setActorNicknameSnapshot("??1");
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of(signature));
+
+        TenantContextHolder.setTenantId(1L);
+        DccSignatureEvidenceExportArtifact artifact;
+        try {
+            artifact = service.exportSignatureEvidence(900L);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        String pdfText;
+        try (PDDocument document = PDDocument.load(new ByteArrayInputStream(artifact.bytes()))) {
+            pdfText = new PDFTextStripper().getText(document);
+        }
+        assertTrue(pdfText.contains("签名人: auditor"));
+        assertFalse(pdfText.contains("签名人: ??1"));
+        assertTrue(pdfText.contains("Record Tracking / 记录追踪"));
+        assertTrue(pdfText.contains("System Verification / 系统校验"));
+        assertTrue(pdfText.contains("Signer Events / 签名事件 1"));
+    }
+
+    @Test
     void exportSignatureEvidenceFailsFastWhenEvidenceMissingOrInvalid() {
         when(controlledFileMapper.selectById(900L)).thenReturn(signedFile());
         when(signatureMapper.selectListByControlledFileId(900L)).thenReturn(List.of());
@@ -970,6 +999,11 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
 
     private String canonicalPayload(DccControlledFileDO file, Long signerDeptId,
                                     String taskActionResult, String meaningCode) {
+        return canonicalPayload(file, signerDeptId, taskActionResult, meaningCode, "审核员");
+    }
+
+    private String canonicalPayload(DccControlledFileDO file, Long signerDeptId,
+                                    String taskActionResult, String meaningCode, String signerNickname) {
         return "{\"payloadVersion\":\"v2\",\"hashAlgorithm\":\"HMAC_SHA256\",\"keyVersion\":\"kv1\","
                 + "\"tenantId\":1,\"controlledFileId\":900,\"fileNumber\":\"" + file.getFileNumber() + "\","
                 + "\"revisionId\":900,\"versionNo\":\"A.1\",\"sourceFileHash\":\"0e7b12ca44fe\","
@@ -977,7 +1011,7 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 + "\"processInstanceId\":\"bpm-pi-8001\",\"taskId\":\"bpm-task-9001\","
                 + "\"taskActionResult\":\"" + taskActionResult + "\",\"meaningCode\":\"" + meaningCode + "\","
                 + "\"signerUserId\":101,\"signerUsername\":\"auditor\","
-                + "\"signerNickname\":\"审核员\",\"signerDeptId\":" + signerDeptId
+                + "\"signerNickname\":\"" + signerNickname + "\",\"signerDeptId\":" + signerDeptId
                 + ",\"signerDeptName\":\"" + (signerDeptId == null ? "" : "质量部") + "\","
                 + "\"signerPostNames\":\"QA岗位\",\"signerRoleNames\":\"质量审核员\","
                 + "\"signaturePurpose\":\"REVIEW_APPROVE\","
