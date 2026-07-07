@@ -226,18 +226,33 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         validateDirectRowsNoDuplicateFingerprint(sourceFileSha256, rows);
-        Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(rows);
-        Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
         Map<String, AdminUserDO> feedbackUserMap = loadFeedbackUsers(rows);
-        Map<String, AdminUserDO> approveUserMap = loadApproveUsers(rows);
-        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = loadUniqueScheduleOrders(rows, workOrderMap);
+        List<DirectWorkReportExcelRow> importableRows = rows.stream()
+                .filter(row -> feedbackUserMap.containsKey(row.feedbackUserCode()))
+                .toList();
+        int skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
+        if (importableRows.isEmpty()) {
+            ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
+            result.setSheetCount(parseResult.sheetCount());
+            result.setImportedCount(0);
+            result.setPendingCount(0);
+            result.setSubmittedCount(0);
+            result.setSkippedRows(skippedRows);
+            result.setFeedbackCodes(List.of());
+            result.setImportRecordIds(List.of());
+            return result;
+        }
+        Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(importableRows);
+        Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
+        Map<String, AdminUserDO> approveUserMap = loadApproveUsers(importableRows);
+        Map<Long, MesProScheduleOrderDO> scheduleOrderMap = loadUniqueScheduleOrders(importableRows, workOrderMap);
         Map<Long, List<MesProScheduleOrderProcessDO>> processMap = loadScheduleProcesses(scheduleOrderMap);
         Map<Long, MesProProcessDO> processDoMap = loadProcesses(processMap);
         Map<Long, List<MesProTaskDO>> taskByScheduleProcessId = loadTaskByScheduleProcessId(processMap);
 
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
-        for (DirectWorkReportExcelRow row : rows) {
+        for (DirectWorkReportExcelRow row : importableRows) {
             DirectImportTarget target = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap);
             if (importRecordMapper.selectBySourceFingerprint(sourceFileSha256, row.sheetName(), row.rowNo()) != null) {
@@ -285,10 +300,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
 
         ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
         result.setSheetCount(parseResult.sheetCount());
-        result.setImportedCount(rows.size());
+        result.setImportedCount(importableRows.size());
         result.setPendingCount(0);
-        result.setSubmittedCount(rows.size());
-        result.setSkippedRows(parseResult.skippedRows());
+        result.setSubmittedCount(importableRows.size());
+        result.setSkippedRows(skippedRows);
         result.setFeedbackCodes(feedbackCodes);
         result.setImportRecordIds(importRecordIds);
         return result;
@@ -540,14 +555,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
 
     private Map<String, AdminUserDO> loadFeedbackUsers(List<DirectWorkReportExcelRow> rows) {
         List<String> codes = rows.stream().map(DirectWorkReportExcelRow::feedbackUserCode).distinct().toList();
-        Map<String, AdminUserDO> result = adminUserMapper.selectListByUsernames(codes).stream()
+        return adminUserMapper.selectListByUsernames(codes).stream()
                 .collect(Collectors.toMap(AdminUserDO::getUsername, item -> item, (left, right) -> left, LinkedHashMap::new));
-        for (DirectWorkReportExcelRow row : rows) {
-            if (!result.containsKey(row.feedbackUserCode())) {
-                throw exception(PRO_FEEDBACK_IMPORT_FEEDBACK_USER_NOT_EXISTS, row.sheetName(), row.rowNo(), row.feedbackUserCode());
-            }
-        }
-        return result;
     }
 
     private Map<String, AdminUserDO> loadApproveUsers(List<DirectWorkReportExcelRow> rows) {
