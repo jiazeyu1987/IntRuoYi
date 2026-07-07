@@ -112,7 +112,8 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
             canvas.writeSectionTitle(StrUtil.blankToDefault(formTitle, "已填表单"));
             canvas.writeKeyValue("执行编号", form.getString("executionCode"));
             canvas.writeKeyValue("提交时间", formatDateTime(form.getString("submittedAt")));
-            canvas.writeKeyValue("审批时间", formatDateTime(form.getString("approvedAt")));
+            canvas.writeKeyValue("完成时间", formatDateTime(StrUtil.blankToDefault(
+                    form.getString("closedAt"), form.getString("approvedAt"))));
             canvas.writeKeyValue("表单标题", resolveFormTableTitle(form));
             writeSignatureSummary(canvas, form);
             canvas.writeBlankLine();
@@ -887,7 +888,7 @@ final class MesProEdhrBatchArchivePrintablePdfRenderer {
             return "待返工";
         }
         if (Objects.equals(status, MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)) {
-            return "已批准";
+            return "填写完成";
         }
         if (Objects.equals(status, MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED)) {
             return "已跳过";

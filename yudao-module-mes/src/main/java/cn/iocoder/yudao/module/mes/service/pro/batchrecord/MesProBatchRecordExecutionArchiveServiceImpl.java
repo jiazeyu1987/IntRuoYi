@@ -71,6 +71,8 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
     private static final String ARCHIVE_STATUS_GENERATING = "GENERATING";
     private static final String ARCHIVE_STATUS_SEALED = "SEALED";
     private static final String ARCHIVE_STATUS_FAILED = "FAILED";
+    private static final int EXECUTION_STATUS_APPROVED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_APPROVED;
+    private static final int EXECUTION_STATUS_FILL_COMPLETED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_FILL_COMPLETED;
     private static final String EVENT_GENERATE_START = "GENERATE_START";
     private static final String EVENT_GENERATE_SUCCESS = "GENERATE_SUCCESS";
     private static final String EVENT_GENERATE_FAILED = "GENERATE_FAILED";
@@ -287,7 +289,10 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         if (execution == null) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_EXISTS);
         }
-        if (!Objects.equals(execution.getStatus(), 3) || execution.getApprovedAt() == null
+        if (isFillCompletedOrdinaryExecution(execution)) {
+            return execution;
+        }
+        if (!Objects.equals(execution.getStatus(), EXECUTION_STATUS_APPROVED) || execution.getApprovedAt() == null
                 || execution.getClosedAt() == null || StrUtil.isBlank(execution.getProcessInstanceId())) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
@@ -299,6 +304,12 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
         return execution;
+    }
+
+    private boolean isFillCompletedOrdinaryExecution(MesProBatchRecordExecutionDO execution) {
+        return Objects.equals(execution.getStatus(), EXECUTION_STATUS_FILL_COMPLETED)
+                && execution.getSubmittedAt() != null
+                && execution.getClosedAt() != null;
     }
 
     private void requireExecutionArchiveAbility(MesProBatchRecordExecutionDO execution, String ability,
@@ -349,16 +360,45 @@ public class MesProBatchRecordExecutionArchiveServiceImpl implements MesProBatch
         if (CollUtil.isEmpty(signatures)) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_SNAPSHOT_INVALID);
         }
+        boolean fillCompletedOrdinary = isFillCompletedOrdinaryExecution(execution);
         boolean hasSubmitSignature = signatures.stream()
                 .anyMatch(signature -> "SUBMIT".equals(signature.getActionType())
-                        && Objects.equals(signature.getProcessInstanceId(), execution.getProcessInstanceId()));
-        boolean hasApproveSignature = signatures.stream()
-                .anyMatch(signature -> "APPROVE".equals(signature.getActionType())
-                        && Objects.equals(signature.getProcessInstanceId(), execution.getProcessInstanceId()));
-        if (!hasSubmitSignature || !hasApproveSignature) {
+                        && (fillCompletedOrdinary
+                        || Objects.equals(signature.getProcessInstanceId(), execution.getProcessInstanceId())));
+        if (!hasSubmitSignature) {
             throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
         }
         MesProBatchRecordApprovalSnapshotDO approvalSnapshot = approvalSnapshotMapper.selectByExecutionId(execution.getId());
+        if (fillCompletedOrdinary) {
+            MesProBatchRecordExecutionAttachmentChainVerifyResult attachmentChain =
+                    attachmentService.verifyAttachmentChain(execution.getId());
+            if (attachmentChain == null || !attachmentChain.isValid()) {
+                throw exception(PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_CHAIN_INVALID);
+            }
+            List<MesProBatchRecordExecutionAttachmentDO> attachments =
+                    attachmentMapper.selectListByExecutionId(execution.getId());
+            if (!MesProBatchRecordAttachmentRuleSupport.collectMissingRequiredAttachments(
+                    execution.getExecutionSnapshotJson(), attachments).isEmpty()) {
+                throw exception(PRO_BATCH_RECORD_ARCHIVE_ATTACHMENT_METADATA_INCOMPLETE);
+            }
+            validateActiveAttachmentArchiveMetadata(attachments);
+            return new SourceData(execution, executionSnapshot, cellValues, signatures,
+                    sourceHashFromJson(execution.getExecutionSnapshotJson()),
+                    execution.getCellValuesHash(),
+                    execution.getFieldAuditRevision(),
+                    execution.getFieldAuditHeadHash(),
+                    sourceHashFromSignatures(signatures),
+                    attachments,
+                    attachmentChain.getHeadHash(),
+                    approvalSnapshot == null ? null : approvalSnapshot.getId(),
+                    approvalSnapshot == null ? null : approvalSnapshot.getSnapshotHash());
+        }
+        boolean hasApproveSignature = signatures.stream()
+                .anyMatch(signature -> "APPROVE".equals(signature.getActionType())
+                        && Objects.equals(signature.getProcessInstanceId(), execution.getProcessInstanceId()));
+        if (!hasApproveSignature) {
+            throw exception(PRO_BATCH_RECORD_ARCHIVE_EXECUTION_NOT_CLOSED);
+        }
         if (approvalSnapshot == null || approvalSnapshot.getId() == null
                 || StrUtil.isBlank(approvalSnapshot.getSnapshotHash())
                 || !"APPROVED".equals(approvalSnapshot.getApprovalStatus())

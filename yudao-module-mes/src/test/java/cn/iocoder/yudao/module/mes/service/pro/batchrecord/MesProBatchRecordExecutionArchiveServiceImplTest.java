@@ -822,6 +822,31 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         verify(signatureService, never()).recordArchiveSealSignature(any(), any(), any());
     }
 
+    @Test
+    @DisplayName("BDD: fill-completed ordinary execution archives with SUBMIT evidence and no process approval")
+    void generateExecutionArchive_fillCompletedOrdinaryExecutionUsesSubmitEvidenceWithoutApprove() throws Exception {
+        MesProBatchRecordExecutionDO execution = insertFillCompletedOrdinaryExecution("snapshot-v1", "cell-values-v1");
+        insertSignature(execution.getId(), "SUBMIT", "submit-signature-v1");
+        when(renderer.render(any())).thenReturn(renderResult());
+        when(signatureService.recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note"))
+                .thenReturn(8805L);
+        mockArchiveStorageRetention(storageEvidence(5005L));
+
+        MesProBatchRecordExecutionArchiveRespVO response;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockLoginUser()) {
+            response = archiveService.generateExecutionArchive(generateReq(execution.getId(), false));
+        }
+
+        assertNotNull(response.getId());
+        MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectById(response.getId());
+        assertEquals(approvedSignatureHash(execution.getId()), archive.getSignatureHash());
+        assertEquals(0L, approvalSnapshotMapper.selectCount());
+        verify(renderer).render(any());
+        verify(fileService).createFileWithStorageRetention(eq(PROTECTED_FILE_CONFIG_ID), eq(ARCHIVE_BYTES),
+                eq("edhr-execution-v1.pdf"), eq("mes/edhr/archive"), eq(CONTENT_TYPE), any());
+        verify(signatureService).recordArchiveSealSignature(execution.getId(), "seal-secret", "seal note");
+    }
+
     private void mockSuccessfulRenderAndSeal(Long executionId, Long sealSignatureId) throws Exception {
         when(renderer.render(any())).thenReturn(renderResult());
         when(signatureService.recordArchiveSealSignature(executionId, "seal-secret", "seal note"))
@@ -946,6 +971,16 @@ class MesProBatchRecordExecutionArchiveServiceImplTest extends BaseDbUnitTest {
         setIfPresent(execution, "submittedAt", LocalDateTime.now().minusHours(2));
         setIfPresent(execution, "approvedBy", ACTOR_ID);
         setIfPresent(execution, "approvedAt", LocalDateTime.now().minusHours(1));
+        setIfPresent(execution, "closedAt", LocalDateTime.now().minusHours(1));
+        executionMapper.updateById(execution);
+        return execution;
+    }
+
+    private MesProBatchRecordExecutionDO insertFillCompletedOrdinaryExecution(String snapshotSource, String cellValuesSource) {
+        MesProBatchRecordExecutionDO execution = insertExecution(
+                MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_FILL_COMPLETED, snapshotSource, cellValuesSource);
+        setIfPresent(execution, "submittedBy", ACTOR_ID);
+        setIfPresent(execution, "submittedAt", LocalDateTime.now().minusHours(2));
         setIfPresent(execution, "closedAt", LocalDateTime.now().minusHours(1));
         executionMapper.updateById(execution);
         return execution;
