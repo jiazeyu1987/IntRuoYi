@@ -56,6 +56,8 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
@@ -63,17 +65,12 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED;
 import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_PENDING;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_EXISTS;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_FEEDBACK_USER_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_FILE_EMPTY;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_FILE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_ROW_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_ITEM_MISMATCH;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_TARGET_TASK_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_QUANTITY_MUST_POSITIVE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_CURRENT_USER_NOT_EXISTS;
@@ -81,7 +78,6 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_SOURCE_NOT_ENOUGH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_SOURCE_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_SIMULATE_WORKBOOK_BUILD_FAILED;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_NOT_EXISTS;
 
 @Service
 @Validated
@@ -225,7 +221,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setImportRecordIds(List.of());
             return result;
         }
-        validateDirectRowsNoDuplicateFingerprint(sourceFileSha256, rows);
         Map<String, AdminUserDO> feedbackUserMap = loadFeedbackUsers(rows);
         List<DirectWorkReportExcelRow> importableRows = rows.stream()
                 .filter(row -> feedbackUserMap.containsKey(row.feedbackUserCode()))
@@ -243,6 +238,21 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             return result;
         }
         Map<String, MesProWorkOrderDO> workOrderMap = loadUniqueWorkOrders(importableRows);
+        importableRows = importableRows.stream()
+                .filter(row -> workOrderMap.containsKey(row.workOrderCode()))
+                .toList();
+        skippedRows = parseResult.skippedRows() + rows.size() - importableRows.size();
+        if (importableRows.isEmpty()) {
+            ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
+            result.setSheetCount(parseResult.sheetCount());
+            result.setImportedCount(0);
+            result.setPendingCount(0);
+            result.setSubmittedCount(0);
+            result.setSkippedRows(skippedRows);
+            result.setFeedbackCodes(List.of());
+            result.setImportRecordIds(List.of());
+            return result;
+        }
         Map<Long, MesMdItemDO> itemMap = loadWorkOrderItems(workOrderMap);
         Map<String, AdminUserDO> approveUserMap = loadApproveUsers(importableRows);
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = loadUniqueScheduleOrders(importableRows, workOrderMap);
@@ -253,10 +263,16 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         List<Long> importRecordIds = new ArrayList<>();
         List<String> feedbackCodes = new ArrayList<>();
         for (DirectWorkReportExcelRow row : importableRows) {
-            DirectImportTarget target = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
+            Optional<DirectImportTarget> targetOptional = resolveDirectImportTarget(row, workOrderMap, feedbackUserMap,
                     approveUserMap, scheduleOrderMap, processMap, processDoMap, taskByScheduleProcessId, itemMap);
+            if (targetOptional.isEmpty()) {
+                skippedRows++;
+                continue;
+            }
+            DirectImportTarget target = targetOptional.get();
             if (importRecordMapper.selectBySourceFingerprint(sourceFileSha256, row.sheetName(), row.rowNo()) != null) {
-                throw exception(PRO_FEEDBACK_IMPORT_ROW_DUPLICATE, row.sheetName(), row.rowNo());
+                skippedRows++;
+                continue;
             }
             ThirdPartyFeedbackImportPayload payload = toPayload(row);
             MesProFeedbackImportRecordDO record = MesProFeedbackImportRecordDO.builder()
@@ -300,9 +316,9 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
 
         ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
         result.setSheetCount(parseResult.sheetCount());
-        result.setImportedCount(importableRows.size());
+        result.setImportedCount(importRecordIds.size());
         result.setPendingCount(0);
-        result.setSubmittedCount(importableRows.size());
+        result.setSubmittedCount(feedbackCodes.size());
         result.setSkippedRows(skippedRows);
         result.setFeedbackCodes(feedbackCodes);
         result.setImportRecordIds(importRecordIds);
@@ -530,10 +546,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         for (DirectWorkReportExcelRow row : rows) {
             List<MesProWorkOrderDO> matches = grouped.getOrDefault(row.workOrderCode(), List.of());
             if (matches.isEmpty()) {
-                throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED, row.rowNo(), "生产订单不存在：" + row.workOrderCode());
+                continue;
             }
             if (matches.size() > 1) {
-                throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE, row.rowNo(), "生产订单");
+                continue;
             }
             result.put(row.workOrderCode(), matches.get(0));
         }
@@ -566,11 +582,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 .collect(Collectors.groupingBy(AdminUserDO::getNickname, LinkedHashMap::new, Collectors.toList()));
         for (DirectWorkReportExcelRow row : rows) {
             List<AdminUserDO> nicknameMatches = nicknameMap.getOrDefault(row.approverName(), List.of());
-            if (nicknameMatches.isEmpty()) {
-                throw exception(PRO_FEEDBACK_IMPORT_APPROVER_NOT_EXISTS, row.sheetName(), row.rowNo(), row.approverName());
-            }
-            if (nicknameMatches.size() > 1) {
-                throw exception(PRO_FEEDBACK_IMPORT_APPROVER_NOT_UNIQUE, row.sheetName(), row.rowNo(), row.approverName());
+            if (nicknameMatches.size() != 1) {
+                continue;
             }
             result.put(row.approverName(), nicknameMatches.get(0));
         }
@@ -587,10 +600,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             MesProWorkOrderDO workOrder = workOrderMap.get(row.workOrderCode());
             List<MesProScheduleOrderDO> matches = grouped.getOrDefault(workOrder.getId(), List.of());
             if (matches.isEmpty()) {
-                throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED, row.rowNo(), "生产订单未生成有效排产工单：" + workOrder.getCode());
+                continue;
             }
             if (matches.size() > 1) {
-                throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE, row.rowNo(), "有效排产工单");
+                continue;
             }
             result.put(workOrder.getId(), matches.get(0));
         }
@@ -634,22 +647,22 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return result;
     }
 
-    private DirectImportTarget resolveDirectImportTarget(DirectWorkReportExcelRow row,
-                                                          Map<String, MesProWorkOrderDO> workOrderMap,
-                                                          Map<String, AdminUserDO> feedbackUserMap,
-                                                          Map<String, AdminUserDO> approveUserMap,
-                                                          Map<Long, MesProScheduleOrderDO> scheduleOrderMap,
-                                                          Map<Long, List<MesProScheduleOrderProcessDO>> processMap,
-                                                          Map<Long, MesProProcessDO> processDoMap,
-                                                          Map<Long, List<MesProTaskDO>> taskByScheduleProcessId,
-                                                          Map<Long, MesMdItemDO> itemMap) {
+    private Optional<DirectImportTarget> resolveDirectImportTarget(DirectWorkReportExcelRow row,
+                                                                    Map<String, MesProWorkOrderDO> workOrderMap,
+                                                                    Map<String, AdminUserDO> feedbackUserMap,
+                                                                    Map<String, AdminUserDO> approveUserMap,
+                                                                    Map<Long, MesProScheduleOrderDO> scheduleOrderMap,
+                                                                    Map<Long, List<MesProScheduleOrderProcessDO>> processMap,
+                                                                    Map<Long, MesProProcessDO> processDoMap,
+                                                                    Map<Long, List<MesProTaskDO>> taskByScheduleProcessId,
+                                                                    Map<Long, MesMdItemDO> itemMap) {
         MesProWorkOrderDO workOrder = workOrderMap.get(row.workOrderCode());
         if (workOrder == null) {
-            throw exception(PRO_WORK_ORDER_NOT_EXISTS);
+            return Optional.empty();
         }
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMap.get(workOrder.getId());
         if (scheduleOrder == null) {
-            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED, row.rowNo(), "生产订单未生成有效排产工单：" + row.workOrderCode());
+            return Optional.empty();
         }
         List<MesProScheduleOrderProcessDO> candidates = processMap.getOrDefault(scheduleOrder.getId(), List.of()).stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
@@ -661,30 +674,39 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 .filter(process -> isEnabledScheduleRouteProcess(scheduleOrder, process))
                 .toList();
         if (candidates.isEmpty()) {
-            throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_NOT_EXISTS);
+            return Optional.empty();
         }
         if (candidates.size() > 1) {
-            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE, row.rowNo(), "排产工序");
+            return Optional.empty();
         }
         MesProScheduleOrderProcessDO scheduleOrderProcess = candidates.get(0);
-        MesProTaskDO rowTask = resolveUniqueTaskForScheduleProcess(row, workOrder, scheduleOrderProcess, taskByScheduleProcessId);
+        Optional<MesProTaskDO> rowTaskOptional = resolveUniqueTaskForScheduleProcess(row, workOrder, scheduleOrderProcess, taskByScheduleProcessId);
+        if (rowTaskOptional.isEmpty()) {
+            return Optional.empty();
+        }
+        MesProTaskDO rowTask = rowTaskOptional.get();
         MesMdItemDO workOrderItem = itemMap.get(workOrder.getProductId());
         if (workOrder.getProductId() == null || workOrderItem == null) {
-            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED, row.rowNo(), "生产订单未关联产品：" + row.workOrderCode());
+            return Optional.empty();
         }
         if (!StrUtil.equals(row.itemCode(), workOrderItem.getCode())) {
-            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED, row.rowNo(),
-                    "产品代码与生产订单产品不一致，Excel=" + row.itemCode() + "，工单=" + workOrderItem.getCode());
+            return Optional.empty();
         }
-        if (!java.util.Objects.equals(rowTask.getItemId(), workOrder.getProductId())) {
-            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED, row.rowNo(), "任务单产品不属于生产订单产品：" + row.taskCode());
+        if (!Objects.equals(rowTask.getItemId(), workOrder.getProductId())) {
+            return Optional.empty();
         }
-        if (!java.util.Objects.equals(rowTask.getProcessId(), scheduleOrderProcess.getProcessId())) {
-            throw exception(PRO_FEEDBACK_IMPORT_SCHEDULE_ORDER_PROCESS_MISMATCH);
+        if (!Objects.equals(rowTask.getProcessId(), scheduleOrderProcess.getProcessId())) {
+            return Optional.empty();
         }
         AdminUserDO feedbackUser = feedbackUserMap.get(row.feedbackUserCode());
         AdminUserDO approveUser = approveUserMap.get(row.approverName());
-        return new DirectImportTarget(workOrder, rowTask, scheduleOrder, scheduleOrderProcess, feedbackUser, approveUser);
+        if (feedbackUser == null || approveUser == null) {
+            return Optional.empty();
+        }
+        if (row.feedbackQuantity() == null || row.feedbackQuantity().compareTo(BigDecimal.ZERO) <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of(new DirectImportTarget(workOrder, rowTask, scheduleOrder, scheduleOrderProcess, feedbackUser, approveUser));
     }
 
     private boolean isEnabledScheduleRouteProcess(MesProScheduleOrderDO scheduleOrder,
@@ -700,27 +722,26 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         MesProRouteUseProcessConfigDO processConfig = routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(
                 scheduleOrderProcess.getRouteProcessId(), MesProRouteUseTypeEnum.SCHEDULE.getType());
         return processConfig != null
-                && java.util.Objects.equals(processConfig.getRouteUseConfigId(), routeUseConfig.getId())
-                && java.util.Objects.equals(processConfig.getRouteId(), scheduleOrder.getRouteId())
+                && Objects.equals(processConfig.getRouteUseConfigId(), routeUseConfig.getId())
+                && Objects.equals(processConfig.getRouteId(), scheduleOrder.getRouteId())
                 && Boolean.TRUE.equals(processConfig.getEnabled());
     }
 
-    private MesProTaskDO resolveUniqueTaskForScheduleProcess(DirectWorkReportExcelRow row,
-                                                             MesProWorkOrderDO workOrder,
-                                                             MesProScheduleOrderProcessDO scheduleOrderProcess,
-                                                             Map<Long, List<MesProTaskDO>> taskByScheduleProcessId) {
+    private Optional<MesProTaskDO> resolveUniqueTaskForScheduleProcess(DirectWorkReportExcelRow row,
+                                                                        MesProWorkOrderDO workOrder,
+                                                                        MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                                        Map<Long, List<MesProTaskDO>> taskByScheduleProcessId) {
         List<MesProTaskDO> tasks = taskByScheduleProcessId.getOrDefault(scheduleOrderProcess.getId(), List.of()).stream()
-                .filter(task -> java.util.Objects.equals(task.getWorkOrderId(), workOrder.getId()))
-                .filter(task -> java.util.Objects.equals(task.getProcessId(), scheduleOrderProcess.getProcessId()))
+                .filter(task -> Objects.equals(task.getWorkOrderId(), workOrder.getId()))
+                .filter(task -> Objects.equals(task.getProcessId(), scheduleOrderProcess.getProcessId()))
                 .toList();
         if (tasks.isEmpty()) {
-            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_FAILED, row.rowNo(),
-                    "排产工序未关联有效任务：" + row.processCode());
+            return Optional.empty();
         }
         if (tasks.size() > 1) {
-            throw exception(PRO_FEEDBACK_IMPORT_DIRECT_MATCH_NOT_UNIQUE, row.rowNo(), "排产工序关联任务");
+            return Optional.empty();
         }
-        return tasks.get(0);
+        return Optional.of(tasks.get(0));
     }
 
     private MesProFeedbackSaveReqVO buildDirectFeedbackReq(DirectWorkReportExcelRow row,
