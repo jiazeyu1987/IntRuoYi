@@ -1,0 +1,58 @@
+{
+  "tenantId": "1",
+  "importStatus": 200,
+  "importJson": {
+    "code": 0,
+    "msg": "",
+    "data": {
+      "sheetCount": 1,
+      "importedCount": 18,
+      "pendingCount": 0,
+      "submittedCount": 18,
+      "skippedRows": 52,
+      "feedbackCodes": [
+        "FB-000241",
+        "FB-000242",
+        "FB-000243",
+        "FB-000244",
+        "FB-000245",
+        "FB-000246",
+        "FB-000247",
+        "FB-000248",
+        "FB-000249",
+        "FB-000250",
+        "FB-000251",
+        "FB-000252",
+        "FB-000253",
+        "FB-000254",
+        "FB-000255",
+        "FB-000256",
+        "FB-000257",
+        "FB-000258"
+      ],
+      "importRecordIds": [
+        871,
+        872,
+        873,
+        874,
+        875,
+        876,
+        877,
+        878,
+        879,
+        880,
+        881,
+        882,
+        883,
+        884,
+        885,
+        886,
+        887,
+        888
+      ]
+    }
+  },
+  "before": "id\treported_quantity\tremaining_quantity\tprogress_percent\n2973\t396.000000\t604.000000\t39.600000\n2975\t318.000000\t682.000000\t31.800000\n3085\t540.000000\t460.000000\t54.000000\nid\tcode\tcompleted_quantity\tprogress_percent\tstatus\n127\tSCH-881MO093615-20260707-0001\t82.538460\t8.253846\t2\n131\tSCH-881MO093613-20260707-0001\t86.000000\t8.600000\t2\nmax_feedback_id\tfeedback_count\n375\t232\n",
+  "after": "id\treported_quantity\tremaining_quantity\tprogress_percent\n2973\t528.000000\t472.000000\t52.800000\n2975\t424.000000\t576.000000\t42.400000\n3085\t720.000000\t280.000000\t72.000000\nid\tcode\tcompleted_quantity\tprogress_percent\tstatus\n127\tSCH-881MO093615-20260707-0001\t119.230770\t11.923077\t2\n131\tSCH-881MO093613-20260707-0001\t125.538460\t12.553846\t2\nid\tcode\ttask_id\tschedule_order_id\tschedule_order_process_id\tfeedback_quantity\tstatus\tsource_import_record_id\n393\tFB-000258\t947421\t127\t2969\t105.00\t2\t888\n392\tFB-000257\t947427\t127\t2971\t112.00\t2\t887\n391\tFB-000256\t947423\t127\t2970\t112.00\t2\t886\n390\tFB-000255\t947721\t131\t3080\t100.00\t2\t885\n389\tFB-000254\t947729\t131\t3083\t140.00\t2\t884\n388\tFB-000253\t947427\t127\t2971\t85.00\t2\t883\n387\tFB-000252\t947423\t127\t2970\t85.00\t2\t882\n386\tFB-000251\t947725\t131\t3082\t168.00\t2\t881\n385\tFB-000250\t947421\t127\t2969\t105.00\t2\t880\n384\tFB-000249\t947485\t128\t2994\t540.00\t2\t879\n383\tFB-000248\t947107\t127\t2975\t106.00\t2\t878\n382\tFB-000247\t947719\t131\t3079\t23.00\t2\t877\nid\tfeedback_id\tsource_file_name\trow_no\ttask_code\twork_order_code\tprocess_code\tschedule_order_id\tschedule_order_process_id\tattribution_status\n888\t393\t李萍.xlsx\t59\t881MO093615-1-16\t881MO093615\tZ2972\t127\t2969\tATTRIBUTED\n887\t392\t李萍.xlsx\t57\t881MO093615-1-18\t881MO093615\tZ2974\t127\t2971\tATTRIBUTED\n886\t391\t李萍.xlsx\t56\t881MO093615-1-17\t881MO093615\tZ2973\t127\t2970\tATTRIBUTED\n885\t390\t李萍.xlsx\t54\t881MO093613-1-24\t881MO093613\tZ2580\t131\t3080\tATTRIBUTED\n884\t389\t李萍.xlsx\t53\t881MO093613-1-21\t881MO093613\tZ2773\t131\t3083\tATTRIBUTED\n883\t388\t李萍.xlsx\t45\t881MO093615-1-18\t881MO093615\tZ2974\t127\t2971\tATTRIBUTED\n882\t387\t李萍.xlsx\t44\t881MO093615-1-17\t881MO093615\tZ2973\t127\t2970\tATTRIBUTED\n881\t386\t李萍.xlsx\t30\t881MO093613-1-20\t881MO093613\tZ2774\t131\t3082\tATTRIBUTED\n880\t385\t李萍.xlsx\t28\t881MO093615-1-16\t881MO093615\tZ2972\t127\t2969\tATTRIBUTED\n879\t384\t李萍.xlsx\t24\t881MO093616-1-16\t881MO093616\tZ2976\t128\t2994\tATTRIBUTED\n878\t383\t李萍.xlsx\t18\t881MO093615-1-12\t881MO093615\tZ2600\t127\t2975\tATTRIBUTED\n877\t382\t李萍.xlsx\t17\t881MO093613-1-12\t881MO093613\tZ2600\t131\t3079\tATTRIBUTED\n",
+  "checkedAt": "2026-07-07T10:25:53.727Z"
+}

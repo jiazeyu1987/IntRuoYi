@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_feedback_import_record` (
   `deleted` bit(1) NOT NULL DEFAULT b'0',
   `tenant_id` bigint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_mes_pro_feedback_import_record_source_row` (`source_file_sha256`, `sheet_name`, `row_no`),
+  KEY `idx_mes_pro_feedback_import_record_source_row` (`source_file_sha256`, `sheet_name`, `row_no`),
   KEY `idx_mes_pro_feedback_import_record_tenant_id` (`tenant_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='MesProFeedbackImportRecordDO';
 

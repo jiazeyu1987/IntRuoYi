@@ -270,10 +270,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
                 continue;
             }
             DirectImportTarget target = targetOptional.get();
-            if (importRecordMapper.selectBySourceFingerprint(sourceFileSha256, row.sheetName(), row.rowNo()) != null) {
-                skippedRows++;
-                continue;
-            }
             ThirdPartyFeedbackImportPayload payload = toPayload(row);
             MesProFeedbackImportRecordDO record = MesProFeedbackImportRecordDO.builder()
                     .sourceFileName(sourceFileName)
@@ -530,14 +526,6 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         return payload;
     }
 
-    private void validateDirectRowsNoDuplicateFingerprint(String sourceFileSha256, List<DirectWorkReportExcelRow> rows) {
-        for (DirectWorkReportExcelRow row : rows) {
-            if (importRecordMapper.selectBySourceFingerprint(sourceFileSha256, row.sheetName(), row.rowNo()) != null) {
-                throw exception(PRO_FEEDBACK_IMPORT_ROW_DUPLICATE, row.sheetName(), row.rowNo());
-            }
-        }
-    }
-
     private Map<String, MesProWorkOrderDO> loadUniqueWorkOrders(List<DirectWorkReportExcelRow> rows) {
         List<String> codes = rows.stream().map(DirectWorkReportExcelRow::workOrderCode).distinct().toList();
         Map<String, List<MesProWorkOrderDO>> grouped = workOrderMapper.selectListByCodes(codes).stream()
@@ -738,10 +726,28 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         if (tasks.isEmpty()) {
             return Optional.empty();
         }
-        if (tasks.size() > 1) {
+        List<MesProTaskDO> taskCodeMatches = tasks.stream()
+                .filter(task -> StrUtil.equals(task.getCode(), row.taskCode()))
+                .toList();
+        if (taskCodeMatches.size() == 1) {
+            return Optional.of(taskCodeMatches.get(0));
+        }
+        if (taskCodeMatches.size() > 1) {
             return Optional.empty();
         }
-        return Optional.of(tasks.get(0));
+        return tasks.stream()
+                .sorted((left, right) -> {
+                    BigDecimal leftQuantity = left.getQuantity() == null ? BigDecimal.ZERO : left.getQuantity();
+                    BigDecimal rightQuantity = right.getQuantity() == null ? BigDecimal.ZERO : right.getQuantity();
+                    int quantityCompare = rightQuantity.compareTo(leftQuantity);
+                    if (quantityCompare != 0) {
+                        return quantityCompare;
+                    }
+                    Long leftId = left.getId() == null ? Long.MAX_VALUE : left.getId();
+                    Long rightId = right.getId() == null ? Long.MAX_VALUE : right.getId();
+                    return leftId.compareTo(rightId);
+                })
+                .findFirst();
     }
 
     private MesProFeedbackSaveReqVO buildDirectFeedbackReq(DirectWorkReportExcelRow row,

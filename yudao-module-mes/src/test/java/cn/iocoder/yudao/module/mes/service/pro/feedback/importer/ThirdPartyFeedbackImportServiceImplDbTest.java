@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
+import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -11,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
@@ -40,6 +43,10 @@ class ThirdPartyFeedbackImportServiceImplDbTest extends BaseDbUnitTest {
     private MesProFeedbackImportRecordMapper importRecordMapper;
     @Resource
     private DataSource dataSource;
+    @MockitoBean
+    private MesMdAutoCodeRecordService autoCodeRecordService;
+    @MockitoBean
+    private MesProFeedbackService feedbackService;
 
     @BeforeEach
     void prepareSchema() throws Exception {
@@ -99,6 +106,35 @@ class ThirdPartyFeedbackImportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(PRO_FEEDBACK_IMPORT_ROW_DUPLICATE.getCode(), exception.getCode());
         assertEquals(1, importRecordMapper.selectList().stream()
                 .filter(item -> "third-party-feedback.xlsx".equals(item.getSourceFileName()))
+                .count());
+    }
+
+    @Test
+    void importRecordTable_shouldAllowRepeatedSourceRowForDirectWorkReportRetest() {
+        MesProFeedbackImportRecordDO first = MesProFeedbackImportRecordDO.builder()
+                .sourceFileName("李萍.xlsx")
+                .sourceFileSha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .sheetName("生产报工")
+                .rowNo(8)
+                .feedbackId(900L)
+                .attributionStatus(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED)
+                .taskCode("881MO093613-1-11")
+                .build();
+        MesProFeedbackImportRecordDO second = MesProFeedbackImportRecordDO.builder()
+                .sourceFileName("李萍.xlsx")
+                .sourceFileSha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+                .sheetName("生产报工")
+                .rowNo(8)
+                .feedbackId(901L)
+                .attributionStatus(MesProFeedbackImportRecordDO.ATTRIBUTION_STATUS_ATTRIBUTED)
+                .taskCode("881MO093613-1-11")
+                .build();
+
+        importRecordMapper.insert(first);
+        importRecordMapper.insert(second);
+
+        assertEquals(2, importRecordMapper.selectList().stream()
+                .filter(item -> "李萍.xlsx".equals(item.getSourceFileName()))
                 .count());
     }
 
