@@ -46,4 +46,12 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_033, "批记录名称已存在，请确认是否升级：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_BATCH_NAME_DUPLICATE =
             new ErrorCode(1_040_509_034, "批记录名称在同一路线同一表序号下存在重复数据，无法自动升级：{} / {} / 表{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING =
+            new ErrorCode(1_040_509_035, "未识别到产品信息固定工序，已中止导入并回滚");
+    ErrorCode PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST =
+            new ErrorCode(1_040_509_036, "产品信息固定工序必须位于首位，已中止导入并回滚");
+    ErrorCode PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY =
+            new ErrorCode(1_040_509_037, "产品信息后没有可生成工艺路线的工序，已中止导入并回滚");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED =
+            new ErrorCode(1_040_509_038, "工艺路线生成失败，已中止导入并回滚：{}");
 }

@@ -9,6 +9,11 @@ public record MesProBatchRecordImportResult(
         int importedCount,
         int createdCount,
         int updatedCount,
+        Long routeId,
+        String routeCode,
+        String routeName,
+        Integer routeProcessCount,
+        Integer batchRecordRouteBindingCount,
         List<MesProBatchRecordReportView> reports
 ) {
 }

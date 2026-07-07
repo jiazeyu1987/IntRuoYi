@@ -70,6 +70,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
+    private MesProBatchRecordRouteGenerationService routeGenerationService;
+    @Resource
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @Autowired(required = false)
     private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
@@ -177,10 +179,24 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         List<MesProBatchRecordParsedTable> parsedTables = recognizer.recognize(null, bytes, sourceFileName);
         attachDocumentFrame(parsedTables, docParser.extractDocumentFrame(bytes));
+        routeGenerationService.validateUploadedWordRoute(parsedTables);
         String sha256 = sha256(bytes);
-        return saveGeneratedReports(parsedTables, sourceFileName, sha256,
+        MesProBatchRecordImportResult importResult = saveGeneratedReports(parsedTables, sourceFileName, sha256,
                 scopeSampleKeyByTenant(buildBatchRecordNameSampleKey(normalizedBatchRecordName)), normalizedRouteKey,
                 normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, true);
+        MesProBatchRecordRouteGenerationResult routeResult = routeGenerationService.generateForUploadedWord(
+                normalizedBatchRecordName, parsedTables, importResult.reports());
+        return MesProBatchRecordImportResult.builder()
+                .importedCount(importResult.importedCount())
+                .createdCount(importResult.createdCount())
+                .updatedCount(importResult.updatedCount())
+                .routeId(routeResult.routeId())
+                .routeCode(routeResult.routeCode())
+                .routeName(routeResult.routeName())
+                .routeProcessCount(routeResult.routeProcessCount())
+                .batchRecordRouteBindingCount(routeResult.batchRecordRouteBindingCount())
+                .reports(importResult.reports())
+                .build();
     }
 
     @Override

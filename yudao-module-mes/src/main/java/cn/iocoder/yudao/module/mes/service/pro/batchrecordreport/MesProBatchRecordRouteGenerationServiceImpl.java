@@ -1,0 +1,260 @@
+package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
+
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.hutool.crypto.digest.DigestUtil;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.validation.annotation.Validated;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED;
+
+@Service
+@Validated
+public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchRecordRouteGenerationService {
+
+    private static final String PRODUCT_INFO_KEYWORD = "产品信息";
+    private static final String USE_TYPE_BATCH = MesProRouteUseTypeEnum.BATCH.getType();
+    private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
+    private static final String RECORD_CATEGORY_BATCH_RECORD = "BATCH_RECORD";
+    private static final String VALIDATION_PROFILE_CONTROLLED_BATCH = "CONTROLLED_BATCH";
+    private static final String PROCESS_CODE_PREFIX = "EDHR_PROC_";
+
+    @Resource
+    private MesMdAutoCodeRecordService autoCodeRecordService;
+    @Resource
+    private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProProcessMapper processMapper;
+    @Resource
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteUseConfigMapper routeUseConfigMapper;
+    @Resource
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Resource
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+
+    @Override
+    public void validateUploadedWordRoute(List<MesProBatchRecordParsedTable> parsedTables) {
+        if (CollUtil.isEmpty(parsedTables)) {
+            throw exception(PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING);
+        }
+        int productInfoIndex = findProductInfoIndex(parsedTables);
+        if (productInfoIndex < 0) {
+            throw exception(PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING);
+        }
+        if (productInfoIndex != 0) {
+            throw exception(PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST);
+        }
+        if (parsedTables.size() <= 1) {
+            throw exception(PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY);
+        }
+    }
+
+    @Override
+    public MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
+                                                                          List<MesProBatchRecordParsedTable> parsedTables,
+                                                                          List<MesProBatchRecordReportView> reports) {
+        validateUploadedWordRoute(parsedTables);
+        List<RouteProcessReportBinding> bindings = buildProcessReportBindings(parsedTables, reports);
+        String routeCode = generateRouteCode();
+        MesProRouteDO route = MesProRouteDO.builder()
+                .code(routeCode)
+                .name(batchRecordName)
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .remark("eDHR Word导入自动生成")
+                .build();
+        routeMapper.insert(route);
+
+        List<MesProProcessDO> processes = new ArrayList<>(bindings.size());
+        for (RouteProcessReportBinding binding : bindings) {
+            processes.add(resolveProcess(binding.processName()));
+        }
+
+        MesProRouteUseConfigDO useConfig = MesProRouteUseConfigDO.builder()
+                .routeId(route.getId())
+                .useType(USE_TYPE_BATCH)
+                .configVersion(routeCode + "-BATCH-V1")
+                .remark("eDHR Word导入自动生成工艺批记录路线")
+                .build();
+        routeUseConfigMapper.insert(useConfig);
+
+        int bindingCount = 0;
+        for (int index = 0; index < bindings.size(); index++) {
+            RouteProcessReportBinding binding = bindings.get(index);
+            MesProProcessDO process = processes.get(index);
+            Long nextProcessId = index + 1 < processes.size() ? processes.get(index + 1).getId() : null;
+            MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                    .routeId(route.getId())
+                    .processId(process.getId())
+                    .sort(index + 1)
+                    .nextProcessId(nextProcessId)
+                    .keyFlag(false)
+                    .checkFlag(false)
+                    .batchRecordReportId(binding.report().reportId())
+                    .remark("eDHR Word导入自动生成")
+                    .build();
+            routeProcessMapper.insert(routeProcess);
+
+            MesProRouteUseProcessConfigDO processConfig = MesProRouteUseProcessConfigDO.builder()
+                    .routeUseConfigId(useConfig.getId())
+                    .routeId(route.getId())
+                    .routeProcessId(routeProcess.getId())
+                    .useType(USE_TYPE_BATCH)
+                    .enabled(true)
+                    .executionMode(EXECUTION_MODE_SEQUENTIAL)
+                    .batchRecordReportId(binding.report().reportId())
+                    .remark("eDHR Word导入自动绑定批记录报表")
+                    .build();
+            routeUseProcessConfigMapper.insert(processConfig);
+
+            routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
+                    .routeUseProcessConfigId(processConfig.getId())
+                    .routeId(route.getId())
+                    .routeProcessId(routeProcess.getId())
+                    .useType(USE_TYPE_BATCH)
+                    .batchRecordReportId(binding.report().reportId())
+                    .recordCategory(RECORD_CATEGORY_BATCH_RECORD)
+                    .validationProfile(VALIDATION_PROFILE_CONTROLLED_BATCH)
+                    .recordCategorySnapshotHash(buildSnapshotHash(route.getId(), routeProcess.getId(),
+                            binding.report().reportId()))
+                    .reportSort(1)
+                    .remark("eDHR Word导入自动绑定批记录报表")
+                    .build());
+            bindingCount++;
+        }
+
+        return MesProBatchRecordRouteGenerationResult.builder()
+                .routeId(route.getId())
+                .routeCode(route.getCode())
+                .routeName(route.getName())
+                .routeProcessCount(bindings.size())
+                .batchRecordRouteBindingCount(bindingCount)
+                .build();
+    }
+
+    private List<RouteProcessReportBinding> buildProcessReportBindings(List<MesProBatchRecordParsedTable> parsedTables,
+                                                                       List<MesProBatchRecordReportView> reports) {
+        Map<Integer, MesProBatchRecordReportView> reportBySourceIndex = reports == null ? Map.of()
+                : reports.stream()
+                .filter(report -> report.sourceTableIndex() != null)
+                .collect(Collectors.toMap(MesProBatchRecordReportView::sourceTableIndex, report -> report,
+                        (left, right) -> left, LinkedHashMap::new));
+        List<RouteProcessReportBinding> bindings = new ArrayList<>();
+        parsedTables.subList(1, parsedTables.size()).stream()
+                .sorted(Comparator.comparing(MesProBatchRecordParsedTable::getSourceTableIndex,
+                        Comparator.nullsLast(Integer::compareTo)))
+                .forEach(parsedTable -> {
+                    String processName = normalizeProcessName(parsedTable);
+                    MesProBatchRecordReportView report = reportBySourceIndex.get(parsedTable.getSourceTableIndex());
+                    if (report == null || StrUtil.isBlank(report.reportId())) {
+                        throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,
+                                "未找到工序对应的批记录报表：表" + parsedTable.getSourceTableIndex());
+                    }
+                    bindings.add(new RouteProcessReportBinding(processName, report));
+                });
+        if (bindings.isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY);
+        }
+        return bindings;
+    }
+
+    private String generateRouteCode() {
+        String routeCode = StrUtil.trim(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_ROUTE_CODE.getCode()));
+        if (StrUtil.isBlank(routeCode)) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED, "路线编码生成结果为空");
+        }
+        MesProRouteDO existing = routeMapper.selectByCode(routeCode);
+        if (existing != null) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED, "路线编码已存在：" + routeCode);
+        }
+        return routeCode;
+    }
+
+    private MesProProcessDO resolveProcess(String processName) {
+        MesProProcessDO existing = processMapper.selectByName(processName);
+        if (existing != null) {
+            return existing;
+        }
+        String processCode = PROCESS_CODE_PREFIX
+                + DigestUtil.sha256Hex(processName).substring(0, 12).toUpperCase(Locale.ROOT);
+        MesProProcessDO existingByCode = processMapper.selectByCode(processCode);
+        if (existingByCode != null) {
+            if (processName.equals(existingByCode.getName())) {
+                return existingByCode;
+            }
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,
+                    "工序编码冲突：" + processCode + " / " + processName);
+        }
+        MesProProcessDO process = MesProProcessDO.builder()
+                .code(processCode)
+                .name(processName)
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .remark("eDHR Word导入自动补齐")
+                .build();
+        processMapper.insert(process);
+        return process;
+    }
+
+    private String normalizeProcessName(MesProBatchRecordParsedTable parsedTable) {
+        String processName = StrUtil.trim(parsedTable.getTableTitle());
+        if (StrUtil.isBlank(processName)) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,
+                    "工序名称为空：表" + parsedTable.getSourceTableIndex());
+        }
+        return processName;
+    }
+
+    private int findProductInfoIndex(List<MesProBatchRecordParsedTable> parsedTables) {
+        for (int index = 0; index < parsedTables.size(); index++) {
+            if (isProductInfo(parsedTables.get(index))) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private boolean isProductInfo(MesProBatchRecordParsedTable parsedTable) {
+        if (parsedTable == null || parsedTable.getTableTitle() == null) {
+            return false;
+        }
+        return parsedTable.getTableTitle().replaceAll("\\s+", "").contains(PRODUCT_INFO_KEYWORD);
+    }
+
+    private String buildSnapshotHash(Long routeId, Long routeProcessId, String reportId) {
+        return DigestUtil.sha256Hex(routeId + "|" + routeProcessId + "|" + reportId + "|"
+                + RECORD_CATEGORY_BATCH_RECORD + "|" + VALIDATION_PROFILE_CONTROLLED_BATCH + "|1");
+    }
+
+    private record RouteProcessReportBinding(String processName, MesProBatchRecordReportView report) {
+    }
+}

@@ -182,6 +182,11 @@ public class MesProBatchRecordReportController {
         response.setImportedCount(result.importedCount());
         response.setCreatedCount(result.createdCount());
         response.setUpdatedCount(result.updatedCount());
+        response.setRouteId(result.routeId());
+        response.setRouteCode(result.routeCode());
+        response.setRouteName(result.routeName());
+        response.setRouteProcessCount(result.routeProcessCount());
+        response.setBatchRecordRouteBindingCount(result.batchRecordRouteBindingCount());
         response.setReports(toRespVOList(result.reports()));
         return response;
     }

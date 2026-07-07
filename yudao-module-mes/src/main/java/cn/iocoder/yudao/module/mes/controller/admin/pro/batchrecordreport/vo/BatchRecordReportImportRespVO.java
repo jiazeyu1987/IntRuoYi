@@ -18,6 +18,21 @@ public class BatchRecordReportImportRespVO {
     @Schema(description = "覆盖更新报表数", example = "0")
     private Integer updatedCount;
 
+    @Schema(description = "本次自动生成的工艺路线 ID", example = "1001")
+    private Long routeId;
+
+    @Schema(description = "本次自动生成的工艺路线编码", example = "ROUTE202607070001")
+    private String routeCode;
+
+    @Schema(description = "本次自动生成的工艺路线名称", example = "球囊扩张压力泵方案")
+    private String routeName;
+
+    @Schema(description = "本次自动生成的路线工序数", example = "14")
+    private Integer routeProcessCount;
+
+    @Schema(description = "本次自动生成的工艺批记录路线绑定数", example = "14")
+    private Integer batchRecordRouteBindingCount;
+
     @Schema(description = "本次处理的报表")
     private List<BatchRecordReportRespVO> reports;
 }

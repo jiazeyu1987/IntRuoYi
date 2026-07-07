@@ -56,6 +56,11 @@ class MesProBatchRecordReportControllerTest {
                 .importedCount(1)
                 .createdCount(1)
                 .updatedCount(0)
+                .routeId(1001L)
+                .routeCode("ROUTE-IMPORT-1")
+                .routeName("测试批记录")
+                .routeProcessCount(2)
+                .batchRecordRouteBindingCount(2)
                 .reports(List.of(MesProBatchRecordReportView.builder()
                         .batchRecordName("测试批记录")
                         .sourceTableIndex(1)
@@ -119,6 +124,11 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(1, docResult.getData().getCreatedCount());
         assertEquals(1, imageResult.getData().getCreatedCount());
         assertEquals(1, uploadedRouteResult.getData().getCreatedCount());
+        assertEquals(1001L, uploadedRouteResult.getData().getRouteId());
+        assertEquals("ROUTE-IMPORT-1", uploadedRouteResult.getData().getRouteCode());
+        assertEquals("测试批记录", uploadedRouteResult.getData().getRouteName());
+        assertEquals(2, uploadedRouteResult.getData().getRouteProcessCount());
+        assertEquals(2, uploadedRouteResult.getData().getBatchRecordRouteBindingCount());
         assertTrue(existsResult.getData());
         assertEquals(List.of("测试批记录", "棘突球囊"), namesResult.getData());
         assertEquals(1L, pageResult.getData().getTotal());

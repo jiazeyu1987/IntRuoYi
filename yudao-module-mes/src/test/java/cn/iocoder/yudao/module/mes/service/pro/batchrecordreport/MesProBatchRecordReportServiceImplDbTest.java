@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -14,6 +15,9 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
+import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
 import com.alibaba.fastjson.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import jakarta.annotation.Resource;
@@ -22,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -46,9 +51,13 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_FILE_EXTENSION_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,7 +68,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@Import(MesProBatchRecordReportServiceImpl.class)
+@Import({MesProBatchRecordReportServiceImpl.class, MesProBatchRecordRouteGenerationServiceImpl.class})
 class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     private static final String PILOT_FILE_NAME =
@@ -80,6 +89,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
     @MockitoBean
     private MesProBatchRecordRouteRecognizer routeRecognizer;
+    @MockitoBean
+    private MesMdAutoCodeRecordService autoCodeRecordService;
 
     @AfterEach
     void tearDown() {
@@ -88,8 +99,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_use_process_batch_record");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_use_process_config");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_use_config");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_process");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route");
+        jdbcTemplate().execute("DELETE FROM mes_pro_process");
         reportMapper.delete(new QueryWrapper<>());
         when(routeRecognizer.routeKey()).thenReturn(MesProBatchRecordRecognitionRouteKeys.B);
+        AtomicInteger routeCodeCounter = new AtomicInteger();
+        when(autoCodeRecordService.generateAutoCode(eq(MesMdAutoCodeRuleCodeEnum.PRO_ROUTE_CODE.getCode())))
+                .thenAnswer(invocation -> "ROUTE-IMPORT-" + routeCodeCounter.incrementAndGet());
     }
 
     @Test
@@ -319,9 +339,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @Test
     void recognizeUploadedRoute_usesUploadedWordBytesAndRouteScopedMetadata() {
-        List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 15)
-                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Uploaded Route B Table " + index))
-                .toList();
+        List<MesProBatchRecordParsedTable> parsedTables = uploadedRouteParsedTables(15, "Uploaded Route B Table ");
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
         AtomicInteger counter = new AtomicInteger();
@@ -351,13 +369,13 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("user-selected.doc", saved.getSourceFileName());
         assertEquals("测试批记录", saved.getBatchRecordName());
         assertEquals(MesProBatchRecordRecognitionRouteKeys.B, saved.getRouteKey());
-        assertEquals("Uploaded Route B Table 1", saved.getReportName());
+        assertEquals("产品信息", saved.getReportName());
         assertTrue(saved.getReportCode().matches("EBR_(TN\\d+_)?B_DOC_.*"));
         assertTrue(saved.getSampleKey().startsWith("BATCH_"));
         ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
         verify(jimuReportGateway, times(15)).saveOrUpdateReport(saveCaptor.capture());
-        assertEquals("Uploaded Route B Table 1", saveCaptor.getAllValues().get(0).reportName());
+        assertEquals("产品信息", saveCaptor.getAllValues().get(0).reportName());
         assertTrue(saveCaptor.getAllValues().stream().noneMatch(saveReq ->
                 saveReq.reportName().contains("测试批记录")
                         || saveReq.reportName().contains("[B]")
@@ -366,9 +384,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @Test
     void recognizeUploadedRoute_acceptsUploadedWordWithSixteenParsedTemplates() {
-        List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 16)
-                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Uploaded Route B Table " + index))
-                .toList();
+        List<MesProBatchRecordParsedTable> parsedTables = uploadedRouteParsedTables(16, "Uploaded Route B Table ");
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
         AtomicInteger counter = new AtomicInteger();
@@ -399,6 +415,121 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void recognizeUploadedRoute_generatesEnabledRouteAndBatchRecordRouteBindingsSkippingProductInfo() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"),
+                TestBatchRecordFixtures.parsedTable(3, "精洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        AtomicInteger counter = new AtomicInteger();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            int index = counter.incrementAndGet();
+            return TestBatchRecordFixtures.generatedReport(
+                    "uploaded-route-binding-report-" + index,
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "route-source.doc", "application/msword",
+                "uploaded-word-route-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false);
+
+        assertEquals(3, result.importedCount());
+        assertEquals(3, result.createdCount());
+        assertEquals(0, result.updatedCount());
+        assertNotNull(result.routeId());
+        assertEquals("ROUTE-IMPORT-1", result.routeCode());
+        assertEquals("测试批记录", result.routeName());
+        assertEquals(2, result.routeProcessCount());
+        assertEquals(2, result.batchRecordRouteBindingCount());
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route WHERE id = ? AND code = ? AND name = ? AND status = ?",
+                result.routeId(), result.routeCode(), "测试批记录", CommonStatusEnum.ENABLE.getStatus()));
+        assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE route_id = ?", result.routeId()));
+        assertEquals(0, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_process rp
+                JOIN mes_pro_process p ON p.id = rp.process_id
+                WHERE rp.route_id = ? AND p.name = ?
+                """, result.routeId(), "产品信息"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_process WHERE name = ?", "粗洗工序"));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_process WHERE name = ?", "精洗工序"));
+        String useType = MesProRouteUseTypeEnum.BATCH.getType();
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_config WHERE route_id = ? AND use_type = ?",
+                result.routeId(), useType));
+        assertEquals(2, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_use_process_config
+                WHERE route_id = ? AND use_type = ? AND enabled = TRUE AND execution_mode = ? AND batch_record_report_id IS NOT NULL
+                """, result.routeId(), useType, "SEQUENTIAL"));
+        assertEquals(2, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record
+                WHERE route_id = ? AND use_type = ? AND record_category = ? AND validation_profile = ? AND report_sort = 1
+                """, result.routeId(), useType, "BATCH_RECORD", "CONTROLLED_BATCH"));
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenProductInfoMissing_rollsBackAllGeneratedContent() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "粗洗工序"),
+                TestBatchRecordFixtures.parsedTable(2, "精洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "missing-product-info.doc", "application/msword",
+                "missing-product-info-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("已中止导入并回滚"));
+        assertEquals(0L, reportMapper.selectCount());
+        assertNoGeneratedRouteData();
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenProductInfoNotFirst_rollsBackAllGeneratedContent() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "粗洗工序"),
+                TestBatchRecordFixtures.parsedTable(2, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(3, "精洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "product-info-not-first.doc", "application/msword",
+                "product-info-not-first-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("已中止导入并回滚"));
+        assertEquals(0L, reportMapper.selectCount());
+        assertNoGeneratedRouteData();
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenOnlyProductInfo_rollsBackAllGeneratedContent() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "only-product-info.doc", "application/msword",
+                "only-product-info-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("已中止导入并回滚"));
+        assertEquals(0L, reportMapper.selectCount());
+        assertNoGeneratedRouteData();
+        verify(jimuReportGateway, never()).saveOrUpdateReport(any());
+    }
+
+    @Test
     void recognizeUploadedRoute_whenSameNameAndRouteExistsWithoutUpgrade_failsFastBeforeGatewaySave() {
         MesProBatchRecordReportDO existing = TestBatchRecordFixtures.metadataReport(
                 31L, "BATCH_OLD", 1, "existing-report-1", "EBR_B_T01", "既有表1", "old.doc");
@@ -419,9 +550,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     @Test
     void recognizeUploadedRoute_whenSameNameAndRouteExistsWithUpgrade_reusesExistingReports() {
-        List<MesProBatchRecordParsedTable> parsedTables = IntStream.rangeClosed(1, 15)
-                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index, "Upgrade Table " + index))
-                .toList();
+        List<MesProBatchRecordParsedTable> parsedTables = uploadedRouteParsedTables(15, "Upgrade Table ");
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
         for (int index = 1; index <= 15; index++) {
@@ -460,7 +589,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     void recognizeUploadedRoute_whenSameFileReimportedUnderNewBatchName_reusesExistingReportCode() {
         byte[] uploadedBytes = "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8);
         List<MesProBatchRecordParsedTable> parsedTables = List.of(
-                TestBatchRecordFixtures.parsedTable(1, "Upgrade Table 1"));
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "Upgrade Table 2"));
         when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
         when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
 
@@ -472,10 +602,13 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "efb714c4386382c720216e9a61b47c91724ee474733b0a037d2e143d90e3aa51");
         reportMapper.insert(existing);
 
+        AtomicInteger newReportCounter = new AtomicInteger();
         when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
             MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
             return TestBatchRecordFixtures.generatedReport(
-                    saveReq.existingReportId(), saveReq.reportCode(), saveReq.reportName());
+                    saveReq.existingReportId() == null ? "new-uploaded-report-" + newReportCounter.incrementAndGet()
+                            : saveReq.existingReportId(),
+                    saveReq.reportCode(), saveReq.reportName());
         });
 
         MockMultipartFile file = new MockMultipartFile(
@@ -484,17 +617,17 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
                 file, MesProBatchRecordRecognitionRouteKeys.B, "新批记录", false);
 
-        assertEquals(0, result.createdCount());
+        assertEquals(1, result.createdCount());
         assertEquals(1, result.updatedCount());
-        assertEquals(1L, reportMapper.selectCount());
+        assertEquals(2L, reportMapper.selectCount());
         MesProBatchRecordReportDO saved = reportMapper.selectByReportId("existing-report-1");
         assertEquals("新批记录", saved.getBatchRecordName());
         assertEquals("user-selected.doc", saved.getSourceFileName());
         ArgumentCaptor<MesProBatchRecordJimuReportSaveReq> saveCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordJimuReportSaveReq.class);
-        verify(jimuReportGateway).saveOrUpdateReport(saveCaptor.capture());
-        assertEquals("existing-report-1", saveCaptor.getValue().existingReportId());
-        assertEquals("EBR_TN1_B_DOC_efb714c4_T01", saveCaptor.getValue().reportCode());
+        verify(jimuReportGateway, times(2)).saveOrUpdateReport(saveCaptor.capture());
+        assertEquals("existing-report-1", saveCaptor.getAllValues().get(0).existingReportId());
+        assertEquals("EBR_TN1_B_DOC_efb714c4_T01", saveCaptor.getAllValues().get(0).reportCode());
     }
 
     @Test
@@ -1061,9 +1194,28 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         verify(jimuReportGateway, org.mockito.Mockito.never()).updateReportJson(eq("cell-rule-report-invalid"), any());
     }
 
-    private int rawCount(String sql, Object value) {
-        return new org.springframework.jdbc.core.JdbcTemplate(dataSource)
-                .queryForObject(sql, Integer.class, value);
+    private List<MesProBatchRecordParsedTable> uploadedRouteParsedTables(int count, String processNamePrefix) {
+        return IntStream.rangeClosed(1, count)
+                .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index,
+                        index == 1 ? "产品信息" : processNamePrefix + index))
+                .toList();
+    }
+
+    private void assertNoGeneratedRouteData() {
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_config"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_config"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_process"));
+    }
+
+    private JdbcTemplate jdbcTemplate() {
+        return new JdbcTemplate(dataSource);
+    }
+
+    private int rawCount(String sql, Object... args) {
+        return jdbcTemplate().queryForObject(sql, Integer.class, args);
     }
 
     private boolean hasRenderableRows(JSONObject layout) {
