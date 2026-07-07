@@ -38,6 +38,7 @@
 - GREEN：`mvn.cmd -pl yudao-module-mes clean test "-Dtest=MesProBatchRecordReportServiceImplDbTest"` 通过，43 tests / 0 failures / 0 errors。
 - REGRESSION：`mvn.cmd -pl yudao-module-mes "-Dtest=MesProBatchRecordReportControllerTest,MesProRouteUseConfigControllerPermissionTest,MesProEdhrBatchExecutionServiceTest,MesProWorkOrderMapperTest,MesProWorkOrderServiceImplTest" test` 通过，75 tests / 0 failures / 0 errors。
 - FRONTEND：`pnpm.cmd ts:check` 默认 4GB Node 堆内存 OOM；设置 `NODE_OPTIONS=--max-old-space-size=8192` 后 `pnpm.cmd ts:check` 通过。
+- REAL E2E：`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=C:\Program Files\Google\Chrome\Application\chrome.exe node tests\e2e\edhr-word-template-import-real-flow.e2e.js` 使用真实 Word `C:\Users\BJB110\Desktop\2\2\RE-PP-ID-01（A 1）球囊扩张压力泵生产记录(1).doc` 和测试租户 `aoteman` 通过，生成 `routeCode=RT000002`、15 个报表、14 个路线工序、14 个工艺批记录路线绑定。
 
 ## Current Status
 
