@@ -123,7 +123,6 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .nextProcessId(nextProcessId)
                     .keyFlag(false)
                     .checkFlag(false)
-                    .batchRecordReportId(binding.report().reportId())
                     .remark("eDHR Word导入自动生成")
                     .build();
             routeProcessMapper.insert(routeProcess);
@@ -135,7 +134,6 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .useType(USE_TYPE_BATCH)
                     .enabled(true)
                     .executionMode(EXECUTION_MODE_SEQUENTIAL)
-                    .batchRecordReportId(binding.report().reportId())
                     .remark("eDHR Word导入自动绑定批记录报表")
                     .build();
             routeUseProcessConfigMapper.insert(processConfig);

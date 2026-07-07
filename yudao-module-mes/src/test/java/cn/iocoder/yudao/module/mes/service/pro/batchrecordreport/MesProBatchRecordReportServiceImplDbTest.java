@@ -450,6 +450,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 result.routeId(), result.routeCode(), "测试批记录", CommonStatusEnum.ENABLE.getStatus()));
         assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE route_id = ?", result.routeId()));
         assertEquals(0, rawCount("""
+                SELECT COUNT(*) FROM mes_pro_route_process
+                WHERE route_id = ? AND batch_record_report_id IS NOT NULL
+                """, result.routeId()));
+        assertEquals(0, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_route_process rp
                 JOIN mes_pro_process p ON p.id = rp.process_id
                 WHERE rp.route_id = ? AND p.name = ?
@@ -461,7 +465,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 result.routeId(), useType));
         assertEquals(2, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_route_use_process_config
-                WHERE route_id = ? AND use_type = ? AND enabled = TRUE AND execution_mode = ? AND batch_record_report_id IS NOT NULL
+                WHERE route_id = ? AND use_type = ? AND enabled = TRUE AND execution_mode = ?
+                  AND batch_record_report_id IS NULL
                 """, result.routeId(), useType, "SEQUENTIAL"));
         assertEquals(2, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record
