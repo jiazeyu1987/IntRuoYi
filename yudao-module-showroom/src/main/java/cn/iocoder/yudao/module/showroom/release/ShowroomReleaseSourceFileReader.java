@@ -14,6 +14,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.web.util.UriUtils;
 
 @Component
 public class ShowroomReleaseSourceFileReader {
@@ -32,7 +33,7 @@ public class ShowroomReleaseSourceFileReader {
     }
 
     public ResolvedBinarySource readFileById(String assetId, String assetType, Long fileId,
-                                             Long previewAssetVersionId, Long narrationVersionId) {
+                                              Long previewAssetVersionId, Long narrationVersionId) {
         FileDO file = fileMapper.selectById(fileId);
         if (file == null) {
             throw new IllegalStateException("SHOWROOM_RELEASE_SOURCE_MISSING: file not found: " + fileId);
@@ -52,6 +53,18 @@ public class ShowroomReleaseSourceFileReader {
             throw new IllegalStateException("SHOWROOM_RELEASE_SOURCE_MISSING: failed to read file " + fileId,
                     exception);
         }
+    }
+
+    public String requireAdminFileUrlById(Long fileId) {
+        FileDO file = fileMapper.selectById(fileId);
+        if (file == null) {
+            throw new IllegalStateException("SHOWROOM_RELEASE_SOURCE_MISSING: file not found: " + fileId);
+        }
+        if (file.getConfigId() == null || file.getPath() == null || file.getPath().isBlank()) {
+            throw new IllegalStateException("SHOWROOM_RELEASE_SOURCE_MISSING: file metadata incomplete: " + fileId);
+        }
+        return "/admin-api/infra/file/" + file.getConfigId() + "/get/"
+                + UriUtils.encodePath(file.getPath(), StandardCharsets.UTF_8);
     }
 
     public ResolvedBinarySource readByAdminUrl(String assetId, String assetType, String adminUrl) {

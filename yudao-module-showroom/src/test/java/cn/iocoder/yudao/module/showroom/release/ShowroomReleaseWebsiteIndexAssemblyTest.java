@@ -20,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbTest {
 
@@ -205,7 +207,7 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
     }
 
     @Test
-    void shouldPublishProductDetailAttachmentsAndManifestAssetsFromPublishedRevision() throws Exception {
+    void shouldPublishProductDetailAttachmentsAsUploadedFileReferencesWithoutReadingBinaryContent() throws Exception {
         PublishedFixture fixture = seedPublishedFixture();
         mockFile(110L, 11L, "showroom/product/intro.png", "image/png", "attachment-image");
         mockFile(111L, 11L, "showroom/product/demo.mp4", "video/mp4", "attachment-video");
@@ -243,10 +245,17 @@ class ShowroomReleaseWebsiteIndexAssemblyTest extends AbstractShowroomReleaseDbT
 
         assertEquals(List.of("intro.png", "demo.mp4", "manual.pdf"),
                 attachments.stream().map(value -> value.get("originalName")).toList());
-        assertTrue(attachments.stream().allMatch(value -> value.containsKey("assetId")));
-        assertFalse(JsonUtils.toJsonString(attachments).contains("\"url\""));
-        assertTrue(release.assets().stream().anyMatch(asset -> "video".equals(asset.assetType())));
-        assertTrue(release.assets().stream().anyMatch(asset -> "text".equals(asset.assetType())));
+        assertEquals(List.of(
+                        "/admin-api/infra/file/11/get/showroom/product/intro.png",
+                        "/admin-api/infra/file/11/get/showroom/product/demo.mp4",
+                        "/admin-api/infra/file/11/get/showroom/product/manual.pdf"),
+                attachments.stream().map(value -> value.get("url")).toList());
+        assertTrue(attachments.stream().allMatch(value -> !value.containsKey("assetId")));
+        assertTrue(attachments.stream().allMatch(value -> !value.containsKey("contentHash")));
+        assertTrue(release.assets().stream().noneMatch(asset -> "video".equals(asset.assetType())));
+        assertTrue(release.assets().stream().noneMatch(asset -> "text".equals(asset.assetType())));
+        verify(fileService, never()).getFileContent(11L, "showroom/product/demo.mp4");
+        verify(fileService, never()).getFileContent(11L, "showroom/product/manual.pdf");
     }
 
     @Test

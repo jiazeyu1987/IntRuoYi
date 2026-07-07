@@ -484,8 +484,7 @@ public class ShowroomReleaseAssembler {
         List<ShowroomReleaseSourceSnapshot.ResolvedProductAttachment> attachments = new ArrayList<>();
         for (ShowroomProductAttachment attachment : revision.attachments()) {
             attachments.add(new ShowroomReleaseSourceSnapshot.ResolvedProductAttachment(attachment,
-                    fileReader.readFileById("product-" + productId + "-attachment-" + attachment.fileId(),
-                            attachment.assetType(), attachment.fileId(), null, null)));
+                    fileReader.requireAdminFileUrlById(attachment.fileId())));
         }
         return attachments;
     }
@@ -607,17 +606,14 @@ public class ShowroomReleaseAssembler {
         List<Map<String, Object>> result = new ArrayList<>();
         for (ShowroomReleaseSourceSnapshot.ResolvedProductAttachment resolved : product.attachments()) {
             ShowroomProductAttachment attachment = resolved.attachment();
-            Map<String, Object> descriptor = descriptor(assetByKey, assets, refs, documentId, resolved.source(),
-                    "product-attachment", materializedAt);
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("assetType", attachment.assetType());
             item.put("fileId", String.valueOf(attachment.fileId()));
             item.put("originalName", attachment.originalName());
-            item.put("mimeType", descriptor.get("mimeType"));
-            item.put("bytes", descriptor.get("bytes"));
+            item.put("mimeType", attachment.mimeType());
+            item.put("bytes", attachment.fileSize());
             item.put("displayOrder", attachment.displayOrder());
-            item.put("assetId", descriptor.get("assetId"));
-            item.put("contentHash", descriptor.get("contentHash"));
+            item.put("url", resolved.url());
             result.add(item);
         }
         return result;
@@ -773,7 +769,6 @@ public class ShowroomReleaseAssembler {
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> attachment : attachments) {
             Map<String, Object> item = new LinkedHashMap<>(attachment);
-            item.put("url", assetUrl(scope, attachment));
             result.add(item);
         }
         return result;

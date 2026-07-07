@@ -43,7 +43,7 @@ record ShowroomReleaseSourceSnapshot(
                          ResolvedBinarySource previewImage, ResolvedNarrationPair narrations) {
     }
 
-    record ResolvedProductAttachment(ShowroomProductAttachment attachment, ResolvedBinarySource source) {
+    record ResolvedProductAttachment(ShowroomProductAttachment attachment, String url) {
     }
 
     record ResolvedNarrationPair(ShowroomNarrationVersion zh, ShowroomNarrationVersion en,
