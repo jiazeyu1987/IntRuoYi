@@ -453,6 +453,194 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
+    void importDirectWorkReportWorkbook_shouldExposeCappedProgressDeltaWhenReportedQuantityExceedsPlan() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                buildLiPingWorkbookWithOutputQuantity(200));
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(100L).code("881MO093613").productId(1000L).build();
+        MesMdItemDO item = MesMdItemDO.builder().id(1000L).code("3020110069").name("外鞘管组件").build();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(300L)
+                .code("881MO093613-1-11")
+                .workOrderId(100L)
+                .workstationId(400L)
+                .routeId(500L)
+                .processId(2000L)
+                .itemId(1000L)
+                .quantity(new BigDecimal("1000"))
+                .status(MesProTaskStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(10L)
+                .workOrderId(100L)
+                .routeId(500L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L)
+                .scheduleOrderId(10L)
+                .routeProcessId(600L)
+                .processId(2000L)
+                .processCode("Z2570")
+                .processName("外鞘管组件包装")
+                .enabled(true)
+                .plannedQuantity(new BigDecimal("1000"))
+                .reportedQuantity(new BigDecimal("900"))
+                .remainingQuantity(new BigDecimal("100"))
+                .progressPercent(new BigDecimal("90.000000"))
+                .build();
+        MesProScheduleOrderProcessDO refreshedScheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L)
+                .scheduleOrderId(10L)
+                .routeProcessId(600L)
+                .processId(2000L)
+                .processCode("Z2570")
+                .processName("外鞘管组件包装")
+                .enabled(true)
+                .plannedQuantity(new BigDecimal("1000"))
+                .reportedQuantity(new BigDecimal("1100"))
+                .remainingQuantity(BigDecimal.ZERO.setScale(6))
+                .progressPercent(new BigDecimal("100.000000"))
+                .build();
+        MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
+        AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
+        AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
+        when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
+        when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
+        when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
+        when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
+        when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder()
+                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
+                .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-OVER");
+        doAnswer(invocation -> {
+            MesProFeedbackImportRecordDO record = invocation.getArgument(0);
+            record.setId(702L);
+            return 1;
+        }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(902L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(refreshedScheduleOrderProcess);
+
+        ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
+
+        assertEquals(1, result.getDirectWorkReportDetails().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
+        assertEquals(new BigDecimal("200"), detail.getFeedbackQuantity());
+        assertEquals(new BigDecimal("900"), detail.getBeforeReportedQuantity());
+        assertEquals(new BigDecimal("1100"), detail.getAfterReportedQuantity());
+        assertEquals(new BigDecimal("200"), detail.getReportedQuantityDelta());
+        assertEquals(new BigDecimal("90.000000"), detail.getBeforeProgressPercent());
+        assertEquals(new BigDecimal("100.000000"), detail.getAfterProgressPercent());
+        assertEquals(new BigDecimal("10.000000"), detail.getProgressDeltaPercent());
+    }
+
+    @Test
+    void importDirectWorkReportWorkbook_shouldKeepProgressDeltaZeroWhenAlreadyFullyReported() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                buildLiPingWorkbookWithOutputQuantity(100));
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(100L).code("881MO093613").productId(1000L).build();
+        MesMdItemDO item = MesMdItemDO.builder().id(1000L).code("3020110069").name("外鞘管组件").build();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(300L)
+                .code("881MO093613-1-11")
+                .workOrderId(100L)
+                .workstationId(400L)
+                .routeId(500L)
+                .processId(2000L)
+                .itemId(1000L)
+                .quantity(new BigDecimal("1000"))
+                .status(MesProTaskStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(10L)
+                .workOrderId(100L)
+                .routeId(500L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L)
+                .scheduleOrderId(10L)
+                .routeProcessId(600L)
+                .processId(2000L)
+                .processCode("Z2570")
+                .processName("外鞘管组件包装")
+                .enabled(true)
+                .plannedQuantity(new BigDecimal("1000"))
+                .reportedQuantity(new BigDecimal("1100"))
+                .remainingQuantity(BigDecimal.ZERO.setScale(6))
+                .progressPercent(new BigDecimal("110.000000"))
+                .build();
+        MesProScheduleOrderProcessDO refreshedScheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L)
+                .scheduleOrderId(10L)
+                .routeProcessId(600L)
+                .processId(2000L)
+                .processCode("Z2570")
+                .processName("外鞘管组件包装")
+                .enabled(true)
+                .plannedQuantity(new BigDecimal("1000"))
+                .reportedQuantity(new BigDecimal("1200"))
+                .remainingQuantity(BigDecimal.ZERO.setScale(6))
+                .progressPercent(new BigDecimal("100.000000"))
+                .build();
+        MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
+        AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
+        AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
+        when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
+        when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
+        when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
+        when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
+        when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(List.of(10L))).thenReturn(List.of(scheduleOrderProcess));
+        when(processMapper.selectListByIds(List.of(2000L))).thenReturn(List.of(process));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(500L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseConfigDO.builder().id(800L).routeId(500L).useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).build());
+        when(routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(600L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(MesProRouteUseProcessConfigDO.builder()
+                        .id(801L).routeUseConfigId(800L).routeId(500L).routeProcessId(600L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(true).build());
+        when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
+                .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
+        when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-FULL");
+        doAnswer(invocation -> {
+            MesProFeedbackImportRecordDO record = invocation.getArgument(0);
+            record.setId(703L);
+            return 1;
+        }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
+        when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(903L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(refreshedScheduleOrderProcess);
+
+        ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
+
+        assertEquals(1, result.getDirectWorkReportDetails().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
+        assertEquals(new BigDecimal("100"), detail.getFeedbackQuantity());
+        assertEquals(new BigDecimal("1100"), detail.getBeforeReportedQuantity());
+        assertEquals(new BigDecimal("1200"), detail.getAfterReportedQuantity());
+        assertEquals(new BigDecimal("100"), detail.getReportedQuantityDelta());
+        assertEquals(new BigDecimal("100.000000"), detail.getBeforeProgressPercent());
+        assertEquals(new BigDecimal("100.000000"), detail.getAfterProgressPercent());
+        assertEquals(new BigDecimal("0.000000"), detail.getProgressDeltaPercent());
+    }
+
+    @Test
     void importWorkbook_shouldRouteLiPingHeaderToDirectWorkReportImport() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
@@ -935,6 +1123,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     private byte[] buildLiPingWorkbook() throws Exception {
+        return buildLiPingWorkbookWithOutputQuantity(213);
+    }
+
+    private byte[] buildLiPingWorkbookWithOutputQuantity(int outputQuantity) throws Exception {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             var sheet = workbook.createSheet("李萍报工单");
             var header = sheet.createRow(0);
@@ -945,7 +1137,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             fillLiPingRow(sheet.createRow(1), "杂务计时", "", "3020110069", "外鞘管组件",
                     "ZW001", "杂务", "组装", "A2020002", "李萍", "李萍", "2026/4/9 15:20:00", 0);
             fillLiPingRow(sheet.createRow(2), "881MO093613-1-11", "881MO093613-1", "3020110069", "外鞘管组件",
-                    "Z2570", "外鞘管组件包装", "组装", "A2020002", "李萍", "李萍", "2026/4/9 15:27:17", 213);
+                    "Z2570", "外鞘管组件包装", "组装", "A2020002", "李萍", "李萍", "2026/4/9 15:27:17", outputQuantity);
             workbook.write(outputStream);
             return outputStream.toByteArray();
         }

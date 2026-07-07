@@ -1613,8 +1613,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (totalQuantity.compareTo(BigDecimal.ZERO) <= 0) {
             return BigDecimal.ZERO.setScale(6);
         }
-        return completedQuantity.multiply(BigDecimal.valueOf(100))
-                .divide(totalQuantity, 6, RoundingMode.HALF_UP);
+        return completedQuantity.min(totalQuantity).multiply(BigDecimal.valueOf(100))
+                .divide(totalQuantity, 6, RoundingMode.HALF_UP)
+                .min(new BigDecimal("100.000000"))
+                .setScale(6, RoundingMode.HALF_UP);
     }
 
     private RecalculatedProgressSnapshot recalculateProgressSnapshot(Long scheduleOrderId,

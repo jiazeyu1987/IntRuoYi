@@ -695,8 +695,8 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         detail.setBeforeReportedQuantity(defaultZero(beforeProgress.getReportedQuantity()));
         detail.setAfterReportedQuantity(defaultZero(afterProgress.getReportedQuantity()));
         detail.setReportedQuantityDelta(detail.getAfterReportedQuantity().subtract(detail.getBeforeReportedQuantity()));
-        detail.setBeforeProgressPercent(defaultZero(beforeProgress.getProgressPercent()));
-        detail.setAfterProgressPercent(defaultZero(afterProgress.getProgressPercent()));
+        detail.setBeforeProgressPercent(clampProgressPercent(beforeProgress.getProgressPercent()));
+        detail.setAfterProgressPercent(clampProgressPercent(afterProgress.getProgressPercent()));
         detail.setProgressDeltaPercent(detail.getAfterProgressPercent().subtract(detail.getBeforeProgressPercent()));
         detail.setFeedbackCode(feedbackCode);
         detail.setImportRecordId(importRecordId);
@@ -705,6 +705,18 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
 
     private BigDecimal defaultZero(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private BigDecimal clampProgressPercent(BigDecimal value) {
+        BigDecimal progressPercent = defaultZero(value).setScale(6, java.math.RoundingMode.HALF_UP);
+        if (progressPercent.compareTo(BigDecimal.ZERO) < 0) {
+            return BigDecimal.ZERO.setScale(6);
+        }
+        BigDecimal maxProgressPercent = new BigDecimal("100.000000");
+        if (progressPercent.compareTo(maxProgressPercent) > 0) {
+            return maxProgressPercent;
+        }
+        return progressPercent;
     }
 
     private Optional<DirectImportTarget> resolveDirectImportTarget(DirectWorkReportExcelRow row,

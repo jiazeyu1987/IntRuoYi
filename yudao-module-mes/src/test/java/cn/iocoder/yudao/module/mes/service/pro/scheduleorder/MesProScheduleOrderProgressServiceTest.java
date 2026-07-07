@@ -148,6 +148,30 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
+    void syncFeedbackProgress_shouldCapProcessProgressWhenReportedQuantityExceedsPlan() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(501L).quantity(new BigDecimal("1000.000000")).build();
+        MesProScheduleOrderProcessDO process = process(701L, 501L, 11L, 1, "FINITE_HOURLY", "1000.000000",
+                LocalDate.of(2026, 6, 10));
+        when(scheduleOrderMapper.selectById(501L)).thenReturn(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(process));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(501L)).thenReturn(List.of(
+                feedback(9001L, 501L, 701L, 11L, "900.000000", LocalDateTime.of(2026, 6, 10, 9, 0))
+                        .setStatus(MesProFeedbackStatusEnum.FINISHED.getStatus()),
+                feedback(9002L, 501L, 701L, 11L, "200.000000", LocalDateTime.of(2026, 6, 10, 10, 0))
+                        .setStatus(MesProFeedbackStatusEnum.APPROVING.getStatus())
+        ));
+
+        scheduleOrderService.syncFeedbackProgress(501L);
+
+        verify(scheduleOrderProcessMapper).updateProgress(701L, new BigDecimal("1100.000000"),
+                BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"));
+        verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("1000.000000"),
+                new BigDecimal("1000.000000"), BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"),
+                MesProScheduleOrderStatusEnum.FINISHED.getStatus());
+    }
+
+    @Test
     void getDailyCompare_shouldComparePlanAndActualByDayWithNormalAheadBehindStatus() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L).quantity(new BigDecimal("100.000000")).build();
