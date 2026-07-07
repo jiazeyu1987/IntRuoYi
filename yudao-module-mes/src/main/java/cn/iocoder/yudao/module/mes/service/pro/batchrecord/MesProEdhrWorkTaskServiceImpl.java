@@ -708,6 +708,25 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         return createdTasks;
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProEdhrWorkTaskDO completeFillAndCreateNextFillAfterOrdinarySubmit(Long workTaskId, Long executionId) {
+        MesProEdhrWorkTaskDO workTask = validateSubmitTask(workTaskId, executionId);
+        completeTask(workTask);
+        MesProEdhrBatchExecutionTaskDO batchTask = batchTaskMapper.selectById(workTask.getBatchTaskId());
+        if (batchTask != null) {
+            batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                    .setId(batchTask.getId())
+                    .setExecutionId(executionId)
+                    .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
+                    .setSubmittedAt(LocalDateTime.now())
+                    .setApprovedAt(LocalDateTime.now()));
+        }
+        MesProEdhrWorkTaskDO completed = workTaskMapper.selectById(workTask.getId());
+        createNextFillAfterReview(completed);
+        return completed;
+    }
+
     private MesProEdhrWorkTaskDO validateSubmitTask(Long workTaskId, Long executionId) {
         MesProEdhrWorkTaskDO workTask = workTaskMapper.selectById(workTaskId);
         if (workTask == null || !Objects.equals(workTask.getExecutionId(), executionId)) {
@@ -871,17 +890,17 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void createNextFillAfterReview(MesProEdhrWorkTaskDO reviewTask) {
-        if (reviewTask == null || reviewTask.getBatchTaskId() == null || reviewTask.getBatchExecutionId() == null) {
+    public void createNextFillAfterReview(MesProEdhrWorkTaskDO completedTask) {
+        if (completedTask == null || completedTask.getBatchTaskId() == null || completedTask.getBatchExecutionId() == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
-        MesProEdhrBatchExecutionTaskDO currentBatchTask = batchTaskMapper.selectById(reviewTask.getBatchTaskId());
+        MesProEdhrBatchExecutionTaskDO currentBatchTask = batchTaskMapper.selectById(completedTask.getBatchTaskId());
         if (currentBatchTask == null) {
             throw exception(PRO_EDHR_WORK_TASK_NOT_EXISTS);
         }
         List<MesProEdhrBatchExecutionTaskDO> batchTasks =
-                batchTaskMapper.selectListByBatchExecutionId(reviewTask.getBatchExecutionId());
-        if (hasPendingReviewForCurrentExecution(reviewTask)
+                batchTaskMapper.selectListByBatchExecutionId(completedTask.getBatchExecutionId());
+        if (TASK_TYPE_REVIEW.equals(completedTask.getTaskType()) && hasPendingReviewForCurrentExecution(completedTask)
                 || hasUnsatisfiedParallelPeer(currentBatchTask, batchTasks)) {
             return;
         }
@@ -899,16 +918,17 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                     || hasActiveFillForBatchTask(nextTask.getId())) {
                 return;
             }
-            MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(reviewTask.getBatchExecutionId());
+            MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectById(completedTask.getBatchExecutionId());
             if (batch == null) {
                 batch = new MesProEdhrBatchExecutionDO()
-                        .setId(reviewTask.getBatchExecutionId())
-                        .setWorkOrderId(reviewTask.getWorkOrderId())
-                        .setWorkOrderCode(reviewTask.getWorkOrderCode())
-                        .setBatchCode(reviewTask.getBatchCode())
-                        .setRouteId(reviewTask.getRouteId());
+                        .setId(completedTask.getBatchExecutionId())
+                        .setWorkOrderId(completedTask.getWorkOrderId())
+                        .setWorkOrderCode(completedTask.getWorkOrderCode())
+                        .setBatchCode(completedTask.getBatchCode())
+                        .setRouteId(completedTask.getRouteId());
             }
-            createFillTask(batch, nextTask, requireLoginUserId(), reviewTask.getSignatureCellKey());
+            createFillTask(batch, nextTask, requireLoginUserId(),
+                    TASK_TYPE_REVIEW.equals(completedTask.getTaskType()) ? completedTask.getSignatureCellKey() : null);
         }
     }
 
@@ -995,8 +1015,14 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
     }
 
     private boolean isApprovedOrSkipped(MesProEdhrBatchExecutionTaskDO task) {
-        return Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
-                || Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED);
+        if (Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)) {
+            return true;
+        }
+        if (!Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SKIPPED)) {
+            return false;
+        }
+        return !"SKIPPABLE_CONTROLLED".equals(task.getRequiredPolicy())
+                || (task.getSkippedBy() != null && task.getSkippedAt() != null);
     }
 
     @Override

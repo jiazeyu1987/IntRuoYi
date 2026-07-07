@@ -43,7 +43,7 @@ class MesProEdhrApprovalTaskTimelineAdapterTest {
                 .completedAt(LocalDateTime.parse("2026-06-23T10:30:00"))
                 .build();
         current.setCreateTime(LocalDateTime.parse("2026-06-23T10:20:00"));
-        when(workTaskService.getApprovalTimelineTasks(66L, 880L)).thenReturn(List.of(current));
+        when(workTaskService.getApprovalCenterTimelineTasks(66L, 880L, false)).thenReturn(List.of(current));
 
         List<ApprovalTaskTimelineEntry> entries = adapter.listTimeline(
                 ApprovalTaskTimelineQueryContext.of(100L, ApprovalModuleCode.EDHR,
@@ -57,7 +57,7 @@ class MesProEdhrApprovalTaskTimelineAdapterTest {
 
     @Test
     void listTimelineFailsFastWhenTimelineSourceMissing() {
-        when(workTaskService.getApprovalTimelineTasks(66L, 880L)).thenReturn(List.of());
+        when(workTaskService.getApprovalCenterTimelineTasks(66L, 880L, false)).thenReturn(List.of());
 
         IllegalStateException ex = assertThrows(IllegalStateException.class,
                 () -> adapter.listTimeline(ApprovalTaskTimelineQueryContext.of(100L, ApprovalModuleCode.EDHR,

@@ -453,6 +453,55 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void completeFillAndCreateNextFillAfterOrdinarySubmit_doesNotRequireReviewRule() throws Exception {
+        insertBatch(batchForInitialFill(3055L, 4155L));
+        MesProEdhrBatchExecutionTaskDO currentTask = batchTask(3055L, 9155L, 5155L,
+                "REPORT-CURRENT-ORDINARY", "ROUTE_FORM", "称量", 10)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_SUBMITTED);
+        MesProEdhrBatchExecutionTaskDO nextTask = batchTask(3055L, 9156L, 5156L,
+                "REPORT-NEXT-ORDINARY", "ROUTE_FORM", "包装", 20);
+        batchTaskMapper.insert(currentTask);
+        batchTaskMapper.insert(nextTask);
+        insertProcessFormFillRule(5156L, "REPORT-NEXT-ORDINARY", "USERS", "288,289", 180);
+        when(adminUserApi.getUserList(List.of(288L, 289L))).thenReturn(List.of(
+                adminUser(288L, CommonStatusEnum.ENABLE.getStatus()),
+                adminUser(289L, CommonStatusEnum.ENABLE.getStatus())));
+        MesProEdhrWorkTaskDO fillTask = insertFillTask(8055L, currentTask.getId(), "ordinary-submit")
+                .setBatchExecutionId(3055L)
+                .setWorkOrderId(3001L)
+                .setWorkOrderCode("WO-INITIAL")
+                .setBatchCode("BATCH-INITIAL")
+                .setRouteId(4155L)
+                .setRouteProcessId(currentTask.getRouteProcessId())
+                .setProcessId(currentTask.getProcessId())
+                .setProcessName(currentTask.getProcessName());
+        workTaskMapper.updateById(fillTask);
+        java.lang.reflect.Method method = MesProEdhrWorkTaskService.class.getMethod(
+                "completeFillAndCreateNextFillAfterOrdinarySubmit", Long.class, Long.class);
+
+        MesProEdhrWorkTaskDO completed;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            completed = (MesProEdhrWorkTaskDO) method.invoke(workTaskService, fillTask.getId(), 8055L);
+        }
+
+        assertEquals(fillTask.getId(), completed.getId());
+        assertEquals(MesProEdhrWorkTaskStatus.DONE, workTaskMapper.selectById(fillTask.getId()).getStatus());
+        assertEquals(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED,
+                batchTaskMapper.selectById(currentTask.getId()).getStatus());
+        List<MesProEdhrWorkTaskDO> nextFills = workTaskMapper.selectList().stream()
+                .filter(task -> MesProEdhrWorkTaskService.TASK_TYPE_FILL.equals(task.getTaskType()))
+                .filter(task -> nextTask.getId().equals(task.getBatchTaskId()))
+                .toList();
+        assertEquals(1, nextFills.size());
+        assertEquals(288L, nextFills.get(0).getAssigneeUserId());
+        assertTrue(workTaskMapper.selectActiveListByExecutionAndType(8055L,
+                MesProEdhrWorkTaskService.TASK_TYPE_REVIEW).isEmpty());
+        assertTrue(workTaskMapper.selectActiveListByExecutionAndType(8055L,
+                MesProEdhrWorkTaskService.TASK_TYPE_APPROVE).isEmpty());
+    }
+
+    @Test
     void validateWritableApproveTask_rejectsReviewTaskAndOutsider() {
         MesProEdhrWorkTaskDO reviewTask = insertCandidateReviewTask(8029L, 9129L, "R1C1",
                 188L, "188", "approve-wrong-type");

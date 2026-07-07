@@ -69,6 +69,8 @@ public interface MesProEdhrWorkTaskService {
     List<MesProEdhrWorkTaskDO> createReviewTasks(Long workTaskId, Long executionId,
                                                  List<MesProEdhrReviewTaskCreateCommand> reviewTasks);
 
+    MesProEdhrWorkTaskDO completeFillAndCreateNextFillAfterOrdinarySubmit(Long workTaskId, Long executionId);
+
     MesProEdhrWorkTaskDO completeOneReviewTask(Long workTaskId, Long executionId);
 
     MesProEdhrWorkTaskDO completeCandidateSignatureTask(Long workTaskId, Long executionId);

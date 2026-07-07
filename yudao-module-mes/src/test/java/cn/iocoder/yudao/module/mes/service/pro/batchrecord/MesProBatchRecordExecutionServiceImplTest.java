@@ -882,6 +882,50 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submitOrdinaryProcessCompletesFillWithoutCreatingReviewOrBpm() {
+        MesProBatchRecordExecutionDO execution =
+                insertExecution(0, "BRE-SUBMIT-ORDINARY", "BATCH-SUBMIT-ORDINARY");
+        String cellValuesJson = "[{\"rowIndex\":4,\"columnIndex\":5,\"valueType\":\"NUMBER\","
+                + "\"value\":37.5,\"valueDisplay\":\"37.5\"}]";
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(requiredFieldOrdinaryExecutionSnapshotJson())
+                .setCellValuesJson(cellValuesJson)
+                .setCellValuesHash(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson)));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+                .thenReturn(1401L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交填写"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(executionSignatureService)
+                .bindSignatureFieldAuditEvidence(1401L, execution.getId(),
+                        0L, MesProBatchRecordExecutionFieldAuditHasher.GENESIS_HEAD_HASH,
+                        MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(cellValuesJson));
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
+        verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+
+        MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
+        assertEquals(3, completed.getStatus());
+        assertEquals(99L, completed.getSubmittedBy());
+        assertNotNull(completed.getSubmittedAt());
+        assertNotNull(completed.getClosedAt());
+        assertNull(completed.getProcessInstanceId());
+    }
+
+    @Test
     void submitBatchRecordExecution_requiredFieldsCompleted_startsBpm() {
         MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
                 insertExecution(0, "BRE-SUBMIT-REQUIRED-OK", "BATCH-REQUIRED-OK"));
@@ -3042,6 +3086,29 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                       }
                     }
                   }
+                }
+                """;
+    }
+
+    private String requiredFieldOrdinaryExecutionSnapshotJson() {
+        return """
+                {
+                  "snapshotVersion": "EDHR_EXECUTION_V1",
+                  "from": "test",
+                  "fields": [
+                    {
+                      "fieldPath": "rows.4.cells.5.required_temperature",
+                      "fieldKey": "required_temperature",
+                      "label": "操作温度",
+                      "rowIndex": 4,
+                      "columnIndex": 5,
+                      "valueType": "NUMBER",
+                      "component": "input-number",
+                      "required": true,
+                      "readonly": false
+                    }
+                  ],
+                  "rows": {}
                 }
                 """;
     }

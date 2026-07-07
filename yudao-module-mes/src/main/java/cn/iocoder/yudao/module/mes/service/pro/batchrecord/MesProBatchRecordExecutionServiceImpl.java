@@ -369,11 +369,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .taskId(null)
                 .workstationId(null)
                 .batchRecordReportId(batchRecordReportId)
+                .formSlotType(reqVO.getFormSlotType())
                 .recordCategory(resolveRecordCategory(reqVO.getRecordCategory()))
                 .validationProfile(resolveValidationProfile(reqVO.getRecordCategory(), reqVO.getValidationProfile()))
                 .permissionScopeId(reqVO.getPermissionScopeId())
                 .routeBindingId(reqVO.getRouteBindingId())
                 .routeBindingSnapshotHash(reqVO.getRouteBindingSnapshotHash())
+                .archiveVisibility(reqVO.getArchiveVisibility())
+                .slotConfigSnapshotHash(reqVO.getSlotConfigSnapshotHash())
                 .batchCode(batchCode)
                 .status(EXECUTION_STATUS_DRAFT)
                 .sheetLayoutJson(runtimeSnapshot.sheetLayoutJson())
@@ -407,6 +410,11 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 "mes:pro-batch-record-execution:submit", "提交电子批记录审批");
         MesProBatchRecordDomainTraceDetailRespVO domainTrace = domainTraceService.verifyForSubmit(execution.getId());
         ApprovalExecutionContext approvalContext = validateApprovalSubmissionPrerequisites(execution);
+        boolean ordinaryProcessSubmit = !hasReviewSignatureAssignments(execution);
+        if (ordinaryProcessSubmit) {
+            submitOrdinaryProcessFill(reqVO, execution, approvalContext, domainTrace);
+            return;
+        }
         List<ReviewSignatureAssignment> reviewAssignments = resolveReviewSignatureAssignments(execution);
         reviewAssignments = applyReviewAssigneeSelections(reviewAssignments, reqVO.getReviewAssigneeSelections());
         Long userId = requireLoginUserId();
@@ -460,6 +468,37 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             cancelCreatedProcessInstance(userId, processInstanceId, execution.getId(), ex);
             throw ex;
         }
+    }
+
+    private void submitOrdinaryProcessFill(MesProBatchRecordExecutionSubmitReqVO reqVO,
+                                           MesProBatchRecordExecutionDO execution,
+                                           ApprovalExecutionContext approvalContext,
+                                           MesProBatchRecordDomainTraceDetailRespVO domainTrace) {
+        Long userId = requireLoginUserId();
+        LocalDateTime now = LocalDateTime.now();
+        MesProBatchRecordExecutionSignatureTimeCommand signatureTimeCommand =
+                buildSignatureTimeCommand(reqVO.getSignatureTime());
+        Long submitSignatureId = signatureTimeCommand == null
+                ? executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment())
+                : executionSignatureService.recordSubmitSignature(execution.getId(), reqVO.getPassword(), reqVO.getComment(),
+                        signatureTimeCommand);
+        executionSignatureService.bindSignatureFieldAuditEvidence(submitSignatureId, execution.getId(),
+                approvalContext.fieldAuditRevision(), approvalContext.fieldAuditHeadHash(), approvalContext.cellValuesHash());
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setStatus(EXECUTION_STATUS_APPROVED)
+                .setSubmittedBy(userId)
+                .setSubmittedAt(now)
+                .setApprovedBy(userId)
+                .setApprovedAt(now)
+                .setClosedAt(now)
+                .setDomainTraceSnapshotId(domainTrace.getDomainTraceSnapshotId())
+                .setDomainTraceHash(domainTrace.getDomainTraceHash())
+                .setDomainTraceStatus(domainTrace.getStatus())
+                .setDomainTraceVerifiedAt(now)
+                .setActiveContextKey(null));
+        executionMapper.clearActiveContextKey(execution.getId());
+        workTaskService.completeFillAndCreateNextFillAfterOrdinarySubmit(reqVO.getWorkTaskId(), execution.getId());
     }
 
     @Override
@@ -687,11 +726,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .taskId(null)
                 .workstationId(null)
                 .batchRecordReportId(rejected.getBatchRecordReportId())
+                .formSlotType(rejected.getFormSlotType())
                 .recordCategory(rejected.getRecordCategory())
                 .validationProfile(rejected.getValidationProfile())
                 .permissionScopeId(rejected.getPermissionScopeId())
                 .routeBindingId(rejected.getRouteBindingId())
                 .routeBindingSnapshotHash(rejected.getRouteBindingSnapshotHash())
+                .archiveVisibility(rejected.getArchiveVisibility())
+                .slotConfigSnapshotHash(rejected.getSlotConfigSnapshotHash())
                 .batchCode(rejected.getBatchCode())
                 .status(EXECUTION_STATUS_DRAFT)
                 .sheetLayoutJson(rejected.getSheetLayoutJson())
@@ -1324,6 +1366,35 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
         return assignments;
     }
 
+    private boolean hasReviewSignatureAssignments(MesProBatchRecordExecutionDO execution) {
+        JSONObject rows = resolveOptionalExecutionSnapshotRows(execution.getExecutionSnapshotJson());
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        for (String rowKey : rows.keySet()) {
+            if (!StrUtil.isNumeric(rowKey)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null || cells.isEmpty()) {
+                continue;
+            }
+            for (String columnKey : cells.keySet()) {
+                if (!StrUtil.isNumeric(columnKey)) {
+                    continue;
+                }
+                JSONObject cell = cells.getJSONObject(columnKey);
+                JSONObject signature = cell == null ? null : cell.getJSONObject("edhrSignature");
+                if (signature != null && Boolean.TRUE.equals(signature.getBoolean("enabled"))
+                        && Objects.equals("APPROVE", signature.getString("actionType"))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private JSONObject resolveExecutionSnapshotRows(String executionSnapshotJson) {
         try {
             JSONObject snapshot = JSON.parseObject(executionSnapshotJson);
@@ -1348,6 +1419,29 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
         }
         throw exception(PRO_BATCH_RECORD_EXECUTION_REVIEW_SIGNATURE_CELL_MISSING);
+    }
+
+    private JSONObject resolveOptionalExecutionSnapshotRows(String executionSnapshotJson) {
+        try {
+            JSONObject snapshot = JSON.parseObject(executionSnapshotJson);
+            if (snapshot == null) {
+                throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+            }
+            JSONObject layout = snapshot.getJSONObject("layout");
+            if (layout != null && layout.getJSONObject("rows") != null) {
+                return layout.getJSONObject("rows");
+            }
+            String sheetLayoutJson = snapshot.getString("sheetLayoutJson");
+            if (StrUtil.isNotBlank(sheetLayoutJson)) {
+                JSONObject sheetLayout = JSON.parseObject(sheetLayoutJson);
+                if (sheetLayout != null && sheetLayout.getJSONObject("rows") != null) {
+                    return sheetLayout.getJSONObject("rows");
+                }
+            }
+            return snapshot.getJSONObject("rows");
+        } catch (RuntimeException ex) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_APPROVAL_SNAPSHOT_INVALID);
+        }
     }
 
     private List<Long> readReviewSourceIds(String signatureCellKey, String reviewSourceType, JSONObject signature) {
@@ -2024,11 +2118,14 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .setTaskId(execution.getTaskId())
                 .setWorkstationId(execution.getWorkstationId())
                 .setBatchRecordReportId(execution.getBatchRecordReportId())
+                .setFormSlotType(execution.getFormSlotType())
                 .setRecordCategory(execution.getRecordCategory())
                 .setValidationProfile(execution.getValidationProfile())
                 .setPermissionScopeId(execution.getPermissionScopeId())
                 .setRouteBindingId(execution.getRouteBindingId())
                 .setRouteBindingSnapshotHash(execution.getRouteBindingSnapshotHash())
+                .setArchiveVisibility(execution.getArchiveVisibility())
+                .setSlotConfigSnapshotHash(execution.getSlotConfigSnapshotHash())
                 .setBatchCode(execution.getBatchCode())
                 .setStatus(execution.getStatus())
                 .setActiveContextKey(buildActiveContextKey(execution.getWorkOrderId(), execution.getTaskId(),

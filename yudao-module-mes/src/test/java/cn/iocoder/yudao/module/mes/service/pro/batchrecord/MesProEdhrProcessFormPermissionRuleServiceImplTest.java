@@ -71,8 +71,19 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     @BeforeEach
     void setTenant() {
         TenantContextHolder.setTenantId(122L);
-        new JdbcTemplate(dataSource).execute(
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        jdbcTemplate.execute(
                 "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS form_slot_type VARCHAR(32)");
+        jdbcTemplate.execute(
+                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS required_policy VARCHAR(32)");
+        jdbcTemplate.execute(
+                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS required_condition_json CLOB");
+        jdbcTemplate.execute(
+                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS owner_role_key VARCHAR(64)");
+        jdbcTemplate.execute(
+                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS archive_visibility VARCHAR(32)");
+        jdbcTemplate.execute(
+                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS slot_config_snapshot_hash VARCHAR(128)");
         when(operationAuditService.record(any(MesProEdhrOperationAuditCommand.class)))
                 .thenReturn(new MesProEdhrOperationAuditRespVO().setId(9001L));
     }
