@@ -7,12 +7,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,6 +44,8 @@ class MesProRouteServiceImplDisplayFieldsTest {
     private MesProRouteProcessMapper routeProcessMapper;
     @Mock
     private MesProRouteVersionMapper routeVersionMapper;
+    @Mock
+    private MesProRouteUseConfigMapper routeUseConfigMapper;
     @Mock
     private MesProProcessMapper processMapper;
     @Mock
@@ -83,6 +88,12 @@ class MesProRouteServiceImplDisplayFieldsTest {
         when(routeVersionMapper.selectListByRouteIds(Set.of(1L))).thenReturn(List.of(
                 MesProRouteVersionDO.builder().id(900L).routeId(1L).versionNo("V2").active(Boolean.TRUE).build()
         ));
+        when(routeUseConfigMapper.selectListByRouteIds(Set.of(1L))).thenReturn(List.of(
+                MesProRouteUseConfigDO.builder().routeId(1L)
+                        .useType(MesProRouteUseTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE).build(),
+                MesProRouteUseConfigDO.builder().routeId(1L)
+                        .useType(MesProRouteUseTypeEnum.BATCH.getType()).enabled(Boolean.FALSE).build()
+        ));
 
         MesProRoutePageReqVO reqVO = new MesProRoutePageReqVO();
         reqVO.setPageNo(1);
@@ -99,6 +110,8 @@ class MesProRouteServiceImplDisplayFieldsTest {
         assertEquals("ITEM-001", row.getProductCodes());
         assertEquals(900L, row.getActiveRouteVersionId());
         assertEquals("V2", row.getActiveRouteVersionNo());
+        assertEquals(Boolean.TRUE, row.getScheduleRouteEnabled());
+        assertEquals(Boolean.FALSE, row.getBatchRouteEnabled());
     }
 
     @Test
@@ -115,6 +128,7 @@ class MesProRouteServiceImplDisplayFieldsTest {
         when(routeProductMapper.selectListByRouteIds(Set.of(2L))).thenReturn(List.of());
         when(routeProcessMapper.selectListByRouteIds(Set.of(2L))).thenReturn(List.of());
         when(routeVersionMapper.selectListByRouteIds(Set.of(2L))).thenReturn(List.of());
+        when(routeUseConfigMapper.selectListByRouteIds(Set.of(2L))).thenReturn(List.of());
 
         MesProRoutePageReqVO reqVO = new MesProRoutePageReqVO();
         reqVO.setPageNo(1);
@@ -132,6 +146,8 @@ class MesProRouteServiceImplDisplayFieldsTest {
         assertNull(row.getKeyProcessName());
         assertNull(row.getLastProcessName());
         assertNull(row.getProductCodes());
+        assertEquals(Boolean.FALSE, row.getScheduleRouteEnabled());
+        assertEquals(Boolean.FALSE, row.getBatchRouteEnabled());
     }
 
     @Test
@@ -148,6 +164,7 @@ class MesProRouteServiceImplDisplayFieldsTest {
         when(routeMapper.selectByCode("ROUTE-LIST-003")).thenReturn(null);
         when(routeProductMapper.selectListByRouteIds(Set.of(3L))).thenReturn(List.of());
         when(routeProcessMapper.selectListByRouteIds(Set.of(3L))).thenReturn(List.of());
+        when(routeUseConfigMapper.selectListByRouteIds(Set.of(3L))).thenReturn(List.of());
         when(routeVersionMapper.selectActiveByRouteId(3L)).thenReturn(null);
 
         var saveReqVO = new cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteSaveReqVO();

@@ -21,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MesProEdhrTailGoalsSchemaTest {
 
     private static final List<String> RUNTIME_SCHEMA_FILES = List.of(
-            "sql/mysql/20260615_mes_edhr_tail_four_goals.sql");
+            "sql/mysql/20260615_mes_edhr_tail_four_goals.sql",
+            "sql/mysql/20260707_mes_route_use_config_enabled.sql");
     private static final String TEST_SCHEMA_FILE =
             "yudao-module-mes/src/test/resources/sql/create_tables.sql";
 
@@ -99,6 +100,9 @@ class MesProEdhrTailGoalsSchemaTest {
 
         assertSchemaIsNonDestructive(runtimeSchema, "runtime");
         assertSchemaIsNonDestructive(testSchema, "test");
+
+        assertSchemaContainsColumns(runtimeSchema, "mes_pro_route_use_config", "enabled");
+        assertSchemaContainsColumns(testSchema, "mes_pro_route_use_config", "enabled");
 
         assertSchemaContainsColumns(runtimeSchema, "mes_pro_route_use_process_batch_record",
                 "form_slot_type", "record_category", "validation_profile", "permission_scope_id",
