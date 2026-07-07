@@ -61,6 +61,9 @@ class MesProBatchRecordReportControllerTest {
                 .routeName("测试批记录")
                 .routeProcessCount(2)
                 .batchRecordRouteBindingCount(2)
+                .boundProductNameCount(1)
+                .boundProductCodeCount(2)
+                .skippedProductNames(List.of("无编码产品"))
                 .reports(List.of(MesProBatchRecordReportView.builder()
                         .batchRecordName("测试批记录")
                         .sourceTableIndex(1)
@@ -72,7 +75,8 @@ class MesProBatchRecordReportControllerTest {
                 .build();
         when(reportService.importPilotDoc(any())).thenReturn(importResult);
         when(reportService.importImage(any())).thenReturn(importResult);
-        when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq(true))).thenReturn(importResult);
+        when(reportService.recognizeUploadedRoute(any(), eq("B"), eq("测试批记录"), eq(true),
+                eq(List.of("球囊扩张压力泵")))).thenReturn(importResult);
         when(reportService.existsBatchRecordName("B", "测试批记录")).thenReturn(true);
         when(reportService.getBatchRecordNameOptions()).thenReturn(List.of("测试批记录", "棘突球囊"));
         when(reportService.getGeneratedReportPage(any()))
@@ -100,7 +104,7 @@ class MesProBatchRecordReportControllerTest {
         CommonResult<BatchRecordReportImportRespVO> docResult = controller.importPilotDoc(docFile);
         CommonResult<BatchRecordReportImportRespVO> imageResult = controller.importImage(docFile);
         CommonResult<BatchRecordReportImportRespVO> uploadedRouteResult =
-                controller.recognizeUploadedRoute(docFile, "B", "测试批记录", true);
+                controller.recognizeUploadedRoute(docFile, "B", "测试批记录", true, List.of("球囊扩张压力泵"));
         CommonResult<Boolean> existsResult = controller.existsBatchRecordName("B", "测试批记录");
         CommonResult<List<String>> namesResult = controller.getBatchRecordNameOptions();
         CommonResult<PageResult<BatchRecordReportRespVO>> pageResult =
@@ -129,6 +133,9 @@ class MesProBatchRecordReportControllerTest {
         assertEquals("测试批记录", uploadedRouteResult.getData().getRouteName());
         assertEquals(2, uploadedRouteResult.getData().getRouteProcessCount());
         assertEquals(2, uploadedRouteResult.getData().getBatchRecordRouteBindingCount());
+        assertEquals(1, uploadedRouteResult.getData().getBoundProductNameCount());
+        assertEquals(2, uploadedRouteResult.getData().getBoundProductCodeCount());
+        assertEquals(List.of("无编码产品"), uploadedRouteResult.getData().getSkippedProductNames());
         assertTrue(existsResult.getData());
         assertEquals(List.of("测试批记录", "棘突球囊"), namesResult.getData());
         assertEquals(1L, pageResult.getData().getTotal());
@@ -144,7 +151,7 @@ class MesProBatchRecordReportControllerTest {
         assertEquals(1, deleteAllResult.getData().getSkippedBoundReportCount());
         verify(reportService).importPilotDoc(docFile);
         verify(reportService).importImage(docFile);
-        verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", true);
+        verify(reportService).recognizeUploadedRoute(docFile, "B", "测试批记录", true, List.of("球囊扩张压力泵"));
         verify(reportService).existsBatchRecordName("B", "测试批记录");
         verify(reportService).getBatchRecordNameOptions();
         verify(reportService).getGeneratedReportPage(any());
@@ -213,12 +220,13 @@ class MesProBatchRecordReportControllerTest {
     @Test
     void contractMappings_exposeUploadedRouteRecognitionEndpoint() throws Exception {
         Method recognizeMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
-                "recognizeUploadedRoute", MultipartFile.class, String.class, String.class, Boolean.class);
+                "recognizeUploadedRoute", MultipartFile.class, String.class, String.class, Boolean.class, List.class);
         assertArrayEquals(new String[]{"/recognize-uploaded"}, recognizeMethod.getAnnotation(PostMapping.class).value());
         assertEquals("file", recognizeMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
         assertEquals("routeKey", recognizeMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
         assertEquals("batchRecordName", recognizeMethod.getParameters()[2].getAnnotation(RequestParam.class).value());
         assertEquals("upgrade", recognizeMethod.getParameters()[3].getAnnotation(RequestParam.class).value());
+        assertEquals("productNames", recognizeMethod.getParameters()[4].getAnnotation(RequestParam.class).value());
 
         Method existsMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
                 "existsBatchRecordName", String.class, String.class);

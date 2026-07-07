@@ -42,8 +42,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -181,35 +183,60 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
         return workOrderMapper.selectPageByProductIds(pageReqVO, resolveProductSearchIds(pageReqVO));
     }
 
-    private List<Long> resolveProductSearchIds(MesProWorkOrderPageReqVO pageReqVO) {
-        Long productId = resolveSelectedProductId(pageReqVO);
-        if (productId == null) {
+    @Override
+    public List<String> getWorkOrderProductNameOptions(String keyword) {
+        String normalizedKeyword = keyword == null ? "" : keyword.trim();
+        List<MesMdItemDO> matchedProducts = itemMapper.selectListByNameLike(normalizedKeyword);
+        if (CollUtil.isEmpty(matchedProducts)) {
             return Collections.emptyList();
         }
-        MesMdItemDO selectedProduct = itemMapper.selectById(productId);
-        if (selectedProduct == null || selectedProduct.getName() == null || selectedProduct.getName().isBlank()) {
+        Map<Long, MesMdItemDO> productMap = matchedProducts.stream()
+                .collect(Collectors.toMap(MesMdItemDO::getId, item -> item, (left, right) -> left));
+        Set<Long> usedProductIds = workOrderMapper.selectListByProductIds(productMap.keySet()).stream()
+                .map(MesProWorkOrderDO::getProductId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return usedProductIds.stream()
+                .map(productMap::get)
+                .filter(ObjUtil::isNotNull)
+                .map(MesMdItemDO::getName)
+                .filter(name -> name != null && !name.isBlank())
+                .distinct()
+                .sorted(Comparator.naturalOrder())
+                .toList();
+    }
+
+    private List<Long> resolveProductSearchIds(MesProWorkOrderPageReqVO pageReqVO) {
+        List<Long> selectedProductIds = resolveSelectedProductIds(pageReqVO);
+        if (selectedProductIds.isEmpty()) {
             return Collections.emptyList();
+        }
+        Long firstProductId = selectedProductIds.get(0);
+        boolean allSame = selectedProductIds.stream().allMatch(firstProductId::equals);
+        if (!allSame) {
+            return List.of(-1L);
+        }
+        if (pageReqVO.getProductId() == null) {
+            return List.of(firstProductId);
+        }
+        MesMdItemDO selectedProduct = itemMapper.selectById(firstProductId);
+        if (selectedProduct == null || selectedProduct.getName() == null || selectedProduct.getName().isBlank()) {
+            return List.of(firstProductId);
         }
         List<Long> productIds = itemMapper.selectListByNameLike(selectedProduct.getName()).stream()
                 .map(MesMdItemDO::getId)
                 .collect(Collectors.toCollection(ArrayList::new));
-        if (!productIds.contains(productId)) {
-            productIds.add(productId);
+        if (!productIds.contains(firstProductId)) {
+            productIds.add(firstProductId);
         }
         return productIds;
     }
 
-    private Long resolveSelectedProductId(MesProWorkOrderPageReqVO pageReqVO) {
+    private List<Long> resolveSelectedProductIds(MesProWorkOrderPageReqVO pageReqVO) {
         List<Long> selectedProductIds = new ArrayList<>();
         addSelectedProductId(selectedProductIds, pageReqVO.getProductId());
         addSelectedProductId(selectedProductIds, pageReqVO.getProductNameFilterId());
         addSelectedProductId(selectedProductIds, pageReqVO.getProductCodeFilterId());
-        if (selectedProductIds.isEmpty()) {
-            return null;
-        }
-        Long firstProductId = selectedProductIds.get(0);
-        boolean allSame = selectedProductIds.stream().allMatch(firstProductId::equals);
-        return allSame ? firstProductId : -1L;
+        return selectedProductIds;
     }
 
     private void addSelectedProductId(List<Long> selectedProductIds, Long productId) {

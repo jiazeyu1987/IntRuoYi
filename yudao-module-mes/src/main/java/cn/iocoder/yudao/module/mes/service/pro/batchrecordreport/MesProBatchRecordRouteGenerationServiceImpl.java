@@ -4,18 +4,24 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.md.autocode.MesMdAutoCodeRuleCodeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.autocode.MesMdAutoCodeRecordService;
@@ -25,10 +31,12 @@ import org.springframework.validation.annotation.Validated;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -36,6 +44,9 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED;
 
 @Service
 @Validated
@@ -57,6 +68,12 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProProcessMapper processMapper;
+    @Resource
+    private MesMdItemMapper itemMapper;
+    @Resource
+    private MesProWorkOrderMapper workOrderMapper;
+    @Resource
+    private MesProRouteProductMapper routeProductMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
@@ -86,8 +103,10 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     @Override
     public MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
                                                                           List<MesProBatchRecordParsedTable> parsedTables,
-                                                                          List<MesProBatchRecordReportView> reports) {
+                                                                          List<MesProBatchRecordReportView> reports,
+                                                                          List<String> productNames) {
         validateUploadedWordRoute(parsedTables);
+        List<String> normalizedProductNames = normalizeProductNames(productNames);
         List<RouteProcessReportBinding> bindings = buildProcessReportBindings(parsedTables, reports);
         String routeCode = generateRouteCode();
         MesProRouteDO route = MesProRouteDO.builder()
@@ -157,6 +176,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .build());
             bindingCount++;
         }
+        RouteProductBindingResult productBindingResult = bindRouteProducts(route.getId(), normalizedProductNames);
 
         return MesProBatchRecordRouteGenerationResult.builder()
                 .routeId(route.getId())
@@ -164,7 +184,71 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                 .routeName(route.getName())
                 .routeProcessCount(bindings.size())
                 .batchRecordRouteBindingCount(bindingCount)
+                .boundProductNameCount(productBindingResult.boundProductNameCount())
+                .boundProductCodeCount(productBindingResult.boundProductCodeCount())
+                .skippedProductNames(productBindingResult.skippedProductNames())
                 .build();
+    }
+
+    private List<String> normalizeProductNames(List<String> productNames) {
+        List<String> normalized = productNames == null ? List.of() : productNames.stream()
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+        if (normalized.isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED);
+        }
+        return normalized;
+    }
+
+    private RouteProductBindingResult bindRouteProducts(Long routeId, List<String> productNames) {
+        Set<Long> boundItemIds = new LinkedHashSet<>();
+        Set<String> boundProductNames = new LinkedHashSet<>();
+        List<String> skippedProductNames = new ArrayList<>();
+        for (String productName : productNames) {
+            List<Long> itemIds = resolveWorkOrderProductIds(productName);
+            if (itemIds.isEmpty()) {
+                skippedProductNames.add(productName);
+                continue;
+            }
+            boundProductNames.add(productName);
+            boundItemIds.addAll(itemIds);
+        }
+        if (boundItemIds.isEmpty()) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY, String.join("、", productNames));
+        }
+        try {
+            for (Long itemId : boundItemIds) {
+                if (routeProductMapper.selectByRouteIdAndItemId(routeId, itemId) != null) {
+                    continue;
+                }
+                routeProductMapper.insert(MesProRouteProductDO.builder()
+                        .routeId(routeId)
+                        .itemId(itemId)
+                        .quantity(1)
+                        .remark("eDHR Word导入自动绑定")
+                        .build());
+            }
+        } catch (Exception ex) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED, ex.getMessage());
+        }
+        return new RouteProductBindingResult(boundProductNames.size(), boundItemIds.size(), skippedProductNames);
+    }
+
+    private List<Long> resolveWorkOrderProductIds(String productName) {
+        List<MesMdItemDO> products = itemMapper.selectListByName(productName);
+        if (CollUtil.isEmpty(products)) {
+            return List.of();
+        }
+        Set<Long> candidateIds = products.stream()
+                .map(MesMdItemDO::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return workOrderMapper.selectListByProductIds(candidateIds).stream()
+                .map(MesProWorkOrderDO::getProductId)
+                .filter(candidateIds::contains)
+                .distinct()
+                .toList();
     }
 
     private List<RouteProcessReportBinding> buildProcessReportBindings(List<MesProBatchRecordParsedTable> parsedTables,
@@ -261,5 +345,9 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     }
 
     private record RouteProcessReportBinding(String processName, MesProBatchRecordReportView report) {
+    }
+
+    private record RouteProductBindingResult(int boundProductNameCount, int boundProductCodeCount,
+                                             List<String> skippedProductNames) {
     }
 }

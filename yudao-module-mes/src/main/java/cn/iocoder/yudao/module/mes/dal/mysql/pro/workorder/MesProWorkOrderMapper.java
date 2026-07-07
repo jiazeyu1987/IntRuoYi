@@ -96,6 +96,15 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
                 .orderByAsc(MesProWorkOrderDO::getId));
     }
 
+    default List<MesProWorkOrderDO> selectListByProductIds(Collection<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProWorkOrderDO>()
+                .in(MesProWorkOrderDO::getProductId, productIds)
+                .orderByAsc(MesProWorkOrderDO::getId));
+    }
+
     default void updateProducedQuantity(Long id, BigDecimal incrQuantityProduced) {
         update(null, new LambdaUpdateWrapper<MesProWorkOrderDO>()
                 .eq(MesProWorkOrderDO::getId, id)

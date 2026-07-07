@@ -86,6 +86,8 @@ public class MesProWorkOrderController {
     public CommonResult<MesProWorkOrderRespVO> getWorkOrder(@RequestParam("id") Long id) { MesProWorkOrderDO workOrder = workOrderService.getWorkOrder(id); return success(workOrder == null ? null : buildWorkOrderRespVOList(ListUtil.of(workOrder)).get(0)); }
     @GetMapping("/page") @Operation(summary = "Get work order page") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")
     public CommonResult<PageResult<MesProWorkOrderRespVO>> getWorkOrderPage(@Valid MesProWorkOrderPageReqVO pageReqVO) { PageResult<MesProWorkOrderDO> pageResult = workOrderService.getWorkOrderPage(pageReqVO); return success(new PageResult<>(buildWorkOrderRespVOList(pageResult.getList()), pageResult.getTotal())); }
+    @GetMapping("/product-name-options") @Operation(summary = "查询生产工单产品名称候选") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")
+    public CommonResult<List<String>> getWorkOrderProductNameOptions(@RequestParam(value = "keyword", required = false) String keyword) { return success(workOrderService.getWorkOrderProductNameOptions(keyword)); }
     @GetMapping("/temporary-freeze-status") @Operation(summary = "Get Kingdee production order sync status") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:query')")
     public CommonResult<MesProWorkOrderTemporaryFreezeStatusRespVO> getTemporaryFreezeStatus() { return success(workOrderService.getTemporaryFreezeStatus()); }
     @PutMapping("/temporary-freeze") @Operation(summary = "Get Kingdee production order sync status") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:update')")

@@ -20,7 +20,8 @@ public interface MesProBatchRecordReportService {
     MesProBatchRecordImportResult recognizeFixedRoute(String routeKey);
 
     MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
-                                                         String batchRecordName, Boolean upgrade);
+                                                         String batchRecordName, Boolean upgrade,
+                                                         List<String> productNames);
 
     MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName, String formSlotType);
 

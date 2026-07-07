@@ -8,6 +8,9 @@ public record MesProBatchRecordRouteGenerationResult(
         String routeCode,
         String routeName,
         Integer routeProcessCount,
-        Integer batchRecordRouteBindingCount
+        Integer batchRecordRouteBindingCount,
+        Integer boundProductNameCount,
+        Integer boundProductCodeCount,
+        java.util.List<String> skippedProductNames
 ) {
 }

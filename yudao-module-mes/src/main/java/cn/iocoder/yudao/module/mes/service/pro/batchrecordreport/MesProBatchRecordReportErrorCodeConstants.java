@@ -58,4 +58,10 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_039, "批记录附加表单槽位无效：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS =
             new ErrorCode(1_040_509_040, "批记录「{}」的「{}」已上传，请先删除后重新上传");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED =
+            new ErrorCode(1_040_509_041, "工艺路线对应产品名称不能为空，已中止导入并回滚");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY =
+            new ErrorCode(1_040_509_042, "所选产品名称未找到可绑定的产品编码，已中止导入并回滚：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED =
+            new ErrorCode(1_040_509_043, "工艺路线对应产品绑定失败，已中止导入并回滚：{}");
 }

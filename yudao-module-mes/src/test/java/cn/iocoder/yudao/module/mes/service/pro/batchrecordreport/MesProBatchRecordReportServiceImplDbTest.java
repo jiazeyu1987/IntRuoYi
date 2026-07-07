@@ -56,6 +56,8 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_SIGNATURE_REVIEW_SOURCE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY;
+import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -80,6 +82,8 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
     private DataSource dataSource;
+    private long productItemIdSequence = 880000L;
+    private long productWorkOrderIdSequence = 890000L;
 
     @MockitoBean
     private MesProBatchRecordDocParser parser;
@@ -102,9 +106,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         jdbcTemplate().execute("DELETE FROM mes_pro_route_use_process_batch_record");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_use_process_config");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_use_config");
+        jdbcTemplate().execute("DELETE FROM mes_pro_route_product");
         jdbcTemplate().execute("DELETE FROM mes_pro_route_process");
         jdbcTemplate().execute("DELETE FROM mes_pro_route");
         jdbcTemplate().execute("DELETE FROM mes_pro_process");
+        jdbcTemplate().execute("DELETE FROM mes_pro_work_order WHERE id >= 890000");
+        jdbcTemplate().execute("DELETE FROM mes_md_item WHERE id >= 880000");
         reportMapper.delete(new QueryWrapper<>());
         when(routeRecognizer.routeKey()).thenReturn(MesProBatchRecordRecognitionRouteKeys.B);
         AtomicInteger routeCodeCounter = new AtomicInteger();
@@ -354,9 +361,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "user-selected.doc", "application/msword",
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
-                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false);
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵"));
 
         ArgumentCaptor<byte[]> bytesCaptor = ArgumentCaptor.forClass(byte[].class);
         ArgumentCaptor<String> fileNameCaptor = ArgumentCaptor.forClass(String.class);
@@ -399,9 +407,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "press-balloon-pump.doc", "application/msword",
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
-                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false);
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵"));
 
         assertEquals(16, result.importedCount());
         assertEquals(16, result.createdCount());
@@ -434,9 +443,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "route-source.doc", "application/msword",
                 "uploaded-word-route-bytes".getBytes(StandardCharsets.UTF_8));
+        Long firstItemId = seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
+        Long secondItemId = seedWorkOrderProduct("球囊扩张压力泵", "BRP-002");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
-                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false);
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false,
+                List.of("球囊扩张压力泵", "球囊扩张压力泵", " 不存在产品 "));
 
         assertEquals(3, result.importedCount());
         assertEquals(3, result.createdCount());
@@ -446,8 +458,16 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("测试批记录", result.routeName());
         assertEquals(2, result.routeProcessCount());
         assertEquals(2, result.batchRecordRouteBindingCount());
+        assertEquals(1, result.boundProductNameCount());
+        assertEquals(2, result.boundProductCodeCount());
+        assertEquals(List.of("不存在产品"), result.skippedProductNames());
         assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route WHERE id = ? AND code = ? AND name = ? AND status = ?",
                 result.routeId(), result.routeCode(), "测试批记录", CommonStatusEnum.ENABLE.getStatus()));
+        assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_route_product WHERE route_id = ?", result.routeId()));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_product WHERE route_id = ? AND item_id = ?",
+                result.routeId(), firstItemId));
+        assertEquals(1, rawCount("SELECT COUNT(*) FROM mes_pro_route_product WHERE route_id = ? AND item_id = ?",
+                result.routeId(), secondItemId));
         assertEquals(2, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE route_id = ?", result.routeId()));
         assertEquals(0, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_route_process
@@ -487,7 +507,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "missing-product-info-bytes".getBytes(StandardCharsets.UTF_8));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false));
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵")));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_MISSING.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("已中止导入并回滚"));
@@ -508,7 +528,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "product-info-not-first-bytes".getBytes(StandardCharsets.UTF_8));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false));
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵")));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_PRODUCT_INFO_NOT_FIRST.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("已中止导入并回滚"));
@@ -527,7 +547,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "only-product-info-bytes".getBytes(StandardCharsets.UTF_8));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false));
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵")));
 
         assertEquals(PRO_BATCH_RECORD_REPORT_PROCESS_EMPTY.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("已中止导入并回滚"));
@@ -548,7 +568,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
 
         assertServiceException(() -> reportService.recognizeUploadedRoute(
-                        file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false),
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵")),
                 PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS, "测试批记录");
 
         assertEquals(1L, reportMapper.selectCount());
@@ -576,9 +596,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "new.doc", "application/msword",
                 "new-word-bytes".getBytes(StandardCharsets.UTF_8));
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
-                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", true);
+                file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", true, List.of("球囊扩张压力泵"));
 
         assertEquals(15, result.updatedCount());
         assertEquals(0, result.createdCount());
@@ -620,9 +641,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
         MockMultipartFile file = new MockMultipartFile(
                 "file", "user-selected.doc", "application/msword", uploadedBytes);
+        seedWorkOrderProduct("球囊扩张压力泵", "BRP-001");
 
         MesProBatchRecordImportResult result = reportService.recognizeUploadedRoute(
-                file, MesProBatchRecordRecognitionRouteKeys.B, "新批记录", false);
+                file, MesProBatchRecordRecognitionRouteKeys.B, "新批记录", false, List.of("球囊扩张压力泵"));
 
         assertEquals(1, result.createdCount());
         assertEquals(1, result.updatedCount());
@@ -644,10 +666,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
 
         assertServiceException(() -> reportService.recognizeUploadedRoute(
-                        file, MesProBatchRecordRecognitionRouteKeys.B, " ", false),
+                        file, MesProBatchRecordRecognitionRouteKeys.B, " ", false, List.of("球囊扩张压力泵")),
                 PRO_BATCH_RECORD_REPORT_BATCH_NAME_EMPTY);
         assertServiceException(() -> reportService.recognizeUploadedRoute(
-                        file, MesProBatchRecordRecognitionRouteKeys.B, "批".repeat(101), false),
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "批".repeat(101), false, List.of("球囊扩张压力泵")),
                 PRO_BATCH_RECORD_REPORT_BATCH_NAME_TOO_LONG);
         assertEquals(0L, reportMapper.selectCount());
         verifyNoInteractions(jimuReportGateway);
@@ -660,7 +682,7 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> reportService.recognizeUploadedRoute(file, "Z", "测试批记录", false));
+                () -> reportService.recognizeUploadedRoute(file, "Z", "测试批记录", false, List.of("球囊扩张压力泵")));
         assertEquals(PRO_BATCH_RECORD_REPORT_ROUTE_INVALID.getCode(), exception.getCode());
         assertEquals("电子批记录识别路线无效：Z", exception.getMessage());
         assertEquals(0L, reportMapper.selectCount());
@@ -673,9 +695,51 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 "uploaded-word-bytes".getBytes(StandardCharsets.UTF_8));
 
         assertServiceException(() -> reportService.recognizeUploadedRoute(
-                        file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false),
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of("球囊扩张压力泵")),
                 PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID);
         assertEquals(0L, reportMapper.selectCount());
+    }
+
+    @Test
+    void recognizeUploadedRoute_rejectsEmptyProductNamesAndRollsBack() {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "route-source.doc", "application/msword",
+                "uploaded-word-route-bytes".getBytes(StandardCharsets.UTF_8));
+
+        assertServiceException(() -> reportService.recognizeUploadedRoute(
+                        file, MesProBatchRecordRecognitionRouteKeys.B, "测试批记录", false, List.of(" ", "")),
+                PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED);
+
+        assertEquals(0L, reportMapper.selectCount());
+        assertNoGeneratedRouteData();
+        verifyNoInteractions(jimuReportGateway);
+    }
+
+    @Test
+    void recognizeUploadedRoute_whenAllSelectedProductNamesHaveNoCode_rollsBackAllGeneratedContent() {
+        List<MesProBatchRecordParsedTable> parsedTables = List.of(
+                TestBatchRecordFixtures.parsedTable(1, "产品信息"),
+                TestBatchRecordFixtures.parsedTable(2, "粗洗工序"));
+        when(routeRecognizer.recognize(any(), any(), any())).thenReturn(parsedTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            return TestBatchRecordFixtures.generatedReport(
+                    "rollback-product-report-" + saveReq.parsedTable().getSourceTableIndex(),
+                    saveReq.reportCode(),
+                    saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "route-source.doc", "application/msword",
+                "uploaded-word-route-bytes".getBytes(StandardCharsets.UTF_8));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.recognizeUploadedRoute(file, MesProBatchRecordRecognitionRouteKeys.B,
+                        "测试批记录", false, List.of("不存在产品")));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_EMPTY.getCode(), exception.getCode());
+        assertEquals(0L, reportMapper.selectCount());
+        assertNoGeneratedRouteData();
     }
 
     @Test
@@ -1239,9 +1303,35 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_config"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_config"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_product"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route"));
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_process"));
+    }
+
+    private Long seedWorkOrderProduct(String productName, String productCode) {
+        long itemId = ++productItemIdSequence;
+        long workOrderId = ++productWorkOrderIdSequence;
+        jdbcTemplate().update("""
+                INSERT INTO mes_md_item
+                (id, code, name, specification, unit_measure_id, item_type_id, status, safe_stock_flag,
+                 min_stock, max_stock, high_value, batch_flag, remark, creator, updater, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                itemId, productCode, productName, "测试规格", null, null, CommonStatusEnum.ENABLE.getStatus(),
+                false, null, null, false, true, "测试产品", "tester", "tester", false);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_work_order
+                (id, code, name, type, order_source_type, order_source_code, product_id, quantity,
+                 quantity_produced, quantity_changed, quantity_scheduled, client_id, vendor_id, batch_code,
+                 workshop_name, bom_version, pick_mode, auxiliary_code, business_status, drawing_number,
+                 schedule_status, parent_id, status, temporary_frozen, remark, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                workOrderId, "WO-" + productCode, "工单-" + productCode, 1, 1, "SRC-" + productCode, itemId, 1,
+                0, 0, 0, null, null, "BATCH-" + productCode, "测试车间", "V1", null, null, null, null, null,
+                0L, 1, false, "测试工单", "tester", "tester", false, 1L);
+        return itemId;
     }
 
     private JdbcTemplate jdbcTemplate() {

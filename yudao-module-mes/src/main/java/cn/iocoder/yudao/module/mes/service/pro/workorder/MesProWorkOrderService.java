@@ -76,6 +76,14 @@ public interface MesProWorkOrderService {
     PageResult<MesProWorkOrderDO> getWorkOrderPage(MesProWorkOrderPageReqVO pageReqVO);
 
     /**
+     * 查询生产工单实际使用过的产品名称候选。
+     *
+     * @param keyword 产品名称关键字
+     * @return 产品名称列表
+     */
+    List<String> getWorkOrderProductNameOptions(String keyword);
+
+    /**
      * 获得工单列表
      *
      * @param ids 编号数组

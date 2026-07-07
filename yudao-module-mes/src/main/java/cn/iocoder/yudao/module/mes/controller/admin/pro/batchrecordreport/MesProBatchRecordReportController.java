@@ -70,9 +70,10 @@ public class MesProBatchRecordReportController {
             @RequestParam("file") MultipartFile file,
             @RequestParam("routeKey") String routeKey,
             @RequestParam("batchRecordName") String batchRecordName,
-            @RequestParam("upgrade") Boolean upgrade) {
+            @RequestParam("upgrade") Boolean upgrade,
+            @RequestParam("productNames") List<String> productNames) {
         return success(toImportRespVO(batchRecordReportService.recognizeUploadedRoute(
-                file, routeKey, batchRecordName, upgrade)));
+                file, routeKey, batchRecordName, upgrade, productNames)));
     }
 
     @PostMapping("/upload-extra-slot")
@@ -205,6 +206,9 @@ public class MesProBatchRecordReportController {
         response.setRouteName(result.routeName());
         response.setRouteProcessCount(result.routeProcessCount());
         response.setBatchRecordRouteBindingCount(result.batchRecordRouteBindingCount());
+        response.setBoundProductNameCount(result.boundProductNameCount());
+        response.setBoundProductCodeCount(result.boundProductCodeCount());
+        response.setSkippedProductNames(result.skippedProductNames());
         response.setReports(toRespVOList(result.reports()));
         return response;
     }

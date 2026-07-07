@@ -162,12 +162,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
-                                                                String batchRecordName, Boolean upgrade) {
+                                                                String batchRecordName, Boolean upgrade,
+                                                                List<String> productNames) {
         String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
         if (!MesProBatchRecordRecognitionRouteKeys.isFixedRoute(normalizedRouteKey)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_INVALID, routeKey);
         }
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
+        List<String> normalizedProductNames = normalizeRouteProductNames(productNames);
         if (existsBatchRecordName(normalizedRouteKey, normalizedBatchRecordName) && !Boolean.TRUE.equals(upgrade)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BATCH_NAME_EXISTS,
                     normalizedBatchRecordName, normalizedRouteKey);
@@ -188,7 +190,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 scopeSampleKeyByTenant(buildBatchRecordNameSampleKey(normalizedBatchRecordName)), normalizedRouteKey,
                 normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, true);
         MesProBatchRecordRouteGenerationResult routeResult = routeGenerationService.generateForUploadedWord(
-                normalizedBatchRecordName, parsedTables, importResult.reports());
+                normalizedBatchRecordName, parsedTables, importResult.reports(), normalizedProductNames);
         return MesProBatchRecordImportResult.builder()
                 .importedCount(importResult.importedCount())
                 .createdCount(importResult.createdCount())
@@ -198,8 +200,23 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .routeName(routeResult.routeName())
                 .routeProcessCount(routeResult.routeProcessCount())
                 .batchRecordRouteBindingCount(routeResult.batchRecordRouteBindingCount())
+                .boundProductNameCount(routeResult.boundProductNameCount())
+                .boundProductCodeCount(routeResult.boundProductCodeCount())
+                .skippedProductNames(routeResult.skippedProductNames())
                 .reports(importResult.reports())
                 .build();
+    }
+
+    private List<String> normalizeRouteProductNames(List<String> productNames) {
+        List<String> normalized = productNames == null ? List.of() : productNames.stream()
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .distinct()
+                .toList();
+        if (normalized.isEmpty()) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED);
+        }
+        return normalized;
     }
 
     @Override

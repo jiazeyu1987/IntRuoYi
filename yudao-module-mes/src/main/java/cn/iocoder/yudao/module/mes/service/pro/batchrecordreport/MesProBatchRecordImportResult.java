@@ -14,6 +14,9 @@ public record MesProBatchRecordImportResult(
         String routeName,
         Integer routeProcessCount,
         Integer batchRecordRouteBindingCount,
+        Integer boundProductNameCount,
+        Integer boundProductCodeCount,
+        List<String> skippedProductNames,
         List<MesProBatchRecordReportView> reports
 ) {
 }

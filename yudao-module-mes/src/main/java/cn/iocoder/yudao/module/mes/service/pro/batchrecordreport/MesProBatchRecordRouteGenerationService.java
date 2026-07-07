@@ -8,5 +8,6 @@ public interface MesProBatchRecordRouteGenerationService {
 
     MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
                                                                    List<MesProBatchRecordParsedTable> parsedTables,
-                                                                   List<MesProBatchRecordReportView> reports);
+                                                                   List<MesProBatchRecordReportView> reports,
+                                                                   List<String> productNames);
 }

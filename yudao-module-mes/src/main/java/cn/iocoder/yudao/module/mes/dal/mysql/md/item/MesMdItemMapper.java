@@ -59,6 +59,12 @@ public interface MesMdItemMapper extends BaseMapperX<MesMdItemDO> {
         return selectOne(MesMdItemDO::getName, name);
     }
 
+    default List<MesMdItemDO> selectListByName(String name) {
+        return selectList(new LambdaQueryWrapperX<MesMdItemDO>()
+                .eqIfPresent(MesMdItemDO::getName, name)
+                .orderByAsc(MesMdItemDO::getId));
+    }
+
     default List<MesMdItemDO> selectListByNameLike(String name) {
         return selectList(new LambdaQueryWrapperX<MesMdItemDO>()
                 .likeIfPresent(MesMdItemDO::getName, name)

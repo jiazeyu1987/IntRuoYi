@@ -33,6 +33,15 @@ public class BatchRecordReportImportRespVO {
     @Schema(description = "本次自动生成的工艺批记录路线绑定数", example = "14")
     private Integer batchRecordRouteBindingCount;
 
+    @Schema(description = "本次绑定到工艺路线的产品名称数", example = "2")
+    private Integer boundProductNameCount;
+
+    @Schema(description = "本次绑定到工艺路线的产品编码数", example = "4")
+    private Integer boundProductCodeCount;
+
+    @Schema(description = "因未找到产品编码而跳过的产品名称")
+    private List<String> skippedProductNames;
+
     @Schema(description = "本次处理的报表")
     private List<BatchRecordReportRespVO> reports;
 }
