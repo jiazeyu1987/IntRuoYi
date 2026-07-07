@@ -2,12 +2,20 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrOperationAuditRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -16,6 +24,7 @@ import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -27,15 +36,23 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
-@Import(MesProEdhrProcessFormPermissionRuleServiceImpl.class)
+@Import({MesProEdhrProcessFormPermissionRuleServiceImpl.class, MesProEdhrPermissionScopeServiceImpl.class})
 class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest {
 
     @Resource
     private MesProEdhrProcessFormPermissionRuleService processFormPermissionRuleService;
     @Resource
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Resource
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    @Resource
+    private MesProEdhrPermissionScopeMapper permissionScopeMapper;
+    @Resource
+    private MesProEdhrPermissionRuleMapper permissionRuleMapper;
 
     @MockitoBean
     private AdminUserApi adminUserApi;
@@ -43,14 +60,19 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     private PermissionApi permissionApi;
     @MockitoBean
     private DeptApi deptApi;
+    @MockitoBean
+    private MesProEdhrOperationAuditService operationAuditService;
 
     @BeforeEach
     void setTenant() {
         TenantContextHolder.setTenantId(122L);
+        when(operationAuditService.record(any(MesProEdhrOperationAuditCommand.class)))
+                .thenReturn(new MesProEdhrOperationAuditRespVO().setId(9001L));
     }
 
     @Test
     void saveRule_persistsFillAndSignatureRulesAndGetRuleExpandsCandidateUsers() {
+        insertRouteBatchRecord(8801L, 5101L, "REPORT-001", null);
         when(adminUserApi.getUserList(List.of(101L, 102L))).thenReturn(List.of(
                 adminUser(101L, "张三", CommonStatusEnum.ENABLE.getStatus()),
                 adminUser(102L, "李四", CommonStatusEnum.ENABLE.getStatus())));
@@ -66,13 +88,18 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         when(adminUserApi.getUserList(List.of(301L))).thenReturn(List.of(
                 adminUser(301L, "部门负责人", CommonStatusEnum.ENABLE.getStatus())));
 
-        MesProEdhrProcessFormPermissionRuleRespVO saved = processFormPermissionRuleService.saveRule(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
-                .setRouteProcessId(5101L)
-                .setBatchRecordReportId("REPORT-001")
-                .setFillRule(candidateRule("USERS", List.of(101L, 102L), "ANY_ONE", 120, true, "填写候选"))
-                .setSignatureRules(List.of(
-                        signatureRule("R1C1", "APPROVAL", candidateRule("ROLE", List.of(7001L), "ANY_ONE", 60, true, "审批位")),
-                        signatureRule("R2C1", "APPROVE", candidateRule("DEPT_LEADER", List.of(8001L), "ALL", 90, true, "批准位")))));
+        MesProEdhrProcessFormPermissionRuleRespVO saved;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            saved = processFormPermissionRuleService.saveRule(new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                    .setRouteProcessId(5101L)
+                    .setBatchRecordReportId("REPORT-001")
+                    .setFillRule(candidateRule("USERS", List.of(101L, 102L), "ANY_ONE", 120, true, "填写候选"))
+                    .setSignatureRules(List.of(
+                            signatureRule("R1C1", "APPROVAL", candidateRule("ROLE", List.of(7001L), "ANY_ONE", 60, true, "审批位")),
+                            signatureRule("R2C1", "APPROVE", candidateRule("DEPT_LEADER", List.of(8001L), "ALL", 90, true, "批准位")))));
+        }
 
         assertEquals("CONFIGURED", saved.getFillRuleStatus());
         assertEquals("CONFIGURED", saved.getSignatureRuleStatus());
@@ -101,6 +128,42 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals("R2C1", approveRule.getSignatureCellKey());
         assertEquals("APPROVE", approveRule.getSignatureRole());
         assertEquals(301L, approveRule.getRule().getCandidateUsers().get(0).getUserId());
+        assertNotNull(queried.getPermissionScopeId());
+    }
+
+    @Test
+    void saveRule_autoCreatesPermissionScopeAndBindsRouteBatchRecord() {
+        insertRouteBatchRecord(8802L, 5201L, "REPORT-010", null);
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
+                adminUser(101L, "填写人", CommonStatusEnum.ENABLE.getStatus())));
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(7001L))).thenReturn(Set.of(201L));
+        when(adminUserApi.getUserList(Set.of(201L))).thenReturn(List.of(
+                adminUser(201L, "审批人", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO saved;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            saved = processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5201L)
+                            .setBatchRecordReportId("REPORT-010")
+                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120, true, "填写"))
+                            .setSignatureRules(List.of(signatureRule("R1C1", "APPROVAL",
+                                    candidateRule("ROLE", List.of(7001L), "ANY_ONE", 60, true, "审批")))));
+        }
+
+        assertNotNull(saved.getPermissionScopeId());
+        MesProRouteUseProcessBatchRecordDO bound = routeUseProcessBatchRecordMapper.selectById(8802L);
+        assertEquals(saved.getPermissionScopeId(), bound.getPermissionScopeId());
+        MesProEdhrPermissionScopeDO scope = permissionScopeMapper.selectById(saved.getPermissionScopeId());
+        assertEquals("ROUTE_PROCESS_BATCH_RECORD", scope.getObjectType());
+        assertEquals("5201|REPORT-010", scope.getObjectId());
+        List<MesProEdhrPermissionRuleDO> rules = permissionRuleMapper.selectListByScopeId(saved.getPermissionScopeId());
+        assertTrue(rules.stream().anyMatch(rule -> "USER".equals(rule.getSubjectType())
+                && Long.valueOf(101L).equals(rule.getSubjectId()) && "FILL".equals(rule.getAbility())));
+        assertTrue(rules.stream().anyMatch(rule -> "ROLE".equals(rule.getSubjectType())
+                && Long.valueOf(7001L).equals(rule.getSubjectId()) && "APPROVE".equals(rule.getAbility())));
     }
 
     @Test
@@ -147,5 +210,21 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         user.setNickname(nickname);
         user.setStatus(status);
         return user;
+    }
+
+    private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId) {
+        routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
+                .id(id)
+                .routeUseProcessConfigId(8701L)
+                .routeId(10L)
+                .routeProcessId(routeProcessId)
+                .useType("BATCH")
+                .batchRecordReportId(reportId)
+                .recordCategory("BATCH_RECORD")
+                .validationProfile("CONTROLLED_BATCH")
+                .permissionScopeId(permissionScopeId)
+                .recordCategorySnapshotHash("hash-" + id)
+                .reportSort(1)
+                .build());
     }
 }

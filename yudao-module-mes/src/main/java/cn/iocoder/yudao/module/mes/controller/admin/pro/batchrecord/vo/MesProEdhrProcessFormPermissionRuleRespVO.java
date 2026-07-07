@@ -18,6 +18,8 @@ public class MesProEdhrProcessFormPermissionRuleRespVO {
 
     private String signatureRuleStatus;
 
+    private Long permissionScopeId;
+
     private CandidateRule fillRule;
 
     private List<SignatureRule> signatureRules;

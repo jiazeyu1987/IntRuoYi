@@ -340,6 +340,8 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     private void replaceBatchRecordReports(MesProRouteDO route, MesProRouteUseTypeEnum routeUseType,
                                            MesProRouteUseProcessConfigDO processConfig,
                                            MesProRouteUseProcessConfigSaveReqVO saveConfig) {
+        Map<String, Long> existingPermissionScopeIds = loadExistingPermissionScopeIds(
+                processConfig.getRouteProcessId(), routeUseType);
         routeUseProcessBatchRecordMapper.deleteByRouteProcessIdAndUseType(
                 processConfig.getRouteProcessId(), routeUseType.getType());
         if (routeUseType != MesProRouteUseTypeEnum.BATCH || !Boolean.TRUE.equals(saveConfig.getEnabled())) {
@@ -347,6 +349,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
         }
         List<MesProRouteUseBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
         for (MesProRouteUseBatchRecordSaveReqVO report : reports) {
+            Long permissionScopeId = resolvePermissionScopeId(report, existingPermissionScopeIds);
             routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
                     .routeUseProcessConfigId(processConfig.getId())
                     .routeId(route.getId())
@@ -355,13 +358,35 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                     .batchRecordReportId(StrUtil.trim(report.getBatchRecordReportId()))
                     .recordCategory(resolveRecordCategory(report.getRecordCategory()))
                     .validationProfile(resolveValidationProfile(report.getRecordCategory(), report.getValidationProfile()))
-                    .permissionScopeId(report.getPermissionScopeId())
+                    .permissionScopeId(permissionScopeId)
                     .recordCategorySnapshotHash(buildRecordCategorySnapshotHash(route.getId(),
-                            processConfig.getRouteProcessId(), report))
+                            processConfig.getRouteProcessId(), report, permissionScopeId))
                     .reportSort(report.getReportSort())
                     .remark(report.getRemark())
                     .build());
         }
+    }
+
+    private Map<String, Long> loadExistingPermissionScopeIds(Long routeProcessId, MesProRouteUseTypeEnum routeUseType) {
+        if (routeUseType != MesProRouteUseTypeEnum.BATCH || routeProcessId == null) {
+            return Collections.emptyMap();
+        }
+        return routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
+                        List.of(routeProcessId), routeUseType.getType())
+                .stream()
+                .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId())
+                        && record.getPermissionScopeId() != null)
+                .collect(Collectors.toMap(record -> StrUtil.trim(record.getBatchRecordReportId()),
+                        MesProRouteUseProcessBatchRecordDO::getPermissionScopeId, (left, right) -> left,
+                        LinkedHashMap::new));
+    }
+
+    private Long resolvePermissionScopeId(MesProRouteUseBatchRecordSaveReqVO report,
+                                          Map<String, Long> existingPermissionScopeIds) {
+        if (report.getPermissionScopeId() != null) {
+            return report.getPermissionScopeId();
+        }
+        return existingPermissionScopeIds.get(StrUtil.trim(report.getBatchRecordReportId()));
     }
 
     private List<MesProRouteUseBatchRecordSaveReqVO> normalizeBatchRecordReports(
@@ -460,14 +485,15 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     }
 
     private String buildRecordCategorySnapshotHash(Long routeId, Long routeProcessId,
-                                                   MesProRouteUseBatchRecordSaveReqVO report) {
+                                                   MesProRouteUseBatchRecordSaveReqVO report,
+                                                   Long permissionScopeId) {
         return DigestUtil.sha256Hex(String.join("|",
                 nullToEmpty(routeId),
                 nullToEmpty(routeProcessId),
                 StrUtil.nullToEmpty(report.getBatchRecordReportId()),
                 StrUtil.nullToEmpty(report.getRecordCategory()),
                 StrUtil.nullToEmpty(report.getValidationProfile()),
-                nullToEmpty(report.getPermissionScopeId()),
+                nullToEmpty(permissionScopeId),
                 nullToEmpty(report.getReportSort())));
     }
 
