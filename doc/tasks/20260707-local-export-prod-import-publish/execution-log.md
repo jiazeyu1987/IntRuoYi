@@ -13,4 +13,43 @@ GREEN: local-admin-export -> PASS，芋道源码/admin 单请求导出 zip，文
 - RED: mvn -pl yudao-module-showroom '-Dtest=ShowroomProductExcelImportExportIntegrationTest,ShowroomApiRuntimeProductPageTest' test -> FAIL, ProductDetailRespVO/ProductPageRespVO record 构造器因移除 frozen 后递归。
 - GREEN: mvn -pl yudao-module-showroom '-Dtest=ShowroomProductExcelImportExportIntegrationTest,ShowroomApiRuntimeProductPageTest' test -> PASS, Tests run: 57, Failures: 0, Errors: 0, Skipped: 0。
 - GREEN: showroom-admin freeze residue scan -> PASS, 展厅前后端产品冻结 API、按钮、frozen 响应字段、frozen_flag/frozen_hall_count 查询残留均已清除。
-- GREEN: pnpm exec vue-tsc --noEmit with NODE_OPTIONS=--max-old-space-size=8192 -> PASS for showroom-admin scoped check; 全量仍有其它模块既有 TS 错误，本任务展厅路径无新增错误。- GREEN: ShowroomApiRuntimeProductPageTest.productPagePayloadShouldNotExposeFreezeState -> PASS, 产品页 ProductPageRespVO/ProductDetailRespVO 不再暴露 frozen 字段。
+- GREEN: pnpm exec vue-tsc --noEmit with NODE_OPTIONS=--max-old-space-size=8192 -> PASS for showroom-admin scoped check; 全量仍有其它模块既有 TS 错误，本任务展厅路径无新增错误。
+- GREEN: ShowroomApiRuntimeProductPageTest.productPagePayloadShouldNotExposeFreezeState -> PASS, 产品页 ProductPageRespVO/ProductDetailRespVO 不再暴露 frozen 字段。
+BLOCKER: publish-test-freeze-restore-v2 -> FAIL, deploy-release 未传 BackendRepoRoot，脚本回退到维护仓并找不到 sql/mysql；修正为显式使用 clean release backend/frontend worktree 后重试。
+BLOCKER: publish-test-freeze-restore-v2-retry -> FAIL, release 模式缺少 NasConfigPath；已确认维护仓配置文件并显式补参重试。
+
+BLOCKER: publish-test-freeze-restore-v2-with-nas -> FAIL, NasConfigPath 误传 YAML；已切换为 runtime-control 生成的 NAS JSON 配置后重试。
+
+BLOCKER: publish-test-freeze-restore-v2-json-nas -> FAIL, NAS 上缺少 release 包；本地包已生成，开始按 Backup/ReleasePackage 上传。
+
+BLOCKER: upload-freeze-restore-v2-to-nas -> FAIL, net use 参数顺序错误触发语法提示；NAS 445 连通，改为 share password /user:username 顺序重试。
+
+BLOCKER: upload-freeze-restore-v2-to-nas-retry -> FAIL, Start-Process 参数数组遇中文共享名仍触发 net use 语法提示；已用等价命令字符串验证 NAS 连接成功，改用该方式上传。
+
+GREEN: upload-freeze-restore-v2-to-nas-string -> PASS, release 包已上传到 Backup/ReleasePackage/20260707_showroom_freeze_restore_v2，文件数和字节数一致。
+
+BLOCKER: publish-test-freeze-restore-v2-after-upload -> FAIL, 本机 Docker CLI 在 docker inspect 时出现 0xc0000005；随后 docker version/ps/inspect 均恢复正常，按瞬时 Docker CLI 异常重试测试服发布。
+
+GREEN: publish-test-freeze-restore-v2-docker-retry -> PASS, 测试服 172.30.30.58 已部署恢复版 20260707_showroom_freeze_restore_v2。
+
+BLOCKER: mark-tested-freeze-restore-v2 -> FAIL, 缺少 SelectedRecoverySetCandidateId；已复用最近成功发布门禁恢复集 restore:20260621-063218 后重试。
+
+BLOCKER: mark-tested-freeze-restore-v2-retry -> FAIL, TestConclusion 含空格和斜杠导致 PowerShell 参数绑定错位；改用无空格短结论重试。
+
+GREEN: mark-tested-freeze-restore-v2-short-conclusion -> PASS, release 20260707_showroom_freeze_restore_v2 已在 NAS 标记为测试通过。
+
+BLOCKER: prod-dry-run-freeze-restore-v2 -> FAIL, run-deploy-precheck-report.ps1 report-only exitCode=2。
+
+BLOCKER: prod-dry-run-freeze-restore-v2 -> FAIL, 直接使用测试服发布后被写入 .env/post-import/preflight 的本地包导致正式预检失败；改用 manifest 声明文件生成隔离干净预检工作区。
+
+BLOCKER: prod-dry-run-freeze-restore-v2-clean -> FAIL, 手写隔离包复制时目标父目录未稳定创建；改为先创建全部父目录再复制。
+
+BLOCKER: prod-dry-run-freeze-restore-v2-clean2 -> FAIL, 长任务路径下 Copy-Item 复制长文件名时触发目标路径创建失败；改用短路径缓存工作区重试。
+
+GREEN: prod-dry-run-freeze-restore-v2-shortpath -> PASS, 正式服短路径干净隔离包 report-only 预检通过，dry-run 证据已生成：D:\ProjectPackage\Int\IntRuoyiMaintance\runtime\runtime-control\prod-preflight-release-evidence\20260707_showroom_freeze_restore_v2-preflight-release-dry-run.json。
+
+GREEN: experience-preflight -> PASS, 正式服发布前已完成测试服部署、mark-tested、正式服 report-only dry-run 预检，且本轮不加冻结字段。
+
+GREEN: promote-prod-freeze-restore-v2 -> PASS, 正式服 172.30.30.57 已部署恢复版 20260707_showroom_freeze_restore_v2。
+
+GREEN: prod-post-deploy-freeze-restore-verification -> PASS, 正式服服务健康，showroom_product 无冻结列，近 30 分钟无冻结字段/导入 SQL 错误，release lock 已 APPLIED。证据: evidence/prod-freeze-restore-post-deploy-verification.txt
