@@ -617,6 +617,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         Map<Long, String> keyProcessByRouteId = buildKeyProcessByRouteId(routeIds);
         Map<Long, String> lastProcessByRouteId = buildLastProcessByRouteId(routeIds);
         Map<Long, String> productCodesByRouteId = buildProductCodesByRouteId(routeIds);
+        Map<Long, Map<String, Boolean>> routeUseEnabledByRouteId = buildRouteUseEnabledByRouteId(routeIds);
         Map<Long, MesProRouteVersionDO> activeVersionByRouteId = routeVersionMapper.selectListByRouteIds(routeIds).stream()
                 .filter(version -> Boolean.TRUE.equals(version.getActive()))
                 .collect(Collectors.toMap(MesProRouteVersionDO::getRouteId, version -> version, (left, right) -> left,
@@ -626,10 +627,26 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             route.setKeyProcessName(keyProcessByRouteId.get(route.getId()));
             route.setLastProcessName(lastProcessByRouteId.get(route.getId()));
             route.setProductCodes(productCodesByRouteId.get(route.getId()));
+            Map<String, Boolean> routeUseEnabled = routeUseEnabledByRouteId.getOrDefault(route.getId(), Collections.emptyMap());
+            route.setScheduleRouteEnabled(Boolean.TRUE.equals(routeUseEnabled.get(MesProRouteUseTypeEnum.SCHEDULE.getType())));
+            route.setBatchRouteEnabled(Boolean.TRUE.equals(routeUseEnabled.get(MesProRouteUseTypeEnum.BATCH.getType())));
             MesProRouteVersionDO activeVersion = activeVersionByRouteId.get(route.getId());
             route.setActiveRouteVersionId(activeVersion == null ? null : activeVersion.getId());
             route.setActiveRouteVersionNo(activeVersion == null ? null : activeVersion.getVersionNo());
         }
+    }
+
+    private Map<Long, Map<String, Boolean>> buildRouteUseEnabledByRouteId(Set<Long> routeIds) {
+        List<MesProRouteUseConfigDO> useConfigs = routeUseConfigMapper.selectListByRouteIds(routeIds);
+        if (CollUtil.isEmpty(useConfigs)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Map<String, Boolean>> result = new HashMap<>();
+        for (MesProRouteUseConfigDO useConfig : useConfigs) {
+            result.computeIfAbsent(useConfig.getRouteId(), key -> new HashMap<>())
+                    .put(useConfig.getUseType(), Boolean.TRUE.equals(useConfig.getEnabled()));
+        }
+        return result;
     }
 
     private Map<Long, String> buildOwnerByRouteId(Set<Long> routeIds) {

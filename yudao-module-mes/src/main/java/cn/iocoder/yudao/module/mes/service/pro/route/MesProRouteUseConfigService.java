@@ -14,4 +14,6 @@ public interface MesProRouteUseConfigService {
 
     void saveRouteUseConfigForConfigPackageImport(@Valid MesProRouteUseConfigSaveReqVO saveReqVO);
 
+    void updateRouteUseEnabled(Long routeId, String useType, Boolean enabled);
+
 }

@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.useconfig.MesPr
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteUseConfigService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
@@ -13,6 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -47,6 +49,21 @@ public class MesProRouteUseConfigController {
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')")
     public CommonResult<Boolean> saveRouteUseConfig(@Valid @RequestBody MesProRouteUseConfigSaveReqVO saveReqVO) {
         routeUseConfigService.saveRouteUseConfig(saveReqVO);
+        return success(true);
+    }
+
+    @PutMapping("/update-enabled")
+    @Operation(summary = "更新工艺路线用途启用状态")
+    @Parameters({
+            @Parameter(name = "routeId", description = "工艺路线编号", required = true),
+            @Parameter(name = "useType", description = "用途类型：SCHEDULE/BATCH", required = true),
+            @Parameter(name = "enabled", description = "是否启用", required = true)
+    })
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')")
+    public CommonResult<Boolean> updateRouteUseEnabled(@RequestParam("routeId") Long routeId,
+                                                       @RequestParam("useType") String useType,
+                                                       @RequestParam("enabled") Boolean enabled) {
+        routeUseConfigService.updateRouteUseEnabled(routeId, useType, enabled);
         return success(true);
     }
 

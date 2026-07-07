@@ -31,6 +31,8 @@ public class MesProRouteUseConfigDO extends BaseDO {
 
     private String useType;
 
+    private Boolean enabled;
+
     private String configVersion;
 
     private String remark;
