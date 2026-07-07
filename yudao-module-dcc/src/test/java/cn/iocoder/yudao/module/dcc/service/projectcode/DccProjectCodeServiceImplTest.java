@@ -336,6 +336,194 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void classifyAssociatedFileByNameShouldMatchTestServerSynonymFileNames() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_003", "临床注册路径分析", DccFileCategoryLifecycleStageEnum.INPUT);
+        insertCategory("DCC_FVM_DHF_004", "项目立项书", DccFileCategoryLifecycleStageEnum.PLAN);
+        insertCategory("DCC_FVM_DHF_009", "法规、标准清单", DccFileCategoryLifecycleStageEnum.INPUT);
+        insertCategory("DCC_FVM_DHF_017", "运输包装验证方案/报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_020", "设计转移方案/报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_021", "生产用设备清单", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        insertCategory("DCC_FVM_DHF_026", "货架寿命验证方案/报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_027", "性能评价方案和报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_028", "产品过程确认主计划", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_029", "过程运行确认（OQ）方案", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_030", "过程运行确认（OQ）报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_031", "过程性能确认（PQ）方案", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_032", "过程性能确认（PQ）报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_033", "过程确认总结报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_034", "灭菌确认方案/报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
+        insertCategory("DCC_FVM_DHF_022", "BOM表", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        insertCategory("DCC_FVM_DHF_023", "产品说明书", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        insertCategory("DCC_FVM_DHF_024", "物资采购清单", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        insertCategory("DCC_FVM_DHF_025", "风险管理报告", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        insertCategory("DCC_FVM_DMR_013", "工序卡/作业指导书", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        insertCategory("DCC_FVM_DMR_016", "过程检验规程", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        insertCategory("DCC_FVM_DMR_017", "成品图纸", DccFileCategoryLifecycleStageEnum.OUTPUT);
+        DccControlledFileDO registrationPath = insertControlledFile(projectCode.getId(), "血管内球囊导管注册临床路径",
+                "血管内球囊导管注册临床路径.pdf", null, null);
+        DccControlledFileDO initiation = insertControlledFile(projectCode.getId(), "血管内球囊导管项目立项申请书",
+                "血管内球囊导管项目立项申请书.pdf", null, null);
+        DccControlledFileDO regulationList = insertControlledFile(projectCode.getId(), "血管内球囊导管法律法规标准清单",
+                "血管内球囊导管法律法规标准清单.pdf", null, null);
+        DccControlledFileDO packageTransportReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管包装运输报告修改版",
+                "PTCA球囊扩张导管包装运输报告修改版.docx", null, null);
+        DccControlledFileDO transferReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管设计开发转移报告",
+                "PTCA球囊扩张导管设计开发转移报告.pdf", null, null);
+        DccControlledFileDO productionEquipment = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管生产设备清单",
+                "PTCA球囊扩张导管生产设备清单.pdf", null, null);
+        DccControlledFileDO bom = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管产品BOM",
+                "PTCA球囊扩张导管产品BOM DMR-PTCABC-005 A2.pdf", null, null);
+        DccControlledFileDO instruction = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管使用说明书",
+                "PTCA球囊扩张导管使用说明书.pdf", null, null);
+        DccControlledFileDO purchaseList = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管采购物资清单",
+                "PTCA球囊扩张导管采购物资清单P-PTCABC A3.pdf", null, null);
+        DccControlledFileDO riskReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管产品风险管理报告",
+                "PTCA球囊扩张导管产品风险管理报告.pdf", null, null);
+        DccControlledFileDO shelfLifeReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管货架有效期确认报告",
+                "PTCA球囊扩张导管货架有效期确认报告.pdf", null, null);
+        DccControlledFileDO performanceReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管性能测试报告实时1年",
+                "PTCA球囊扩张导管性能测试报告实时1年.pdf", null, null);
+        DccControlledFileDO processMasterPlan = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管过程确认主计划",
+                "PTCA球囊扩张导管过程确认主计划.pdf", null, null);
+        DccControlledFileDO oqProtocol = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管Rx口焊接工艺OQPQ验证方案",
+                "PTCA球囊扩张导管Rx口焊接工艺OQPQ验证方案.pdf", null, null);
+        DccControlledFileDO oqReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管Rx口焊接工艺OQ验证报告",
+                "PTCA球囊扩张导管Rx口焊接工艺OQ验证报告.pdf", null, null);
+        DccControlledFileDO pqProtocol = insertControlledFile(projectCode.getId(), "球囊导管-外管清洗工艺性能确认方案PQ",
+                "球囊导管-外管清洗工艺性能确认方案PQ.pdf", null, null);
+        DccControlledFileDO pqReport = insertControlledFile(projectCode.getId(), "球囊导管-外管清洗工艺性能确认报告PQ",
+                "球囊导管-外管清洗工艺性能确认报告PQ.pdf", null, null);
+        DccControlledFileDO processSummary = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管过程确认总结报告",
+                "PTCA球囊扩张导管过程确认总结报告.pdf", null, null);
+        DccControlledFileDO sterilization = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管灭菌验证方案",
+                "PTCA球囊扩张导管灭菌验证方案.pdf", null, null);
+        DccControlledFileDO workInstruction = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管作业指导书",
+                "PTCA球囊扩张导管作业指导书.pdf", null, null);
+        DccControlledFileDO processInspection = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管组装过程检验规范",
+                "PTCA球囊扩张导管组装过程检验规范.pdf", null, null);
+        DccControlledFileDO finishedDrawing = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管 255ACSXXXXXX-X-CP-105",
+                "PTCA球囊扩张导管 255ACSXXXXXX-X-CP-105.pdf", null, null);
+        mockVisibleAssociatedFiles(userId, registrationPath, initiation, regulationList, packageTransportReport,
+                transferReport, productionEquipment, bom, instruction, purchaseList, riskReport, shelfLifeReport,
+                performanceReport, processMasterPlan, oqProtocol, oqReport, pqProtocol, pqReport, processSummary,
+                sterilization, workInstruction, processInspection, finishedDrawing);
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO registrationResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), registrationPath.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO initiationResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), initiation.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO regulationResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), regulationList.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO packageResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), packageTransportReport.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO transferResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), transferReport.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO productionEquipmentResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), productionEquipment.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO bomResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), bom.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO instructionResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), instruction.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO purchaseListResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), purchaseList.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO riskReportResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), riskReport.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO shelfLifeReportResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), shelfLifeReport.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO performanceReportResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), performanceReport.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO processMasterPlanResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), processMasterPlan.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO oqProtocolResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), oqProtocol.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO oqReportResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), oqReport.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO pqProtocolResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), pqProtocol.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO pqReportResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), pqReport.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO processSummaryResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), processSummary.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO sterilizationResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), sterilization.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO workInstructionResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), workInstruction.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO processInspectionResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), processInspection.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO finishedDrawingResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), finishedDrawing.getId());
+
+        assertTrue(Boolean.TRUE.equals(registrationResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), registrationResult.getTargetStage());
+        assertEquals("临床注册路径分析", registrationResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(initiationResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), initiationResult.getTargetStage());
+        assertEquals("项目立项书", initiationResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(regulationResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), regulationResult.getTargetStage());
+        assertEquals("法规、标准清单", regulationResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(packageResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), packageResult.getTargetStage());
+        assertEquals("运输包装验证方案/报告", packageResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(transferResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), transferResult.getTargetStage());
+        assertEquals("设计转移方案/报告", transferResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(productionEquipmentResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), productionEquipmentResult.getTargetStage());
+        assertEquals("生产用设备清单", productionEquipmentResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(bomResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), bomResult.getTargetStage());
+        assertEquals("BOM表", bomResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(instructionResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), instructionResult.getTargetStage());
+        assertEquals("产品说明书", instructionResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(purchaseListResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), purchaseListResult.getTargetStage());
+        assertEquals("物资采购清单", purchaseListResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(riskReportResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), riskReportResult.getTargetStage());
+        assertEquals("风险管理报告", riskReportResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(shelfLifeReportResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), shelfLifeReportResult.getTargetStage());
+        assertEquals("货架寿命验证方案/报告", shelfLifeReportResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(performanceReportResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), performanceReportResult.getTargetStage());
+        assertEquals("性能评价方案和报告", performanceReportResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(processMasterPlanResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), processMasterPlanResult.getTargetStage());
+        assertEquals("产品过程确认主计划", processMasterPlanResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(oqProtocolResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), oqProtocolResult.getTargetStage());
+        assertEquals("过程运行确认（OQ）方案", oqProtocolResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(oqReportResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), oqReportResult.getTargetStage());
+        assertEquals("过程运行确认（OQ）报告", oqReportResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(pqProtocolResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), pqProtocolResult.getTargetStage());
+        assertEquals("过程性能确认（PQ）方案", pqProtocolResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(pqReportResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), pqReportResult.getTargetStage());
+        assertEquals("过程性能确认（PQ）报告", pqReportResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(processSummaryResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), processSummaryResult.getTargetStage());
+        assertEquals("过程确认总结报告", processSummaryResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(sterilizationResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), sterilizationResult.getTargetStage());
+        assertEquals("灭菌确认方案/报告", sterilizationResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(workInstructionResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), workInstructionResult.getTargetStage());
+        assertEquals("工序卡/作业指导书", workInstructionResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(processInspectionResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), processInspectionResult.getTargetStage());
+        assertEquals("过程检验规程", processInspectionResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(finishedDrawingResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.OUTPUT.getLabel(), finishedDrawingResult.getTargetStage());
+        assertEquals("成品图纸", finishedDrawingResult.getTargetFileType());
+    }
+
+    @Test
     void classifyAssociatedFileByNameShouldPersistUnclassifiedWhenNoCategoryMatchesAndExcludeNextRun() {
         Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");

@@ -77,6 +77,44 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private static final Set<String> LIFECYCLE_STAGE_LABELS = Arrays.stream(DccFileCategoryLifecycleStageEnum.values())
             .map(DccFileCategoryLifecycleStageEnum::getLabel)
             .collect(Collectors.toUnmodifiableSet());
+    private static final Map<String, List<String>> CATEGORY_MATCH_ALIASES = Map.ofEntries(
+            Map.entry("临床注册路径分析", List.of("注册临床路径")),
+            Map.entry("项目立项书", List.of("项目立项申请书", "项目建议书")),
+            Map.entry("法规、标准清单", List.of("法律法规标准清单", "法规标准清单")),
+            Map.entry("运输包装验证方案/报告", List.of("包装运输报告", "包装运输方案", "包装运输验证报告", "包装运输验证方案")),
+            Map.entry("设计转移方案/报告", List.of("设计开发转移报告", "设计开发转移方案", "设计开发转移策划书")),
+            Map.entry("生产用设备清单", List.of("生产设备清单")),
+            Map.entry("BOM表", List.of("产品BOM")),
+            Map.entry("产品说明书", List.of("使用说明书")),
+            Map.entry("物资采购清单", List.of("采购物资清单")),
+            Map.entry("产品技术要求", List.of("技术要求")),
+            Map.entry("包装设计", List.of("包装图纸")),
+            Map.entry("风险管理报告", List.of("产品风险管理报告", "产品风险分析报告FMEA")),
+            Map.entry("货架寿命验证方案/报告", List.of("货架有效期确认报告", "货架有效期确认方案",
+                    "ShelfLifeStudyProtocol", "ShelfLifeStudyReport")),
+            Map.entry("性能评价方案和报告", List.of("性能测试报告", "性能测试方案",
+                    "性能评价报告", "性能评价方案", "SimulatedUseStudyProtocol", "SimulatedUseStudyReport")),
+            Map.entry("产品过程确认主计划", List.of("过程确认主计划")),
+            Map.entry("过程运行确认（OQ）方案", List.of("OQPQ验证方案", "OQ验证方案", "运行确认方案OQ",
+                    "运行确认方案", "OQ方案")),
+            Map.entry("过程运行确认（OQ）报告", List.of("OQPQ验证报告", "OQ验证报告", "运行确认报告OQ",
+                    "运行确认报告", "OQ报告")),
+            Map.entry("过程性能确认（PQ）方案", List.of("PQ验证方案", "性能确认方案PQ",
+                    "运行确认方案PQ", "PQ方案")),
+            Map.entry("过程性能确认（PQ）报告", List.of("PQ验证报告", "性能确认报告PQ",
+                    "性能确认报告", "运行确认报告PQ", "PQ报告")),
+            Map.entry("过程确认总结报告", List.of("过程确认总结报告")),
+            Map.entry("灭菌确认方案/报告", List.of("灭菌验证方案", "灭菌验证报告", "灭菌确认方案", "灭菌确认报告")),
+            Map.entry("工序卡/作业指导书", List.of("作业指导书", "工艺文件", "工艺验证", "工艺确认",
+                    "工艺运行确认", "工艺性能确认", "工艺OQ", "工艺PQ", "工艺OQPQ")),
+            Map.entry("过程检验规程", List.of("过程检验规范")),
+            Map.entry("成品图纸", List.of("产品图纸", "PTCA球囊扩张导管图纸", "血管内球囊导管(锥型)",
+                    "255ACS", "255ACT")),
+            Map.entry("零配件图纸", List.of("零配件图纸")),
+            Map.entry("来料检验规程", List.of("来料检验规程")),
+            Map.entry("成品检验规程", List.of("成品检验规程")),
+            Map.entry("标准测试方法", List.of("标准测试方法")),
+            Map.entry("项目策划书", List.of("项目策划书", "设计开发任务书")));
 
     @Resource
     private DccProjectCodeMapper projectCodeMapper;
@@ -261,7 +299,7 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 .filter(category -> resolveLifecycleStageLabel(category.getLifecycleStage()) != null)
                 .filter(category -> categoryNameMatches(fileMatchTexts, category))
                 .max(Comparator
-                        .comparingInt((DccFileCategoryDO category) -> normalizeCategoryMatchText(category.getName()).length())
+                        .comparingInt((DccFileCategoryDO category) -> categoryMatchScore(fileMatchTexts, category))
                         .thenComparing(DccFileCategoryDO::getId, Comparator.nullsLast(Long::compareTo)))
                 .orElse(null);
         if (matchedCategory == null) {
@@ -274,8 +312,43 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     }
 
     private boolean categoryNameMatches(List<String> fileMatchTexts, DccFileCategoryDO category) {
+        return categoryMatchScore(fileMatchTexts, category) > 0;
+    }
+
+    private int categoryMatchScore(List<String> fileMatchTexts, DccFileCategoryDO category) {
+        String categoryName = StrUtil.trim(category.getName());
+        return resolveCategoryMatchNames(category).stream()
+                .filter(matchName -> fileMatchTexts.stream().anyMatch(text -> text.contains(matchName)))
+                .mapToInt(matchName -> categoryMatchScore(categoryName, matchName))
+                .max()
+                .orElse(0);
+    }
+
+    private int categoryMatchScore(String categoryName, String matchName) {
+        int score = matchName.length();
+        if (Objects.equals(categoryName, "过程运行确认（OQ）方案") && matchName.contains("OQPQ")) {
+            return score + 1000;
+        }
+        if (Objects.equals(categoryName, "过程运行确认（OQ）报告") && matchName.contains("OQPQ")) {
+            return score + 1000;
+        }
+        return score;
+    }
+
+    private List<String> resolveCategoryMatchNames(DccFileCategoryDO category) {
         String categoryName = normalizeCategoryMatchText(category.getName());
-        return categoryName != null && fileMatchTexts.stream().anyMatch(text -> text.contains(categoryName));
+        if (categoryName == null) {
+            return List.of();
+        }
+        List<String> aliases = CATEGORY_MATCH_ALIASES.getOrDefault(StrUtil.trim(category.getName()), List.of());
+        List<String> matchNames = new ArrayList<>();
+        matchNames.add(categoryName);
+        aliases.stream()
+                .map(this::normalizeCategoryMatchText)
+                .filter(Objects::nonNull)
+                .filter(alias -> !matchNames.contains(alias))
+                .forEach(matchNames::add);
+        return matchNames;
     }
 
     private List<String> resolveAssociatedFileMatchTexts(DccControlledFileDO controlledFile) {
