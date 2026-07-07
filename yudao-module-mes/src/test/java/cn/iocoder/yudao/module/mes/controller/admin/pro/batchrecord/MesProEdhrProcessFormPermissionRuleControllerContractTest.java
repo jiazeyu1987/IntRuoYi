@@ -8,11 +8,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import jakarta.validation.constraints.NotNull;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class MesProEdhrProcessFormPermissionRuleControllerContractTest {
 
@@ -46,6 +49,10 @@ class MesProEdhrProcessFormPermissionRuleControllerContractTest {
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule.class.getDeclaredMethod("getCandidateSourceIds"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule.class.getDeclaredMethod("getCompletionPolicy"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule.class.getDeclaredMethod("getDueMinutes"));
+        Field dueMinutes = MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule.class
+                .getDeclaredField("dueMinutes");
+        assertNull(dueMinutes.getAnnotation(NotNull.class),
+                "工序表单填写设置已不展示处理时限，保存契约不能继续要求 dueMinutes 必填");
 
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule.class.getDeclaredMethod("getSignatureCellKey"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule.class.getDeclaredMethod("getSignatureRole"));

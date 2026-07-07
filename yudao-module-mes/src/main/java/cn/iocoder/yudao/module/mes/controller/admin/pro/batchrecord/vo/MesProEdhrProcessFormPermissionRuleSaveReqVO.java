@@ -44,7 +44,6 @@ public class MesProEdhrProcessFormPermissionRuleSaveReqVO {
         @NotBlank(message = "完成策略不能为空")
         private String completionPolicy;
 
-        @NotNull(message = "处理时限不能为空")
         @Min(value = 1, message = "处理时限必须大于 0")
         private Integer dueMinutes;
 

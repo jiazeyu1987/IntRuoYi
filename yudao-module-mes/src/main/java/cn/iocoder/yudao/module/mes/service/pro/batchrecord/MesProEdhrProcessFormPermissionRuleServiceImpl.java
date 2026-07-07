@@ -55,6 +55,7 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private static final String OBJECT_TYPE_ROUTE_PROCESS_BATCH_RECORD = "ROUTE_PROCESS_BATCH_RECORD";
     private static final String DECISION_ALLOW = "ALLOW";
     private static final String STATUS_ENABLED = "ENABLED";
+    private static final int UNLIMITED_DUE_MINUTES = Integer.MAX_VALUE;
 
     @Resource
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
@@ -99,6 +100,9 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrProcessFormPermissionRuleRespVO saveRule(MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO) {
+        normalizeCandidateRuleDueMinutes(reqVO.getFillRule());
+        normalizeCandidateRuleDueMinutes(reqVO.getEquipmentFillRule());
+        normalizeCandidateRuleDueMinutes(reqVO.getQualityFillRule());
         validateCandidateRule(reqVO.getFillRule());
         validateOptionalCandidateRule(reqVO.getEquipmentFillRule());
         validateOptionalCandidateRule(reqVO.getQualityFillRule());
@@ -115,6 +119,12 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         }
         bindPermissionScope(reqVO);
         return getRule(reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
+    }
+
+    private void normalizeCandidateRuleDueMinutes(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule rule) {
+        if (rule != null) {
+            rule.setDueMinutes(UNLIMITED_DUE_MINUTES);
+        }
     }
 
     private MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule toResp(

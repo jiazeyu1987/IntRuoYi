@@ -229,6 +229,30 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void saveRule_defaultsMissingDueMinutesToUnlimited() {
+        insertRouteBatchRecord(8804L, 5401L, "REPORT-030", null);
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
+                adminUser(101L, "生产填写", CommonStatusEnum.ENABLE.getStatus())));
+
+        MesProEdhrProcessFormPermissionRuleRespVO saved;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            saved = processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5401L)
+                            .setBatchRecordReportId("REPORT-030")
+                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", null, true, "生产")));
+        }
+
+        assertEquals(Integer.MAX_VALUE, saved.getFillRule().getDueMinutes());
+        List<MesProEdhrProcessFormPermissionRuleDO> persisted =
+                processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5401L, "REPORT-030");
+        assertEquals(1, persisted.size());
+        assertEquals(Integer.MAX_VALUE, persisted.get(0).getDueMinutes());
+    }
+
+    @Test
     void saveRule_failsFastWhenRoleCandidatePoolIsEmpty() {
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(7002L))).thenReturn(Set.of());
 
