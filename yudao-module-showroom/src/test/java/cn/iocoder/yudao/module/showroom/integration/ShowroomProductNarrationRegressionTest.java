@@ -11,6 +11,7 @@ import cn.iocoder.yudao.module.ai.service.tts.AiTtsAliyunNlsCredentialService;
 import cn.iocoder.yudao.module.ai.service.tts.AliyunNlsTtsSynthesizer;
 import cn.iocoder.yudao.module.infra.controller.admin.config.vo.ConfigSaveReqVO;
 import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
+import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.config.ConfigService;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
@@ -61,6 +62,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.concurrent.atomic.AtomicLong;
@@ -399,6 +401,47 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
         assertEquals(99322L, publishedEn.audioFileId());
         assertEquals("不变中文讲解稿", publishedZh.scriptText());
         assertEquals("Unchanged English narration", publishedEn.scriptText());
+        verify(aliyunNlsTtsSynthesizer, never()).synthesize(anyString(),
+                org.mockito.ArgumentMatchers.any(YudaoAiProperties.Tts.class),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void productPublishShouldCarryForwardPublishedNarrationAudioWhenOnlyAttachmentsChange() {
+        var liveRevision = publishBaselineProduct();
+        when(securityFrameworkService.hasRole(anyString())).thenReturn(true);
+        publishNarrationWithAudio(liveRevision, ShowroomNarrationLanguage.ZH,
+                "已发布中文讲解稿", 99331L, "ruoxi");
+        publishNarrationWithAudio(liveRevision, ShowroomNarrationLanguage.EN,
+                "Published English narration", 99332L, "ruoxi");
+        mockFile(99333L, "showroom/product-attachments/manual.pdf", "application/pdf", 1024L);
+        Map<String, String> publishFields = new LinkedHashMap<>(liveRevision.fields());
+        publishFields.put("owner_company_id", "124");
+        publishFields.put("product_owner_type", "YINGTAI");
+        publishFields.put("lifecycle_stage", "REGISTERED");
+
+        var published = withLoginUser(1131L, () -> adminController.publishProduct(
+                new ShowroomAdminController.ProductPublishReqVO(
+                        liveRevision.productId(), "YT-GW-001", "导管鞘组 V1", "Introducer Sheath Set",
+                        publishFields, liveRevision.revisionId(), null, false,
+                        List.of(new ShowroomAdminController.ProductAttachmentReqVO(
+                                "text", 99333L, "manual.pdf", "application/pdf", 1024L, 0)))))
+                .getCheckedData();
+        var publishedZh = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "ZH")
+                .getCheckedData();
+        var publishedEn = adminController.getNarration("PRODUCT", liveRevision.productId(), "PUBLIC", "EN")
+                .getCheckedData();
+
+        assertEquals("PUBLISHED", published.status());
+        assertEquals(published.revisionId(), publishedZh.sourceRevisionId());
+        assertEquals(published.revisionId(), publishedEn.sourceRevisionId());
+        assertEquals(99331L, publishedZh.audioFileId());
+        assertEquals(99332L, publishedEn.audioFileId());
+        assertEquals("已发布中文讲解稿", publishedZh.scriptText());
+        assertEquals("Published English narration", publishedEn.scriptText());
+        assertEquals(1, published.attachments().size());
         verify(aliyunNlsTtsSynthesizer, never()).synthesize(anyString(),
                 org.mockito.ArgumentMatchers.any(YudaoAiProperties.Tts.class),
                 org.mockito.ArgumentMatchers.anyString(),
@@ -820,12 +863,25 @@ class ShowroomProductNarrationRegressionTest extends BaseDbUnitTest {
 
     private void publishNarrationWithAudio(ShowroomProductRevision revision, ShowroomNarrationLanguage language,
                                            String scriptText, Long audioFileId, String voice) {
+        mockFile(audioFileId, "showroom/narration/product-" + revision.productId() + "-"
+                + language.name().toLowerCase() + ".wav", "audio/wav", 2048L);
         ShowroomNarrationVersion draft = narrationService.draftScript(new ShowroomNarrationDraftCommand(
                 ShowroomNarrationTargetType.PRODUCT, revision.productId(), revision.revisionId(),
                 ShowroomNarrationAudienceType.PUBLIC, language, scriptText, false));
         draft = narrationService.attachAudio(new ShowroomNarrationAudioDraftCommand(
                 draft.id(), audioFileId, 60, voice));
         narrationService.publishDirectly(draft.id());
+    }
+
+    private void mockFile(Long fileId, String path, String mimeType, Long size) {
+        when(fileMapper.selectById(fileId)).thenReturn(FileDO.builder()
+                .id(fileId)
+                .configId(28L)
+                .name(path.substring(path.lastIndexOf('/') + 1))
+                .path(path)
+                .type(mimeType)
+                .size(size)
+                .build());
     }
 
     private static byte[] buildSilentWavBytes(int durationSeconds) throws IOException {

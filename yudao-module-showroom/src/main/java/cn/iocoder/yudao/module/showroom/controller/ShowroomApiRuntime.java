@@ -854,7 +854,7 @@ public class ShowroomApiRuntime {
                     narrationSourceRevisionId);
             ProductNarrationPair draftPair = draftProductNarrationPair(published.productId(),
                     published.revisionId(), sourcePair);
-            ProductNarrationPair publishPair = canCarryForwardDraftProductNarrationAudio(sourcePair)
+            ProductNarrationPair publishPair = canCarryForwardProductNarrationAudio(published.productId(), sourcePair)
                     ? carryForwardProductNarrationAudioPair(draftPair, sourcePair)
                     : generateProductNarrationAudioPair(draftPair);
             publishProductNarrationPair(publishPair);
@@ -4340,6 +4340,11 @@ public class ShowroomApiRuntime {
         }
         return liveProductNarrationMatchesSource(productId, ShowroomNarrationLanguage.ZH, sourcePair.zh())
                 && liveProductNarrationMatchesSource(productId, ShowroomNarrationLanguage.EN, sourcePair.en());
+    }
+
+    private boolean canCarryForwardProductNarrationAudio(Long productId, ProductNarrationPair sourcePair) {
+        return canCarryForwardDraftProductNarrationAudio(sourcePair)
+                || canCarryForwardPublishedProductNarrationAudio(productId, sourcePair);
     }
 
     private boolean canCarryForwardDraftProductNarrationAudio(ProductNarrationPair sourcePair) {
