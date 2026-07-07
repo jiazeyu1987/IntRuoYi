@@ -33,3 +33,20 @@ GREEN: NODE_OPTIONS=--max-old-space-size=8192 pnpm.cmd ts:check -> PASS, 首次�
 REGRESSION: NODE_OPTIONS=--max-old-space-size=8192 pnpm.cmd ts:check -> FAIL, 阻塞于既有文件 `src/views/mes/pro/edhr-batch/BatchRecordHistoryPage.vue(642,34)` 的 `closedAt` 类型缺失；该文件非本次角色分类改动范围。
 
 GREEN: experience-preflight -> PASS, 本轮未执行服务器写入、真实 E2E、发布、数据库实库写入或 worktree 合并清理；仅进行本机源码、SQL、单元与静态验证。
+
+GREEN: local-backend-runtime -> PASS, 重建并重启本机 `48081` 后端后，`/admin-api/system/role-category/list` 与前端 `8081` 代理均返回 `401 账号未登录`，不再返回“请求地址不存在”。
+
+BLOCKER: local-role-category-migration -> 本机 `ruoyi-vue-pro` 数据库尚无 `system_role_category` 表和 `system_role.category_id` 字段；迁移前置预检发现 17 个历史角色未命中既定分类规则，按需求必须阻塞并由用户确认分类映射：tenant=1 id=1 name=超级管理员 code=super_admin；tenant=1 id=2 name=普通角色 code=common；tenant=1 id=3 name=CRM 管理员 code=crm_admin；tenant=1 id=155 name=测试数据权限1 code=test-dp；tenant=1 id=910207 name=体系工程师 code=体系工程师；tenant=1 id=910295 name=审批中心入口 code=approval_center_entry；tenant=1 id=910296 name=审批管理员 code=approval_admin；tenant=1 id=910297 name=压力泵生产填写员 code=pressure_pump_production_filler；tenant=1 id=910298 name=压力泵设备填写员 code=pressure_pump_equipment_filler；tenant=1 id=910299 name=压力泵质量填写员 code=pressure_pump_quality_filler；tenant=121 id=109 name=租户管理员 code=tenant_admin；tenant=122 id=910268 name=超级管理员 code=super_admin；tenant=122 id=910269 name=普通角色 code=common；tenant=122 id=910270 name=CRM 管理员 code=crm_admin；tenant=122 id=910271 name=测试数据权限1 code=test-dp；tenant=122 id=910277 name=体系工程师 code=体系工程师；tenant=162 id=910205 name=租户管理员 code=tenant_admin。
+
+GREEN: python -X utf8 -m pytest script/tests/test_system_role_category_management_sql.py -q -> PASS, 6 passed in 0.17s，补齐本机历史角色正式归类规则：pressure_pump -> 批记录，体系工程师 -> 文控，super_admin/common/tenant_admin/crm_admin/test-dp/approval_center_entry/approval_admin -> 菜单。
+
+GREEN: local-role-category-migration -> PASS, 已通过 UTF-8 Python stdin 将 `sql/mysql/20260707_system_role_category_management.sql` 应用到本机 Docker MySQL `int-ruoyi-mysql/ruoyi-vue-pro`，MySQL 仅返回命令行密码 warning，无业务错误。
+
+GREEN: local-role-category-db-assertions -> PASS, `system_role_category` 表存在，`system_role.category_id` 字段存在，`system:role-category:*` 权限点 4 个存在，未删除角色 `category_id IS NULL` 数量为 0，4 个租户均有 6 个默认分类，共 24 条分类。
+
+GREEN: experience-preflight -> PASS, 使用系统 Chrome 执行官方登录预检进入本机 `http://localhost:8081/system/role`，租户 `测试租户`，账号 `aoteman`，路径验证通过。
+
+GREEN: role-category-list-runtime -> PASS, 真实登录后监听 `/admin-api/system/role-category/list` 返回 HTTP 200、业务 `code=0`，数据包含展厅、批记录、排产、文控、SRM、菜单 6 个分类，未捕获 `系统异常`、`role-category` 或 `Uncaught` 控制台错误。
+
+GREEN: task-closeout-cleanup-preview -> PASS, `task_closeout.py --task-id 20260707-role-category-management --mode preview` 无 delete、blocked、warnings，保留 `task.md` 与 `execution-log.md`。
+
