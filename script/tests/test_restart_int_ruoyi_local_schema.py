@@ -4,6 +4,16 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_local_restart_applies_mes_route_use_config_enabled_migration() -> None:
+    script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
+    text = script_path.read_text(encoding="utf-8")
+
+    assert "20260707_mes_route_use_config_enabled.sql" in text
+    assert "MES route use config enabled column" in text
+    assert "TABLE_NAME = 'mes_pro_route_use_config'" in text or "table_name = 'mes_pro_route_use_config'" in text
+    assert "COLUMN_NAME = 'enabled'" in text or "column_name = 'enabled'" in text
+
+
 def test_local_restart_applies_dcc_tenant_scoped_code_index_migration() -> None:
     script_path = REPO_ROOT / "script" / "deploy" / "restart-int-ruoyi-local.ps1"
     text = script_path.read_text(encoding="utf-8")

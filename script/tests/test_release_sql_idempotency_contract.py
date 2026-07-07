@@ -61,6 +61,22 @@ def test_mes_route_process_batch_record_binding_sql_is_idempotent() -> None:
     assert "ALTER TABLE `mes_pro_route_process`\n  ADD COLUMN" not in text
 
 
+def test_mes_route_use_config_enabled_sql_is_idempotent_and_release_scoped() -> None:
+    text = (REPO_ROOT / "sql" / "mysql" / "20260707_mes_route_use_config_enabled.sql").read_text(
+        encoding="utf-8"
+    )
+
+    assert text.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=20260707_mes_batch_record_extra_form_slots; type=schema; riskLevel=low"
+    )
+    assert "information_schema.columns" in text
+    assert "CREATE PROCEDURE intruoyi_add_mes_route_use_config_enabled" in text
+    assert "CALL intruoyi_add_mes_route_use_config_enabled()" in text
+    assert "column_name = 'enabled'" in text
+    assert "ALTER TABLE `mes_pro_route_use_config`\n  ADD COLUMN" not in text
+
+
 def test_dcc_screenshot_t1_sql_is_idempotent() -> None:
     text = (REPO_ROOT / "sql" / "mysql" / "20260525_dcc_screenshot_t1.sql").read_text(encoding="utf-8")
 

@@ -61,6 +61,19 @@ SELECT CASE WHEN (
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260520_system_nas_management_menu.sql'
     },
     [PSCustomObject]@{
+        Name = 'MES route use config enabled column'
+        ProbeSql = @'
+SELECT CASE WHEN EXISTS (
+  SELECT 1
+  FROM information_schema.columns
+  WHERE table_schema = DATABASE()
+    AND table_name = 'mes_pro_route_use_config'
+    AND column_name = 'enabled'
+) THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260707_mes_route_use_config_enabled.sql'
+    },
+    [PSCustomObject]@{
         Name = 'DCC NAS transfer async task tables'
         ProbeTable = 'dcc_controlled_file_nas_transfer_task'
         ScriptPath = Join-Path $RepoRoot 'sql\mysql\20260523_dcc_nas_transfer_task.sql'
