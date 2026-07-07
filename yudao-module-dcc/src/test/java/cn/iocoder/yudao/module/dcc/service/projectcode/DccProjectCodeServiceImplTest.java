@@ -8,13 +8,17 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCod
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportPreviewRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportRowRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportBatchMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportRowMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
@@ -63,6 +67,8 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     private DccProjectCodeImportRowMapper importRowMapper;
     @Resource
     private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccFileCategoryMapper categoryMapper;
     @MockitoBean
     private DccControlledFileQueryService controlledFileQueryService;
 
@@ -256,6 +262,64 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 descPageResult.getList().stream().map(DccProjectCodeDO::getId).toList());
         assertEquals(List.of(2L, 1L, 0L),
                 descPageResult.getList().stream().map(DccProjectCodeDO::getAssociatedFileCount).toList());
+    }
+
+    @Test
+    void aiCategoryCandidatesShouldOnlyIncludeUnclassifiedAssociatedFiles() {
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        DccControlledFileDO blankStage = insertControlledFile(projectCode.getId(), "A-001",
+                "项目策划书-V1.pdf", null, null);
+        DccControlledFileDO legacyStage = insertControlledFile(projectCode.getId(), "A-002",
+                "风险管理计划.docx", "旧阶段", null);
+        insertControlledFile(projectCode.getId(), "A-003",
+                "已分类.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
+        insertControlledFile(projectCode.getId(), "A-004",
+                "未知文件.pdf", "未分类", "未分类文件类型");
+
+        List<DccProjectCodeAssociatedFileAiCategoryRespVO> candidates =
+                projectCodeService.getAssociatedFileAiCategoryCandidates(projectCode.getId());
+
+        assertEquals(List.of(blankStage.getId(), legacyStage.getId()),
+                candidates.stream().map(DccProjectCodeAssociatedFileAiCategoryRespVO::getFileId).toList());
+    }
+
+    @Test
+    void classifyAssociatedFileByNameShouldMapMatchingFileNameToLifecycleStage() {
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
+                "IRPTCA-项目策划书-V1.pdf", null, null);
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO result =
+                projectCodeService.classifyAssociatedFileByName(projectCode.getId(), file.getId());
+
+        assertTrue(Boolean.TRUE.equals(result.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), result.getTargetStage());
+        assertEquals("项目策划书", result.getTargetFileType());
+        DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
+        assertEquals("项目策划书", updated.getFileTypeLevel3());
+    }
+
+    @Test
+    void classifyAssociatedFileByNameShouldPersistUnclassifiedWhenNoCategoryMatchesAndExcludeNextRun() {
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
+                "完全未知文件.pdf", null, null);
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO result =
+                projectCodeService.classifyAssociatedFileByName(projectCode.getId(), file.getId());
+
+        assertTrue(Boolean.FALSE.equals(result.getMatched()));
+        assertEquals("未分类", result.getTargetStage());
+        assertEquals("未分类文件类型", result.getTargetFileType());
+        DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals("未分类", updated.getFileTypeLevel2());
+        assertEquals("未分类文件类型", updated.getFileTypeLevel3());
+        assertEquals(List.of(), projectCodeService.getAssociatedFileAiCategoryCandidates(projectCode.getId()));
     }
 
     @Test
@@ -483,23 +547,45 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         return projectCodeDO;
     }
 
-    private void insertControlledFile(Long dccProjectCodeId, String fileNumber) {
-        controlledFileMapper.insert(DccControlledFileDO.builder()
+    private DccControlledFileDO insertControlledFile(Long dccProjectCodeId, String fileNumber) {
+        return insertControlledFile(dccProjectCodeId, fileNumber, fileNumber + ".pdf", null, null);
+    }
+
+    private DccControlledFileDO insertControlledFile(Long dccProjectCodeId, String fileNumber, String fileName,
+                                                    String fileTypeLevel2, String fileTypeLevel3) {
+        DccControlledFileDO controlledFile = DccControlledFileDO.builder()
                 .masterId(1L)
                 .categoryId(1L)
                 .directoryId(1L)
                 .sourceFileId(1L)
                 .originalFileId(1L)
-                .fileName(fileNumber + ".pdf")
+                .fileName(fileName)
                 .title(fileNumber)
                 .fileNumber(fileNumber)
                 .dccProjectCodeId(dccProjectCodeId)
+                .fileTypeLevel2(fileTypeLevel2)
+                .fileTypeLevel3(fileTypeLevel3)
                 .needTraining(false)
                 .processType("CONTROLLED_FILE")
                 .versionNo("A1")
                 .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
                 .submitterId(1L)
                 .requesterId(1L)
+                .build();
+        controlledFileMapper.insert(controlledFile);
+        return controlledFile;
+    }
+
+    private void insertCategory(String code, String name, DccFileCategoryLifecycleStageEnum lifecycleStage) {
+        categoryMapper.insert(DccFileCategoryDO.builder()
+                .code(code)
+                .name(name)
+                .active(Boolean.TRUE)
+                .sort(1)
+                .source("FVM")
+                .lifecycleStage(lifecycleStage.getCode())
+                .distributionRequired(Boolean.FALSE)
+                .trainingRequired(Boolean.FALSE)
                 .build());
     }
 

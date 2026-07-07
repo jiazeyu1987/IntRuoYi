@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportExcelVO;
@@ -14,18 +15,22 @@ import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCod
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeUpdateReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeImportBatchDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeImportRowDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportBatchMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeImportRowMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
@@ -43,6 +48,7 @@ import java.io.InputStream;
 import java.math.BigInteger;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -66,6 +72,12 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private static final List<String> EXPECTED_HEADERS = List.of(
             "文控", "项目名称", "项目代码", "类别", "委托生产",
             "项目组负责人", "项目工程师", "存放位置", "优先级");
+    private static final String TECHNICAL_FILE_TYPE_LEVEL1 = "技术文档";
+    private static final String UNCLASSIFIED_STAGE = "未分类";
+    private static final String UNCLASSIFIED_FILE_TYPE = "未分类文件类型";
+    private static final Set<String> LIFECYCLE_STAGE_LABELS = Arrays.stream(DccFileCategoryLifecycleStageEnum.values())
+            .map(DccFileCategoryLifecycleStageEnum::getLabel)
+            .collect(Collectors.toUnmodifiableSet());
 
     @Resource
     private DccProjectCodeMapper projectCodeMapper;
@@ -75,6 +87,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     private DccProjectCodeImportRowMapper importRowMapper;
     @Resource
     private DccControlledFileMapper controlledFileMapper;
+    @Resource
+    private DccFileCategoryMapper categoryMapper;
     @Resource
     private DccControlledFileQueryService controlledFileQueryService;
 
@@ -125,7 +139,7 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
 
     @Override
     public PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, Long id,
-                                                                     DccProjectCodeControlledFilePageReqVO reqVO) {
+                                                                      DccProjectCodeControlledFilePageReqVO reqVO) {
         getProjectCode(id);
         DccControlledFilePageReqVO controlledFilePageReqVO = new DccControlledFilePageReqVO();
         controlledFilePageReqVO.setPageNo(reqVO.getPageNo());
@@ -134,6 +148,36 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         controlledFilePageReqVO.setStatus(reqVO.getStatus());
         controlledFilePageReqVO.setDccProjectCodeId(id);
         return controlledFileQueryService.getControlledFilePage(userId, controlledFilePageReqVO);
+    }
+
+    @Override
+    public List<DccProjectCodeAssociatedFileAiCategoryRespVO> getAssociatedFileAiCategoryCandidates(Long id) {
+        getProjectCode(id);
+        return listAssociatedControlledFiles(id).stream()
+                .filter(this::requiresAiCategory)
+                .map(file -> toAiCategoryResp(file, null))
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DccProjectCodeAssociatedFileAiCategoryRespVO classifyAssociatedFileByName(Long id, Long fileId) {
+        getProjectCode(id);
+        DccControlledFileDO controlledFile = controlledFileMapper.selectById(fileId);
+        if (controlledFile == null || !isAssociatedControlledFile(id, fileId)) {
+            throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_NOT_FOUND: projectCodeId="
+                    + id + ", fileId=" + fileId);
+        }
+
+        FileTypeCategoryTarget target = resolveAiCategoryTarget(controlledFile);
+        controlledFileMapper.update(null, new LambdaUpdateWrapper<DccControlledFileDO>()
+                .eq(DccControlledFileDO::getId, fileId)
+                .set(DccControlledFileDO::getFileTypeLevel1, TECHNICAL_FILE_TYPE_LEVEL1)
+                .set(DccControlledFileDO::getFileTypeLevel2, target.stage())
+                .set(DccControlledFileDO::getFileTypeLevel3, target.fileType())
+                .set(DccControlledFileDO::getFileTypeLevel4, null)
+                .set(DccControlledFileDO::getFileTypeLevel5, null));
+        return toAiCategoryResp(controlledFile, target);
     }
 
     @Override
@@ -184,6 +228,111 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                                 DccControlledFileMapper.ProjectCodeFileCount::getFileCount));
         records.forEach(record -> record.setAssociatedFileCount(
                 fileCountByProjectCodeId.getOrDefault(record.getId(), 0L)));
+    }
+
+    private List<DccControlledFileDO> listAssociatedControlledFiles(Long projectCodeId) {
+        return controlledFileMapper.selectList(buildAssociatedFileQuery(projectCodeId)
+                .orderByAsc(DccControlledFileDO::getId));
+    }
+
+    private boolean isAssociatedControlledFile(Long projectCodeId, Long fileId) {
+        return controlledFileMapper.selectCount(buildAssociatedFileQuery(projectCodeId)
+                .eq(DccControlledFileDO::getId, fileId)) > 0;
+    }
+
+    private LambdaQueryWrapper<DccControlledFileDO> buildAssociatedFileQuery(Long projectCodeId) {
+        String projectCodeIdLiteral = String.valueOf(projectCodeId);
+        return new LambdaQueryWrapper<DccControlledFileDO>()
+                .and(wrapper -> wrapper
+                        .eq(DccControlledFileDO::getDccProjectCodeId, projectCodeId)
+                        .or()
+                        .inSql(DccControlledFileDO::getId, """
+                                SELECT recognition_record.controlled_file_id
+                                FROM dcc_controlled_file_recognition_record recognition_record
+                                JOIN (
+                                    SELECT controlled_file_id,
+                                           MAX(id) AS latest_id
+                                    FROM dcc_controlled_file_recognition_record
+                                    WHERE deleted = 0
+                                      AND status = 'SUCCESS'
+                                      AND matched_project_code_id IS NOT NULL
+                                    GROUP BY controlled_file_id
+                                ) latest
+                                  ON latest.latest_id = recognition_record.id
+                                WHERE recognition_record.deleted = 0
+                                  AND recognition_record.status = 'SUCCESS'
+                                  AND recognition_record.matched_project_code_id = %s
+                                """.formatted(projectCodeIdLiteral)));
+    }
+
+    private boolean requiresAiCategory(DccControlledFileDO file) {
+        String stage = StrUtil.trimToNull(file.getFileTypeLevel2());
+        return stage == null || (!LIFECYCLE_STAGE_LABELS.contains(stage) && !UNCLASSIFIED_STAGE.equals(stage));
+    }
+
+    private FileTypeCategoryTarget resolveAiCategoryTarget(DccControlledFileDO controlledFile) {
+        String fileMatchText = normalizeCategoryMatchText(
+                StrUtil.blankToDefault(controlledFile.getFileName(), controlledFile.getTitle()));
+        if (fileMatchText == null) {
+            return FileTypeCategoryTarget.unclassified();
+        }
+        DccFileCategoryDO matchedCategory = categoryMapper.selectList().stream()
+                .filter(category -> Boolean.TRUE.equals(category.getActive()))
+                .filter(category -> resolveLifecycleStageLabel(category.getLifecycleStage()) != null)
+                .filter(category -> categoryNameMatches(fileMatchText, category))
+                .max(Comparator
+                        .comparingInt((DccFileCategoryDO category) -> normalizeCategoryMatchText(category.getName()).length())
+                        .thenComparing(DccFileCategoryDO::getId, Comparator.nullsLast(Long::compareTo)))
+                .orElse(null);
+        if (matchedCategory == null) {
+            return FileTypeCategoryTarget.unclassified();
+        }
+        return new FileTypeCategoryTarget(
+                resolveLifecycleStageLabel(matchedCategory.getLifecycleStage()),
+                StrUtil.trim(matchedCategory.getName()),
+                true);
+    }
+
+    private boolean categoryNameMatches(String fileMatchText, DccFileCategoryDO category) {
+        String categoryName = normalizeCategoryMatchText(category.getName());
+        return categoryName != null && fileMatchText.contains(categoryName);
+    }
+
+    private String resolveLifecycleStageLabel(String lifecycleStage) {
+        String normalizedStage = StrUtil.trimToNull(lifecycleStage);
+        if (normalizedStage == null) {
+            return null;
+        }
+        String stageCode = normalizedStage.toUpperCase();
+        return DccFileCategoryLifecycleStageEnum.CODES.contains(stageCode)
+                ? DccFileCategoryLifecycleStageEnum.valueOf(stageCode).getLabel()
+                : null;
+    }
+
+    private String normalizeCategoryMatchText(String value) {
+        String normalized = StrUtil.trimToNull(value);
+        if (normalized == null) {
+            return null;
+        }
+        String withoutExtension = normalized.replaceFirst("\\.[^.\\\\/]+$", "");
+        return StrUtil.trimToNull(withoutExtension
+                .replace("（", "(")
+                .replace("）", ")")
+                .replace(" ", "")
+                .replace("\u3000", ""));
+    }
+
+    private DccProjectCodeAssociatedFileAiCategoryRespVO toAiCategoryResp(DccControlledFileDO file,
+                                                                          FileTypeCategoryTarget target) {
+        return DccProjectCodeAssociatedFileAiCategoryRespVO.builder()
+                .fileId(file.getId())
+                .fileName(StrUtil.blankToDefault(file.getFileName(), file.getTitle()))
+                .currentStage(StrUtil.trimToNull(file.getFileTypeLevel2()))
+                .currentFileType(StrUtil.trimToNull(file.getFileTypeLevel3()))
+                .targetStage(target == null ? null : target.stage())
+                .targetFileType(target == null ? null : target.fileType())
+                .matched(target != null && target.matched())
+                .build();
     }
 
     private Comparator<DccProjectCodeDO> projectCodeDisplayOrder(DccProjectCodePageReqVO reqVO) {
@@ -631,6 +780,13 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     }
 
     private record ProjectCodeKey(String projectName, String projectCode) {
+    }
+
+    private record FileTypeCategoryTarget(String stage, String fileType, boolean matched) {
+
+        private static FileTypeCategoryTarget unclassified() {
+            return new FileTypeCategoryTarget(UNCLASSIFIED_STAGE, UNCLASSIFIED_FILE_TYPE, false);
+        }
     }
 
     private record ImportRowDraft(String docControlNo, String projectName, String projectCode, String category,

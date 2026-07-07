@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportConfirmReqVO;
@@ -95,6 +96,23 @@ public class DccProjectCodeController {
             @PathVariable("id") Long id,
             @Valid DccProjectCodeControlledFilePageReqVO pageReqVO) {
         return success(projectCodeService.getControlledFilePage(getLoginUserId(), id, pageReqVO));
+    }
+
+    @GetMapping("/{id:\\d+}/associated-files/ai-category-candidates")
+    @Operation(summary = "获得 DCC 项目代码关联文件 AI 分类候选")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:update') and @ss.hasPermission('dcc:controlled-file:update')")
+    public CommonResult<List<DccProjectCodeAssociatedFileAiCategoryRespVO>> getAssociatedFileAiCategoryCandidates(
+            @PathVariable("id") Long id) {
+        return success(projectCodeService.getAssociatedFileAiCategoryCandidates(id));
+    }
+
+    @PostMapping("/{id:\\d+}/associated-files/{fileId:\\d+}/ai-category")
+    @Operation(summary = "按文件名称 AI 分类 DCC 项目代码关联文件")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:update') and @ss.hasPermission('dcc:controlled-file:update')")
+    public CommonResult<DccProjectCodeAssociatedFileAiCategoryRespVO> classifyAssociatedFileByName(
+            @PathVariable("id") Long id,
+            @PathVariable("fileId") Long fileId) {
+        return success(projectCodeService.classifyAssociatedFileByName(id, fileId));
     }
 
     @GetMapping("/export-excel")

@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.projectcode;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
@@ -127,5 +128,67 @@ class DccProjectCodeControllerTest extends BaseMockitoUnitTest {
 
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals(7L, result.getData().getList().get(0).getAssociatedFileCount());
+    }
+
+    @Test
+    void getAssociatedFileAiCategoryCandidates_mapsEndpointRequiresUpdatePermissionAndDelegates() throws Exception {
+        Method method = DccProjectCodeController.class.getDeclaredMethod("getAssociatedFileAiCategoryCandidates",
+                Long.class);
+        GetMapping mapping = method.getAnnotation(GetMapping.class);
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+
+        assertNotNull(mapping);
+        assertEquals("/{id:\\d+}/associated-files/ai-category-candidates", mapping.value()[0]);
+        assertNotNull(preAuthorize);
+        assertTrue(preAuthorize.value().contains("dcc:project-code:update"));
+        assertTrue(preAuthorize.value().contains("dcc:controlled-file:update"));
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO candidate =
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder()
+                        .fileId(201L)
+                        .fileName("项目策划书.pdf")
+                        .currentStage(null)
+                        .currentFileType(null)
+                        .matched(Boolean.FALSE)
+                        .build();
+        when(projectCodeService.getAssociatedFileAiCategoryCandidates(101L)).thenReturn(List.of(candidate));
+
+        CommonResult<List<DccProjectCodeAssociatedFileAiCategoryRespVO>> result =
+                controller.getAssociatedFileAiCategoryCandidates(101L);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        assertEquals(201L, result.getData().get(0).getFileId());
+        verify(projectCodeService).getAssociatedFileAiCategoryCandidates(101L);
+    }
+
+    @Test
+    void classifyAssociatedFileByName_mapsEndpointRequiresUpdatePermissionAndDelegates() throws Exception {
+        Method method = DccProjectCodeController.class.getDeclaredMethod("classifyAssociatedFileByName",
+                Long.class, Long.class);
+        PostMapping mapping = method.getAnnotation(PostMapping.class);
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+
+        assertNotNull(mapping);
+        assertEquals("/{id:\\d+}/associated-files/{fileId:\\d+}/ai-category", mapping.value()[0]);
+        assertNotNull(preAuthorize);
+        assertTrue(preAuthorize.value().contains("dcc:project-code:update"));
+        assertTrue(preAuthorize.value().contains("dcc:controlled-file:update"));
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO response =
+                DccProjectCodeAssociatedFileAiCategoryRespVO.builder()
+                        .fileId(201L)
+                        .fileName("项目策划书.pdf")
+                        .targetStage("01 plan 策划")
+                        .targetFileType("项目策划书")
+                        .matched(Boolean.TRUE)
+                        .build();
+        when(projectCodeService.classifyAssociatedFileByName(101L, 201L)).thenReturn(response);
+
+        CommonResult<DccProjectCodeAssociatedFileAiCategoryRespVO> result =
+                controller.classifyAssociatedFileByName(101L, 201L);
+
+        assertTrue(Boolean.TRUE.equals(result.isSuccess()));
+        assertEquals("01 plan 策划", result.getData().getTargetStage());
+        verify(projectCodeService).classifyAssociatedFileByName(101L, 201L);
     }
 }

@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.projectcode;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeControlledFilePageReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeExportExcelVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeImportPreviewRespVO;
@@ -27,6 +28,10 @@ public interface DccProjectCodeService {
 
     PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, Long id,
                                                               DccProjectCodeControlledFilePageReqVO reqVO);
+
+    List<DccProjectCodeAssociatedFileAiCategoryRespVO> getAssociatedFileAiCategoryCandidates(Long id);
+
+    DccProjectCodeAssociatedFileAiCategoryRespVO classifyAssociatedFileByName(Long id, Long fileId);
 
     List<DccProjectCodeExportExcelVO> getExportList(DccProjectCodePageReqVO reqVO);
 
