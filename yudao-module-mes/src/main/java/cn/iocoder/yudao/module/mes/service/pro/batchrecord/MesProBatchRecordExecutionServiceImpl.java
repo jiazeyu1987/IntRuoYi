@@ -1334,8 +1334,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             for (Integer columnIndex : columnIndexes) {
                 JSONObject cell = cells.getJSONObject(String.valueOf(columnIndex));
                 JSONObject signature = cell == null ? null : cell.getJSONObject("edhrSignature");
-                if (signature == null || !Boolean.TRUE.equals(signature.getBoolean("enabled"))
-                        || !Objects.equals("APPROVE", signature.getString("actionType"))) {
+                if (!isCurrentProcessReviewSignature(cell, signature)) {
                     continue;
                 }
                 String signatureCellKey = StrUtil.blankToDefault(signature.getString("signatureCellKey"),
@@ -1388,13 +1387,31 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 }
                 JSONObject cell = cells.getJSONObject(columnKey);
                 JSONObject signature = cell == null ? null : cell.getJSONObject("edhrSignature");
-                if (signature != null && Boolean.TRUE.equals(signature.getBoolean("enabled"))
-                        && Objects.equals("APPROVE", signature.getString("actionType"))) {
+                if (isCurrentProcessReviewSignature(cell, signature)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private boolean isCurrentProcessReviewSignature(JSONObject cell, JSONObject signature) {
+        if (signature == null || !Boolean.TRUE.equals(signature.getBoolean("enabled"))
+                || !Objects.equals("APPROVE", signature.getString("actionType"))) {
+            return false;
+        }
+        if (isReleaseApprovalSignature(cell, signature)) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isReleaseApprovalSignature(JSONObject cell, JSONObject signature) {
+        String signatureText = StrUtil.nullToEmpty(cell != null ? cell.getString("text") : null);
+        String signatureLabel = StrUtil.nullToEmpty(signature.getString("label"));
+        String reviewSourceName = StrUtil.nullToEmpty(signature.getString("reviewSourceName"));
+        String combinedText = signatureText + "|" + signatureLabel + "|" + reviewSourceName;
+        return StrUtil.containsAny(combinedText, "放行", "过程放行", "最终放行");
     }
 
     private JSONObject resolveExecutionSnapshotRows(String executionSnapshotJson) {

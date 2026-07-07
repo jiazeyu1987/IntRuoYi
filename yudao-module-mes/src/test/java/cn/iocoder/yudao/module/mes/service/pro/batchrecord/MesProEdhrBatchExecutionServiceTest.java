@@ -668,6 +668,44 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openTask_routeFormFillTaskDoesNotRequirePreviousSpecialNodeCompletion() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-OPEN-SPECIAL-NODE-STILL-PENDING")
+                .setRouteId(fixture.routeId()));
+        EdhrBatchExecutionTaskRespVO batchTask = routeTask(batch, 0);
+        insertProductionTask(fixture.workOrderId(), fixture.routeId(), batchTask.getProcessId(), 80021L);
+        MesProEdhrWorkTaskDO workTask = insertFillWorkTask(batch, batchTask, fixture);
+        when(singleExecutionService.openOrCreateByContext(any()))
+                .thenReturn(new MesProBatchRecordExecutionOpenOrCreateByContextRespVO()
+                        .setId(9021L)
+                        .setCreated(true)
+                        .setStatus(0));
+
+        EdhrBatchExecutionRespVO fillerView;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
+            fillerView = batchExecutionService.get(batch.getId());
+        }
+
+        EdhrBatchExecutionTaskRespVO fillerTask = routeTask(fillerView, 0);
+        assertEquals(Boolean.TRUE, fillerTask.getAvailable());
+        assertNull(fillerTask.getGateMessage());
+        assertEquals("FILLER", fillerTask.getCurrentUserRole());
+        assertEquals(workTask.getId(), fillerTask.getActiveWorkTaskId());
+        assertTrue(fillerTask.getAllowedActions().contains("OPEN_FORM"));
+        assertNull(fillerTask.getDisabledReason());
+
+        EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
+                .setBatchExecutionId(batch.getId())
+                .setTaskId(batchTask.getId()));
+
+        assertEquals(9021L, opened.getExecutionId());
+        assertEquals(workTask.getId(), opened.getExecutionPageQuery().get("workTaskId"));
+    }
+
+    @Test
     void openTask_existingExecution_rebindsOverdueFillTask() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
@@ -863,11 +901,14 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(binding.getId(), internalTask.getRouteBindingId());
         assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
                 internalTask.getRouteBindingSnapshotHash());
+        assertNotNull(internalTask.getSlotConfigSnapshotHash());
+        assertEquals(64, internalTask.getSlotConfigSnapshotHash().length());
         MesProEdhrBatchExecutionTaskDO persistedTask = batchTaskMapper.selectById(internalTask.getId());
         assertEquals("INTERNAL_RECORD", persistedTask.getRecordCategory());
         assertEquals("INTERNAL_TRACE", persistedTask.getValidationProfile());
         assertEquals(5001L, persistedTask.getPermissionScopeId());
         assertEquals(binding.getId(), persistedTask.getRouteBindingId());
+        assertEquals(internalTask.getSlotConfigSnapshotHash(), persistedTask.getSlotConfigSnapshotHash());
 
         skipAllSpecialNodes(created);
         insertProductionTask(fixture.workOrderId(), fixture.routeId(), routeProcess.getProcessId(), 82001L);
@@ -879,7 +920,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                         .setValidationProfile("INTERNAL_TRACE")
                         .setPermissionScopeId(5001L)
                         .setRouteBindingId(binding.getId())
-                        .setRouteBindingSnapshotHash("1111111111111111111111111111111111111111111111111111111111111111"));
+                        .setRouteBindingSnapshotHash("1111111111111111111111111111111111111111111111111111111111111111")
+                        .setSlotConfigSnapshotHash(internalTask.getSlotConfigSnapshotHash()));
 
         EdhrBatchExecutionTaskOpenRespVO opened = batchExecutionService.openTask(new EdhrBatchExecutionTaskOpenReqVO()
                 .setBatchExecutionId(created.getId())
@@ -891,6 +933,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(binding.getId(), opened.getRouteBindingId());
         assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
                 opened.getRouteBindingSnapshotHash());
+        assertEquals(internalTask.getSlotConfigSnapshotHash(), opened.getSlotConfigSnapshotHash());
 
         ArgumentCaptor<MesProBatchRecordExecutionOpenOrCreateByContextReqVO> reqCaptor =
                 ArgumentCaptor.forClass(MesProBatchRecordExecutionOpenOrCreateByContextReqVO.class);
@@ -902,6 +945,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(binding.getId(), req.getRouteBindingId());
         assertEquals("1111111111111111111111111111111111111111111111111111111111111111",
                 req.getRouteBindingSnapshotHash());
+        assertEquals(internalTask.getSlotConfigSnapshotHash(), req.getSlotConfigSnapshotHash());
         verify(permissionGateService).requireAbility(argThat(command ->
                 "BATCH_EXECUTION_TASK".equals(command.getObjectType())
                         && String.valueOf(internalTask.getId()).equals(command.getObjectId())

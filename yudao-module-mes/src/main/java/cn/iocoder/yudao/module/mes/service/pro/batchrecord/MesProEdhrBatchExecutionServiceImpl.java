@@ -904,6 +904,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         MesProProcessDO process = taskConfig.process();
         MesProRouteUseProcessBatchRecordDO batchRecord = taskConfig.batchRecord();
         MesProBatchRecordReportDO report = taskConfig.report();
+        String slotConfigSnapshotHash = resolveSlotConfigSnapshotHash(batchRecord);
         return new MesProEdhrBatchExecutionTaskDO()
                 .setBatchExecutionId(batchExecutionId)
                 .setNodeType(NODE_TYPE_ROUTE_FORM)
@@ -926,11 +927,37 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRequiredConditionJson(batchRecord.getRequiredConditionJson())
                 .setOwnerRoleKey(batchRecord.getOwnerRoleKey())
                 .setArchiveVisibility(batchRecord.getArchiveVisibility())
-                .setSlotConfigSnapshotHash(batchRecord.getSlotConfigSnapshotHash())
+                .setSlotConfigSnapshotHash(slotConfigSnapshotHash)
                 .setStatus(TASK_STATUS_WAITING)
                 .setRequiredFlag(Boolean.TRUE)
                 .setBlockerCode(null)
                 .setBlockerMessage(null);
+    }
+
+    private String resolveSlotConfigSnapshotHash(MesProRouteUseProcessBatchRecordDO batchRecord) {
+        if (batchRecord == null) {
+            return null;
+        }
+        if (StrUtil.isNotBlank(batchRecord.getSlotConfigSnapshotHash())) {
+            return batchRecord.getSlotConfigSnapshotHash();
+        }
+        return DigestUtil.sha256Hex(String.join("|",
+                nullToEmpty(batchRecord.getRouteId()),
+                nullToEmpty(batchRecord.getRouteProcessId()),
+                StrUtil.nullToEmpty(batchRecord.getBatchRecordReportId()),
+                StrUtil.nullToEmpty(batchRecord.getFormSlotType()),
+                StrUtil.nullToEmpty(batchRecord.getRecordCategory()),
+                StrUtil.nullToEmpty(batchRecord.getValidationProfile()),
+                nullToEmpty(batchRecord.getPermissionScopeId()),
+                StrUtil.nullToEmpty(batchRecord.getRequiredPolicy()),
+                StrUtil.nullToEmpty(batchRecord.getRequiredConditionJson()),
+                StrUtil.nullToEmpty(batchRecord.getOwnerRoleKey()),
+                StrUtil.nullToEmpty(batchRecord.getArchiveVisibility()),
+                nullToEmpty(batchRecord.getReportSort())));
+    }
+
+    private String nullToEmpty(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 
     @Override
@@ -1557,6 +1584,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .filter(candidate -> !Objects.equals(candidate.getRouteProcessId(), task.getRouteProcessId()))
                 .filter(candidate -> compareRouteProcessOrder(candidate, task) < 0)
                 .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
+                .filter(candidate -> !isRouteForm(task) || isRouteForm(candidate))
                 .allMatch(this::isTaskApproved);
         if (!previousProcessesApproved) {
             return new TaskGate(false, "上一工序批记录未全部审批通过");

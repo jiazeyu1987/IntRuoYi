@@ -926,6 +926,43 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void submitOrdinaryProcessIgnoresReleaseApprovalSignatureCell() {
+        MesProBatchRecordExecutionDO execution =
+                insertExecution(0, "BRE-SUBMIT-RELEASE-CELL", "BATCH-SUBMIT-RELEASE-CELL");
+        executionMapper.updateById(new MesProBatchRecordExecutionDO()
+                .setId(execution.getId())
+                .setExecutionSnapshotJson(releaseApprovalSignatureExecutionSnapshotJson())
+                .setRecordCategory("INTERNAL_RECORD")
+                .setValidationProfile("INTERNAL_TRACE"));
+        when(executionSignatureService.recordSubmitSignature(execution.getId(), "secret", "提交填写"))
+                .thenReturn(1402L);
+
+        TenantContextHolder.setTenantId(122L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            executionService.submitBatchRecordExecution(new MesProBatchRecordExecutionSubmitReqVO()
+                    .setId(execution.getId())
+                    .setWorkTaskId(8001L)
+                    .setPassword("secret")
+                    .setComment("提交填写"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        verify(executionSignatureService).recordSubmitSignature(execution.getId(), "secret", "提交填写");
+        verify(processInstanceApi, never()).createProcessInstance(anyLong(), any(BpmProcessInstanceCreateReqDTO.class));
+        verify(workTaskService, never()).createReviewTasks(anyLong(), anyLong(), any());
+        verify(workTaskService).completeFillAndCreateNextFillAfterOrdinarySubmit(8001L, execution.getId());
+        assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
+
+        MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
+        assertEquals(3, completed.getStatus());
+        assertEquals(99L, completed.getSubmittedBy());
+        assertNotNull(completed.getClosedAt());
+        assertNull(completed.getProcessInstanceId());
+    }
+
+    @Test
     void submitBatchRecordExecution_requiredFieldsCompleted_startsBpm() {
         MesProBatchRecordExecutionDO execution = attachReviewSignatureSnapshot(
                 insertExecution(0, "BRE-SUBMIT-REQUIRED-OK", "BATCH-REQUIRED-OK"));
@@ -3113,6 +3150,34 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
                     }
                   ],
                   "rows": {}
+                }
+                """;
+    }
+
+    private String releaseApprovalSignatureExecutionSnapshotJson() {
+        return """
+                {
+                  "snapshotVersion": "EDHR_EXECUTION_V1",
+                  "from": "test",
+                  "fields": [],
+                  "rows": {
+                    "50": {
+                      "cells": {
+                        "0": {
+                          "text": "过程放行人/放行日期：",
+                          "edhrSignature": {
+                            "enabled": true,
+                            "actionType": "APPROVE",
+                            "signatureCellKey": "R50C0",
+                            "label": "审批签名",
+                            "reviewSourceType": "ROLE",
+                            "reviewSourceId": 910289,
+                            "reviewSourceName": "eDHR矩阵-审批人"
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
                 """;
     }
