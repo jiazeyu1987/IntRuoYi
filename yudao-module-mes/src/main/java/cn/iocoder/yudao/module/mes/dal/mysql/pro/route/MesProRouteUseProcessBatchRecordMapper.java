@@ -46,4 +46,13 @@ public interface MesProRouteUseProcessBatchRecordMapper
     int deleteByRouteProcessIdAndUseType(@Param("routeProcessId") Long routeProcessId,
                                          @Param("useType") String useType);
 
+    @Delete({
+            "<script>",
+            "DELETE FROM mes_pro_route_use_process_batch_record ",
+            "WHERE deleted = FALSE AND batch_record_report_id IN ",
+            "<foreach collection='batchRecordReportIds' item='reportId' open='(' separator=',' close=')'>#{reportId}</foreach>",
+            "</script>"
+    })
+    int deleteByBatchRecordReportIds(@Param("batchRecordReportIds") Collection<String> batchRecordReportIds);
+
 }

@@ -939,6 +939,52 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void deleteGeneratedReportsByBatchRecordName_whenForceUnbind_removesBindingsAndDeletesAllReports() {
+        MesProBatchRecordReportDO routeProcessBoundReport = TestBatchRecordFixtures.metadataReport(
+                821L, "batch-force-delete", 1, "batch-force-delete-report-1", "EBR_FD_T01", "强制解绑表1", PILOT_FILE_NAME);
+        routeProcessBoundReport.setBatchRecordName("强制解绑批记录");
+        MesProBatchRecordReportDO routeUseBoundReport = TestBatchRecordFixtures.metadataReport(
+                822L, "batch-force-delete", 2, "batch-force-delete-report-2", "EBR_FD_T02", "强制解绑表2", PILOT_FILE_NAME);
+        routeUseBoundReport.setBatchRecordName("强制解绑批记录");
+        reportMapper.insert(routeProcessBoundReport);
+        reportMapper.insert(routeUseBoundReport);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_process
+                (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
+                 key_flag, check_flag, remark, batch_record_report_id, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99011L, 99012L, 99013L, 1, null, 3, 0, 0, "#00AEF3",
+                false, false, "force-unbind-route-process", "batch-force-delete-report-1", "tester", "tester",
+                false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_use_process_batch_record
+                (id, route_use_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
+                 form_slot_type, record_category, validation_profile, report_sort, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99021L, 99022L, 99012L, 99011L, MesProRouteUseTypeEnum.BATCH.getType(),
+                "batch-force-delete-report-2", MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD",
+                "CONTROLLED_BATCH", 1, "tester", "tester", false, 1L);
+
+        BatchRecordReportDeleteAllRespVO result =
+                reportService.deleteGeneratedReportsByBatchRecordName("强制解绑批记录", true);
+
+        assertEquals(2, result.getDeletedReportCount());
+        assertEquals(2, result.getDeletedMetadataCount());
+        assertEquals(0, result.getSkippedBoundReportCount());
+        assertEquals(1, result.getUnboundRouteProcessCount());
+        assertEquals(1, result.getDeletedRouteUseBindingCount());
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE batch_record_name = ?", "强制解绑批记录"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE batch_record_report_id IN (?, ?)",
+                "batch-force-delete-report-1", "batch-force-delete-report-2"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record WHERE batch_record_report_id IN (?, ?)",
+                "batch-force-delete-report-1", "batch-force-delete-report-2"));
+        verify(jimuReportGateway).deleteReport("batch-force-delete-report-1");
+        verify(jimuReportGateway).deleteReport("batch-force-delete-report-2");
+    }
+
+    @Test
     void deleteGeneratedReportsByBatchRecordName_rejectsBlankName() {
         assertServiceException(() -> reportService.deleteGeneratedReportsByBatchRecordName(" "),
                 PRO_BATCH_RECORD_REPORT_BATCH_NAME_EMPTY);

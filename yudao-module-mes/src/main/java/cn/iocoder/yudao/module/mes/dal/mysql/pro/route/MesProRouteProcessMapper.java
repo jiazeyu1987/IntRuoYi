@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
 import java.util.List;
@@ -76,5 +77,15 @@ public interface MesProRouteProcessMapper extends BaseMapperX<MesProRouteProcess
             "</script>"
     })
     List<MesProRouteProcessDO> selectListByRouteIdsIgnoreDeleted(@Param("routeIds") Collection<Long> routeIds);
+
+    @Update({
+            "<script>",
+            "UPDATE mes_pro_route_process ",
+            "SET batch_record_report_id = NULL, update_time = NOW() ",
+            "WHERE deleted = FALSE AND batch_record_report_id IN ",
+            "<foreach collection='batchRecordReportIds' item='reportId' open='(' separator=',' close=')'>#{reportId}</foreach>",
+            "</script>"
+    })
+    int unbindBatchRecordReportIds(@Param("batchRecordReportIds") Collection<String> batchRecordReportIds);
 
 }

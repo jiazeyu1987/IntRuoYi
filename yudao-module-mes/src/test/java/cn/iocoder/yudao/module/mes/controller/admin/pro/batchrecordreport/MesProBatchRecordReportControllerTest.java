@@ -95,7 +95,7 @@ class MesProBatchRecordReportControllerTest {
                         .setDeletedReportCount(3)
                         .setDeletedMetadataCount(2)
                         .setSkippedBoundReportCount(1));
-        when(reportService.deleteGeneratedReportsByBatchRecordName("测试批记录"))
+        when(reportService.deleteGeneratedReportsByBatchRecordName("测试批记录", false))
                 .thenReturn(new BatchRecordReportDeleteAllRespVO()
                         .setDeletedReportCount(2)
                         .setDeletedMetadataCount(2)
@@ -119,7 +119,7 @@ class MesProBatchRecordReportControllerTest {
         }});
         CommonResult<Boolean> deleteResult = controller.deleteGeneratedReport("report-1");
         CommonResult<BatchRecordReportDeleteAllRespVO> deleteByNameResult =
-                controller.deleteGeneratedReportsByBatchRecordName("测试批记录");
+                controller.deleteGeneratedReportsByBatchRecordName("测试批记录", false);
         CommonResult<BatchRecordReportDeleteAllRespVO> deleteAllResult = controller.deleteAllGeneratedReports("PROD");
 
         assertTrue(docResult.isSuccess());
@@ -159,7 +159,7 @@ class MesProBatchRecordReportControllerTest {
         verify(reportService).getEditPath("report-1");
         verify(reportService).renameGeneratedReport("report-1", "新名称");
         verify(reportService).deleteGeneratedReport("report-1");
-        verify(reportService).deleteGeneratedReportsByBatchRecordName("测试批记录");
+        verify(reportService).deleteGeneratedReportsByBatchRecordName("测试批记录", false);
         verify(reportService).deleteAllGeneratedReports("PROD");
     }
 
@@ -197,11 +197,15 @@ class MesProBatchRecordReportControllerTest {
         assertEquals("confirm", deleteAllMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
 
         Method deleteByNameMethod = MesProBatchRecordReportController.class.getDeclaredMethod(
-                "deleteGeneratedReportsByBatchRecordName", String.class);
+                "deleteGeneratedReportsByBatchRecordName", String.class, Boolean.class);
         assertArrayEquals(new String[]{"/delete-by-batch-record-name"},
                 deleteByNameMethod.getAnnotation(DeleteMapping.class).value());
         assertEquals("batchRecordName",
                 deleteByNameMethod.getParameters()[0].getAnnotation(RequestParam.class).value());
+        assertEquals("forceUnbind",
+                deleteByNameMethod.getParameters()[1].getAnnotation(RequestParam.class).value());
+        assertEquals("false",
+                deleteByNameMethod.getParameters()[1].getAnnotation(RequestParam.class).defaultValue());
     }
 
     @Test

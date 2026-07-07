@@ -183,9 +183,11 @@ public class MesProBatchRecordReportController {
     @DeleteMapping("/delete-by-batch-record-name")
     @Operation(summary = "按批记录名称删除电子批记录生成报表")
     @Parameter(name = "batchRecordName", description = "批记录名称", required = true)
+    @Parameter(name = "forceUnbind", description = "是否先解除工艺路线/用途绑定后删除")
     public CommonResult<BatchRecordReportDeleteAllRespVO> deleteGeneratedReportsByBatchRecordName(
-            @RequestParam("batchRecordName") String batchRecordName) {
-        return success(batchRecordReportService.deleteGeneratedReportsByBatchRecordName(batchRecordName));
+            @RequestParam("batchRecordName") String batchRecordName,
+            @RequestParam(value = "forceUnbind", defaultValue = "false") Boolean forceUnbind) {
+        return success(batchRecordReportService.deleteGeneratedReportsByBatchRecordName(batchRecordName, forceUnbind));
     }
 
     @DeleteMapping("/delete-all")

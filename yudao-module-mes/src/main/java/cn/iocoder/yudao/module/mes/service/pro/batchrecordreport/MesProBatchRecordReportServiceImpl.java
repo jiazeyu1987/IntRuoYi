@@ -421,15 +421,35 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     @Override
     @Transactional(rollbackFor = Exception.class)
     public BatchRecordReportDeleteAllRespVO deleteGeneratedReportsByBatchRecordName(String batchRecordName) {
+        return deleteGeneratedReportsByBatchRecordName(batchRecordName, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BatchRecordReportDeleteAllRespVO deleteGeneratedReportsByBatchRecordName(String batchRecordName,
+                                                                                   Boolean forceUnbind) {
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
         int deletedReportCount = 0;
         int deletedMetadataCount = 0;
         int skippedBoundReportCount = 0;
         List<MesProBatchRecordReportDO> reports = reportMapper.selectList(MesProBatchRecordReportDO::getBatchRecordName,
                 normalizedBatchRecordName);
+        boolean forceUnbindEnabled = Boolean.TRUE.equals(forceUnbind);
+        int unboundRouteProcessCount = 0;
+        int deletedRouteUseBindingCount = 0;
+        if (forceUnbindEnabled && !reports.isEmpty()) {
+            List<String> reportIds = reports.stream()
+                    .map(MesProBatchRecordReportDO::getReportId)
+                    .filter(StrUtil::isNotBlank)
+                    .toList();
+            if (!reportIds.isEmpty()) {
+                unboundRouteProcessCount = routeProcessMapper.unbindBatchRecordReportIds(reportIds);
+                deletedRouteUseBindingCount = routeUseProcessBatchRecordMapper.deleteByBatchRecordReportIds(reportIds);
+            }
+        }
         for (MesProBatchRecordReportDO report : reports) {
             String reportId = report.getReportId();
-            if (isReportBound(reportId)) {
+            if (!forceUnbindEnabled && isReportBound(reportId)) {
                 skippedBoundReportCount++;
                 continue;
             }
@@ -440,7 +460,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return new BatchRecordReportDeleteAllRespVO()
                 .setDeletedMetadataCount(deletedMetadataCount)
                 .setDeletedReportCount(deletedReportCount)
-                .setSkippedBoundReportCount(skippedBoundReportCount);
+                .setSkippedBoundReportCount(skippedBoundReportCount)
+                .setUnboundRouteProcessCount(unboundRouteProcessCount)
+                .setDeletedRouteUseBindingCount(deletedRouteUseBindingCount);
     }
 
     @Override
