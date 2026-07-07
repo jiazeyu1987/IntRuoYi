@@ -32,6 +32,12 @@ public class MesProWorkOrderPageReqVO extends PageParam {
     @Schema(description = "产品编号", example = "100")
     private Long productId;
 
+    @Schema(description = "产品名称候选产品编号", example = "100")
+    private Long productNameFilterId;
+
+    @Schema(description = "产品编码候选产品编号", example = "100")
+    private Long productCodeFilterId;
+
     @Schema(description = "客户编号", example = "300")
     private Long clientId;
 

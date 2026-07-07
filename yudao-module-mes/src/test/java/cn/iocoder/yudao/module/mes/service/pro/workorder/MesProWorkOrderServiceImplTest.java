@@ -286,4 +286,36 @@ class MesProWorkOrderServiceImplTest {
         assertEquals(expected, result);
         verify(workOrderMapper).selectPageByProductIds(reqVO, List.of(1001L, 1002L, 1003L));
     }
+
+    @Test
+    void getWorkOrderPage_shouldUseProductNameAndCodeCandidateFilterIds() {
+        MesProWorkOrderPageReqVO reqVO = new MesProWorkOrderPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setProductNameFilterId(2001L);
+        reqVO.setProductCodeFilterId(2001L);
+        PageResult<MesProWorkOrderDO> expected = new PageResult<>(List.of(), 0L);
+        when(workOrderMapper.selectPageByProductIds(reqVO, List.of(2001L))).thenReturn(expected);
+
+        PageResult<MesProWorkOrderDO> result = workOrderService.getWorkOrderPage(reqVO);
+
+        assertEquals(expected, result);
+        verify(workOrderMapper).selectPageByProductIds(reqVO, List.of(2001L));
+    }
+
+    @Test
+    void getWorkOrderPage_shouldReturnEmptyWhenProductCandidateFiltersConflict() {
+        MesProWorkOrderPageReqVO reqVO = new MesProWorkOrderPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setProductNameFilterId(2001L);
+        reqVO.setProductCodeFilterId(2002L);
+        PageResult<MesProWorkOrderDO> expected = new PageResult<>(List.of(), 0L);
+        when(workOrderMapper.selectPageByProductIds(reqVO, List.of(-1L))).thenReturn(expected);
+
+        PageResult<MesProWorkOrderDO> result = workOrderService.getWorkOrderPage(reqVO);
+
+        assertEquals(expected, result);
+        verify(workOrderMapper).selectPageByProductIds(reqVO, List.of(-1L));
+    }
 }

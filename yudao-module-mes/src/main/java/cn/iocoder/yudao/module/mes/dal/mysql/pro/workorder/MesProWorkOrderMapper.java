@@ -34,7 +34,7 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
                 .eqIfPresent(MesProWorkOrderDO::getType, reqVO.getType())
                 .likeIfPresent(MesProWorkOrderDO::getOrderSourceCode, reqVO.getOrderSourceCode())
                 .eqIfPresent(MesProWorkOrderDO::getProductId,
-                        CollUtil.isEmpty(productIds) ? reqVO.getProductId() : null)
+                        CollUtil.isEmpty(productIds) ? resolveSingleProductId(reqVO) : null)
                 .inIfPresent(MesProWorkOrderDO::getProductId, productIds)
                 .eqIfPresent(MesProWorkOrderDO::getClientId, reqVO.getClientId())
                 .eqIfPresent(MesProWorkOrderDO::getStatus, reqVO.getStatus())
@@ -42,6 +42,16 @@ public interface MesProWorkOrderMapper extends BaseMapperX<MesProWorkOrderDO> {
                 .betweenIfPresent(MesProWorkOrderDO::getRequestDate, reqVO.getRequestDate())
                 .orderByAsc(MesProWorkOrderDO::getTemporaryFrozen)
                 .orderByDesc(MesProWorkOrderDO::getId));
+    }
+
+    private static Long resolveSingleProductId(MesProWorkOrderPageReqVO reqVO) {
+        if (reqVO.getProductId() != null) {
+            return reqVO.getProductId();
+        }
+        if (reqVO.getProductNameFilterId() != null) {
+            return reqVO.getProductNameFilterId();
+        }
+        return reqVO.getProductCodeFilterId();
     }
 
     default MesProWorkOrderDO selectByCode(String code) {

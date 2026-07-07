@@ -178,10 +178,11 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     @Override
     public PageResult<MesProWorkOrderDO> getWorkOrderPage(MesProWorkOrderPageReqVO pageReqVO) {
-        return workOrderMapper.selectPageByProductIds(pageReqVO, resolveProductSearchIds(pageReqVO.getProductId()));
+        return workOrderMapper.selectPageByProductIds(pageReqVO, resolveProductSearchIds(pageReqVO));
     }
 
-    private List<Long> resolveProductSearchIds(Long productId) {
+    private List<Long> resolveProductSearchIds(MesProWorkOrderPageReqVO pageReqVO) {
+        Long productId = resolveSelectedProductId(pageReqVO);
         if (productId == null) {
             return Collections.emptyList();
         }
@@ -196,6 +197,25 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
             productIds.add(productId);
         }
         return productIds;
+    }
+
+    private Long resolveSelectedProductId(MesProWorkOrderPageReqVO pageReqVO) {
+        List<Long> selectedProductIds = new ArrayList<>();
+        addSelectedProductId(selectedProductIds, pageReqVO.getProductId());
+        addSelectedProductId(selectedProductIds, pageReqVO.getProductNameFilterId());
+        addSelectedProductId(selectedProductIds, pageReqVO.getProductCodeFilterId());
+        if (selectedProductIds.isEmpty()) {
+            return null;
+        }
+        Long firstProductId = selectedProductIds.get(0);
+        boolean allSame = selectedProductIds.stream().allMatch(firstProductId::equals);
+        return allSame ? firstProductId : -1L;
+    }
+
+    private void addSelectedProductId(List<Long> selectedProductIds, Long productId) {
+        if (productId != null) {
+            selectedProductIds.add(productId);
+        }
     }
 
     @Override
