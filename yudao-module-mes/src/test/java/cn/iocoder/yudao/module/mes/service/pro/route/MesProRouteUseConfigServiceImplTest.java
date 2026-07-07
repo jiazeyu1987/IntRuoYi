@@ -259,7 +259,8 @@ class MesProRouteUseConfigServiceImplTest {
         processConfig.setRouteProcessId(101L);
         processConfig.setEnabled(Boolean.TRUE);
         processConfig.setExecutionMode("SEQUENTIAL");
-        processConfig.setBatchRecordReports(List.of());
+        processConfig.setBatchRecordReports(List.of(
+                mainBatchRecord("BATCH-REPORT-1", 1)));
         reqVO.setProcessConfigs(List.of(processConfig));
 
         when(routeMapper.selectById(10L)).thenReturn(route);
@@ -273,6 +274,9 @@ class MesProRouteUseConfigServiceImplTest {
             return 1;
         }).when(routeUseConfigMapper).insert(any(MesProRouteUseConfigDO.class));
 
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection()))
+                .thenReturn(List.of(report("BATCH-REPORT-1")));
+
         service.saveRouteUseConfig(reqVO);
 
         ArgumentCaptor<MesProRouteUseProcessConfigDO> captor =
@@ -281,7 +285,7 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals(Boolean.TRUE, captor.getValue().getEnabled());
         assertEquals("SEQUENTIAL", captor.getValue().getExecutionMode());
         verify(routeUseProcessBatchRecordMapper).deleteByRouteProcessIdAndUseType(101L, "BATCH");
-        verify(routeUseProcessBatchRecordMapper, never()).insert(any(MesProRouteUseProcessBatchRecordDO.class));
+        verify(routeUseProcessBatchRecordMapper).insert(any(MesProRouteUseProcessBatchRecordDO.class));
     }
 
     @Test
@@ -300,13 +304,17 @@ class MesProRouteUseConfigServiceImplTest {
         processConfig.setBatchRecordReports(List.of(
                 new MesProRouteUseBatchRecordSaveReqVO()
                         .setBatchRecordReportId("BATCH-REPORT-1")
+                        .setFormSlotType("MAIN")
                         .setRecordCategory("BATCH_RECORD")
                         .setValidationProfile("CONTROLLED_BATCH")
                         .setReportSort(1),
                 new MesProRouteUseBatchRecordSaveReqVO()
                         .setBatchRecordReportId("BATCH-REPORT-2")
+                        .setFormSlotType("PROCESS_INSPECTION")
                         .setRecordCategory("BATCH_RECORD")
                         .setValidationProfile("CONTROLLED_BATCH")
+                        .setPermissionScopeId(5002L)
+                        .setOwnerRoleKey("QUALITY")
                         .setReportSort(2)));
         reqVO.setProcessConfigs(List.of(processConfig));
 
@@ -363,6 +371,7 @@ class MesProRouteUseConfigServiceImplTest {
         processConfig.setBatchRecordReports(List.of(
                 new MesProRouteUseBatchRecordSaveReqVO()
                         .setBatchRecordReportId("INTERNAL-TRACE-1")
+                        .setFormSlotType("MAIN")
                         .setRecordCategory("INTERNAL_RECORD")
                         .setValidationProfile("INTERNAL_TRACE")
                         .setPermissionScopeId(5001L)
@@ -415,6 +424,7 @@ class MesProRouteUseConfigServiceImplTest {
         processConfig.setBatchRecordReports(List.of(
                 new MesProRouteUseBatchRecordSaveReqVO()
                         .setBatchRecordReportId("BATCH-REPORT-1")
+                        .setFormSlotType("MAIN")
                         .setRecordCategory("BATCH_RECORD")
                         .setValidationProfile("CONTROLLED_BATCH")
                         .setPermissionScopeId(null)
@@ -508,7 +518,17 @@ class MesProRouteUseConfigServiceImplTest {
         report.setReportId(reportId);
         report.setReportCode(reportId);
         report.setReportName(reportId + "-name");
+        report.setFormSlotType("MAIN");
         return report;
+    }
+
+    private MesProRouteUseBatchRecordSaveReqVO mainBatchRecord(String reportId, int reportSort) {
+        return new MesProRouteUseBatchRecordSaveReqVO()
+                .setBatchRecordReportId(reportId)
+                .setFormSlotType("MAIN")
+                .setRecordCategory("BATCH_RECORD")
+                .setValidationProfile("CONTROLLED_BATCH")
+                .setReportSort(reportSort);
     }
 
 }
