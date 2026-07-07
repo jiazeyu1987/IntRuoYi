@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -72,6 +73,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    @Resource
+    private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Resource
     private MesProBatchRecordRouteGenerationService routeGenerationService;
     @Resource
@@ -437,6 +440,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         boolean forceUnbindEnabled = Boolean.TRUE.equals(forceUnbind);
         int unboundRouteProcessCount = 0;
         int deletedRouteUseBindingCount = 0;
+        int unboundRouteUseProcessConfigCount = 0;
         if (forceUnbindEnabled && !reports.isEmpty()) {
             List<String> reportIds = reports.stream()
                     .map(MesProBatchRecordReportDO::getReportId)
@@ -445,6 +449,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             if (!reportIds.isEmpty()) {
                 unboundRouteProcessCount = routeProcessMapper.unbindBatchRecordReportIds(reportIds);
                 deletedRouteUseBindingCount = routeUseProcessBatchRecordMapper.deleteByBatchRecordReportIds(reportIds);
+                unboundRouteUseProcessConfigCount = routeUseProcessConfigMapper.unbindBatchRecordReportIds(reportIds);
             }
         }
         for (MesProBatchRecordReportDO report : reports) {
@@ -462,7 +467,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .setDeletedReportCount(deletedReportCount)
                 .setSkippedBoundReportCount(skippedBoundReportCount)
                 .setUnboundRouteProcessCount(unboundRouteProcessCount)
-                .setDeletedRouteUseBindingCount(deletedRouteUseBindingCount);
+                .setDeletedRouteUseBindingCount(deletedRouteUseBindingCount)
+                .setUnboundRouteUseProcessConfigCount(unboundRouteUseProcessConfigCount);
     }
 
     @Override
@@ -1205,7 +1211,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     private boolean isReportBound(String reportId) {
         return routeProcessMapper.countByBatchRecordReportId(reportId) > 0
-                || routeUseProcessBatchRecordMapper.countByBatchRecordReportId(reportId) > 0;
+                || routeUseProcessBatchRecordMapper.countByBatchRecordReportId(reportId) > 0
+                || routeUseProcessConfigMapper.countByBatchRecordReportId(reportId) > 0;
     }
 
     private void validateDeleteAllConfirm(String confirm) {

@@ -23,4 +23,7 @@ public class BatchRecordReportDeleteAllRespVO {
 
     @Schema(description = "已删除的工艺用途批记录绑定数量", example = "4")
     private Integer deletedRouteUseBindingCount;
+
+    @Schema(description = "已解除的工艺用途工序配置批记录绑定数量", example = "4")
+    private Integer unboundRouteUseProcessConfigCount;
 }

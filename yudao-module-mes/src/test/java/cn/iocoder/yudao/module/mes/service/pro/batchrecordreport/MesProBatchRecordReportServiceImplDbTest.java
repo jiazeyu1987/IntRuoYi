@@ -946,8 +946,12 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         MesProBatchRecordReportDO routeUseBoundReport = TestBatchRecordFixtures.metadataReport(
                 822L, "batch-force-delete", 2, "batch-force-delete-report-2", "EBR_FD_T02", "强制解绑表2", PILOT_FILE_NAME);
         routeUseBoundReport.setBatchRecordName("强制解绑批记录");
+        MesProBatchRecordReportDO routeUseConfigBoundReport = TestBatchRecordFixtures.metadataReport(
+                823L, "batch-force-delete", 3, "batch-force-delete-report-3", "EBR_FD_T03", "强制解绑表3", PILOT_FILE_NAME);
+        routeUseConfigBoundReport.setBatchRecordName("强制解绑批记录");
         reportMapper.insert(routeProcessBoundReport);
         reportMapper.insert(routeUseBoundReport);
+        reportMapper.insert(routeUseConfigBoundReport);
         jdbcTemplate().update("""
                 INSERT INTO mes_pro_route_process
                 (id, route_id, process_id, sort, next_process_id, link_type, prepare_time, wait_time, color_code,
@@ -966,22 +970,34 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 99021L, 99022L, 99012L, 99011L, MesProRouteUseTypeEnum.BATCH.getType(),
                 "batch-force-delete-report-2", MesProBatchRecordFormSlotType.MAIN.getType(), "BATCH_RECORD",
                 "CONTROLLED_BATCH", 1, "tester", "tester", false, 1L);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_use_process_config
+                (id, route_use_config_id, route_id, route_process_id, use_type, enabled, execution_mode,
+                 batch_record_report_id, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                99031L, 99032L, 99012L, 99011L, MesProRouteUseTypeEnum.BATCH.getType(), true, "SEQUENTIAL",
+                "batch-force-delete-report-3", "tester", "tester", false, 1L);
 
         BatchRecordReportDeleteAllRespVO result =
                 reportService.deleteGeneratedReportsByBatchRecordName("强制解绑批记录", true);
 
-        assertEquals(2, result.getDeletedReportCount());
-        assertEquals(2, result.getDeletedMetadataCount());
+        assertEquals(3, result.getDeletedReportCount());
+        assertEquals(3, result.getDeletedMetadataCount());
         assertEquals(0, result.getSkippedBoundReportCount());
         assertEquals(1, result.getUnboundRouteProcessCount());
         assertEquals(1, result.getDeletedRouteUseBindingCount());
+        assertEquals(1, result.getUnboundRouteUseProcessConfigCount());
         assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_batch_record_report WHERE batch_record_name = ?", "强制解绑批记录"));
-        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE batch_record_report_id IN (?, ?)",
-                "batch-force-delete-report-1", "batch-force-delete-report-2"));
-        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record WHERE batch_record_report_id IN (?, ?)",
-                "batch-force-delete-report-1", "batch-force-delete-report-2"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_process WHERE batch_record_report_id IN (?, ?, ?)",
+                "batch-force-delete-report-1", "batch-force-delete-report-2", "batch-force-delete-report-3"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record WHERE batch_record_report_id IN (?, ?, ?)",
+                "batch-force-delete-report-1", "batch-force-delete-report-2", "batch-force-delete-report-3"));
+        assertEquals(0, rawCount("SELECT COUNT(*) FROM mes_pro_route_use_process_config WHERE batch_record_report_id IN (?, ?, ?)",
+                "batch-force-delete-report-1", "batch-force-delete-report-2", "batch-force-delete-report-3"));
         verify(jimuReportGateway).deleteReport("batch-force-delete-report-1");
         verify(jimuReportGateway).deleteReport("batch-force-delete-report-2");
+        verify(jimuReportGateway).deleteReport("batch-force-delete-report-3");
     }
 
     @Test
