@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- 允许直接报工导入同一 Excel 源行多次生成报工，保留源行普通索引用于查询。
 SET @schema_name := DATABASE();
 

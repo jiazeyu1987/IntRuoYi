@@ -11,6 +11,14 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+
+
+def test_feedback_import_record_repeat_source_row_migration_has_release_metadata() -> None:
+    sql = read(MIGRATION_SQL)
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium"
+    )
 def test_feedback_import_record_repeat_source_row_migration_is_idempotent() -> None:
     sql = read(MIGRATION_SQL)
 
