@@ -461,7 +461,7 @@ BEGIN
    AND r.`tenant_id` = e.`tenant_id`
    AND r.`deleted` = b'0'
   SET e.`form_slot_type` = COALESCE(NULLIF(r.`form_slot_type` COLLATE utf8mb4_general_ci, '' COLLATE utf8mb4_general_ci), 'MAIN')
-  WHERE e.`form_slot_type` IS NULL OR e.`form_slot_type` = '';
+  WHERE e.`form_slot_type` IS NULL OR e.`form_slot_type` COLLATE utf8mb4_general_ci = '' COLLATE utf8mb4_general_ci;
 END$$
 DELIMITER ;
 
