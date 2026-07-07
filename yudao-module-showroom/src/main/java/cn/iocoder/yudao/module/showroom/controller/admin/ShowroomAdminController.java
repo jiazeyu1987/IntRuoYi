@@ -32,8 +32,6 @@ import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarration
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelImportExtras;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductExcelExporter;
-import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductFreezeExcelImportExtras;
-import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductFreezeExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductResourcePackage;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
@@ -375,11 +373,10 @@ public class ShowroomAdminController {
         List<ShowroomAwardExcelExportRow> awardRows = runtime.listAwardExcelRows();
         List<ShowroomNarrationExcelRow> narrationRows = runtime.listNarrationExcelRows(reqVO, rows);
         List<ShowroomKeywordExcelRow> keywordRows = runtime.listKeywordExcelRows();
-        List<ShowroomProductFreezeExcelRow> freezeRows = runtime.listProductFreezeExcelRows(rows);
         List<MdmProductShowroomWorkbookRowDTO> productMasterRows = requireMdmProductApi()
                 .exportForShowroomWorkbook(rows.stream().map(ShowroomProductExcelVO::getProductCode).toList());
         byte[] content = ShowroomProductResourcePackage.build("产品列表", rows, productMasterRows, awardRows, narrationRows,
-                keywordRows, freezeRows, fileService);
+                keywordRows, fileService);
         response.addHeader("Content-Disposition",
                 "attachment;filename=" + HttpUtils.encodeUtf8("showroom-product-resource-package.zip"));
         response.setContentType("application/zip");
@@ -493,16 +490,13 @@ public class ShowroomAdminController {
         List<ShowroomAwardExcelImportRow> awardRows = ShowroomAwardExcelImportExtras.read(content, importMode);
         List<ShowroomNarrationExcelImportRow> narrationRows = ShowroomNarrationExcelImportExtras.read(content,
                 importMode);
-        List<ShowroomProductFreezeExcelRow> freezeRows = ShowroomProductImportMode.STANDARD.equals(importMode)
-                ? ShowroomProductFreezeExcelImportExtras.read(content)
-                : List.of();
         if (parsedPackage != null) {
             ShowroomProductResourcePackage.validateImportProductNarrationAlignment(rows, narrationRows, parsedPackage);
             narrationRows = ShowroomProductResourcePackage.applyPackageAudioAssets(narrationRows, parsedPackage);
         }
         List<ShowroomKeywordExcelImportRow> keywordRows = ShowroomKeywordExcelImportExtras.read(content,
                 importMode);
-        return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, narrationRows, keywordRows, freezeRows,
+        return success(runtime.importProductExcel(rows, extrasByRowNo, awardRows, narrationRows, keywordRows,
                 productMasterIdsByCode,
                 operatorUserId, resolvedSameProductAction, importMode, parsedPackage != null));
     }

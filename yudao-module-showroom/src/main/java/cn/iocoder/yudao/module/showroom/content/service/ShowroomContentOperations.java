@@ -12,13 +12,11 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFrozenHallPlacement;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFreezeResult;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -55,11 +53,6 @@ public interface ShowroomContentOperations {
     List<ShowroomProductSnapshot> listProducts(String keyword, Integer pageNo, Integer pageSize);
 
     List<ShowroomHallProductOption> listHallProductOptions();
-
-    List<ShowroomProductFrozenHallPlacement> listProductFrozenHallPlacements(Collection<Long> productIds);
-
-    void replaceProductFrozenHallPlacements(Long productId, List<ShowroomProductFrozenHallPlacement> placements,
-                                            Long operatorId);
 
     ShowroomProductFreezeResult freezeProduct(Long productId, Long operatorId);
 

@@ -22,7 +22,6 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFreezeResult;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFrozenHallPlacement;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
@@ -36,7 +35,6 @@ import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordEx
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomKeywordExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelImportRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomNarrationExcelRow;
-import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductFreezeExcelRow;
 import cn.iocoder.yudao.module.showroom.controller.admin.excel.ShowroomProductResourcePackage;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDetailRespVO;
 import cn.iocoder.yudao.module.showroom.controller.admin.vo.award.AwardDraftReqVO;
@@ -1275,103 +1273,40 @@ public class ShowroomApiRuntime {
     }
 
     public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req) {
-        List<ShowroomProductSnapshot> products = contentService.listProducts();
-        Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId(products);
-        Map<Long, Integer> frozenHallCountsByProductId = resolveExportFrozenHallCountsByProductId(products);
-        return products.stream()
-                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()) || snapshot.frozen())
+        Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId();
+        return contentService.listProducts().stream()
+                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()))
                 .map(snapshot -> toProductPageRow(snapshot, true))
                 .filter(row -> matchesProduct(row, req))
-                .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId()),
-                        frozenHallCountsByProductId.getOrDefault(row.productId(), 0)))
+                .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId())))
                 .toList();
     }
 
     public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req,
                                                              Set<Long> visibleProductIds,
                                                              Set<Long> editableProductIds) {
-        List<ShowroomProductSnapshot> products = contentService.listProducts();
-        Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId(products);
-        Map<Long, Integer> frozenHallCountsByProductId = resolveExportFrozenHallCountsByProductId(products);
-        return products.stream()
+        Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId();
+        return contentService.listProducts().stream()
                 .filter(snapshot -> visibleProductIds.contains(snapshot.productId()))
-                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()) || snapshot.frozen())
+                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()))
                 .map(snapshot -> toProductPageRow(snapshot, editableProductIds.contains(snapshot.productId())))
                 .filter(row -> matchesProduct(row, req))
-                .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId()),
-                        frozenHallCountsByProductId.getOrDefault(row.productId(), 0)))
+                .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId())))
                 .toList();
     }
 
-    private Map<Long, String> resolveExportHallNamesByProductId(List<ShowroomProductSnapshot> products) {
+    private Map<Long, String> resolveExportHallNamesByProductId() {
         Map<Long, String> hallNamesByProductId = new LinkedHashMap<>();
-        Map<Long, String> hallNamesByHallId = new LinkedHashMap<>();
         for (ShowroomHall hall : contentService.listHalls()) {
             String hallName = normalizeExcelCell(hall.name());
             if (!hasText(hallName)) {
                 continue;
             }
-            hallNamesByHallId.put(hall.hallId(), hallName);
             for (ShowroomHallProductMapping mapping : hall.productMappings()) {
                 hallNamesByProductId.putIfAbsent(mapping.productId(), hallName);
             }
         }
-        List<Long> productIds = products == null ? List.of() : products.stream()
-                .map(ShowroomProductSnapshot::productId)
-                .toList();
-        for (ShowroomProductFrozenHallPlacement placement : contentService.listProductFrozenHallPlacements(productIds)) {
-            String hallName = hallNamesByHallId.get(placement.hallId());
-            if (hasText(hallName)) {
-                hallNamesByProductId.putIfAbsent(placement.productId(), hallName);
-            }
-        }
         return hallNamesByProductId;
-    }
-
-    private Map<Long, Integer> resolveExportFrozenHallCountsByProductId(List<ShowroomProductSnapshot> products) {
-        Map<Long, Integer> counts = new LinkedHashMap<>();
-        if (products == null || products.isEmpty()) {
-            return counts;
-        }
-        List<Long> productIds = products.stream().map(ShowroomProductSnapshot::productId).toList();
-        for (ShowroomProductFrozenHallPlacement placement : contentService.listProductFrozenHallPlacements(productIds)) {
-            counts.merge(placement.productId(), 1, Integer::sum);
-        }
-        return counts;
-    }
-
-    public List<ShowroomProductFreezeExcelRow> listProductFreezeExcelRows(List<ShowroomProductExcelVO> productRows) {
-        if (productRows == null || productRows.isEmpty()) {
-            return List.of();
-        }
-        Map<String, ShowroomProductSnapshot> productsByCode = contentService.listProducts().stream()
-                .collect(LinkedHashMap::new,
-                        (map, product) -> map.put(product.productCode(), product),
-                        LinkedHashMap::putAll);
-        Set<Long> exportProductIds = productRows.stream()
-                .map(row -> productsByCode.get(normalizeExcelCell(row.getProductCode())))
-                .filter(Objects::nonNull)
-                .map(ShowroomProductSnapshot::productId)
-                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, String> productCodesById = productsByCode.values().stream()
-                .collect(LinkedHashMap::new,
-                        (map, product) -> map.put(product.productId(), product.productCode()),
-                        LinkedHashMap::putAll);
-        Map<Long, String> hallNamesById = contentService.listHalls().stream()
-                .collect(LinkedHashMap::new,
-                        (map, hall) -> map.put(hall.hallId(), normalizeExcelCell(hall.name())),
-                        LinkedHashMap::putAll);
-        return contentService.listProductFrozenHallPlacements(exportProductIds).stream()
-                .map(placement -> ShowroomProductFreezeExcelRow.builder()
-                        .productCode(productCodesById.get(placement.productId()))
-                        .hallName(hallNamesById.get(placement.hallId()))
-                        .displayOrder(placement.displayOrder())
-                        .layoutX(placement.layoutX())
-                        .layoutY(placement.layoutY())
-                        .layoutWidth(placement.layoutWidth())
-                        .layoutHeight(placement.layoutHeight())
-                        .build())
-                .toList();
     }
 
     public List<ShowroomProductExcelVO> buildProductImportTemplateRows() {
@@ -1682,12 +1617,11 @@ public class ShowroomApiRuntime {
     @Transactional(rollbackFor = Exception.class)
     public ShowroomAdminController.ShowroomProductImportRespVO importProductExcel(List<ShowroomProductExcelVO> rows,
                                                                                   Map<Integer, ShowroomProductImportExtra> extrasByRowNo,
-                                                                                   List<ShowroomAwardExcelImportRow> awardRows,
-                                                                                   List<ShowroomNarrationExcelImportRow> narrationRows,
-                                                                                   List<ShowroomKeywordExcelImportRow> keywordRows,
-                                                                                   List<ShowroomProductFreezeExcelRow> freezeRows,
-                                                                                   Map<String, Long> productMasterIdsByCode,
-                                                                                   Long operatorUserId,
+                                                                                  List<ShowroomAwardExcelImportRow> awardRows,
+                                                                                  List<ShowroomNarrationExcelImportRow> narrationRows,
+                                                                                  List<ShowroomKeywordExcelImportRow> keywordRows,
+                                                                                  Map<String, Long> productMasterIdsByCode,
+                                                                                  Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction,
                                                                                   ShowroomProductImportMode importMode,
                                                                                   boolean allowMissingNarration) {
@@ -1707,7 +1641,6 @@ public class ShowroomApiRuntime {
                 ? Map.of()
                 : productMasterIdsByCode;
         Map<Integer, ShowroomProductImportExtra> safeExtrasByRowNo = extrasByRowNo == null ? Map.of() : extrasByRowNo;
-        FreezeImportPlan freezeImportPlan = validateProductFreezeImportRows(rows, freezeRows);
         Map<String, ShowroomProductSnapshot> productsByCode = new LinkedHashMap<>();
         Map<String, ShowroomProductSnapshot> productsByLegacyCode = new LinkedHashMap<>();
         for (ShowroomProductSnapshot snapshot : contentService.listProducts()) {
@@ -1734,7 +1667,6 @@ public class ShowroomApiRuntime {
         List<OwnerCompanyExcelContract> ownerCompanyContracts = loadOwnerCompanyExcelContracts();
         List<ImportedHallProductMapping> importedHallProductMappings = new ArrayList<>();
         Set<Long> preservedHallProductIds = new LinkedHashSet<>();
-        Map<String, Long> importedProductIdsByCode = new LinkedHashMap<>();
 
         for (int index = 0; index < rows.size(); index++) {
             ShowroomProductExcelVO row = rows.get(index);
@@ -1768,8 +1700,6 @@ public class ShowroomApiRuntime {
                                     createDraft.nameCn(), narrationByTargetAndLanguage));
                     ShowroomProductSnapshot createdSnapshot = contentService.getProduct(created.productId());
                     productsByCode.put(createdSnapshot.productCode(), createdSnapshot);
-                    importedProductIdsByCode.put(productCode, createdSnapshot.productId());
-                    importedProductIdsByCode.put(createdSnapshot.productCode(), createdSnapshot.productId());
                     if (importHall != null) {
                         importedHallProductMappings.add(new ImportedHallProductMapping(importHall.hallId(),
                                 createdSnapshot.productId(), rowNo));
@@ -1783,8 +1713,6 @@ public class ShowroomApiRuntime {
                     importedHallProductMappings.add(new ImportedHallProductMapping(importHall.hallId(),
                             snapshot.productId(), rowNo));
                 }
-                importedProductIdsByCode.put(productCode, snapshot.productId());
-                importedProductIdsByCode.put(resolvedProductCode, snapshot.productId());
                 ShowroomProductRevision latestRevision = contentService.getLatestProductRevision(snapshot.productId());
                 ShowroomProductRevision displayRevision = resolveDisplayProductRevision(snapshot, latestRevision);
                 ShowroomAdminController.ProductDetailRespVO currentDetail = buildProductDetail(snapshot,
@@ -1817,8 +1745,6 @@ public class ShowroomApiRuntime {
         }
         if (failures.isEmpty()) {
             replaceHallMappingsFromImportedProductList(importedHallProductMappings, preservedHallProductIds);
-            applyImportedFreezePlacements(freezeImportPlan, importedProductIdsByCode, importHallsByName,
-                    operatorUserId);
         }
 
         for (ShowroomAwardExcelImportRow awardRow : awardRows) {
@@ -1931,7 +1857,7 @@ public class ShowroomApiRuntime {
                                                                                   Long operatorUserId,
                                                                                   ShowroomAdminController.ShowroomProductImportSameAction sameProductAction) {
         return importProductExcel(rows, extrasByRowNo, List.of(), List.of(), List.of(),
-                List.of(), Map.of(), operatorUserId, sameProductAction,
+                Map.of(), operatorUserId, sameProductAction,
                 ShowroomProductImportMode.STANDARD, false);
     }
 
@@ -2336,114 +2262,6 @@ public class ShowroomApiRuntime {
         return hall;
     }
 
-    private FreezeImportPlan validateProductFreezeImportRows(List<ShowroomProductExcelVO> productRows,
-                                                             List<ShowroomProductFreezeExcelRow> freezeRows) {
-        Map<String, Integer> frozenCountsByCode = new LinkedHashMap<>();
-        Set<String> productCodes = new LinkedHashSet<>();
-        for (int index = 0; index < productRows.size(); index++) {
-            ShowroomProductExcelVO row = productRows.get(index);
-            int rowNo = index + 2;
-            String productCode = normalizeExcelCell(row == null ? null : row.getProductCode());
-            if (!hasText(productCode)) {
-                continue;
-            }
-            productCodes.add(productCode);
-            String frozenStatus = normalizeExcelCell(row.getFrozenStatus());
-            if (!hasText(frozenStatus) || "未冻结".equals(frozenStatus)) {
-                continue;
-            }
-            if (!"已冻结".equals(frozenStatus)) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_STATUS_INVALID: 第 " + rowNo
-                        + " 行冻结状态必须为空、未冻结或已冻结，产品编码 " + productCode + "，冻结状态=" + frozenStatus);
-            }
-            Integer frozenHallCount = row.getFrozenHallCount();
-            if (frozenHallCount == null || frozenHallCount <= 0) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_COUNT_INVALID: 第 " + rowNo
-                        + " 行已冻结产品必须填写大于 0 的冻结展柜数，产品编码 " + productCode);
-            }
-            frozenCountsByCode.put(productCode, frozenHallCount);
-        }
-        Map<String, List<ShowroomProductFreezeExcelRow>> freezeRowsByCode = new LinkedHashMap<>();
-        for (int index = 0; index < (freezeRows == null ? List.<ShowroomProductFreezeExcelRow>of() : freezeRows).size(); index++) {
-            ShowroomProductFreezeExcelRow row = freezeRows.get(index);
-            int rowNo = index + 2;
-            String productCode = normalizeExcelCell(row == null ? null : row.getProductCode());
-            if (!hasText(productCode)) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_REQUIRED_FIELD_MISSING: 冻结信息第 "
-                        + rowNo + " 行展品编码不能为空");
-            }
-            if (!productCodes.contains(productCode)) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_TARGET_MISMATCH: 冻结信息产品编码不在产品列表："
-                        + productCode);
-            }
-            if (!frozenCountsByCode.containsKey(productCode)) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_STATUS_MISMATCH: 产品列表未标记已冻结，但冻结信息存在产品编码："
-                        + productCode);
-            }
-            requireFreezeImportText(row.getHallName(), "展柜名称", rowNo, productCode);
-            if (row.getDisplayOrder() == null || row.getDisplayOrder() <= 0) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_REQUIRED_FIELD_MISSING: 冻结信息第 "
-                        + rowNo + " 行展示顺序必须大于 0，产品编码 " + productCode);
-            }
-            requireFreezeImportLayout(row.getLayoutX(), "布局X", rowNo, productCode);
-            requireFreezeImportLayout(row.getLayoutY(), "布局Y", rowNo, productCode);
-            requireFreezeImportLayout(row.getLayoutWidth(), "布局宽度", rowNo, productCode);
-            requireFreezeImportLayout(row.getLayoutHeight(), "布局高度", rowNo, productCode);
-            freezeRowsByCode.computeIfAbsent(productCode, ignored -> new ArrayList<>()).add(row);
-        }
-        for (Map.Entry<String, Integer> entry : frozenCountsByCode.entrySet()) {
-            int actualCount = freezeRowsByCode.getOrDefault(entry.getKey(), List.of()).size();
-            if (actualCount != entry.getValue()) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_COUNT_MISMATCH: 产品 "
-                        + entry.getKey() + " 冻结展柜数=" + entry.getValue() + "，冻结信息行数=" + actualCount);
-            }
-        }
-        return new FreezeImportPlan(freezeRowsByCode);
-    }
-
-    private void applyImportedFreezePlacements(FreezeImportPlan freezeImportPlan,
-                                               Map<String, Long> importedProductIdsByCode,
-                                               Map<String, ShowroomHall> importHallsByName,
-                                               Long operatorUserId) {
-        if (freezeImportPlan == null || freezeImportPlan.rowsByProductCode().isEmpty()) {
-            return;
-        }
-        for (Map.Entry<String, List<ShowroomProductFreezeExcelRow>> entry : freezeImportPlan.rowsByProductCode().entrySet()) {
-            String productCode = entry.getKey();
-            Long productId = importedProductIdsByCode.get(productCode);
-            if (productId == null) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_TARGET_MISSING: 冻结产品未完成导入，产品编码 "
-                        + productCode);
-            }
-            List<ShowroomProductFrozenHallPlacement> placements = new ArrayList<>();
-            for (ShowroomProductFreezeExcelRow row : entry.getValue()) {
-                String hallName = normalizeExcelCell(row.getHallName());
-                ShowroomHall hall = importHallsByName.get(hallName);
-                if (hall == null) {
-                    throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_HALL_NOT_FOUND: 冻结信息展柜名称不存在，产品编码 "
-                            + productCode + "，展柜名称=" + hallName);
-                }
-                placements.add(new ShowroomProductFrozenHallPlacement(productId, hall.hallId(), row.getDisplayOrder(),
-                        row.getLayoutX(), row.getLayoutY(), row.getLayoutWidth(), row.getLayoutHeight()));
-            }
-            contentService.replaceProductFrozenHallPlacements(productId, placements, operatorUserId);
-        }
-    }
-
-    private void requireFreezeImportText(String value, String fieldName, int rowNo, String productCode) {
-        if (!hasText(normalizeExcelCell(value))) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_REQUIRED_FIELD_MISSING: 冻结信息第 "
-                    + rowNo + " 行" + fieldName + "不能为空，产品编码 " + productCode);
-        }
-    }
-
-    private static void requireFreezeImportLayout(BigDecimal value, String fieldName, int rowNo, String productCode) {
-        if (value == null) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_REQUIRED_FIELD_MISSING: 冻结信息第 "
-                    + rowNo + " 行" + fieldName + "不能为空，产品编码 " + productCode);
-        }
-    }
-
     private void replaceHallMappingsFromImportedProductList(List<ImportedHallProductMapping> importedMappings,
                                                             Set<Long> preservedProductIds) {
         Map<Long, List<ImportedHallProductMapping>> mappingsByHallId = new LinkedHashMap<>();
@@ -2482,9 +2300,6 @@ public class ShowroomApiRuntime {
     }
 
     private record ImportedHallProductMapping(Long hallId, Long productId, int rowNo) {
-    }
-
-    private record FreezeImportPlan(Map<String, List<ShowroomProductFreezeExcelRow>> rowsByProductCode) {
     }
 
     public ShowroomHall createHall(ShowroomAdminController.HallSaveReqVO req) {
@@ -3085,8 +2900,7 @@ public class ShowroomApiRuntime {
                 "PRODUCT_NARRATION_AUDIO_MISSING"));
     }
 
-    private ShowroomProductExcelVO toProductExcelRow(ShowroomAdminController.ProductPageRespVO row, String hallName,
-                                                     int frozenHallCount) {
+    private ShowroomProductExcelVO toProductExcelRow(ShowroomAdminController.ProductPageRespVO row, String hallName) {
         Map<String, String> fields = row.displayRevision().fields();
         return ShowroomProductExcelVO.builder()
                 .productCode(row.productCode())
@@ -3106,8 +2920,6 @@ public class ShowroomApiRuntime {
                 .coverImage(nullToEmpty(fields.get("cover_image")))
                 .awards("")
                 .rawMaterialSheet("")
-                .frozenStatus(row.frozen() ? "已冻结" : "未冻结")
-                .frozenHallCount(row.frozen() ? frozenHallCount : 0)
                 .build();
     }
 

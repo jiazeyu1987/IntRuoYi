@@ -14,7 +14,6 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFreezeResult;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFrozenHallPlacement;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
@@ -23,7 +22,6 @@ import cn.iocoder.yudao.module.showroom.workflow.model.ShowroomVersionAudit;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -610,48 +608,6 @@ public class ShowroomContentService implements ShowroomContentOperations {
         return page(listHalls().stream()
                 .filter(hall -> matchesHall(hall, normalizedKeyword))
                 .toList(), pageNo, pageSize);
-    }
-
-    @Override
-    public List<ShowroomProductFrozenHallPlacement> listProductFrozenHallPlacements(Collection<Long> productIds) {
-        if (productIds == null || productIds.isEmpty()) {
-            return List.of();
-        }
-        return productIds.stream()
-                .map(this::requireProduct)
-                .flatMap(product -> product.frozenHallMappings.stream()
-                        .map(snapshot -> new ShowroomProductFrozenHallPlacement(product.productId, snapshot.hallId(),
-                                snapshot.mapping().displayOrder(), snapshot.mapping().layoutX(),
-                                snapshot.mapping().layoutY(), snapshot.mapping().layoutWidth(),
-                                snapshot.mapping().layoutHeight())))
-                .toList();
-    }
-
-    @Override
-    public void replaceProductFrozenHallPlacements(Long productId,
-                                                   List<ShowroomProductFrozenHallPlacement> placements,
-                                                   Long operatorId) {
-        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: freeze operator is required");
-        ProductAggregate product = requireProduct(productId);
-        requireNonNull(placements, "SHOWROOM_REQUIRED_FIELD_MISSING: frozen hall placements are required");
-        for (ShowroomProductFrozenHallPlacement placement : placements) {
-            if (!Objects.equals(productId, placement.productId())) {
-                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_PRODUCT_MISMATCH: frozen placement product mismatch");
-            }
-            requireHall(placement.hallId());
-            requireNonNull(placement.displayOrder(),
-                    "SHOWROOM_PRODUCT_FREEZE_IMPORT_REQUIRED_FIELD_MISSING: display order is required");
-        }
-        halls.replaceAll((hallId, hall) -> toHallWithItems(hall, hall.itemMappings().stream()
-                .filter(mapping -> !(ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType())
-                        && Objects.equals(productId, mapping.itemId())))
-                .toList()));
-        product.frozen = true;
-        product.frozenHallCount = placements.size();
-        product.frozenHallMappings = placements.stream()
-                .map(placement -> new FrozenHallItemPlacement(placement.hallId(), placement.asHallItemMapping()))
-                .toList();
-        appendAudits("PRODUCT", productId, product.currentRevisionId, Map.of(), operatorId, "FREEZE_IMPORT");
     }
 
     @Override
