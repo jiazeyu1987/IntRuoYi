@@ -18,7 +18,7 @@ BEGIN
 
   UPDATE `mes_pro_batch_record_report`
   SET `form_slot_type` = 'MAIN'
-  WHERE `form_slot_type` IS NULL OR `form_slot_type` = '';
+  WHERE `form_slot_type` IS NULL OR `form_slot_type` COLLATE utf8mb4_bin = '' COLLATE utf8mb4_bin;
 
   IF EXISTS (
     SELECT 1
@@ -161,13 +161,13 @@ BEGIN
   END IF;
 
   UPDATE `mes_pro_route_use_process_batch_record`
-  SET `archive_visibility` = CASE `archive_visibility`
-    WHEN 'DOSSIER' THEN 'FINAL_DHR'
-    WHEN 'CONTROLLED' THEN 'FINAL_DHR'
-    WHEN 'INTERNAL' THEN 'INTERNAL_REVIEW'
+  SET `archive_visibility` = CASE `archive_visibility` COLLATE utf8mb4_bin
+    WHEN 'DOSSIER' COLLATE utf8mb4_bin THEN 'FINAL_DHR'
+    WHEN 'CONTROLLED' COLLATE utf8mb4_bin THEN 'FINAL_DHR'
+    WHEN 'INTERNAL' COLLATE utf8mb4_bin THEN 'INTERNAL_REVIEW'
     ELSE `archive_visibility`
   END
-  WHERE `archive_visibility` IN ('DOSSIER', 'CONTROLLED', 'INTERNAL');
+  WHERE `archive_visibility` COLLATE utf8mb4_bin IN ('DOSSIER' COLLATE utf8mb4_bin, 'CONTROLLED' COLLATE utf8mb4_bin, 'INTERNAL' COLLATE utf8mb4_bin);
 
   IF NOT EXISTS (
     SELECT 1
@@ -184,11 +184,11 @@ BEGIN
 
   UPDATE `mes_pro_route_use_process_batch_record` br
   LEFT JOIN `mes_pro_batch_record_report` r
-    ON r.`report_id` = br.`batch_record_report_id`
+    ON r.`report_id` COLLATE utf8mb4_bin = br.`batch_record_report_id` COLLATE utf8mb4_bin
    AND r.`tenant_id` = br.`tenant_id`
    AND r.`deleted` = b'0'
-  SET br.`form_slot_type` = COALESCE(NULLIF(r.`form_slot_type`, ''), 'MAIN')
-  WHERE br.`form_slot_type` IS NULL OR br.`form_slot_type` = '';
+  SET br.`form_slot_type` = COALESCE(NULLIF(r.`form_slot_type` COLLATE utf8mb4_bin, '' COLLATE utf8mb4_bin), 'MAIN')
+  WHERE br.`form_slot_type` IS NULL OR br.`form_slot_type` COLLATE utf8mb4_bin = '' COLLATE utf8mb4_bin;
 
   IF NOT EXISTS (
     SELECT 1
@@ -282,13 +282,13 @@ BEGIN
   END IF;
 
   UPDATE `mes_pro_batch_record_execution`
-  SET `archive_visibility` = CASE `archive_visibility`
-    WHEN 'DOSSIER' THEN 'FINAL_DHR'
-    WHEN 'CONTROLLED' THEN 'FINAL_DHR'
-    WHEN 'INTERNAL' THEN 'INTERNAL_REVIEW'
+  SET `archive_visibility` = CASE `archive_visibility` COLLATE utf8mb4_bin
+    WHEN 'DOSSIER' COLLATE utf8mb4_bin THEN 'FINAL_DHR'
+    WHEN 'CONTROLLED' COLLATE utf8mb4_bin THEN 'FINAL_DHR'
+    WHEN 'INTERNAL' COLLATE utf8mb4_bin THEN 'INTERNAL_REVIEW'
     ELSE `archive_visibility`
   END
-  WHERE `archive_visibility` IN ('DOSSIER', 'CONTROLLED', 'INTERNAL');
+  WHERE `archive_visibility` COLLATE utf8mb4_bin IN ('DOSSIER' COLLATE utf8mb4_bin, 'CONTROLLED' COLLATE utf8mb4_bin, 'INTERNAL' COLLATE utf8mb4_bin);
 
   IF NOT EXISTS (
     SELECT 1
@@ -434,13 +434,13 @@ BEGIN
   END IF;
 
   UPDATE `mes_pro_edhr_batch_execution_task`
-  SET `archive_visibility` = CASE `archive_visibility`
-    WHEN 'DOSSIER' THEN 'FINAL_DHR'
-    WHEN 'CONTROLLED' THEN 'FINAL_DHR'
-    WHEN 'INTERNAL' THEN 'INTERNAL_REVIEW'
+  SET `archive_visibility` = CASE `archive_visibility` COLLATE utf8mb4_bin
+    WHEN 'DOSSIER' COLLATE utf8mb4_bin THEN 'FINAL_DHR'
+    WHEN 'CONTROLLED' COLLATE utf8mb4_bin THEN 'FINAL_DHR'
+    WHEN 'INTERNAL' COLLATE utf8mb4_bin THEN 'INTERNAL_REVIEW'
     ELSE `archive_visibility`
   END
-  WHERE `archive_visibility` IN ('DOSSIER', 'CONTROLLED', 'INTERNAL');
+  WHERE `archive_visibility` COLLATE utf8mb4_bin IN ('DOSSIER' COLLATE utf8mb4_bin, 'CONTROLLED' COLLATE utf8mb4_bin, 'INTERNAL' COLLATE utf8mb4_bin);
 
   IF NOT EXISTS (
     SELECT 1
@@ -457,11 +457,11 @@ BEGIN
 
   UPDATE `mes_pro_batch_record_execution` e
   LEFT JOIN `mes_pro_batch_record_report` r
-    ON r.`report_id` = e.`batch_record_report_id`
+    ON r.`report_id` COLLATE utf8mb4_bin = e.`batch_record_report_id` COLLATE utf8mb4_bin
    AND r.`tenant_id` = e.`tenant_id`
    AND r.`deleted` = b'0'
-  SET e.`form_slot_type` = COALESCE(NULLIF(r.`form_slot_type` COLLATE utf8mb4_general_ci, '' COLLATE utf8mb4_general_ci), 'MAIN')
-  WHERE e.`form_slot_type` IS NULL OR e.`form_slot_type` COLLATE utf8mb4_general_ci = '' COLLATE utf8mb4_general_ci;
+  SET e.`form_slot_type` = COALESCE(NULLIF(r.`form_slot_type` COLLATE utf8mb4_bin, '' COLLATE utf8mb4_bin), 'MAIN')
+  WHERE e.`form_slot_type` IS NULL OR e.`form_slot_type` COLLATE utf8mb4_bin = '' COLLATE utf8mb4_bin;
 END$$
 DELIMITER ;
 

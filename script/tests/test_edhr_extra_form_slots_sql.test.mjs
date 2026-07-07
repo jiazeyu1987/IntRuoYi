@@ -82,22 +82,35 @@ for (const businessToken of [
 }
 
 for (const legacyVisibility of ['DOSSIER', 'CONTROLLED', 'INTERNAL']) {
-  assert.ok(migration.includes(`WHEN '${legacyVisibility}'`), `migration must normalize legacy archive visibility ${legacyVisibility}`)
+  assert.ok(
+    migration.includes(`WHEN '${legacyVisibility}' COLLATE utf8mb4_bin`),
+    `migration must normalize legacy archive visibility ${legacyVisibility} with exact collation`
+  )
 }
+assert.match(
+  migration,
+  /WHERE `archive_visibility` COLLATE utf8mb4_bin IN \('DOSSIER' COLLATE utf8mb4_bin, 'CONTROLLED' COLLATE utf8mb4_bin, 'INTERNAL' COLLATE utf8mb4_bin\);/,
+  'archive visibility normalization must use exact utf8mb4_bin comparisons'
+)
 
 assert.match(
   migration,
-  /UPDATE `mes_pro_route_use_process_batch_record` br[\s\S]+LEFT JOIN `mes_pro_batch_record_report` r[\s\S]+SET br\.`form_slot_type` = COALESCE\(NULLIF\(r\.`form_slot_type`, ''\), 'MAIN'\)/,
+  /UPDATE `mes_pro_route_use_process_batch_record` br[\s\S]+LEFT JOIN `mes_pro_batch_record_report` r[\s\S]+ON r\.`report_id` COLLATE utf8mb4_bin = br\.`batch_record_report_id` COLLATE utf8mb4_bin[\s\S]+SET br\.`form_slot_type` = COALESCE\(NULLIF\(r\.`form_slot_type` COLLATE utf8mb4_bin, '' COLLATE utf8mb4_bin\), 'MAIN'\)/,
   'route binding rows must backfill slot type from report configuration'
 )
 assert.match(
   migration,
-  /UPDATE `mes_pro_batch_record_execution` e[\s\S]+LEFT JOIN `mes_pro_batch_record_report` r[\s\S]+SET e\.`form_slot_type` = COALESCE\(NULLIF\(r\.`form_slot_type` COLLATE utf8mb4_general_ci, '' COLLATE utf8mb4_general_ci\), 'MAIN'\)/,
+  /WHERE br\.`form_slot_type` IS NULL OR br\.`form_slot_type` COLLATE utf8mb4_bin = '' COLLATE utf8mb4_bin;/,
+  'route binding empty check must use exact utf8mb4_bin comparison'
+)
+assert.match(
+  migration,
+  /UPDATE `mes_pro_batch_record_execution` e[\s\S]+LEFT JOIN `mes_pro_batch_record_report` r[\s\S]+ON r\.`report_id` COLLATE utf8mb4_bin = e\.`batch_record_report_id` COLLATE utf8mb4_bin[\s\S]+SET e\.`form_slot_type` = COALESCE\(NULLIF\(r\.`form_slot_type` COLLATE utf8mb4_bin, '' COLLATE utf8mb4_bin\), 'MAIN'\)/,
   'execution rows must backfill slot type from report configuration'
 )
 assert.match(
   migration,
-  /WHERE e\.`form_slot_type` IS NULL OR e\.`form_slot_type` COLLATE utf8mb4_general_ci = '' COLLATE utf8mb4_general_ci;/,
+  /WHERE e\.`form_slot_type` IS NULL OR e\.`form_slot_type` COLLATE utf8mb4_bin = '' COLLATE utf8mb4_bin;/,
   'execution slot type empty check must use the target column collation'
 )
 
