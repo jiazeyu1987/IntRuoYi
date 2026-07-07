@@ -229,3 +229,19 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 真实 E2E：node tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，routeCode=900025，batch=900000000462，execution=778，process=吹球囊成型。
 - 五角色复核：填写人、审核人、批准人、生产负责人、无关人员 -> 全部 PASS。
 - SQL 契约测试：python -X utf8 -m pytest script\tests\test_edhr_work_task_flow_sql.py -q -> PASS，覆盖新增 MES_EDHR_APPROVE_TASK_ASSIGNED 批准通知模板。
+
+# 2026-07-07 展厅产品 zip 全量导出策略修正
+
+## 用户需求
+
+- `导出的策略有问题,产品不是应该全部导出导入吗?包括没用的,冻结的等`
+
+## Commands / Actions
+
+- 创建 `doc/tasks/20260707-showroom-full-product-package-export/`，记录 BDD、设计约束检查与 TDD 证据。
+- 定位 `ShowroomApiRuntime#listProductExcelRows` 中按展柜映射过滤产品的逻辑。
+- 更新导出回归用例：未入展柜产品 `EXCEL-003` 必须进入产品列表与产品主数据；未入展柜 `INT-99` 的产品语音必须进入讲解音频 sheet。
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns+exportProductExcelShouldIncludeNarrationsForAllExportedProducts -Dsurefire.failIfNoSpecifiedTests=false test` -> RED FAIL，现有实现仍过滤未入展柜产品。
+- 移除产品导出时对 `hallNamesByProductId.containsKey(productId)` 的过滤，展柜名称保留为可选关联字段。
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns+exportProductExcelShouldIncludeNarrationsForAllExportedProducts -Dsurefire.failIfNoSpecifiedTests=false test` -> GREEN PASS。
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，55 tests, 0 failures, 0 errors。

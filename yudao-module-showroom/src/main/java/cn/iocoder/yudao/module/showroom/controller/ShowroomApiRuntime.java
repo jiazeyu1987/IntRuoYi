@@ -1274,7 +1274,6 @@ public class ShowroomApiRuntime {
     public List<ShowroomProductExcelVO> listProductExcelRows(ShowroomAdminController.PageQueryReqVO req) {
         Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId();
         return contentService.listProducts().stream()
-                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()))
                 .map(snapshot -> toProductPageRow(snapshot, true))
                 .filter(row -> matchesProduct(row, req))
                 .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId())))
@@ -1287,7 +1286,6 @@ public class ShowroomApiRuntime {
         Map<Long, String> hallNamesByProductId = resolveExportHallNamesByProductId();
         return contentService.listProducts().stream()
                 .filter(snapshot -> visibleProductIds.contains(snapshot.productId()))
-                .filter(snapshot -> hallNamesByProductId.containsKey(snapshot.productId()))
                 .map(snapshot -> toProductPageRow(snapshot, editableProductIds.contains(snapshot.productId())))
                 .filter(row -> matchesProduct(row, req))
                 .map(row -> toProductExcelRow(row, hallNamesByProductId.get(row.productId())))

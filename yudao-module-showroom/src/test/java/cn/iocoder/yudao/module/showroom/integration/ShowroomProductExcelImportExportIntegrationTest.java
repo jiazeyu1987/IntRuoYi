@@ -357,10 +357,12 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         List<String> header = readHeader(workbookBytes);
         Map<String, String> firstDataRow = readFirstDataRowByHeader(workbookBytes);
 
-        assertEquals(2, rows.size());
+        assertEquals(3, rows.size());
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-001".equals(row.getProductCode())));
         assertTrue(rows.stream().anyMatch(row -> "EXCEL-002".equals(row.getProductCode())));
-        assertFalse(rows.stream().anyMatch(row -> "EXCEL-003".equals(row.getProductCode())));
+        assertTrue(rows.stream().anyMatch(row ->
+                "EXCEL-003".equals(row.getProductCode())
+                        && (row.getHallName() == null || row.getHallName().isBlank())));
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
         assertEquals("创新展柜", firstDataRow.get("展柜名称"));
         assertEquals("product_001", firstDataRow.get("旧产品编号"));
@@ -372,7 +374,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals(List.of("产品列表", "产品主数据", "奖项", "讲解音频", "关键词中英对照"),
                 readSheetNames(workbookBytes));
         List<Map<String, String>> productMasterRows = readSheetRowsByHeader(workbookBytes, "产品主数据");
-        assertEquals(2, productMasterRows.size());
+        assertEquals(3, productMasterRows.size());
         assertTrue(productMasterRows.stream().anyMatch(row ->
                 "EXCEL-001".equals(row.get("产品编码")) && "主数据-EXCEL-001".equals(row.get("中文名称"))));
         List<ShowroomAwardExcelImportRow> awardRows =
@@ -614,7 +616,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
-    void exportProductExcelShouldScopeProductNarrationsToExportedProductRows() throws Exception {
+    void exportProductExcelShouldIncludeNarrationsForAllExportedProducts() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
                 "/admin-api/infra/file/28/get/showroom/award/award-1.png");
@@ -659,7 +661,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         List<Map<String, String>> narrationRows = readSheetRowsByHeader(workbookBytes, "讲解音频");
         assertTrue(narrationRows.stream().anyMatch(row ->
                 "PRODUCT".equals(row.get("目标类型")) && "INT-12".equals(row.get("目标编码"))));
-        assertFalse(narrationRows.stream().anyMatch(row ->
+        assertTrue(narrationRows.stream().anyMatch(row ->
                 "PRODUCT".equals(row.get("目标类型")) && "INT-99".equals(row.get("目标编码"))));
     }
 
