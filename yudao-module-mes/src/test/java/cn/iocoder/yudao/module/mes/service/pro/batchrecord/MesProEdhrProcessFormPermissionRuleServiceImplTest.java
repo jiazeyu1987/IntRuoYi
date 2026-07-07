@@ -25,14 +25,17 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import javax.sql.DataSource;
 import java.util.List;
 import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -53,6 +56,8 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
     private MesProEdhrPermissionRuleMapper permissionRuleMapper;
+    @Resource
+    private DataSource dataSource;
 
     @MockitoBean
     private AdminUserApi adminUserApi;
@@ -66,12 +71,14 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     @BeforeEach
     void setTenant() {
         TenantContextHolder.setTenantId(122L);
+        new JdbcTemplate(dataSource).execute(
+                "ALTER TABLE mes_pro_route_use_process_batch_record ADD COLUMN IF NOT EXISTS form_slot_type VARCHAR(32)");
         when(operationAuditService.record(any(MesProEdhrOperationAuditCommand.class)))
                 .thenReturn(new MesProEdhrOperationAuditRespVO().setId(9001L));
     }
 
     @Test
-    void saveRule_persistsFillAndSignatureRulesAndGetRuleExpandsCandidateUsers() {
+    void saveRule_ignoresSubmittedSignatureRulesForOrdinaryProcessForm() {
         insertRouteBatchRecord(8801L, 5101L, "REPORT-001", null);
         when(adminUserApi.getUserList(List.of(101L, 102L))).thenReturn(List.of(
                 adminUser(101L, "张三", CommonStatusEnum.ENABLE.getStatus()),
@@ -102,13 +109,13 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         }
 
         assertEquals("CONFIGURED", saved.getFillRuleStatus());
-        assertEquals("CONFIGURED", saved.getSignatureRuleStatus());
+        assertEquals("NOT_CONFIGURED", saved.getSignatureRuleStatus());
+        assertTrue(saved.getSignatureRules().isEmpty());
         List<MesProEdhrProcessFormPermissionRuleDO> persisted =
                 processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5101L, "REPORT-001");
-        assertEquals(3, persisted.size());
+        assertEquals(1, persisted.size());
         assertTrue(persisted.stream().anyMatch(rule -> "FILL".equals(rule.getRuleType())));
-        assertTrue(persisted.stream().anyMatch(rule -> "SIGNATURE".equals(rule.getRuleType())
-                && "R1C1".equals(rule.getSignatureCellKey())));
+        assertFalse(persisted.stream().anyMatch(rule -> "SIGNATURE".equals(rule.getRuleType())));
 
         MesProEdhrProcessFormPermissionRuleRespVO queried =
                 processFormPermissionRuleService.getRule(5101L, "REPORT-001");
@@ -118,16 +125,8 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertEquals(List.of(101L, 102L), queried.getFillRule().getCandidateSourceIds());
         assertEquals(2, queried.getFillRule().getCandidateUsers().size());
         assertEquals("张三", queried.getFillRule().getCandidateUsers().get(0).getDisplayName());
-        assertEquals(2, queried.getSignatureRules().size());
-        MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule approvalRule = queried.getSignatureRules().get(0);
-        assertEquals("R1C1", approvalRule.getSignatureCellKey());
-        assertEquals("APPROVAL", approvalRule.getSignatureRole());
-        assertEquals(1, approvalRule.getRule().getCandidateUsers().size());
-        assertEquals(201L, approvalRule.getRule().getCandidateUsers().get(0).getUserId());
-        MesProEdhrProcessFormPermissionRuleRespVO.SignatureRule approveRule = queried.getSignatureRules().get(1);
-        assertEquals("R2C1", approveRule.getSignatureCellKey());
-        assertEquals("APPROVE", approveRule.getSignatureRole());
-        assertEquals(301L, approveRule.getRule().getCandidateUsers().get(0).getUserId());
+        assertEquals("NOT_CONFIGURED", queried.getSignatureRuleStatus());
+        assertTrue(queried.getSignatureRules().isEmpty());
         assertNotNull(queried.getPermissionScopeId());
     }
 
@@ -162,8 +161,8 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         List<MesProEdhrPermissionRuleDO> rules = permissionRuleMapper.selectListByScopeId(saved.getPermissionScopeId());
         assertTrue(rules.stream().anyMatch(rule -> "USER".equals(rule.getSubjectType())
                 && Long.valueOf(101L).equals(rule.getSubjectId()) && "FILL".equals(rule.getAbility())));
-        assertTrue(rules.stream().anyMatch(rule -> "ROLE".equals(rule.getSubjectType())
-                && Long.valueOf(7001L).equals(rule.getSubjectId()) && "APPROVE".equals(rule.getAbility())));
+        assertFalse(rules.stream().anyMatch(rule -> "SIGN".equals(rule.getAbility())
+                || "APPROVE".equals(rule.getAbility())));
     }
 
     @Test
