@@ -29,6 +29,20 @@ public interface IotOtaTaskService {
     void cancelOtaTask(Long id);
 
     /**
+     * 暂停 OTA 升级任务
+     *
+     * @param id 升级任务编号
+     */
+    void pauseOtaTask(Long id);
+
+    /**
+     * 继续 OTA 升级任务
+     *
+     * @param id 升级任务编号
+     */
+    void resumeOtaTask(Long id);
+
+    /**
      * 获取 OTA 升级任务
      *
      * @param id 升级任务编号

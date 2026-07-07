@@ -76,6 +76,14 @@ public interface IotOtaTaskRecordService {
     List<IotOtaTaskRecordDO> getOtaRecordListByStatus(Integer status);
 
     /**
+     * 根据记录状态，获取所属任务仍在运行中的 OTA 升级记录列表
+     *
+     * @param status 升级记录状态
+     * @return 升级记录列表
+     */
+    List<IotOtaTaskRecordDO> getRunnableOtaRecordListByStatus(Integer status);
+
+    /**
      * 取消 OTA 升级记录
      *
      * @param id 记录编号

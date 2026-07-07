@@ -14,9 +14,11 @@ import cn.iocoder.yudao.module.iot.core.topic.ota.IotDeviceOtaProgressReqDTO;
 import cn.iocoder.yudao.module.iot.core.topic.ota.IotDeviceOtaUpgradeReqDTO;
 import cn.iocoder.yudao.module.iot.dal.dataobject.device.IotDeviceDO;
 import cn.iocoder.yudao.module.iot.dal.dataobject.ota.IotOtaFirmwareDO;
+import cn.iocoder.yudao.module.iot.dal.dataobject.ota.IotOtaTaskDO;
 import cn.iocoder.yudao.module.iot.dal.dataobject.ota.IotOtaTaskRecordDO;
 import cn.iocoder.yudao.module.iot.dal.mysql.ota.IotOtaTaskRecordMapper;
 import cn.iocoder.yudao.module.iot.enums.ota.IotOtaTaskRecordStatusEnum;
+import cn.iocoder.yudao.module.iot.enums.ota.IotOtaTaskStatusEnum;
 import cn.iocoder.yudao.module.iot.service.device.IotDeviceService;
 import cn.iocoder.yudao.module.iot.service.device.message.IotDeviceMessageService;
 import jakarta.annotation.Resource;
@@ -114,6 +116,20 @@ public class IotOtaTaskRecordServiceImpl implements IotOtaTaskRecordService {
     @Override
     public List<IotOtaTaskRecordDO> getOtaRecordListByStatus(Integer status) {
         return otaTaskRecordMapper.selectListByStatus(status);
+    }
+
+    @Override
+    public List<IotOtaTaskRecordDO> getRunnableOtaRecordListByStatus(Integer status) {
+        List<IotOtaTaskRecordDO> records = otaTaskRecordMapper.selectListByStatus(status);
+        if (CollUtil.isEmpty(records)) {
+            return records;
+        }
+        return records.stream()
+                .filter(record -> {
+                    IotOtaTaskDO task = otaTaskService.getOtaTask(record.getTaskId());
+                    return task != null && IotOtaTaskStatusEnum.IN_PROGRESS.getStatus().equals(task.getStatus());
+                })
+                .toList();
     }
 
     @Override

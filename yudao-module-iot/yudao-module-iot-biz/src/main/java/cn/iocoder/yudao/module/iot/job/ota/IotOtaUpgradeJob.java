@@ -40,7 +40,7 @@ public class IotOtaUpgradeJob implements JobHandler {
     @TenantJob
     public String execute(String param) throws Exception {
         // 1. 查询待推送的 OTA 升级记录
-        List<IotOtaTaskRecordDO> records = otaTaskRecordService.getOtaRecordListByStatus(
+        List<IotOtaTaskRecordDO> records = otaTaskRecordService.getRunnableOtaRecordListByStatus(
                 IotOtaTaskRecordStatusEnum.PENDING.getStatus());
         if (CollUtil.isEmpty(records)) {
             return null;
