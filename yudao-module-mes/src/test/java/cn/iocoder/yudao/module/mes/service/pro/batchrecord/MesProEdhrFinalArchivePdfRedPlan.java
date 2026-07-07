@@ -25,9 +25,9 @@ class MesProEdhrFinalArchivePdfRedPlan {
     }
 
     @Test
-    @Disabled("T11 RED prep only: enable after T9/T10 real E2E gates pass; expected RED is missing signature and approval evidence.")
-    void finalArchivePdf_includesSignaturesApprovalsReworkAndAuditChain() {
-        throw new AssertionError("Expected RED: final PDF must render submit/review/approve signatures, approval snapshots, rework history and field audit chain evidence.");
+    @Disabled("T11 RED prep only: enable after T9/T10 real E2E gates pass; expected RED is missing ordinary submit signature, release approval or audit evidence.")
+    void finalArchivePdf_includesSubmitReleaseReworkAndAuditChain() {
+        throw new AssertionError("Expected RED: final PDF must render ordinary submit signatures, release-stage approvals when present, rework history and field audit chain evidence.");
     }
 
     @Test
@@ -39,7 +39,7 @@ class MesProEdhrFinalArchivePdfRedPlan {
     @Test
     @Disabled("T11 RED prep only: enable after T9/T10 real E2E gates pass; expected RED is archive generation allowed with missing required evidence.")
     void finalArchivePdf_missingRequiredAttachmentSpecialNodeApprovalOrAuditChainBlocksGeneration() {
-        throw new AssertionError("Expected RED: missing required attachment, unfinished special node, unapproved form or invalid audit chain must block final PDF generation.");
+        throw new AssertionError("Expected RED: missing required attachment, unfinished special node, unfinished ordinary form or invalid audit chain must block final PDF generation.");
     }
 
     @Test

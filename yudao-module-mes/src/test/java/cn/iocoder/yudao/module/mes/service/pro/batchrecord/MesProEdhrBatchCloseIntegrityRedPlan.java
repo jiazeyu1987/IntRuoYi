@@ -27,7 +27,7 @@ class MesProEdhrBatchCloseIntegrityRedPlan {
     @Test
     @Disabled("T9 RED prep only: enable after T6/T7/T8 real E2E gates pass; expected RED is missing required signature blocker.")
     void close_missingRequiredSignatureBlocksClose() {
-        throw new AssertionError("Expected RED: every required route form must have SUBMIT, FORM_REVIEW and APPROVE signatures before close.");
+        throw new AssertionError("Expected RED: every required ordinary route form must have SUBMIT signature evidence before close; FORM_REVIEW and APPROVE belong to release-stage governance.");
     }
 
     @Test
@@ -55,8 +55,8 @@ class MesProEdhrBatchCloseIntegrityRedPlan {
     }
 
     @Test
-    @Disabled("T9 RED prep only: enable after T6/T7/T8 real E2E gates pass; expected RED is missing approval-status blocker.")
-    void close_unapprovedRouteFormBlocksClose() {
-        throw new AssertionError("Expected RED: route form execution and batch task must both be approved before close.");
+    @Disabled("T9 RED prep only: enable after T6/T7/T8 real E2E gates pass; expected RED is missing fill-completed status blocker.")
+    void close_unfinishedRouteFormBlocksClose() {
+        throw new AssertionError("Expected RED: ordinary route form execution must be fill-completed and signed before close.");
     }
 }
