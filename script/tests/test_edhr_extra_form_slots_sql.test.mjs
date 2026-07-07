@@ -92,7 +92,7 @@ assert.match(
 )
 assert.match(
   migration,
-  /UPDATE `mes_pro_batch_record_execution` e[\s\S]+LEFT JOIN `mes_pro_batch_record_report` r[\s\S]+SET e\.`form_slot_type` = COALESCE\(NULLIF\(r\.`form_slot_type`, ''\), 'MAIN'\)/,
+  /UPDATE `mes_pro_batch_record_execution` e[\s\S]+LEFT JOIN `mes_pro_batch_record_report` r[\s\S]+SET e\.`form_slot_type` = COALESCE\(NULLIF\(r\.`form_slot_type` COLLATE utf8mb4_general_ci, '' COLLATE utf8mb4_general_ci\), 'MAIN'\)/,
   'execution rows must backfill slot type from report configuration'
 )
 
