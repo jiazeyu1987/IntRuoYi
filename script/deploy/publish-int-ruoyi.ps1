@@ -1762,7 +1762,7 @@ function Assert-RemoteShowroomAwardSchemaReady {
 SELECT CONCAT('TABLES', CHAR(9), COUNT(DISTINCT TABLE_NAME))
 FROM information_schema.TABLES
 WHERE TABLE_SCHEMA = DATABASE()
-  AND TABLE_NAME IN ('showroom_award', 'showroom_award_revision', 'showroom_hall_item', 'showroom_product_revision_attachment', 'showroom_product_frozen_hall_mapping');
+  AND TABLE_NAME IN ('showroom_award', 'showroom_award_revision', 'showroom_hall_item', 'showroom_product_revision_attachment');
 SELECT CONCAT('INDEXES', CHAR(9), COUNT(DISTINCT CONCAT(TABLE_NAME, '.', INDEX_NAME)))
 FROM information_schema.STATISTICS
 WHERE TABLE_SCHEMA = DATABASE()
@@ -1776,17 +1776,12 @@ WHERE TABLE_SCHEMA = DATABASE()
     OR (TABLE_NAME = 'showroom_product_revision_attachment' AND INDEX_NAME = 'uk_showroom_product_revision_attachment_file')
     OR (TABLE_NAME = 'showroom_product_revision_attachment' AND INDEX_NAME = 'idx_showroom_product_revision_attachment_revision')
     OR (TABLE_NAME = 'showroom_product_revision_attachment' AND INDEX_NAME = 'idx_showroom_product_revision_attachment_product')
-    OR (TABLE_NAME = 'showroom_product_frozen_hall_mapping' AND INDEX_NAME = 'uk_showroom_product_frozen_hall_mapping')
-    OR (TABLE_NAME = 'showroom_product_frozen_hall_mapping' AND INDEX_NAME = 'idx_showroom_product_frozen_hall_mapping_hall')
   );
 SELECT CONCAT('COLUMNS', CHAR(9), COUNT(DISTINCT COLUMN_NAME))
 FROM information_schema.COLUMNS
 WHERE TABLE_SCHEMA = DATABASE()
-  AND (
-       (TABLE_NAME = 'showroom_hall' AND COLUMN_NAME = 'canvas_background_image_url')
-    OR (TABLE_NAME = 'showroom_product' AND COLUMN_NAME = 'frozen_flag')
-    OR (TABLE_NAME = 'showroom_product' AND COLUMN_NAME = 'frozen_hall_count')
-  );
+  AND TABLE_NAME = 'showroom_hall'
+  AND COLUMN_NAME = 'canvas_background_image_url';
 "@
     $output = Invoke-RemoteMySqlRaw -Sql $sql -Purpose 'SHOWROOM_AWARD_SCHEMA_MISSING schema verification'
     $lines = @($output -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
@@ -1796,14 +1791,14 @@ WHERE TABLE_SCHEMA = DATABASE()
     $tableCount = if ($tableLine) { [int](($tableLine -split "`t")[1]) } else { 0 }
     $indexCount = if ($indexLine) { [int](($indexLine -split "`t")[1]) } else { 0 }
     $columnCount = if ($columnLine) { [int](($columnLine -split "`t")[1]) } else { 0 }
-    if ($tableCount -ne 5) {
-        Fail "SHOWROOM_AWARD_SCHEMA_MISSING: expected showroom_award/showroom_award_revision/showroom_hall_item/showroom_product_revision_attachment/showroom_product_frozen_hall_mapping before backend start, actual table count: $tableCount"
+    if ($tableCount -ne 4) {
+        Fail "SHOWROOM_AWARD_SCHEMA_MISSING: expected showroom_award/showroom_award_revision/showroom_hall_item/showroom_product_revision_attachment before backend start, actual table count: $tableCount"
     }
-    if ($indexCount -ne 11) {
-        Fail "SHOWROOM_AWARD_SCHEMA_MISSING: expected showroom award/hall item/product attachment/frozen mapping indexes before backend start, actual index count: $indexCount"
+    if ($indexCount -ne 9) {
+        Fail "SHOWROOM_AWARD_SCHEMA_MISSING: expected showroom award/hall item/product attachment indexes before backend start, actual index count: $indexCount"
     }
-    if ($columnCount -ne 3) {
-        Fail "SHOWROOM_AWARD_SCHEMA_MISSING: expected showroom_hall.canvas_background_image_url and showroom_product frozen_flag/frozen_hall_count before backend start, actual column count: $columnCount"
+    if ($columnCount -ne 1) {
+        Fail "SHOWROOM_AWARD_SCHEMA_MISSING: expected showroom_hall.canvas_background_image_url before backend start, actual column count: $columnCount"
     }
 }
 
@@ -3569,7 +3564,6 @@ function Get-ReleaseDatabaseSqlRoots {
                 '20260606_showroom_hall_product_canvas_layout.sql',
                 '20260605_showroom_product_revision_attachment_schema.sql',
                 '20260613_showroom_award_and_hall_item_schema.sql',
-                '20260706_showroom_product_freeze_schema.sql',
                 '20260615_showroom_hall_canvas_background.sql'
             )
             Environments = @('test', 'prod', 'backup')

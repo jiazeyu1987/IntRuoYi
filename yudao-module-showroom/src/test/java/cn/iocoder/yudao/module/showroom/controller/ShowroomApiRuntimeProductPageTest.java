@@ -127,27 +127,6 @@ class ShowroomApiRuntimeProductPageTest {
                 .toList());
     }
 
-    @Test
-    void listProductsPageShouldExposeFrozenStateOnRowAndDetailPayloads() {
-        ShowroomPersistentContentService contentService = mock(ShowroomPersistentContentService.class);
-        RuntimeFixture fixture = createRuntime(contentService);
-        List<ShowroomProductSnapshot> snapshots = List.of(new ShowroomProductSnapshot(1L, null,
-                "FROZEN-PRODUCT-1", null, Optional.of(1001L), false, true, true));
-        Map<Long, ShowroomProductRevision> revisions = createRevisions(1);
-
-        when(contentService.pageProducts(1, 20)).thenReturn(new PageResult<>(snapshots, 1L));
-        when(contentService.latestProductRevisions(any())).thenReturn(revisions);
-        when(contentService.productRevisions(any())).thenReturn(revisionsByRevisionId(revisions));
-
-        PageResult<ShowroomAdminController.ProductPageRespVO> page = fixture.runtime().listProducts(
-                new ShowroomAdminController.PageQueryReqVO(null, 1, 20));
-
-        assertEquals(1, page.getList().size());
-        assertEquals(true, page.getList().get(0).frozen());
-        assertEquals(true, page.getList().get(0).revision().frozen());
-        assertEquals(true, page.getList().get(0).displayRevision().frozen());
-    }
-
     private static RuntimeFixture createRuntime(ShowroomPersistentContentService contentService) {
         ShowroomProductCommentService commentService = mock(ShowroomProductCommentService.class);
         ShowroomProductCoverBatchTaskService batchTaskService = mock(ShowroomProductCoverBatchTaskService.class);

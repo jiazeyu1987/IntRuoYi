@@ -10,8 +10,6 @@ CREATE TABLE IF NOT EXISTS `showroom_company` (
     `current_revision_id` bigint DEFAULT NULL,
     `current_revision_no` int DEFAULT NULL,
     `incomplete_flag` bit(1) NOT NULL DEFAULT b'0',
-    `frozen_flag` bit(1) NOT NULL DEFAULT b'0',
-    `frozen_hall_count` int NOT NULL DEFAULT 0,
     `status` varchar(32) NOT NULL,
     `creator` varchar(64) DEFAULT '',
     `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -330,27 +328,6 @@ CREATE TABLE IF NOT EXISTS `showroom_hall_product` (
     UNIQUE KEY `uk_showroom_hall_product` (`tenant_id`, `hall_id`, `product_id`),
     KEY `idx_showroom_hall_product_order` (`hall_id`, `display_order`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom hall product mapping';
-
-CREATE TABLE IF NOT EXISTS `showroom_product_frozen_hall_mapping` (
-    `id` bigint NOT NULL AUTO_INCREMENT,
-    `product_id` bigint NOT NULL,
-    `hall_id` bigint NOT NULL,
-    `display_order` int NOT NULL,
-    `layout_x` decimal(8,6) DEFAULT NULL COMMENT 'Frozen normalized canvas rectangle x',
-    `layout_y` decimal(8,6) DEFAULT NULL COMMENT 'Frozen normalized canvas rectangle y',
-    `layout_width` decimal(8,6) DEFAULT NULL COMMENT 'Frozen normalized canvas rectangle width',
-    `layout_height` decimal(8,6) DEFAULT NULL COMMENT 'Frozen normalized canvas rectangle height',
-    `creator` varchar(64) DEFAULT '',
-    `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `updater` varchar(64) DEFAULT '',
-    `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    `deleted` bit(1) NOT NULL DEFAULT b'0',
-    `tenant_id` bigint NOT NULL DEFAULT 0,
-    PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_showroom_product_frozen_hall_mapping` (`tenant_id`, `product_id`, `hall_id`),
-    KEY `idx_showroom_product_frozen_hall_mapping_hall` (`tenant_id`, `hall_id`),
-    KEY `idx_showroom_product_frozen_hall_mapping_product` (`tenant_id`, `product_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Showroom product frozen hall mapping snapshot';
 
 CREATE TABLE IF NOT EXISTS `showroom_change_request` (
     `id` bigint NOT NULL AUTO_INCREMENT,

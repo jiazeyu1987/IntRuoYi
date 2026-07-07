@@ -20,7 +20,6 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFreezeResult;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -33,7 +32,6 @@ import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallItemDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomHallProductDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductDO;
-import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductFrozenHallMappingDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.content.ShowroomProductRevisionAttachmentDO;
 import cn.iocoder.yudao.module.showroom.dal.dataobject.workflow.ShowroomVersionAuditDO;
@@ -44,7 +42,6 @@ import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomAwardRevisionM
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallItemMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomHallProductMapper;
-import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductFrozenHallMappingMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionAttachmentMapper;
 import cn.iocoder.yudao.module.showroom.dal.mysql.content.ShowroomProductRevisionMapper;
@@ -71,7 +68,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 
 @Service
@@ -95,7 +91,6 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private final ShowroomHallMapper hallMapper;
     private final ShowroomHallItemMapper hallItemMapper;
     private final ShowroomHallProductMapper hallProductMapper;
-    private final ShowroomProductFrozenHallMappingMapper productFrozenHallMappingMapper;
     private final ShowroomVersionAuditMapper versionAuditMapper;
     private final MdmProductApi productApi;
     private final ShowroomReleaseAutoPublishService releaseAutoPublishService;
@@ -112,7 +107,6 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                             ShowroomHallMapper hallMapper,
                                             ShowroomHallItemMapper hallItemMapper,
                                             ShowroomHallProductMapper hallProductMapper,
-                                            ShowroomProductFrozenHallMappingMapper productFrozenHallMappingMapper,
                                             ShowroomVersionAuditMapper versionAuditMapper,
                                             ObjectProvider<MdmProductApi> productApiProvider,
                                             ObjectProvider<ShowroomReleaseAutoPublishService> releaseAutoPublishServiceProvider) {
@@ -126,7 +120,6 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.hallMapper = hallMapper;
         this.hallItemMapper = hallItemMapper;
         this.hallProductMapper = hallProductMapper;
-        this.productFrozenHallMappingMapper = productFrozenHallMappingMapper;
         this.versionAuditMapper = versionAuditMapper;
         this.productApi = productApiProvider.getIfAvailable();
         this.releaseAutoPublishService = null;
@@ -143,7 +136,6 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                                      ShowroomHallMapper hallMapper,
                                      ShowroomHallItemMapper hallItemMapper,
                                      ShowroomHallProductMapper hallProductMapper,
-                                     ShowroomProductFrozenHallMappingMapper productFrozenHallMappingMapper,
                                      ShowroomVersionAuditMapper versionAuditMapper,
                                      ShowroomReleaseAutoPublishService releaseAutoPublishService) {
         this.companyMapper = companyMapper;
@@ -156,7 +148,6 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         this.hallMapper = hallMapper;
         this.hallItemMapper = hallItemMapper;
         this.hallProductMapper = hallProductMapper;
-        this.productFrozenHallMappingMapper = productFrozenHallMappingMapper;
         this.versionAuditMapper = versionAuditMapper;
         this.productApi = null;
         this.releaseAutoPublishService = releaseAutoPublishService;
@@ -438,9 +429,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     @Override
     public List<ShowroomHallProductOption> listHallProductOptions() {
-        List<ShowroomProductDO> products = productMapper.selectListOrdered().stream()
-                .filter(product -> !Boolean.TRUE.equals(product.getFrozenFlag()))
-                .toList();
+        List<ShowroomProductDO> products = productMapper.selectListOrdered();
         if (products.isEmpty()) {
             return List.of();
         }
@@ -762,10 +751,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                 throw new IllegalStateException("SHOWROOM_REQUIRED_FIELD_MISSING: duplicate hall display_order is invalid");
             }
             if (ShowroomHallItemMapping.TYPE_PRODUCT.equals(mapping.itemType())) {
-                ShowroomProductDO product = requireProduct(mapping.itemId());
-                if (Boolean.TRUE.equals(product.getFrozenFlag())) {
-                    throw new IllegalStateException("SHOWROOM_PRODUCT_FROZEN: frozen product cannot be placed in hall");
-                }
+                requireProduct(mapping.itemId());
             } else {
                 requireAward(mapping.itemId());
             }
@@ -787,103 +773,6 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
                         "SHOWROOM_COMPANY_HONOR_HALL_PRODUCT_FORBIDDEN: enterprise honor halls only accept awards");
             }
         }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public ShowroomProductFreezeResult freezeProduct(Long productId, Long operatorId) {
-        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: freeze operator is required");
-        ShowroomProductDO product = requireProduct(productId);
-        if (Boolean.TRUE.equals(product.getFrozenFlag())) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_ALREADY_FROZEN: product is already frozen");
-        }
-        List<ShowroomProductFrozenHallMappingDO> existingSnapshots =
-                productFrozenHallMappingMapper.selectListByProductId(productId);
-        if (!existingSnapshots.isEmpty()) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_SNAPSHOT_DRIFT: product freeze snapshot already exists");
-        }
-        List<ShowroomHallProductDO> productRows = hallProductMapper.selectListByProductId(productId);
-        List<ShowroomHallItemDO> itemRows = hallItemMapper.selectListByItem(ShowroomHallItemMapping.TYPE_PRODUCT,
-                productId);
-        requireProductHallMappingsConsistent(productRows, itemRows);
-        LinkedHashSet<Long> affectedHallIds = new LinkedHashSet<>();
-        for (ShowroomHallProductDO row : productRows) {
-            affectedHallIds.add(row.getHallId());
-            productFrozenHallMappingMapper.insert(assignTenant(ShowroomProductFrozenHallMappingDO.builder()
-                    .productId(productId)
-                    .hallId(row.getHallId())
-                    .displayOrder(row.getDisplayOrder())
-                    .layoutX(row.getLayoutX())
-                    .layoutY(row.getLayoutY())
-                    .layoutWidth(row.getLayoutWidth())
-                    .layoutHeight(row.getLayoutHeight())
-                    .build()));
-        }
-        hallItemMapper.deleteByItemForce(currentTenantId(), ShowroomHallItemMapping.TYPE_PRODUCT, productId);
-        hallProductMapper.deleteByProductIdForce(currentTenantId(), productId);
-        product.setFrozenFlag(Boolean.TRUE);
-        product.setFrozenHallCount(productRows.size());
-        productMapper.updateById(product);
-        markReleaseDirty("PRODUCT_FROZEN", operatorId);
-        return new ShowroomProductFreezeResult(productId, true, affectedHallIds.stream().toList());
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public ShowroomProductFreezeResult unfreezeProduct(Long productId, Long operatorId) {
-        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: unfreeze operator is required");
-        ShowroomProductDO product = requireProduct(productId);
-        if (!Boolean.TRUE.equals(product.getFrozenFlag())) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_NOT_FROZEN: product is not frozen");
-        }
-        List<ShowroomProductFrozenHallMappingDO> snapshots =
-                productFrozenHallMappingMapper.selectListByProductId(productId);
-        int expectedCount = product.getFrozenHallCount() == null ? 0 : product.getFrozenHallCount();
-        if (snapshots.size() != expectedCount) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_SNAPSHOT_DRIFT: frozen hall snapshot count drift");
-        }
-        if (!hallProductMapper.selectListByProductId(productId).isEmpty()
-                || !hallItemMapper.selectListByItem(ShowroomHallItemMapping.TYPE_PRODUCT, productId).isEmpty()) {
-            throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_MAPPING_DRIFT: frozen product is already placed in hall");
-        }
-        LinkedHashSet<Long> affectedHallIds = new LinkedHashSet<>();
-        Map<Long, List<ShowroomHallItemDO>> existingItemsByHallId = loadCurrentItemsByHallId(snapshots);
-        for (ShowroomProductFrozenHallMappingDO snapshot : snapshots) {
-            ShowroomHallDO hall = requireHallDO(snapshot.getHallId());
-            affectedHallIds.add(hall.getId());
-            boolean displayOrderConflict = existingItemsByHallId.getOrDefault(hall.getId(), List.of()).stream()
-                    .anyMatch(item -> Objects.equals(item.getDisplayOrder(), snapshot.getDisplayOrder()));
-            if (displayOrderConflict) {
-                throw new IllegalStateException("SHOWROOM_HALL_DISPLAY_ORDER_CONFLICT: frozen product display order is occupied");
-            }
-        }
-        for (ShowroomProductFrozenHallMappingDO snapshot : snapshots) {
-            hallItemMapper.insert(assignTenant(ShowroomHallItemDO.builder()
-                    .hallId(snapshot.getHallId())
-                    .itemType(ShowroomHallItemMapping.TYPE_PRODUCT)
-                    .itemId(productId)
-                    .displayOrder(snapshot.getDisplayOrder())
-                    .layoutX(snapshot.getLayoutX())
-                    .layoutY(snapshot.getLayoutY())
-                    .layoutWidth(snapshot.getLayoutWidth())
-                    .layoutHeight(snapshot.getLayoutHeight())
-                    .build()));
-            hallProductMapper.insert(assignTenant(ShowroomHallProductDO.builder()
-                    .hallId(snapshot.getHallId())
-                    .productId(productId)
-                    .displayOrder(snapshot.getDisplayOrder())
-                    .layoutX(snapshot.getLayoutX())
-                    .layoutY(snapshot.getLayoutY())
-                    .layoutWidth(snapshot.getLayoutWidth())
-                    .layoutHeight(snapshot.getLayoutHeight())
-                    .build()));
-        }
-        productFrozenHallMappingMapper.deleteByProductIdForce(currentTenantId(), productId);
-        product.setFrozenFlag(Boolean.FALSE);
-        product.setFrozenHallCount(0);
-        productMapper.updateById(product);
-        markReleaseDirty("PRODUCT_UNFROZEN", operatorId);
-        return new ShowroomProductFreezeResult(productId, false, affectedHallIds.stream().toList());
     }
 
     private void ensureCompanyHonorHallAwardMappings() {
@@ -1320,48 +1209,6 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return result;
     }
 
-    private Map<Long, List<ShowroomHallItemDO>> loadCurrentItemsByHallId(
-            List<ShowroomProductFrozenHallMappingDO> snapshots) {
-        List<Long> hallIds = snapshots.stream()
-                .map(ShowroomProductFrozenHallMappingDO::getHallId)
-                .distinct()
-                .toList();
-        Map<Long, List<ShowroomHallItemDO>> result = new LinkedHashMap<>();
-        for (ShowroomHallItemDO row : hallItemMapper.selectListByHallIds(hallIds)) {
-            result.computeIfAbsent(row.getHallId(), ignored -> new ArrayList<>()).add(row);
-        }
-        return result;
-    }
-
-    private void requireProductHallMappingsConsistent(List<ShowroomHallProductDO> productRows,
-                                                      List<ShowroomHallItemDO> itemRows) {
-        if (productRows.size() != itemRows.size()) {
-            throw new IllegalStateException("SHOWROOM_HALL_PRODUCT_MAPPING_DRIFT: hall product and item mappings differ");
-        }
-        Map<String, ShowroomHallProductDO> productRowsByKey = new LinkedHashMap<>();
-        for (ShowroomHallProductDO row : productRows) {
-            productRowsByKey.put(hallProductSnapshotKey(row), row);
-        }
-        for (ShowroomHallItemDO item : itemRows) {
-            ShowroomHallProductDO product = productRowsByKey.get(hallItemSnapshotKey(item));
-            if (product == null || !Objects.equals(product.getDisplayOrder(), item.getDisplayOrder())
-                    || !Objects.equals(product.getLayoutX(), item.getLayoutX())
-                    || !Objects.equals(product.getLayoutY(), item.getLayoutY())
-                    || !Objects.equals(product.getLayoutWidth(), item.getLayoutWidth())
-                    || !Objects.equals(product.getLayoutHeight(), item.getLayoutHeight())) {
-                throw new IllegalStateException("SHOWROOM_HALL_PRODUCT_MAPPING_DRIFT: hall product and item mappings differ");
-            }
-        }
-    }
-
-    private static String hallProductSnapshotKey(ShowroomHallProductDO row) {
-        return row.getHallId() + ":" + row.getProductId();
-    }
-
-    private static String hallItemSnapshotKey(ShowroomHallItemDO row) {
-        return row.getHallId() + ":" + row.getItemId();
-    }
-
     private Map<Long, ShowroomProductRevisionDO> resolveHallProductOptionRevisions(List<ShowroomProductDO> products,
                                                                                    Collection<Long> productIds) {
         Map<Long, ShowroomProductRevisionDO> result = new LinkedHashMap<>();
@@ -1452,8 +1299,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
     private ShowroomProductSnapshot toProductSnapshot(ShowroomProductDO product) {
         return new ShowroomProductSnapshot(product.getId(), product.getProductMasterId(), product.getProductCode(),
                 nullableText(product.getLegacyProductCode()), Optional.ofNullable(product.getCurrentRevisionId()),
-                Boolean.TRUE.equals(product.getIncompleteFlag()), product.getCurrentRevisionId() != null,
-                Boolean.TRUE.equals(product.getFrozenFlag()));
+                Boolean.TRUE.equals(product.getIncompleteFlag()), product.getCurrentRevisionId() != null);
     }
 
     private ShowroomAwardSnapshot toAwardSnapshot(ShowroomAwardDO award) {

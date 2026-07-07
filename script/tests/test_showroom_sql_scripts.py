@@ -55,38 +55,9 @@ def test_showroom_v1_schema_keeps_foundation_constraints() -> None:
     assert "`fim_status` varchar(64) DEFAULT NULL" in text
     assert "`voice` varchar(64) DEFAULT NULL" in text
     assert "`submitter_dept_id` bigint DEFAULT NULL" in text
-    assert "`frozen_flag` bit(1) NOT NULL DEFAULT b'0'" in text
-    assert "`frozen_hall_count` int NOT NULL DEFAULT 0" in text
-    assert "CREATE TABLE IF NOT EXISTS `showroom_product_frozen_hall_mapping`" in text
-    assert "UNIQUE KEY `uk_showroom_product_frozen_hall_mapping` (`tenant_id`, `product_id`, `hall_id`)" in text
     assert "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task`" in text
     assert "CREATE TABLE IF NOT EXISTS `showroom_product_cover_batch_task_item`" in text
     assert "CREATE TABLE IF NOT EXISTS `showroom_image_prompt_version`" in text
-
-
-def test_showroom_product_freeze_schema_migration_is_release_gated_and_idempotent() -> None:
-    script_path = REPO_ROOT / "sql" / "showroom" / "20260706_showroom_product_freeze_schema.sql"
-    assert script_path.exists()
-    text = script_path.read_text(encoding="utf-8")
-
-    assert text.startswith(
-        "-- release-migration: allowedEnvironments=test,backup,prod; "
-        "dependsOn=20260613_showroom_award_and_hall_item_schema; type=schema; riskLevel=medium"
-    )
-    required_snippets = [
-        "COLUMN_NAME = 'frozen_flag'",
-        "COLUMN_NAME = 'frozen_hall_count'",
-        "ALTER TABLE `showroom_product` ADD COLUMN `frozen_flag` bit(1) NOT NULL DEFAULT b'0'",
-        "ALTER TABLE `showroom_product` ADD COLUMN `frozen_hall_count` int NOT NULL DEFAULT 0",
-        "CREATE TABLE IF NOT EXISTS `showroom_product_frozen_hall_mapping`",
-        "`layout_x` decimal(8,6) DEFAULT NULL",
-        "UNIQUE KEY `uk_showroom_product_frozen_hall_mapping` (`tenant_id`, `product_id`, `hall_id`)",
-        "KEY `idx_showroom_product_frozen_hall_mapping_hall` (`tenant_id`, `hall_id`)",
-    ]
-    for snippet in required_snippets:
-        assert snippet in text
-
-    assert "ADD COLUMN IF NOT EXISTS" not in text
 
 
 def test_showroom_hall_product_canvas_layout_migration_adds_normalized_rect_columns() -> None:

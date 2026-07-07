@@ -36,10 +36,6 @@ public class ShowroomProductDO extends TenantBaseDO {
 
     private Boolean incompleteFlag;
 
-    private Boolean frozenFlag;
-
-    private Integer frozenHallCount;
-
     private String status;
 
 }

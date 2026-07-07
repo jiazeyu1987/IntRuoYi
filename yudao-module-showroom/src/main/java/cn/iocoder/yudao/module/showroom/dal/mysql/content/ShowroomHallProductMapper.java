@@ -17,9 +17,6 @@ public interface ShowroomHallProductMapper extends BaseMapperX<ShowroomHallProdu
     @Delete("DELETE FROM showroom_hall_product WHERE tenant_id = #{tenantId} AND hall_id = #{hallId}")
     int deleteByHallIdForce(@Param("tenantId") Long tenantId, @Param("hallId") Long hallId);
 
-    @Delete("DELETE FROM showroom_hall_product WHERE tenant_id = #{tenantId} AND product_id = #{productId}")
-    int deleteByProductIdForce(@Param("tenantId") Long tenantId, @Param("productId") Long productId);
-
     default List<ShowroomHallProductDO> selectListByHallIds(Collection<Long> hallIds) {
         if (hallIds == null || hallIds.isEmpty()) {
             return List.of();
@@ -43,10 +40,6 @@ public interface ShowroomHallProductMapper extends BaseMapperX<ShowroomHallProdu
                 .orderByAsc(ShowroomHallProductDO::getHallId)
                 .orderByAsc(ShowroomHallProductDO::getDisplayOrder)
                 .orderByAsc(ShowroomHallProductDO::getId));
-    }
-
-    default List<ShowroomHallProductDO> selectListByProductId(Long productId) {
-        return selectListByProductIds(List.of(productId));
     }
 
 }
