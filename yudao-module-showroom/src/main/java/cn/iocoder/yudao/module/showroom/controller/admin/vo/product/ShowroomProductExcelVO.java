@@ -64,6 +64,12 @@ public class ShowroomProductExcelVO {
     @ExcelProperty(value = "原材料表单", index = 15)
     private String rawMaterialSheet;
 
+    @ExcelProperty(value = "冻结状态", index = 16)
+    private String frozenStatus;
+
+    @ExcelProperty(value = "冻结展柜数", index = 17)
+    private Integer frozenHallCount;
+
     @ExcelIgnore
     private String coverImage;
 }

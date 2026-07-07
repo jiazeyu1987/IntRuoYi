@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductOption;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFreezeResult;
+import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFrozenHallPlacement;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductAttachmentPolicy;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
@@ -393,6 +394,54 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
         return productMapper.selectListOrdered().stream()
                 .map(this::toProductSnapshot)
                 .toList();
+    }
+
+    @Override
+    public List<ShowroomProductFrozenHallPlacement> listProductFrozenHallPlacements(Collection<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return List.of();
+        }
+        return productFrozenHallMappingMapper.selectListByProductIds(productIds.stream().toList()).stream()
+                .map(row -> new ShowroomProductFrozenHallPlacement(row.getProductId(), row.getHallId(),
+                        row.getDisplayOrder(), row.getLayoutX(), row.getLayoutY(), row.getLayoutWidth(),
+                        row.getLayoutHeight()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void replaceProductFrozenHallPlacements(Long productId,
+                                                   List<ShowroomProductFrozenHallPlacement> placements,
+                                                   Long operatorId) {
+        requireNonNull(operatorId, "SHOWROOM_ROLE_BINDING_MISSING: freeze operator is required");
+        ShowroomProductDO product = requireProduct(productId);
+        requireNonNull(placements, "SHOWROOM_REQUIRED_FIELD_MISSING: frozen hall placements are required");
+        for (ShowroomProductFrozenHallPlacement placement : placements) {
+            if (!Objects.equals(productId, placement.productId())) {
+                throw new IllegalStateException("SHOWROOM_PRODUCT_FREEZE_IMPORT_PRODUCT_MISMATCH: frozen placement product mismatch");
+            }
+            requireHallDO(placement.hallId());
+            requireNonNull(placement.displayOrder(),
+                    "SHOWROOM_PRODUCT_FREEZE_IMPORT_REQUIRED_FIELD_MISSING: display order is required");
+        }
+        hallItemMapper.deleteByItemForce(currentTenantId(), ShowroomHallItemMapping.TYPE_PRODUCT, productId);
+        hallProductMapper.deleteByProductIdForce(currentTenantId(), productId);
+        productFrozenHallMappingMapper.deleteByProductIdForce(currentTenantId(), productId);
+        for (ShowroomProductFrozenHallPlacement placement : placements) {
+            productFrozenHallMappingMapper.insert(assignTenant(ShowroomProductFrozenHallMappingDO.builder()
+                    .productId(productId)
+                    .hallId(placement.hallId())
+                    .displayOrder(placement.displayOrder())
+                    .layoutX(placement.layoutX())
+                    .layoutY(placement.layoutY())
+                    .layoutWidth(placement.layoutWidth())
+                    .layoutHeight(placement.layoutHeight())
+                    .build()));
+        }
+        product.setFrozenFlag(Boolean.TRUE);
+        product.setFrozenHallCount(placements.size());
+        productMapper.updateById(product);
+        markReleaseDirty("PRODUCT_FREEZE_IMPORTED", operatorId);
     }
 
     public PageResult<ShowroomProductSnapshot> pageProducts(Integer pageNo, Integer pageSize) {

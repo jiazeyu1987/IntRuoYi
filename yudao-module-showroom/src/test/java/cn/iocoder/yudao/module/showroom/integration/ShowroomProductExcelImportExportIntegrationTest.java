@@ -118,7 +118,8 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     };
     private static final List<String> REFERENCE_PRODUCT_HEADERS = List.of(
             "展品编码", "旧产品编号", "产品名-中文", "产品名-英文", "展柜名称", "持证公司", "在售/在研", "BU",
-            "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单");
+            "在售国家", "适应症", "型号规格", "注册证信息", "卖点文案", "产品图", "奖项", "原材料表单",
+            "冻结状态", "冻结展柜数");
 
     @Resource
     private ShowroomAdminController adminController;
@@ -369,7 +370,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         assertEquals("操作顺畅", firstDataRow.get("卖点文案"));
         assertEquals("", firstDataRow.get("产品图"));
         assertEquals(2, countEmbeddedPictures(workbookBytes));
-        assertEquals(List.of("产品列表", "产品主数据", "奖项", "讲解音频", "关键词中英对照"),
+        assertEquals(List.of("产品列表", "产品主数据", "冻结信息", "奖项", "讲解音频", "关键词中英对照"),
                 readSheetNames(workbookBytes));
         List<Map<String, String>> productMasterRows = readSheetRowsByHeader(workbookBytes, "产品主数据");
         assertEquals(2, productMasterRows.size());
@@ -664,6 +665,58 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void exportProductExcelShouldIncludeFrozenProductAndFreezeInfoSheet() throws Exception {
+        ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
+        seedPublishedAward("AWARD-001", "创新奖", "2026", "颁发单位",
+                "/admin-api/infra/file/28/get/showroom/award/award-1.png");
+        when(fileService.getFileContent(eq(28L), eq("showroom/award/award-1.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        ShowroomAwardRevision currentAward = contentService.getCurrentOrLatestAwardRevision(
+                contentService.listAwards().get(0).awardId());
+        mockAwardPublishNarrations(currentAward.awardId(), currentAward.revisionId());
+        var frozenProduct = contentService.publishProductRevision(contentService.saveProductDraft(
+                new ShowroomProductDraft(null, "INT-FREEZE-001", "冻结产品", "Frozen Product",
+                        Map.of(
+                                "owner_company_id", String.valueOf(ownerCompany.companyId()),
+                                "product_owner_type", "YINGTAI",
+                                "lifecycle_stage", "REGISTERED",
+                                "cover_image", "/admin-api/infra/file/28/get/showroom/product/int-freeze-001.png")))
+                .revisionId(), 908L);
+        when(fileService.getFileContent(eq(28L), eq("showroom/product/int-freeze-001.png")))
+                .thenReturn(ONE_PIXEL_PNG_BYTES);
+        contentService.replaceHallCanvasLayout(contentService.listHalls().get(0).hallId(),
+                List.of(new ShowroomHallProductMapping(frozenProduct.productId(), 3,
+                        new java.math.BigDecimal("0.000000"), new java.math.BigDecimal("0.000000"),
+                        new java.math.BigDecimal("1.000000"), new java.math.BigDecimal("1.000000"))));
+        mockProductPublishNarrations(frozenProduct.productId(), frozenProduct.revisionId());
+        contentService.freezeProduct(frozenProduct.productId(), 300L);
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        withLoginUser(300L, () -> {
+            adminController.exportProductExcel(new ShowroomAdminController.PageQueryReqVO(
+                    "INT-FREEZE-001", 1, 10, null, null, null, null, null, null), response);
+            return null;
+        });
+
+        byte[] workbookBytes = unzipPackage(response.getContentAsByteArray()).get(ShowroomProductResourcePackage.WORKBOOK_PATH);
+        List<Map<String, String>> productRows = readSheetRowsByHeader(workbookBytes, "产品列表");
+        List<Map<String, String>> freezeRows = readSheetRowsByHeader(workbookBytes, "冻结信息");
+
+        assertEquals(1, productRows.size());
+        assertEquals("INT-FREEZE-001", productRows.get(0).get("展品编码"));
+        assertEquals("已冻结", productRows.get(0).get("冻结状态"));
+        assertEquals("1", productRows.get(0).get("冻结展柜数"));
+        assertEquals(1, freezeRows.size());
+        assertEquals("INT-FREEZE-001", freezeRows.get(0).get("展品编码"));
+        assertEquals("创新展柜", freezeRows.get(0).get("展柜名称"));
+        assertEquals("3", freezeRows.get(0).get("展示顺序"));
+        assertEquals("0", freezeRows.get(0).get("布局X"));
+        assertEquals("0", freezeRows.get(0).get("布局Y"));
+        assertEquals("1", freezeRows.get(0).get("布局宽度"));
+        assertEquals("1", freezeRows.get(0).get("布局高度"));
+    }
+
+    @Test
     void getProductImportTemplateShouldExposeTextOnlyExcelContract() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
@@ -674,7 +727,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
 
         List<String> header = readHeader(response.getContentAsByteArray());
         assertEquals(REFERENCE_PRODUCT_HEADERS, header);
-        assertEquals(List.of("产品列表", "产品主数据", "奖项", "讲解音频", "关键词中英对照"),
+        assertEquals(List.of("产品列表", "产品主数据", "冻结信息", "奖项", "讲解音频", "关键词中英对照"),
                 readSheetNames(response.getContentAsByteArray()));
         List<ShowroomAwardExcelImportRow> awardRows =
                 ShowroomAwardExcelImportExtras.read(response.getContentAsByteArray());
@@ -740,7 +793,7 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
         List<Map<String, String>> keywordRows = readSheetRowsByHeader(workbookBytes, "关键词中英对照");
         List<Map<String, String>> narrationRows = readSheetRowsByHeader(workbookBytes, "讲解音频");
 
-        assertEquals(List.of("产品列表", "产品主数据", "奖项", "讲解音频", "关键词中英对照"), sheetNames);
+        assertEquals(List.of("产品列表", "产品主数据", "冻结信息", "奖项", "讲解音频", "关键词中英对照"), sheetNames);
         assertEquals(2, keywordRows.size());
         assertTrue(keywordRows.stream().anyMatch(row ->
                 "高分子材料".equals(row.get("中文关键词")) && "Polymer Material".equals(row.get("English Keyword"))));
@@ -919,6 +972,56 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                         && "Award English narration".equals(version.scriptText())
                         && version.audioFileId() != null
                         && version.live()));
+    }
+
+    @Test
+    void importProductExcelShouldRestoreFrozenProductSnapshotFromFreezeSheet() throws Exception {
+        seedOwnerCompany();
+        byte[] workbook = buildImportExcel(List.of(ShowroomProductExcelVO.builder()
+                .productCode("INT-FREEZE-IMPORT")
+                .nameCn("导入冻结产品")
+                .nameEn("Imported Frozen Product")
+                .hallName("创新展柜")
+                .ownerCompanyName("瑛泰医疗")
+                .lifecycleStage("已注册")
+                .pipelineLayout("心血管")
+                .coreSellingPoints("中国")
+                .indicationContent("适应症")
+                .modelSpecification("型号")
+                .registrationCertificate("注册证")
+                .sellingPointsCopy("卖点")
+                .productImage("")
+                .awards("")
+                .rawMaterialSheet("")
+                .frozenStatus("已冻结")
+                .frozenHallCount(1)
+                .build()));
+        workbook = addFreezeInfoSheet(workbook, "INT-FREEZE-IMPORT",
+                "创新展柜", 4, "0.125", "0.25", "0.375", "0.5");
+
+        var result = importExcel(workbook, "OVERWRITE");
+        ShowroomProductSnapshot imported = contentService.listProducts().stream()
+                .filter(product -> "INT-FREEZE-IMPORT".equals(product.productCode()))
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(1, result.successCount());
+        assertTrue(imported.frozen());
+        assertTrue(contentService.listHalls().get(0).productMappings().stream()
+                .noneMatch(mapping -> imported.productId().equals(mapping.productId())));
+
+        contentService.unfreezeProduct(imported.productId(), 300L);
+
+        List<ShowroomHallProductMapping> mappings = contentService.listHalls().get(0).productMappings();
+        ShowroomHallProductMapping restored = mappings.stream()
+                .filter(mapping -> imported.productId().equals(mapping.productId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(4, restored.displayOrder());
+        assertEquals(0, new java.math.BigDecimal("0.125").compareTo(restored.layoutX()));
+        assertEquals(0, new java.math.BigDecimal("0.25").compareTo(restored.layoutY()));
+        assertEquals(0, new java.math.BigDecimal("0.375").compareTo(restored.layoutWidth()));
+        assertEquals(0, new java.math.BigDecimal("0.5").compareTo(restored.layoutHeight()));
     }
 
     @Test
@@ -2884,6 +2987,35 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
                 workbook.write(finalOutput);
                 return finalOutput.toByteArray();
             }
+        }
+    }
+
+    private static byte[] addFreezeInfoSheet(byte[] bytes, String productCode, String hallName, int displayOrder,
+                                             String layoutX, String layoutY, String layoutWidth,
+                                             String layoutHeight) throws IOException {
+        try (org.apache.poi.ss.usermodel.Workbook workbook =
+                     org.apache.poi.ss.usermodel.WorkbookFactory.create(new ByteArrayInputStream(bytes));
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            org.apache.poi.ss.usermodel.Sheet existing = workbook.getSheet("冻结信息");
+            if (existing != null) {
+                workbook.removeSheetAt(workbook.getSheetIndex(existing));
+            }
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.createSheet("冻结信息");
+            String[] headers = {"展品编码", "展柜名称", "展示顺序", "布局X", "布局Y", "布局宽度", "布局高度"};
+            org.apache.poi.ss.usermodel.Row headerRow = sheet.createRow(0);
+            for (int index = 0; index < headers.length; index++) {
+                headerRow.createCell(index).setCellValue(headers[index]);
+            }
+            org.apache.poi.ss.usermodel.Row dataRow = sheet.createRow(1);
+            dataRow.createCell(0).setCellValue(productCode);
+            dataRow.createCell(1).setCellValue(hallName);
+            dataRow.createCell(2).setCellValue(displayOrder);
+            dataRow.createCell(3).setCellValue(layoutX);
+            dataRow.createCell(4).setCellValue(layoutY);
+            dataRow.createCell(5).setCellValue(layoutWidth);
+            dataRow.createCell(6).setCellValue(layoutHeight);
+            workbook.write(outputStream);
+            return outputStream.toByteArray();
         }
     }
 

@@ -61,7 +61,8 @@ public final class ShowroomProductExcelExporter {
 
     public static void write(HttpServletResponse response, String filename, String sheetName,
                              List<ShowroomProductExcelVO> rows, FileService fileService) throws IOException {
-        byte[] content = buildWorkbook(sheetName, rows, List.of(), List.of(), List.of(), List.of(), fileService);
+        byte[] content = buildWorkbook(sheetName, rows, List.of(), List.of(), List.of(), List.of(), List.of(),
+                fileService);
         writeResponse(response, filename, content);
     }
 
@@ -72,7 +73,7 @@ public final class ShowroomProductExcelExporter {
                              List<ShowroomKeywordExcelRow> keywordRows,
                              FileService fileService) throws IOException {
         byte[] content = buildWorkbook(productSheetName, productRows, List.of(), awardRows, narrationRows, keywordRows,
-                fileService);
+                List.of(), fileService);
         writeResponse(response, filename, content);
     }
 
@@ -82,7 +83,8 @@ public final class ShowroomProductExcelExporter {
         List<ShowroomAwardExcelExportRow> awardRows = List.of(new ShowroomAwardExcelExportRow(
                 "AWARD-001", "001", "示例奖项", "2026年度", "示例颁发单位", "",
                 TEMPLATE_AWARD_COVER_IMAGE));
-        byte[] content = buildWorkbook(productSheetName, productRows, List.of(), awardRows, List.of(), keywordRows, null);
+        byte[] content = buildWorkbook(productSheetName, productRows, List.of(), awardRows, List.of(), keywordRows,
+                List.of(), null);
         writeResponse(response, filename, content);
     }
 
@@ -97,6 +99,7 @@ public final class ShowroomProductExcelExporter {
                                        List<ShowroomAwardExcelExportRow> awardRows,
                                        List<ShowroomNarrationExcelRow> narrationRows,
                                        List<ShowroomKeywordExcelRow> keywordRows,
+                                       List<ShowroomProductFreezeExcelRow> freezeRows,
                                        FileService fileService) throws IOException {
         try (ByteArrayOutputStream baseOutput = new ByteArrayOutputStream()) {
             FastExcelFactory.write(baseOutput, ShowroomProductExcelVO.class)
@@ -117,6 +120,7 @@ public final class ShowroomProductExcelExporter {
                 applySellingPointsWrap(sheet, sellingPointsColumn);
                 embedProductImages(workbook, sheet, productImageColumn, rows, fileService);
                 writeProductMasterSheet(workbook, productMasterRows);
+                writeFreezeSheet(workbook, freezeRows);
                 writeAwardSheet(workbook, awardRows, fileService);
                 writeNarrationSheet(workbook, narrationRows);
                 writeKeywordSheet(workbook, keywordRows);
@@ -265,6 +269,53 @@ public final class ShowroomProductExcelExporter {
             anchor.setRow2(rowIndex + 1);
             anchor.setAnchorType(ClientAnchor.AnchorType.MOVE_AND_RESIZE);
             drawing.createPicture(anchor, pictureIndex);
+        }
+    }
+
+    private static void writeFreezeSheet(Workbook workbook, List<ShowroomProductFreezeExcelRow> freezeRows) {
+        Sheet existingSheet = workbook.getSheet(ShowroomProductFreezeExcelRow.SHEET_NAME);
+        if (existingSheet != null) {
+            workbook.removeSheetAt(workbook.getSheetIndex(existingSheet));
+        }
+        Sheet sheet = workbook.createSheet(ShowroomProductFreezeExcelRow.SHEET_NAME);
+        Row headerRow = sheet.createRow(0);
+        headerRow.createCell(0).setCellValue("展品编码");
+        headerRow.createCell(1).setCellValue("展柜名称");
+        headerRow.createCell(2).setCellValue("展示顺序");
+        headerRow.createCell(3).setCellValue("布局X");
+        headerRow.createCell(4).setCellValue("布局Y");
+        headerRow.createCell(5).setCellValue("布局宽度");
+        headerRow.createCell(6).setCellValue("布局高度");
+        sheet.setColumnWidth(0, 22 * 256);
+        sheet.setColumnWidth(1, 24 * 256);
+        sheet.setColumnWidth(2, 12 * 256);
+        sheet.setColumnWidth(3, 14 * 256);
+        sheet.setColumnWidth(4, 14 * 256);
+        sheet.setColumnWidth(5, 14 * 256);
+        sheet.setColumnWidth(6, 14 * 256);
+        if (freezeRows == null || freezeRows.isEmpty()) {
+            return;
+        }
+        for (int rowIndex = 0; rowIndex < freezeRows.size(); rowIndex++) {
+            ShowroomProductFreezeExcelRow row = freezeRows.get(rowIndex);
+            Row sheetRow = sheet.createRow(rowIndex + 1);
+            sheetRow.createCell(0).setCellValue(normalizeText(row == null ? null : row.getProductCode()));
+            sheetRow.createCell(1).setCellValue(normalizeText(row == null ? null : row.getHallName()));
+            sheetRow.createCell(2).setCellValue(row == null || row.getDisplayOrder() == null
+                    ? ""
+                    : String.valueOf(row.getDisplayOrder()));
+            sheetRow.createCell(3).setCellValue(row == null || row.getLayoutX() == null
+                    ? ""
+                    : row.getLayoutX().stripTrailingZeros().toPlainString());
+            sheetRow.createCell(4).setCellValue(row == null || row.getLayoutY() == null
+                    ? ""
+                    : row.getLayoutY().stripTrailingZeros().toPlainString());
+            sheetRow.createCell(5).setCellValue(row == null || row.getLayoutWidth() == null
+                    ? ""
+                    : row.getLayoutWidth().stripTrailingZeros().toPlainString());
+            sheetRow.createCell(6).setCellValue(row == null || row.getLayoutHeight() == null
+                    ? ""
+                    : row.getLayoutHeight().stripTrailingZeros().toPlainString());
         }
     }
 

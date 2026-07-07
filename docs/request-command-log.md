@@ -229,3 +229,19 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 真实 E2E：node tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，routeCode=900025，batch=900000000462，execution=778，process=吹球囊成型。
 - 五角色复核：填写人、审核人、批准人、生产负责人、无关人员 -> 全部 PASS。
 - SQL 契约测试：python -X utf8 -m pytest script\tests\test_edhr_work_task_flow_sql.py -q -> PASS，覆盖新增 MES_EDHR_APPROVE_TASK_ASSIGNED 批准通知模板。
+
+# 2026-07-07 展厅产品导入导出包含冻结信息
+
+## User Requests
+
+- `导出导入的时候包含冻结信息`
+
+## Commands / Actions
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md` 与展厅产品导入导出相关实现，创建 `doc/tasks/20260707-showroom-freeze-info-import-export/` 任务记录。
+- 新增 BDD/TDD 记录，覆盖冻结产品导出、冻结信息导入恢复、冻结展柜数量严格校验和错配 fail-fast 场景。
+- 更新展厅产品导出：主数据包含 `冻结状态`、`冻结展柜数`，并新增 `冻结信息` sheet 记录展柜名称、展示顺序和布局坐标。
+- 更新展厅产品导入：读取 `冻结信息` sheet，校验产品编号、冻结状态与冻结展柜数量一致，并恢复冻结产品展柜快照。
+- `mvn -pl yudao-module-showroom '-Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIncludeFrozenProductAndFreezeInfoSheet,ShowroomProductExcelImportExportIntegrationTest#importProductExcelShouldRestoreFrozenProductSnapshotFromFreezeSheet' test` -> GREEN PASS，2 tests, 0 failures, 0 errors。
+- `mvn -pl yudao-module-showroom '-Dtest=ShowroomProductExcelImportExportIntegrationTest' test` -> REGRESSION PASS，56 tests, 0 failures, 0 errors。
+- `python C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260707-showroom-freeze-info-import-export --mode preview` -> PASS，未发现需清理的临时产物。

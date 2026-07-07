@@ -14,9 +14,17 @@ import java.util.List;
 public interface ShowroomProductFrozenHallMappingMapper extends BaseMapperX<ShowroomProductFrozenHallMappingDO> {
 
     default List<ShowroomProductFrozenHallMappingDO> selectListByProductId(Long productId) {
+        return selectListByProductIds(List.of(productId));
+    }
+
+    default List<ShowroomProductFrozenHallMappingDO> selectListByProductIds(List<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return List.of();
+        }
         return selectList(new LambdaQueryWrapperX<ShowroomProductFrozenHallMappingDO>()
                 .eq(ShowroomProductFrozenHallMappingDO::getTenantId, TenantContextHolder.getRequiredTenantId())
-                .eq(ShowroomProductFrozenHallMappingDO::getProductId, productId)
+                .in(ShowroomProductFrozenHallMappingDO::getProductId, productIds)
+                .orderByAsc(ShowroomProductFrozenHallMappingDO::getProductId)
                 .orderByAsc(ShowroomProductFrozenHallMappingDO::getHallId)
                 .orderByAsc(ShowroomProductFrozenHallMappingDO::getDisplayOrder)
                 .orderByAsc(ShowroomProductFrozenHallMappingDO::getId));

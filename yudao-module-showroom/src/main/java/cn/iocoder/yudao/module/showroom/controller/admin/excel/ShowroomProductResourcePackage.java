@@ -42,6 +42,7 @@ public final class ShowroomProductResourcePackage {
                                List<ShowroomAwardExcelExportRow> awardRows,
                                List<ShowroomNarrationExcelRow> narrationRows,
                                List<ShowroomKeywordExcelRow> keywordRows,
+                               List<ShowroomProductFreezeExcelRow> freezeRows,
                                FileService fileService) throws IOException {
         if (fileService == null) {
             throw new IllegalStateException("SHOWROOM_PRODUCT_RESOURCE_PACKAGE_EXPORT_FAILED: file service is required");
@@ -67,7 +68,7 @@ public final class ShowroomProductResourcePackage {
             assets.put(manifestNarration.audioAssetPath(), manifestNarration.audioBytes());
         }
         byte[] workbook = ShowroomProductExcelExporter.buildWorkbook(productSheetName, productRows, productMasterRows,
-                awardRows, packageNarrationRows, keywordRows, fileService);
+                awardRows, packageNarrationRows, keywordRows, freezeRows, fileService);
         PackageManifest manifest = new PackageManifest(SCHEMA_VERSION, WORKBOOK_PATH,
                 manifestNarrations.stream().map(ManifestNarration::withoutBytes).toList());
         try (ByteArrayOutputStream output = new ByteArrayOutputStream();
