@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_use_process_batch_record` (
   `route_process_id` bigint NOT NULL COMMENT '路线工序ID',
   `use_type` varchar(32) NOT NULL COMMENT '用途类型',
   `batch_record_report_id` varchar(64) NOT NULL COMMENT '批记录报表ID',
+  `form_slot_type` varchar(32) NOT NULL DEFAULT 'MAIN' COMMENT '表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD',
   `report_sort` int NOT NULL COMMENT '同工序批记录顺序',
   `remark` varchar(500) DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) DEFAULT '' COMMENT '创建者',

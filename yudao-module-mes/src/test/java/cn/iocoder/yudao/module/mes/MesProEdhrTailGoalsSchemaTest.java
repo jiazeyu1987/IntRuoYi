@@ -28,22 +28,37 @@ class MesProEdhrTailGoalsSchemaTest {
     @Test
     void routeBindingAndExecutionSnapshotsDeclareInternalRecordMetadata() {
         assertHasFields(MesProRouteUseProcessBatchRecordDO.class,
+                "formSlotType",
                 "recordCategory",
                 "validationProfile",
                 "permissionScopeId",
-                "recordCategorySnapshotHash");
+                "recordCategorySnapshotHash",
+                "requiredPolicy",
+                "requiredConditionJson",
+                "ownerRoleKey",
+                "archiveVisibility",
+                "slotConfigSnapshotHash");
         assertHasFields(MesProEdhrBatchExecutionTaskDO.class,
+                "formSlotType",
                 "recordCategory",
                 "validationProfile",
                 "permissionScopeId",
                 "routeBindingId",
-                "routeBindingSnapshotHash");
+                "routeBindingSnapshotHash",
+                "requiredPolicy",
+                "requiredConditionJson",
+                "ownerRoleKey",
+                "archiveVisibility",
+                "slotConfigSnapshotHash");
         assertHasFields(MesProBatchRecordExecutionDO.class,
+                "formSlotType",
                 "recordCategory",
                 "validationProfile",
                 "permissionScopeId",
                 "routeBindingId",
-                "routeBindingSnapshotHash");
+                "routeBindingSnapshotHash",
+                "archiveVisibility",
+                "slotConfigSnapshotHash");
     }
 
     @Test
@@ -86,23 +101,29 @@ class MesProEdhrTailGoalsSchemaTest {
         assertSchemaIsNonDestructive(testSchema, "test");
 
         assertSchemaContainsColumns(runtimeSchema, "mes_pro_route_use_process_batch_record",
-                "record_category", "validation_profile", "permission_scope_id", "record_category_snapshot_hash");
+                "form_slot_type", "record_category", "validation_profile", "permission_scope_id",
+                "record_category_snapshot_hash", "required_policy", "required_condition_json",
+                "owner_role_key", "archive_visibility", "slot_config_snapshot_hash");
         assertSchemaContainsColumns(testSchema, "mes_pro_route_use_process_batch_record",
-                "record_category", "validation_profile", "permission_scope_id", "record_category_snapshot_hash");
+                "form_slot_type", "record_category", "validation_profile", "permission_scope_id",
+                "record_category_snapshot_hash", "required_policy", "required_condition_json",
+                "owner_role_key", "archive_visibility", "slot_config_snapshot_hash");
 
         assertSchemaContainsColumns(runtimeSchema, "mes_pro_edhr_batch_execution_task",
-                "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
-                "route_binding_snapshot_hash");
+                "form_slot_type", "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
+                "route_binding_snapshot_hash", "required_policy", "required_condition_json",
+                "owner_role_key", "archive_visibility", "slot_config_snapshot_hash");
         assertSchemaContainsColumns(testSchema, "mes_pro_edhr_batch_execution_task",
-                "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
-                "route_binding_snapshot_hash");
+                "form_slot_type", "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
+                "route_binding_snapshot_hash", "required_policy", "required_condition_json",
+                "owner_role_key", "archive_visibility", "slot_config_snapshot_hash");
 
         assertSchemaContainsColumns(runtimeSchema, "mes_pro_batch_record_execution",
-                "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
-                "route_binding_snapshot_hash");
+                "form_slot_type", "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
+                "route_binding_snapshot_hash", "archive_visibility", "slot_config_snapshot_hash");
         assertSchemaContainsColumns(testSchema, "mes_pro_batch_record_execution",
-                "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
-                "route_binding_snapshot_hash");
+                "form_slot_type", "record_category", "validation_profile", "permission_scope_id", "route_binding_id",
+                "route_binding_snapshot_hash", "archive_visibility", "slot_config_snapshot_hash");
 
         assertSchemaContainsColumns(runtimeSchema, "mes_pro_batch_record_execution_signature",
                 "selected_signed_at", "signature_display_at", "signature_time_mode", "selected_time_zone",

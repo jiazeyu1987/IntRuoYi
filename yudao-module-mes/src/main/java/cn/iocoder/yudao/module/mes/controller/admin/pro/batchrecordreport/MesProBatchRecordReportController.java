@@ -75,6 +75,15 @@ public class MesProBatchRecordReportController {
                 file, routeKey, batchRecordName, upgrade)));
     }
 
+    @PostMapping("/upload-extra-slot")
+    @Operation(summary = "上传批记录附加表单槽位 Word 并生成表单")
+    public CommonResult<BatchRecordReportImportRespVO> uploadExtraFormSlot(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("batchRecordName") String batchRecordName,
+            @RequestParam("formSlotType") String formSlotType) {
+        return success(toImportRespVO(batchRecordReportService.uploadExtraFormSlot(file, batchRecordName, formSlotType)));
+    }
+
     @GetMapping("/exists")
     @Operation(summary = "检查批记录名称在指定识别路线下是否已存在")
     public CommonResult<Boolean> existsBatchRecordName(@RequestParam("routeKey") String routeKey,
@@ -158,6 +167,15 @@ public class MesProBatchRecordReportController {
     @Parameter(name = "reportId", description = "积木报表 ID", required = true)
     public CommonResult<Boolean> deleteGeneratedReport(@RequestParam("reportId") String reportId) {
         batchRecordReportService.deleteGeneratedReport(reportId);
+        return success(true);
+    }
+
+    @DeleteMapping("/delete-extra-slot")
+    @Operation(summary = "按批记录名称和附加表单槽位删除电子批记录生成报表")
+    public CommonResult<Boolean> deleteGeneratedReportByBatchRecordNameAndFormSlotType(
+            @RequestParam("batchRecordName") String batchRecordName,
+            @RequestParam("formSlotType") String formSlotType) {
+        batchRecordReportService.deleteGeneratedReportByBatchRecordNameAndFormSlotType(batchRecordName, formSlotType);
         return success(true);
     }
 

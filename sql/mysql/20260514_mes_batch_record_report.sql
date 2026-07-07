@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
   `sample_key` varchar(64) NOT NULL COMMENT '样本标识',
   `batch_record_name` varchar(100) NOT NULL DEFAULT '棘突球囊' COMMENT '批记录名称',
+  `form_slot_type` varchar(32) NOT NULL DEFAULT 'MAIN' COMMENT '表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD',
   `route_key` varchar(32) NOT NULL DEFAULT 'LEGACY' COMMENT '识别路线',
   `source_file_name` varchar(255) NOT NULL COMMENT '来源文件名',
   `source_file_sha256` char(64) NOT NULL COMMENT '来源文件 SHA-256',
@@ -20,6 +21,6 @@ CREATE TABLE IF NOT EXISTS `mes_pro_batch_record_report` (
   `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
   `tenant_id` bigint NOT NULL DEFAULT '0' COMMENT '租户编号',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_mes_batch_record_report_sample_route_table` (`sample_key`, `route_key`, `source_table_index`),
+  UNIQUE KEY `uk_mes_batch_record_report_sample_route_table` (`sample_key`, `form_slot_type`, `route_key`, `source_table_index`),
   UNIQUE KEY `uk_mes_batch_record_report_report_id` (`report_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='电子批记录生成报表元数据';

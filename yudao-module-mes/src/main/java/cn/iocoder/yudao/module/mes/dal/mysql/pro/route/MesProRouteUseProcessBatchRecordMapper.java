@@ -37,6 +37,10 @@ public interface MesProRouteUseProcessBatchRecordMapper
                 .orderByAsc(MesProRouteUseProcessBatchRecordDO::getId));
     }
 
+    default Long countByBatchRecordReportId(String batchRecordReportId) {
+        return selectCount(MesProRouteUseProcessBatchRecordDO::getBatchRecordReportId, batchRecordReportId);
+    }
+
     @Delete("DELETE FROM mes_pro_route_use_process_batch_record "
             + "WHERE route_process_id = #{routeProcessId} AND use_type = #{useType}")
     int deleteByRouteProcessIdAndUseType(@Param("routeProcessId") Long routeProcessId,

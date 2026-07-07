@@ -50,6 +50,8 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
 
     private String executionMode;
 
+    private String formSlotType;
+
     private String recordCategory;
 
     private String validationProfile;
@@ -59,6 +61,16 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
     private Long routeBindingId;
 
     private String routeBindingSnapshotHash;
+
+    private String requiredPolicy;
+
+    private String requiredConditionJson;
+
+    private String ownerRoleKey;
+
+    private String archiveVisibility;
+
+    private String slotConfigSnapshotHash;
 
     private Long executionId;
 

@@ -18,6 +18,9 @@ public class BatchRecordReportPageReqVO extends PageParam {
     @Schema(description = "批记录名称")
     private String batchRecordName;
 
+    @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD")
+    private String formSlotType;
+
     @Schema(description = "识别路线关键字")
     private String routeKey;
 }

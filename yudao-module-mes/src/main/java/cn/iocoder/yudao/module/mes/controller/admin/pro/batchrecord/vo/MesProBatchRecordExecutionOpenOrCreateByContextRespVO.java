@@ -21,6 +21,8 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextRespVO {
 
     private String batchRecordReportId;
 
+    private String formSlotType;
+
     private String recordCategory;
 
     private String validationProfile;
@@ -30,6 +32,10 @@ public class MesProBatchRecordExecutionOpenOrCreateByContextRespVO {
     private Long routeBindingId;
 
     private String routeBindingSnapshotHash;
+
+    private String archiveVisibility;
+
+    private String slotConfigSnapshotHash;
 
     private String batchCode;
 

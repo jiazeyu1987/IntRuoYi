@@ -54,4 +54,8 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_037, "产品信息后没有可生成工艺路线的工序，已中止导入并回滚");
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED =
             new ErrorCode(1_040_509_038, "工艺路线生成失败，已中止导入并回滚：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_FORM_SLOT_INVALID =
+            new ErrorCode(1_040_509_039, "批记录附加表单槽位无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS =
+            new ErrorCode(1_040_509_040, "批记录「{}」的「{}」已上传，请先删除后重新上传");
 }

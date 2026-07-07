@@ -17,6 +17,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -69,6 +70,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
     @Resource
     private MesProBatchRecordRouteGenerationService routeGenerationService;
     @Resource
@@ -200,6 +203,32 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName,
+                                                             String formSlotType) {
+        String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
+        String normalizedFormSlotType = normalizeExtraFormSlotType(formSlotType);
+        if (reportMapper.selectOneByBatchRecordNameAndFormSlotType(normalizedBatchRecordName,
+                normalizedFormSlotType) != null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FORM_SLOT_EXISTS,
+                    normalizedBatchRecordName, normalizedFormSlotType);
+        }
+        validateExtraSlotWordFile(file);
+        byte[] bytes = getBytes(file);
+        String sourceFileName = normalizeFileName(file.getOriginalFilename());
+        List<MesProBatchRecordParsedTable> parsedTables = parseWordByFileName(bytes, sourceFileName);
+        if (parsedTables.isEmpty()) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TABLE_COUNT_INVALID,
+                    parsedTables.size());
+        }
+        String sha256 = sha256(bytes);
+        return saveGeneratedReports(parsedTables, sourceFileName, sha256,
+                scopeSampleKeyByTenant(buildExtraFormSlotSampleKey(normalizedBatchRecordName, normalizedFormSlotType)),
+                normalizedFormSlotType, normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, false,
+                normalizedFormSlotType);
+    }
+
+    @Override
     public Boolean existsBatchRecordName(String routeKey, String batchRecordName) {
         String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
         if (!MesProBatchRecordRecognitionRouteKeys.isFixedRoute(normalizedRouteKey)) {
@@ -229,6 +258,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .filter(Objects::nonNull)
                 .filter(report -> filterByRouteKey(report, pageReqVO.getRouteKey()))
                 .filter(report -> filterByBatchRecordName(report, pageReqVO.getBatchRecordName()))
+                .filter(report -> filterByFormSlotType(report, pageReqVO.getFormSlotType()))
                 .filter(report -> filterByName(report, pageReqVO.getName()))
                 .sorted(Comparator.comparing(MesProBatchRecordReportView::lastImportTime,
                                 Comparator.nullsLast(Comparator.reverseOrder()))
@@ -357,6 +387,22 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void deleteGeneratedReportByBatchRecordNameAndFormSlotType(String batchRecordName, String formSlotType) {
+        String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
+        String normalizedFormSlotType = normalizeExtraFormSlotType(formSlotType);
+        List<MesProBatchRecordReportDO> reports = reportMapper.selectListByBatchRecordNameAndFormSlotType(
+                normalizedBatchRecordName, normalizedFormSlotType);
+        for (MesProBatchRecordReportDO report : reports) {
+            validateReportNotBound(report.getReportId());
+        }
+        for (MesProBatchRecordReportDO report : reports) {
+            jimuReportGateway.deleteReport(report.getReportId());
+            reportMapper.deleteHardByReportId(report.getReportId());
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public BatchRecordReportDeleteAllRespVO deleteGeneratedReportsByBatchRecordName(String batchRecordName) {
         String normalizedBatchRecordName = normalizeBatchRecordName(batchRecordName);
         int deletedReportCount = 0;
@@ -366,7 +412,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 normalizedBatchRecordName);
         for (MesProBatchRecordReportDO report : reports) {
             String reportId = report.getReportId();
-            if (routeProcessMapper.countByBatchRecordReportId(reportId) > 0) {
+            if (isReportBound(reportId)) {
                 skippedBoundReportCount++;
                 continue;
             }
@@ -394,7 +440,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         List<MesProBatchRecordReportDO> reports = reportMapper.selectListByReportCategoryId(categoryId);
         for (MesProBatchRecordReportDO report : reports) {
             String reportId = report.getReportId();
-            if (routeProcessMapper.countByBatchRecordReportId(reportId) > 0) {
+            if (isReportBound(reportId)) {
                 skippedBoundReportCount++;
                 continue;
             }
@@ -416,7 +462,21 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                String batchRecordName,
                                                                GeneratedReportSource source,
                                                                boolean matchByBatchRecordName) {
+        return saveGeneratedReports(parsedTables, sourceFileName, sha256, sampleKey, routeKey, batchRecordName,
+                source, matchByBatchRecordName, MesProBatchRecordFormSlotType.MAIN.getType());
+    }
+
+    private MesProBatchRecordImportResult saveGeneratedReports(List<MesProBatchRecordParsedTable> parsedTables,
+                                                               String sourceFileName,
+                                                               String sha256,
+                                                               String sampleKey,
+                                                               String routeKey,
+                                                               String batchRecordName,
+                                                               GeneratedReportSource source,
+                                                               boolean matchByBatchRecordName,
+                                                               String formSlotType) {
         String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
+        String normalizedFormSlotType = normalizeFormSlotType(formSlotType);
         String categoryId = jimuReportGateway.ensureElectronicBatchRecordCategoryId();
         LocalDateTime now = LocalDateTime.now();
         int createdCount = 0;
@@ -442,6 +502,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 MesProBatchRecordReportDO created = new MesProBatchRecordReportDO();
                 created.setSampleKey(sampleKey);
                 created.setBatchRecordName(batchRecordName);
+                created.setFormSlotType(normalizedFormSlotType);
                 created.setRouteKey(normalizedRouteKey);
                 created.setSourceFileName(sourceFileName);
                 created.setSourceFileSha256(sha256);
@@ -457,6 +518,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             } else {
                 existing.setSampleKey(sampleKey);
                 existing.setBatchRecordName(batchRecordName);
+                existing.setFormSlotType(normalizedFormSlotType);
                 existing.setRouteKey(normalizedRouteKey);
                 existing.setSourceFileName(sourceFileName);
                 existing.setSourceFileSha256(sha256);
@@ -471,6 +533,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             }
             reports.add(MesProBatchRecordReportView.builder()
                     .batchRecordName(batchRecordName)
+                    .formSlotType(normalizedFormSlotType)
                     .routeKey(normalizedRouteKey)
                     .sourceTableIndex(parsedTable.getSourceTableIndex())
                     .tableTitle(parsedTable.getTableTitle())
@@ -548,6 +611,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         return MesProBatchRecordReportView.builder()
                 .batchRecordName(StrUtil.blankToDefault(metadata.getBatchRecordName(), DEFAULT_BATCH_RECORD_NAME))
+                .formSlotType(normalizeFormSlotType(metadata.getFormSlotType()))
                 .routeKey(metadata.getRouteKey())
                 .sourceTableIndex(metadata.getSourceTableIndex())
                 .tableTitle(metadata.getTableTitle())
@@ -577,11 +641,50 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return Objects.equals(report.batchRecordName(), StrUtil.trim(batchRecordName));
     }
 
+    private boolean filterByFormSlotType(MesProBatchRecordReportView report, String formSlotType) {
+        if (StrUtil.isBlank(formSlotType)) {
+            return true;
+        }
+        String normalized = MesProBatchRecordFormSlotType.normalize(formSlotType);
+        return normalized != null && Objects.equals(report.formSlotType(), normalized);
+    }
+
     private boolean filterByRouteKey(MesProBatchRecordReportView report, String routeKey) {
         if (StrUtil.isBlank(routeKey)) {
             return true;
         }
         return Objects.equals(report.routeKey(), MesProBatchRecordRecognitionRouteKeys.normalize(routeKey));
+    }
+
+    private String normalizeFormSlotType(String formSlotType) {
+        String normalized = MesProBatchRecordFormSlotType.normalize(formSlotType);
+        return normalized == null ? MesProBatchRecordFormSlotType.MAIN.getType() : normalized;
+    }
+
+    private String normalizeExtraFormSlotType(String formSlotType) {
+        String normalized = MesProBatchRecordFormSlotType.normalize(formSlotType);
+        if (!MesProBatchRecordFormSlotType.isExtraSlot(normalized)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FORM_SLOT_INVALID);
+        }
+        return normalized;
+    }
+
+    private void validateExtraSlotWordFile(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EMPTY);
+        }
+        String fileName = normalizeFileName(file.getOriginalFilename()).toLowerCase(Locale.ROOT);
+        if (!(fileName.endsWith(".doc") || fileName.endsWith(".docx"))) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_FILE_EXTENSION_INVALID);
+        }
+    }
+
+    private List<MesProBatchRecordParsedTable> parseWordByFileName(byte[] bytes, String sourceFileName) {
+        String lowerFileName = normalizeFileName(sourceFileName).toLowerCase(Locale.ROOT);
+        if (lowerFileName.endsWith(".docx")) {
+            return docParser.parseDocx(bytes);
+        }
+        return docParser.parse(bytes);
     }
 
     private void attachDocumentFrame(List<MesProBatchRecordParsedTable> parsedTables,
@@ -669,6 +772,11 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private String buildBatchRecordNameSampleKey(String batchRecordName) {
         String hash = sha256(batchRecordName.getBytes(StandardCharsets.UTF_8));
         return "BATCH_" + hash.substring(0, Math.min(32, hash.length()));
+    }
+
+    private String buildExtraFormSlotSampleKey(String batchRecordName, String formSlotType) {
+        String hash = sha256((batchRecordName + "|" + formSlotType).getBytes(StandardCharsets.UTF_8));
+        return "BATCH_SLOT_" + hash.substring(0, Math.min(32, hash.length()));
     }
 
     private String scopeSampleKeyByTenant(String baseSampleKey) {
@@ -1050,10 +1158,15 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     }
 
     private void validateReportNotBound(String reportId) {
-        if (routeProcessMapper.countByBatchRecordReportId(reportId) > 0) {
+        if (isReportBound(reportId)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS,
                     reportId);
         }
+    }
+
+    private boolean isReportBound(String reportId) {
+        return routeProcessMapper.countByBatchRecordReportId(reportId) > 0
+                || routeUseProcessBatchRecordMapper.countByBatchRecordReportId(reportId) > 0;
     }
 
     private void validateDeleteAllConfirm(String confirm) {

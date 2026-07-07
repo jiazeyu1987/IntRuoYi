@@ -1779,6 +1779,10 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .setArtifactType("BATCH_FINAL_PDF")
                 .setWorkTaskId(9931L));
 
+        assertNotNull(archive.getSourceManifestJson());
+        assertTrue(archive.getSourceManifestJson().contains("attachmentRuleSummaries"));
+        assertTrue(archive.getSourceManifestJson().contains("\"executionId\":8202"));
+        assertTrue(archive.getSourceManifestJson().contains("\"batchTaskId\":" + taskId));
         String manifest = batchArchiveMapper.selectById(archive.getId()).getSourceManifestJson();
         assertTrue(manifest.contains("attachmentRuleSummaries"));
         assertTrue(manifest.contains("\"executionId\":8202"));

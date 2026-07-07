@@ -25,5 +25,7 @@ public class EdhrBatchExecutionArchiveRespVO {
 
     private String contentHash;
 
+    private String sourceManifestJson;
+
     private LocalDateTime generatedAt;
 }

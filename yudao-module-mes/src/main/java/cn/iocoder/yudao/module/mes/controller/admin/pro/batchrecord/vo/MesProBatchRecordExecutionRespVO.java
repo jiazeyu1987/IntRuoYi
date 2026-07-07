@@ -51,6 +51,8 @@ public class MesProBatchRecordExecutionRespVO {
 
     private String batchRecordReportName;
 
+    private String formSlotType;
+
     private String recordCategory;
 
     private String validationProfile;
@@ -60,6 +62,10 @@ public class MesProBatchRecordExecutionRespVO {
     private Long routeBindingId;
 
     private String routeBindingSnapshotHash;
+
+    private String archiveVisibility;
+
+    private String slotConfigSnapshotHash;
 
     private String batchCode;
 

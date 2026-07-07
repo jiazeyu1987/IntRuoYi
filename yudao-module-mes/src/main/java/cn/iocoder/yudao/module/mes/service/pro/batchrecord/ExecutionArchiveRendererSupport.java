@@ -104,6 +104,7 @@ final class ExecutionArchiveRendererSupport {
         source.put("attachmentManifestHeadHash", data.context.getAttachmentManifestHeadHash());
         source.put("approvalSnapshotId", data.context.getApprovalSnapshotId());
         source.put("approvalSnapshotHash", data.context.getApprovalSnapshotHash());
+        source.put("formSlotManifest", data.context.getFormSlotManifest());
         return JSON.toJSONString(source);
     }
 

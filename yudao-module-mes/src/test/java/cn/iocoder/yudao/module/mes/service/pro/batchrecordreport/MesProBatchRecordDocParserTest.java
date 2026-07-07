@@ -2,7 +2,11 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -144,6 +148,22 @@ class MesProBatchRecordDocParserTest {
     }
 
     @Test
+    void parseDocx_readsGenericWordTablesWithMergedHeader() throws Exception {
+        byte[] bytes = buildDocxProcessInspectionSample();
+
+        List<MesProBatchRecordParsedTable> tables = parser.parseDocx(bytes);
+
+        assertEquals(1, tables.size());
+        MesProBatchRecordParsedTable table = tables.get(0);
+        assertEquals("按压式球囊扩张压力泵组装过程检验记录", table.getTableTitle());
+        assertEquals(3, table.getRowCount());
+        assertTrue(table.getColumnCount() >= 3);
+        assertEquals(3, table.getRows().get(0).get(0).getColSpan());
+        assertContainsText(table, "检验项目");
+        assertContainsText(table, "判定");
+    }
+
+    @Test
     void parsePilotSample_returnsTemplatesFromPilotDoc() throws Exception {
         Assumptions.assumeTrue(Files.exists(PILOT_SAMPLE), "pilot sample doc fixture is not available on this machine");
         byte[] bytes = Files.readAllBytes(PILOT_SAMPLE);
@@ -225,5 +245,25 @@ class MesProBatchRecordDocParserTest {
                 .filter(table -> title.equals(table.getTableTitle()))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("missing table: " + title));
+    }
+
+    private static byte[] buildDocxProcessInspectionSample() throws Exception {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            XWPFTable table = document.createTable(3, 3);
+            XWPFTableRow titleRow = table.getRow(0);
+            titleRow.getCell(0).setText("按压式球囊扩张压力泵组装过程检验记录");
+            titleRow.getCell(0).getCTTc().addNewTcPr().addNewGridSpan().setVal(java.math.BigInteger.valueOf(3));
+            titleRow.removeCell(2);
+            titleRow.removeCell(1);
+            table.getRow(1).getCell(0).setText("检验项目");
+            table.getRow(1).getCell(1).setText("标准");
+            table.getRow(1).getCell(2).setText("判定");
+            table.getRow(2).getCell(0).setText("外观");
+            table.getRow(2).getCell(1).setText("无明显缺陷");
+            table.getRow(2).getCell(2).setText("合格");
+            document.write(outputStream);
+            return outputStream.toByteArray();
+        }
     }
 }

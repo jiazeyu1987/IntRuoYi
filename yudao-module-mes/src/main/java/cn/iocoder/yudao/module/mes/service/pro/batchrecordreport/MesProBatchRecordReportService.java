@@ -22,6 +22,8 @@ public interface MesProBatchRecordReportService {
     MesProBatchRecordImportResult recognizeUploadedRoute(MultipartFile file, String routeKey,
                                                          String batchRecordName, Boolean upgrade);
 
+    MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName, String formSlotType);
+
     Boolean existsBatchRecordName(String routeKey, String batchRecordName);
 
     List<String> getBatchRecordNameOptions();
@@ -43,6 +45,8 @@ public interface MesProBatchRecordReportService {
     void renameGeneratedReport(String reportId, String reportName);
 
     void deleteGeneratedReport(String reportId);
+
+    void deleteGeneratedReportByBatchRecordNameAndFormSlotType(String batchRecordName, String formSlotType);
 
     BatchRecordReportDeleteAllRespVO deleteGeneratedReportsByBatchRecordName(String batchRecordName);
 

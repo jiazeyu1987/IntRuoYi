@@ -9,6 +9,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder
@@ -27,6 +28,7 @@ public class MesProBatchRecordExecutionArchiveRenderContext {
     private String attachmentManifestHeadHash;
     private Long approvalSnapshotId;
     private String approvalSnapshotHash;
+    private Map<String, Object> formSlotManifest;
     private Long generatedBy;
     private LocalDateTime generatedAt;
 }

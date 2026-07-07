@@ -916,11 +916,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordReportName(report.getReportName())
                 .setBatchRecordSort(batchRecord.getReportSort())
                 .setExecutionMode(taskConfig.executionMode())
+                .setFormSlotType(batchRecord.getFormSlotType())
                 .setRecordCategory(batchRecord.getRecordCategory())
                 .setValidationProfile(batchRecord.getValidationProfile())
                 .setPermissionScopeId(batchRecord.getPermissionScopeId())
                 .setRouteBindingId(batchRecord.getId())
                 .setRouteBindingSnapshotHash(batchRecord.getRecordCategorySnapshotHash())
+                .setRequiredPolicy(batchRecord.getRequiredPolicy())
+                .setRequiredConditionJson(batchRecord.getRequiredConditionJson())
+                .setOwnerRoleKey(batchRecord.getOwnerRoleKey())
+                .setArchiveVisibility(batchRecord.getArchiveVisibility())
+                .setSlotConfigSnapshotHash(batchRecord.getSlotConfigSnapshotHash())
                 .setStatus(TASK_STATUS_WAITING)
                 .setRequiredFlag(Boolean.TRUE)
                 .setBlockerCode(null)
@@ -975,6 +981,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                             .setPermissionScopeId(permissionScopeId)
                             .setRouteBindingId(task.getRouteBindingId())
                             .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
+                            .setFormSlotType(task.getFormSlotType())
+                            .setArchiveVisibility(task.getArchiveVisibility())
+                            .setSlotConfigSnapshotHash(task.getSlotConfigSnapshotHash())
                             .setBatchCode(batch.getBatchCode()));
             MesProBatchRecordExecutionDO openedExecution = executionMapper.selectById(single.getId());
             task.setExecutionId(single.getId())
@@ -999,6 +1008,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         executionPageQuery.put("permissionScopeId", permissionScopeId);
         executionPageQuery.put("routeBindingId", task.getRouteBindingId());
         executionPageQuery.put("routeBindingSnapshotHash", task.getRouteBindingSnapshotHash());
+        executionPageQuery.put("formSlotType", task.getFormSlotType());
+        executionPageQuery.put("requiredPolicy", task.getRequiredPolicy());
+        executionPageQuery.put("requiredConditionJson", task.getRequiredConditionJson());
+        executionPageQuery.put("ownerRoleKey", task.getOwnerRoleKey());
+        executionPageQuery.put("archiveVisibility", task.getArchiveVisibility());
+        executionPageQuery.put("slotConfigSnapshotHash", task.getSlotConfigSnapshotHash());
         Long workTaskId = openWorkTask == null ? null : openWorkTask.getId();
         if (workTaskId != null) {
             executionPageQuery.put("workTaskId", workTaskId);
@@ -1011,11 +1026,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordReportId(task.getBatchRecordReportId())
                 .setBatchRecordSort(task.getBatchRecordSort())
                 .setExecutionMode(task.getExecutionMode())
+                .setFormSlotType(task.getFormSlotType())
                 .setRecordCategory(task.getRecordCategory())
                 .setValidationProfile(task.getValidationProfile())
                 .setPermissionScopeId(permissionScopeId)
                 .setRouteBindingId(task.getRouteBindingId())
                 .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
+                .setRequiredPolicy(task.getRequiredPolicy())
+                .setRequiredConditionJson(task.getRequiredConditionJson())
+                .setOwnerRoleKey(task.getOwnerRoleKey())
+                .setArchiveVisibility(task.getArchiveVisibility())
+                .setSlotConfigSnapshotHash(task.getSlotConfigSnapshotHash())
                 .setStatus(task.getStatus())
                 .setExecutionPageQuery(executionPageQuery);
         recordOperationAudit("BATCH_EXECUTION_TASK", String.valueOf(task.getId()), "OPEN",
@@ -1558,8 +1579,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     }
 
     private boolean isTaskApproved(MesProEdhrBatchExecutionTaskDO task) {
-        return Objects.equals(task.getStatus(), TASK_STATUS_APPROVED)
-                || Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED);
+        if (Objects.equals(task.getStatus(), TASK_STATUS_APPROVED)) {
+            return true;
+        }
+        if (!Objects.equals(task.getStatus(), TASK_STATUS_SKIPPED)) {
+            return false;
+        }
+        return !"SKIPPABLE_CONTROLLED".equals(task.getRequiredPolicy())
+                || (task.getSkippedBy() != null && task.getSkippedAt() != null);
     }
 
     private boolean isRouteForm(MesProEdhrBatchExecutionTaskDO task) {
@@ -1793,11 +1820,17 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setBatchRecordReportName(task.getBatchRecordReportName())
                 .setBatchRecordSort(task.getBatchRecordSort())
                 .setExecutionMode(task.getExecutionMode())
+                .setFormSlotType(task.getFormSlotType())
                 .setRecordCategory(task.getRecordCategory())
                 .setValidationProfile(task.getValidationProfile())
                 .setPermissionScopeId(task.getPermissionScopeId())
                 .setRouteBindingId(task.getRouteBindingId())
                 .setRouteBindingSnapshotHash(task.getRouteBindingSnapshotHash())
+                .setRequiredPolicy(task.getRequiredPolicy())
+                .setRequiredConditionJson(task.getRequiredConditionJson())
+                .setOwnerRoleKey(task.getOwnerRoleKey())
+                .setArchiveVisibility(task.getArchiveVisibility())
+                .setSlotConfigSnapshotHash(task.getSlotConfigSnapshotHash())
                 .setAvailable(resolvedGate.available())
                 .setGateMessage(resolvedGate.message())
                 .setCurrentUserRole(actionContext.currentUserRole())
@@ -2086,6 +2119,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setFileName(archive.getFileName())
                 .setFileSize(archive.getFileSize())
                 .setContentHash(archive.getContentHash())
+                .setSourceManifestJson(archive.getSourceManifestJson())
                 .setGeneratedAt(archive.getGeneratedAt());
     }
 
@@ -2477,6 +2511,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     taskManifest.put("nodeType", resolveNodeType(task));
                     taskManifest.put("routeProcessId", task.getRouteProcessId());
                     taskManifest.put("executionId", task.getExecutionId());
+                    taskManifest.put("formSlotType", task.getFormSlotType());
+                    taskManifest.put("requiredPolicy", task.getRequiredPolicy());
+                    taskManifest.put("requiredConditionJson", task.getRequiredConditionJson());
+                    taskManifest.put("ownerRoleKey", task.getOwnerRoleKey());
+                    taskManifest.put("archiveVisibility", task.getArchiveVisibility());
+                    taskManifest.put("slotConfigSnapshotHash", task.getSlotConfigSnapshotHash());
                     taskManifest.put("processCode", task.getProcessCode());
                     taskManifest.put("processName", task.getProcessName());
                     taskManifest.put("batchRecordReportName", task.getBatchRecordReportName());

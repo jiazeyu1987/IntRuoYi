@@ -24,6 +24,8 @@ public class MesProBatchRecordReportDO extends BaseDO {
 
     private String batchRecordName;
 
+    private String formSlotType;
+
     private String routeKey;
 
     private String sourceFileName;

@@ -16,6 +16,9 @@ public class MesProRouteUseBatchRecordRespVO {
     @Schema(description = "批记录报表名称", example = "电子批记录-表1")
     private String batchRecordReportName;
 
+    @Schema(description = "表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD", example = "MAIN")
+    private String formSlotType;
+
     @Schema(description = "记录类型：BATCH_RECORD/INTERNAL_RECORD", example = "INTERNAL_RECORD")
     private String recordCategory;
 
@@ -24,6 +27,21 @@ public class MesProRouteUseBatchRecordRespVO {
 
     @Schema(description = "对象级权限范围ID", example = "5001")
     private Long permissionScopeId;
+
+    @Schema(description = "必填策略：REQUIRED/CONDITIONAL_REQUIRED/OPTIONAL/SKIPPABLE_CONTROLLED", example = "REQUIRED")
+    private String requiredPolicy;
+
+    @Schema(description = "条件必填表达式 JSON", example = "{\"trigger\":\"lossQuantityPositive\"}")
+    private String requiredConditionJson;
+
+    @Schema(description = "责任角色 Key：PRODUCTION/QUALITY/EQUIPMENT/QA/ARCHIVE", example = "QUALITY")
+    private String ownerRoleKey;
+
+    @Schema(description = "归档可见性：FINAL_DHR/INTERNAL_REVIEW/AUDIT_ONLY/ATTACHMENT_REFERENCE", example = "FINAL_DHR")
+    private String archiveVisibility;
+
+    @Schema(description = "槽位配置快照 Hash", example = "sha256")
+    private String slotConfigSnapshotHash;
 
     @Schema(description = "批记录执行顺序", example = "1")
     private Integer reportSort;

@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Schema(description = "管理后台 - MES 批记录执行归档 Response VO")
 @Data
@@ -36,6 +37,7 @@ public class MesProBatchRecordExecutionArchiveRespVO {
     private Long sealSignatureId;
     private String failureReason;
     private String remark;
+    private Map<String, Object> formSlotManifest;
     private Integer attachmentManifestCount;
     private String attachmentManifestHeadHash;
     private List<AttachmentManifestItem> attachmentManifest;

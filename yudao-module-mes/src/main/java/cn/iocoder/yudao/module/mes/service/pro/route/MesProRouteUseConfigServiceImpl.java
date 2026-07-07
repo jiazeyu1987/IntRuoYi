@@ -28,6 +28,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAu
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateCommand;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionGateService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,9 +53,16 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_CONDITION_CONFIG_MISSING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_FORM_SLOT_OWNER_ROLE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_FORM_SLOT_PERMISSION_SCOPE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_MAIN_FORM_SLOT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_REQUIRED_POLICY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
 
@@ -68,6 +76,15 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     public static final String RECORD_CATEGORY_INTERNAL = "INTERNAL_RECORD";
     public static final String VALIDATION_PROFILE_BATCH = "CONTROLLED_BATCH";
     public static final String VALIDATION_PROFILE_INTERNAL = "INTERNAL_TRACE";
+    public static final String SLOT_TYPE_MAIN = "MAIN";
+    public static final String REQUIRED_POLICY_REQUIRED = "REQUIRED";
+    public static final String REQUIRED_POLICY_CONDITIONAL_REQUIRED = "CONDITIONAL_REQUIRED";
+    public static final String REQUIRED_POLICY_OPTIONAL = "OPTIONAL";
+    public static final String REQUIRED_POLICY_SKIPPABLE_CONTROLLED = "SKIPPABLE_CONTROLLED";
+    public static final String ARCHIVE_VISIBILITY_FINAL_DHR = "FINAL_DHR";
+    public static final String ARCHIVE_VISIBILITY_INTERNAL_REVIEW = "INTERNAL_REVIEW";
+    public static final String ARCHIVE_VISIBILITY_AUDIT_ONLY = "AUDIT_ONLY";
+    public static final String ARCHIVE_VISIBILITY_ATTACHMENT_REFERENCE = "ATTACHMENT_REFERENCE";
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -300,16 +317,25 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
         }
         List<MesProRouteUseBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
         Set<String> reportIds = new LinkedHashSet<>();
+        boolean hasMainSlot = false;
         for (MesProRouteUseBatchRecordSaveReqVO report : reports) {
             String reportId = StrUtil.trim(report.getBatchRecordReportId());
             if (StrUtil.isBlank(reportId) || report.getReportSort() == null || report.getReportSort() <= 0) {
                 throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_REQUIRED);
             }
+            String formSlotType = resolveConfiguredFormSlotType(report);
+            if (SLOT_TYPE_MAIN.equals(formSlotType)) {
+                hasMainSlot = true;
+            }
+            validateSlotPolicy(report, formSlotType);
             validateRecordCategory(report.getRecordCategory());
             validateValidationProfile(report.getRecordCategory(), report.getValidationProfile());
             if (!reportIds.add(reportId)) {
                 throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE);
             }
+        }
+        if (!hasMainSlot) {
+            throw exception(PRO_ROUTE_USE_CONFIG_MAIN_FORM_SLOT_REQUIRED);
         }
         if (loadReportMap(reportIds).size() != reportIds.size()) {
             throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS);
@@ -348,19 +374,37 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             return;
         }
         List<MesProRouteUseBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
+        Map<String, MesProBatchRecordReportDO> reportMap = loadReportMap(reports.stream()
+                .map(MesProRouteUseBatchRecordSaveReqVO::getBatchRecordReportId)
+                .map(StrUtil::trim)
+                .filter(StrUtil::isNotBlank)
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
         for (MesProRouteUseBatchRecordSaveReqVO report : reports) {
             Long permissionScopeId = resolvePermissionScopeId(report, existingPermissionScopeIds);
+            String batchRecordReportId = StrUtil.trim(report.getBatchRecordReportId());
+            MesProBatchRecordReportDO metadata = reportMap.get(batchRecordReportId);
+            String formSlotType = resolveConfiguredFormSlotType(report);
+            String requiredPolicy = resolveRequiredPolicy(report.getRequiredPolicy());
+            String archiveVisibility = resolveArchiveVisibility(report.getArchiveVisibility());
+            String slotConfigSnapshotHash = buildSlotConfigSnapshotHash(route.getId(), processConfig.getRouteProcessId(),
+                    report, permissionScopeId, formSlotType, requiredPolicy, archiveVisibility);
             routeUseProcessBatchRecordMapper.insert(MesProRouteUseProcessBatchRecordDO.builder()
                     .routeUseProcessConfigId(processConfig.getId())
                     .routeId(route.getId())
                     .routeProcessId(processConfig.getRouteProcessId())
                     .useType(routeUseType.getType())
-                    .batchRecordReportId(StrUtil.trim(report.getBatchRecordReportId()))
+                    .batchRecordReportId(batchRecordReportId)
+                    .formSlotType(formSlotType)
                     .recordCategory(resolveRecordCategory(report.getRecordCategory()))
                     .validationProfile(resolveValidationProfile(report.getRecordCategory(), report.getValidationProfile()))
                     .permissionScopeId(permissionScopeId)
                     .recordCategorySnapshotHash(buildRecordCategorySnapshotHash(route.getId(),
                             processConfig.getRouteProcessId(), report, permissionScopeId))
+                    .requiredPolicy(requiredPolicy)
+                    .requiredConditionJson(StrUtil.blankToDefault(StrUtil.trim(report.getRequiredConditionJson()), null))
+                    .ownerRoleKey(StrUtil.blankToDefault(StrUtil.trim(report.getOwnerRoleKey()), null))
+                    .archiveVisibility(archiveVisibility)
+                    .slotConfigSnapshotHash(slotConfigSnapshotHash)
                     .reportSort(report.getReportSort())
                     .remark(report.getRemark())
                     .build());
@@ -423,9 +467,15 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                     vo.setBatchRecordReportId(record.getBatchRecordReportId());
                     vo.setBatchRecordReportCode(report == null ? null : report.getReportCode());
                     vo.setBatchRecordReportName(report == null ? null : report.getReportName());
+                    vo.setFormSlotType(resolveFormSlotType(record, report));
                     vo.setRecordCategory(resolveExistingRecordCategory(record));
                     vo.setValidationProfile(resolveExistingValidationProfile(record));
                     vo.setPermissionScopeId(record.getPermissionScopeId());
+                    vo.setRequiredPolicy(resolveExistingRequiredPolicy(record));
+                    vo.setRequiredConditionJson(record.getRequiredConditionJson());
+                    vo.setOwnerRoleKey(record.getOwnerRoleKey());
+                    vo.setArchiveVisibility(resolveExistingArchiveVisibility(record));
+                    vo.setSlotConfigSnapshotHash(record.getSlotConfigSnapshotHash());
                     vo.setReportSort(record.getReportSort());
                     vo.setRemark(record.getRemark());
                     return vo;
@@ -484,6 +534,77 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
         return StrUtil.trim(record.getValidationProfile());
     }
 
+    private String resolveFormSlotType(MesProBatchRecordReportDO report) {
+        return MesProBatchRecordFormSlotType.normalize(report == null ? null : report.getFormSlotType());
+    }
+
+    private String resolveFormSlotType(MesProRouteUseProcessBatchRecordDO record, MesProBatchRecordReportDO report) {
+        String normalized = MesProBatchRecordFormSlotType.normalize(report == null ? null : report.getFormSlotType());
+        if (StrUtil.isNotBlank(normalized)) {
+            return normalized;
+        }
+        return MesProBatchRecordFormSlotType.normalize(record == null ? null : record.getFormSlotType());
+    }
+
+    private String resolveConfiguredFormSlotType(MesProRouteUseBatchRecordSaveReqVO report) {
+        String raw = StrUtil.trim(report.getFormSlotType());
+        if (StrUtil.isBlank(raw)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_REQUIRED);
+        }
+        String normalized = MesProBatchRecordFormSlotType.normalize(raw);
+        if (StrUtil.isBlank(normalized)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_INVALID);
+        }
+        return normalized;
+    }
+
+    private void validateSlotPolicy(MesProRouteUseBatchRecordSaveReqVO report, String formSlotType) {
+        String requiredPolicy = resolveRequiredPolicy(report.getRequiredPolicy());
+        if (REQUIRED_POLICY_CONDITIONAL_REQUIRED.equals(requiredPolicy)
+                && StrUtil.isBlank(report.getRequiredConditionJson())) {
+            throw exception(PRO_ROUTE_USE_CONFIG_CONDITION_CONFIG_MISSING);
+        }
+        if (!SLOT_TYPE_MAIN.equals(formSlotType)) {
+            if (report.getPermissionScopeId() == null) {
+                throw exception(PRO_ROUTE_USE_CONFIG_FORM_SLOT_PERMISSION_SCOPE_REQUIRED);
+            }
+            if (StrUtil.isBlank(report.getOwnerRoleKey())) {
+                throw exception(PRO_ROUTE_USE_CONFIG_FORM_SLOT_OWNER_ROLE_REQUIRED);
+            }
+        }
+        resolveArchiveVisibility(report.getArchiveVisibility());
+    }
+
+    private String resolveRequiredPolicy(String requiredPolicy) {
+        String policy = StrUtil.blankToDefault(StrUtil.trim(requiredPolicy), REQUIRED_POLICY_REQUIRED);
+        if (!REQUIRED_POLICY_REQUIRED.equals(policy)
+                && !REQUIRED_POLICY_CONDITIONAL_REQUIRED.equals(policy)
+                && !REQUIRED_POLICY_OPTIONAL.equals(policy)
+                && !REQUIRED_POLICY_SKIPPABLE_CONTROLLED.equals(policy)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_REQUIRED_POLICY_INVALID);
+        }
+        return policy;
+    }
+
+    private String resolveExistingRequiredPolicy(MesProRouteUseProcessBatchRecordDO record) {
+        return resolveRequiredPolicy(record.getRequiredPolicy());
+    }
+
+    private String resolveArchiveVisibility(String archiveVisibility) {
+        String visibility = StrUtil.blankToDefault(StrUtil.trim(archiveVisibility), ARCHIVE_VISIBILITY_FINAL_DHR);
+        if (!ARCHIVE_VISIBILITY_FINAL_DHR.equals(visibility)
+                && !ARCHIVE_VISIBILITY_INTERNAL_REVIEW.equals(visibility)
+                && !ARCHIVE_VISIBILITY_AUDIT_ONLY.equals(visibility)
+                && !ARCHIVE_VISIBILITY_ATTACHMENT_REFERENCE.equals(visibility)) {
+            throw exception(PRO_ROUTE_USE_CONFIG_REQUIRED_POLICY_INVALID);
+        }
+        return visibility;
+    }
+
+    private String resolveExistingArchiveVisibility(MesProRouteUseProcessBatchRecordDO record) {
+        return resolveArchiveVisibility(record.getArchiveVisibility());
+    }
+
     private String buildRecordCategorySnapshotHash(Long routeId, Long routeProcessId,
                                                    MesProRouteUseBatchRecordSaveReqVO report,
                                                    Long permissionScopeId) {
@@ -494,6 +615,25 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 StrUtil.nullToEmpty(report.getRecordCategory()),
                 StrUtil.nullToEmpty(report.getValidationProfile()),
                 nullToEmpty(permissionScopeId),
+                nullToEmpty(report.getReportSort())));
+    }
+
+    private String buildSlotConfigSnapshotHash(Long routeId, Long routeProcessId,
+                                               MesProRouteUseBatchRecordSaveReqVO report,
+                                               Long permissionScopeId, String formSlotType,
+                                               String requiredPolicy, String archiveVisibility) {
+        return DigestUtil.sha256Hex(String.join("|",
+                nullToEmpty(routeId),
+                nullToEmpty(routeProcessId),
+                StrUtil.nullToEmpty(report.getBatchRecordReportId()),
+                StrUtil.nullToEmpty(formSlotType),
+                StrUtil.nullToEmpty(report.getRecordCategory()),
+                StrUtil.nullToEmpty(report.getValidationProfile()),
+                nullToEmpty(permissionScopeId),
+                StrUtil.nullToEmpty(requiredPolicy),
+                StrUtil.nullToEmpty(report.getRequiredConditionJson()),
+                StrUtil.nullToEmpty(report.getOwnerRoleKey()),
+                StrUtil.nullToEmpty(archiveVisibility),
                 nullToEmpty(report.getReportSort())));
     }
 

@@ -74,8 +74,13 @@ CALL ensure_mes_edhr_tail_goal_table('mes_pro_batch_record_execution_signature')
 
 CALL ensure_mes_edhr_tail_goal_column(
   'mes_pro_route_use_process_batch_record',
+  'form_slot_type',
+  'varchar(32) NOT NULL DEFAULT ''MAIN'' COMMENT ''表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD'' AFTER `batch_record_report_id`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_route_use_process_batch_record',
   'record_category',
-  'varchar(32) NOT NULL DEFAULT ''BATCH_RECORD'' COMMENT ''记录类型：BATCH_RECORD/INTERNAL_RECORD'' AFTER `batch_record_report_id`'
+  'varchar(32) NOT NULL DEFAULT ''BATCH_RECORD'' COMMENT ''记录类型：BATCH_RECORD/INTERNAL_RECORD'' AFTER `form_slot_type`'
 );
 CALL ensure_mes_edhr_tail_goal_column(
   'mes_pro_route_use_process_batch_record',
@@ -92,12 +97,42 @@ CALL ensure_mes_edhr_tail_goal_column(
   'record_category_snapshot_hash',
   'char(64) DEFAULT NULL COMMENT ''记录类型、校验策略和权限范围摘要'' AFTER `permission_scope_id`'
 );
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_route_use_process_batch_record',
+  'required_policy',
+  'varchar(32) NOT NULL DEFAULT ''REQUIRED'' COMMENT ''必填策略：REQUIRED/CONDITIONAL/OPTIONAL'' AFTER `record_category_snapshot_hash`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_route_use_process_batch_record',
+  'required_condition_json',
+  'json DEFAULT NULL COMMENT ''条件必填规则JSON'' AFTER `required_policy`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_route_use_process_batch_record',
+  'owner_role_key',
+  'varchar(32) NOT NULL DEFAULT ''PRODUCTION'' COMMENT ''表单责任角色：PRODUCTION/QUALITY/EQUIPMENT'' AFTER `required_condition_json`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_route_use_process_batch_record',
+  'archive_visibility',
+  'varchar(32) NOT NULL DEFAULT ''FINAL_DHR'' COMMENT ''归档可见性：FINAL_DHR/INTERNAL_REVIEW/AUDIT_ONLY/ATTACHMENT_REFERENCE'' AFTER `owner_role_key`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_route_use_process_batch_record',
+  'slot_config_snapshot_hash',
+  'char(64) DEFAULT NULL COMMENT ''表单槽位配置快照哈希'' AFTER `archive_visibility`'
+);
 CALL ensure_mes_edhr_tail_goal_index(
   'mes_pro_route_use_process_batch_record',
   'idx_mes_pro_route_record_scope',
   'KEY `idx_mes_pro_route_record_scope` (`tenant_id`, `record_category`, `permission_scope_id`, `deleted`)'
 );
 
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_edhr_batch_execution_task',
+  'form_slot_type',
+  'varchar(32) NOT NULL DEFAULT ''MAIN'' COMMENT ''表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD'' AFTER `batch_record_report_name`'
+);
 CALL ensure_mes_edhr_tail_goal_column(
   'mes_pro_edhr_batch_execution_task',
   'record_category',
@@ -123,6 +158,31 @@ CALL ensure_mes_edhr_tail_goal_column(
   'route_binding_snapshot_hash',
   'char(64) DEFAULT NULL COMMENT ''来源路线记录表绑定快照摘要'' AFTER `route_binding_id`'
 );
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_edhr_batch_execution_task',
+  'required_policy',
+  'varchar(32) NOT NULL DEFAULT ''REQUIRED'' COMMENT ''必填策略：REQUIRED/CONDITIONAL/OPTIONAL'' AFTER `route_binding_snapshot_hash`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_edhr_batch_execution_task',
+  'required_condition_json',
+  'json DEFAULT NULL COMMENT ''条件必填规则JSON'' AFTER `required_policy`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_edhr_batch_execution_task',
+  'owner_role_key',
+  'varchar(32) NOT NULL DEFAULT ''PRODUCTION'' COMMENT ''表单责任角色：PRODUCTION/QUALITY/EQUIPMENT'' AFTER `required_condition_json`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_edhr_batch_execution_task',
+  'archive_visibility',
+  'varchar(32) NOT NULL DEFAULT ''FINAL_DHR'' COMMENT ''归档可见性：FINAL_DHR/INTERNAL_REVIEW/AUDIT_ONLY/ATTACHMENT_REFERENCE'' AFTER `owner_role_key`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_edhr_batch_execution_task',
+  'slot_config_snapshot_hash',
+  'char(64) DEFAULT NULL COMMENT ''表单槽位配置快照哈希'' AFTER `archive_visibility`'
+);
 CALL ensure_mes_edhr_tail_goal_index(
   'mes_pro_edhr_batch_execution_task',
   'idx_mes_pro_edhr_task_record_scope',
@@ -131,8 +191,13 @@ CALL ensure_mes_edhr_tail_goal_index(
 
 CALL ensure_mes_edhr_tail_goal_column(
   'mes_pro_batch_record_execution',
+  'form_slot_type',
+  'varchar(32) NOT NULL DEFAULT ''MAIN'' COMMENT ''表单槽位类型：MAIN/LOSS_REPORT/PROCESS_INSPECTION/PARAMETER_RECORD'' AFTER `batch_record_report_id`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution',
   'record_category',
-  'varchar(32) NOT NULL DEFAULT ''BATCH_RECORD'' COMMENT ''执行记录类型'' AFTER `batch_record_report_id`'
+  'varchar(32) NOT NULL DEFAULT ''BATCH_RECORD'' COMMENT ''执行记录类型'' AFTER `form_slot_type`'
 );
 CALL ensure_mes_edhr_tail_goal_column(
   'mes_pro_batch_record_execution',
@@ -153,6 +218,16 @@ CALL ensure_mes_edhr_tail_goal_column(
   'mes_pro_batch_record_execution',
   'route_binding_snapshot_hash',
   'char(64) DEFAULT NULL COMMENT ''来源路线记录表绑定快照摘要'' AFTER `route_binding_id`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution',
+  'archive_visibility',
+  'varchar(32) NOT NULL DEFAULT ''FINAL_DHR'' COMMENT ''归档可见性：FINAL_DHR/INTERNAL_REVIEW/AUDIT_ONLY/ATTACHMENT_REFERENCE'' AFTER `route_binding_snapshot_hash`'
+);
+CALL ensure_mes_edhr_tail_goal_column(
+  'mes_pro_batch_record_execution',
+  'slot_config_snapshot_hash',
+  'char(64) DEFAULT NULL COMMENT ''槽位配置快照摘要'' AFTER `archive_visibility`'
 );
 CALL ensure_mes_edhr_tail_goal_index(
   'mes_pro_batch_record_execution',

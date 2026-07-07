@@ -37,6 +37,8 @@ public class MesProRouteUseProcessBatchRecordDO extends BaseDO {
 
     private String batchRecordReportId;
 
+    private String formSlotType;
+
     private String recordCategory;
 
     private String validationProfile;
@@ -44,6 +46,16 @@ public class MesProRouteUseProcessBatchRecordDO extends BaseDO {
     private Long permissionScopeId;
 
     private String recordCategorySnapshotHash;
+
+    private String requiredPolicy;
+
+    private String requiredConditionJson;
+
+    private String ownerRoleKey;
+
+    private String archiveVisibility;
+
+    private String slotConfigSnapshotHash;
 
     private Integer reportSort;
 

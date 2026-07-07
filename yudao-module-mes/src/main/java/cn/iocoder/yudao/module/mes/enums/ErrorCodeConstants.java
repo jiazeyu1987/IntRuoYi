@@ -253,6 +253,13 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED = new ErrorCode(1_040_271_007, "工艺批记录路线记录类型和校验策略不能为空");
     ErrorCode PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_INVALID = new ErrorCode(1_040_271_008, "工艺批记录路线记录类型必须为 BATCH_RECORD 或 INTERNAL_RECORD");
     ErrorCode PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH = new ErrorCode(1_040_271_009, "工艺批记录路线记录类型与校验策略不匹配");
+    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_REQUIRED = new ErrorCode(1_040_271_020, "工艺批记录路线表单槽位类型不能为空");
+    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_TYPE_INVALID = new ErrorCode(1_040_271_021, "工艺批记录路线表单槽位类型无效");
+    ErrorCode PRO_ROUTE_USE_CONFIG_MAIN_FORM_SLOT_REQUIRED = new ErrorCode(1_040_271_022, "工艺批记录路线每个启用工序必须至少配置一张 MAIN 主表");
+    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_PERMISSION_SCOPE_REQUIRED = new ErrorCode(1_040_271_023, "工艺批记录路线附属表单槽位必须配置对象级权限范围");
+    ErrorCode PRO_ROUTE_USE_CONFIG_FORM_SLOT_OWNER_ROLE_REQUIRED = new ErrorCode(1_040_271_024, "工艺批记录路线附属表单槽位必须配置责任角色");
+    ErrorCode PRO_ROUTE_USE_CONFIG_REQUIRED_POLICY_INVALID = new ErrorCode(1_040_271_025, "工艺批记录路线必填策略无效");
+    ErrorCode PRO_ROUTE_USE_CONFIG_CONDITION_CONFIG_MISSING = new ErrorCode(1_040_271_026, "工艺批记录路线条件必填槽位必须配置触发条件");
     ErrorCode PRO_ROUTE_SCHEDULE_SHIFT_HOURS_REQUIRED = new ErrorCode(1_040_271_010, "工艺路线工序缺少排产班次小时配置，processId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");

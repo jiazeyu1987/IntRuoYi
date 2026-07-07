@@ -10,10 +10,21 @@ import org.apache.poi.hwpf.usermodel.Table;
 import org.apache.poi.hwpf.usermodel.TableCell;
 import org.apache.poi.hwpf.usermodel.TableIterator;
 import org.apache.poi.hwpf.usermodel.TableRow;
+import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFRun;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTc;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STMerge;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Constructor;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
@@ -58,6 +69,40 @@ public class MesProBatchRecordDocParser {
         }
     }
 
+    public List<MesProBatchRecordParsedTable> parseDocx(byte[] bytes) {
+        try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(bytes))) {
+            MesProBatchRecordDocumentFrame documentFrame = extractDocxDocumentFrame(document);
+            List<MesProBatchRecordParsedTable> tables = new ArrayList<>();
+            int sourceTopLevelTableIndex = 1;
+            for (XWPFTable table : document.getTables()) {
+                List<MesProBatchRecordParsedTable> splitTables = splitTemplates(parseDocxTable(table));
+                for (int splitIndex = 0; splitIndex < splitTables.size(); splitIndex++) {
+                    splitTables.get(splitIndex).setSourceTopLevelTableIndex(sourceTopLevelTableIndex);
+                    splitTables.get(splitIndex).setSourceSplitIndex(splitIndex + 1);
+                }
+                tables.addAll(splitTables);
+                sourceTopLevelTableIndex++;
+            }
+            for (int index = 0; index < tables.size(); index++) {
+                tables.get(index).setSourceTableIndex(index + 1);
+                tables.get(index).setDocumentFrame(documentFrame);
+            }
+            return tables;
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    ex.getMessage());
+        }
+    }
+
+    public MesProBatchRecordDocumentFrame extractDocxDocumentFrame(byte[] bytes) {
+        try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(bytes))) {
+            return extractDocxDocumentFrame(document);
+        } catch (Exception ex) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_PARSE_FAILED,
+                    ex.getMessage());
+        }
+    }
+
     private MesProBatchRecordDocumentFrame extractDocumentFrame(HWPFDocument document) throws Exception {
         HeaderStories stories = new HeaderStories(document);
         return MesProBatchRecordDocumentFrame.builder()
@@ -69,6 +114,13 @@ public class MesProBatchRecordDocParser {
                         stories.getFirstFooterSubrange(),
                         stories.getOddFooterSubrange(),
                         stories.getEvenFooterSubrange()))
+                .build();
+    }
+
+    private MesProBatchRecordDocumentFrame extractDocxDocumentFrame(XWPFDocument document) {
+        return MesProBatchRecordDocumentFrame.builder()
+                .headerRows(List.of())
+                .footerRows(List.of())
                 .build();
     }
 
@@ -194,6 +246,62 @@ public class MesProBatchRecordDocParser {
                 .rowCount(parsedRows.size())
                 .columnCount(maxColumnCount)
                 .columnWidths(visualColumnWidths)
+                .rows(parsedRows)
+                .build();
+    }
+
+    private MesProBatchRecordParsedTable parseDocxTable(XWPFTable table) {
+        List<List<MesProBatchRecordParsedCell>> parsedRows = new ArrayList<>();
+        String tableTitle = "";
+        int maxColumnCount = 0;
+        for (int rowIndex = 0; rowIndex < table.getRows().size(); rowIndex++) {
+            XWPFTableRow row = table.getRow(rowIndex);
+            List<MesProBatchRecordParsedCell> parsedCells = new ArrayList<>();
+            int logicalColumnIndex = 0;
+            for (int cellIndex = 0; cellIndex < row.getTableCells().size(); cellIndex++) {
+                XWPFTableCell cell = row.getCell(cellIndex);
+                if (isDocxVerticalMergeFollower(cell)) {
+                    continue;
+                }
+                int colSpan = resolveDocxColSpan(cell);
+                int rowSpan = resolveDocxRowSpan(table, rowIndex, cellIndex);
+                String text = normalizeCellText(cell.getText());
+                MesProBatchRecordParsedCell parsedCell = MesProBatchRecordParsedCell.builder()
+                        .text(text)
+                        .rowSpan(rowSpan)
+                        .colSpan(colSpan)
+                        .columnIndex(logicalColumnIndex)
+                        .logicalColumnIndex(logicalColumnIndex)
+                        .logicalColSpan(colSpan)
+                        .bold(resolveDocxBold(cell))
+                        .fontSize(resolveDocxFontSize(cell))
+                        .horizontalAlign(resolveDocxHorizontalAlign(cell))
+                        .verticalAlign("middle")
+                        .widthPx(resolveDocxWidthPx(cell, colSpan))
+                        .heightPx(36)
+                        .topBorderStyle("solid")
+                        .bottomBorderStyle("solid")
+                        .leftBorderStyle("solid")
+                        .rightBorderStyle("solid")
+                        .build();
+                parsedCells.add(parsedCell);
+                logicalColumnIndex += colSpan;
+                if (tableTitle.isBlank() && !text.isBlank()) {
+                    tableTitle = extractTemplateTitle(text);
+                }
+            }
+            maxColumnCount = Math.max(maxColumnCount, logicalColumnIndex);
+            parsedRows.add(parsedCells);
+        }
+        tableTitle = MesProBatchRecordSharedPageTitleRules.resolveRepresentativeTitle(tableTitle, parsedRows);
+        if (tableTitle.isBlank()) {
+            tableTitle = "\u8868";
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .tableTitle(tableTitle)
+                .rowCount(parsedRows.size())
+                .columnCount(maxColumnCount)
+                .columnWidths(resolveDocxColumnWidths(parsedRows, maxColumnCount))
                 .rows(parsedRows)
                 .build();
     }
@@ -983,6 +1091,127 @@ public class MesProBatchRecordDocParser {
             return null;
         }
         return paragraph.getCharacterRun(0);
+    }
+
+    private boolean isDocxVerticalMergeFollower(XWPFTableCell cell) {
+        CTTcPr tcPr = tcPr(cell);
+        if (tcPr == null || !tcPr.isSetVMerge()) {
+            return false;
+        }
+        Object mergeValue = tcPr.getVMerge().getVal();
+        return mergeValue == null || STMerge.CONTINUE.equals(mergeValue);
+    }
+
+    private boolean isDocxVerticalMergeRestart(XWPFTableCell cell) {
+        CTTcPr tcPr = tcPr(cell);
+        return tcPr != null && tcPr.isSetVMerge() && STMerge.RESTART.equals(tcPr.getVMerge().getVal());
+    }
+
+    private int resolveDocxColSpan(XWPFTableCell cell) {
+        CTTcPr tcPr = tcPr(cell);
+        if (tcPr == null || !tcPr.isSetGridSpan()) {
+            return 1;
+        }
+        return Math.max(1, toInt(tcPr.getGridSpan().getVal(), 1));
+    }
+
+    private int resolveDocxRowSpan(XWPFTable table, int rowIndex, int cellIndex) {
+        XWPFTableCell cell = table.getRow(rowIndex).getCell(cellIndex);
+        if (!isDocxVerticalMergeRestart(cell)) {
+            return 1;
+        }
+        int span = 1;
+        for (int nextRowIndex = rowIndex + 1; nextRowIndex < table.getRows().size(); nextRowIndex++) {
+            XWPFTableRow nextRow = table.getRow(nextRowIndex);
+            if (cellIndex >= nextRow.getTableCells().size()) {
+                break;
+            }
+            XWPFTableCell nextCell = nextRow.getCell(cellIndex);
+            if (isDocxVerticalMergeFollower(nextCell)) {
+                span++;
+                continue;
+            }
+            break;
+        }
+        return span;
+    }
+
+    private boolean resolveDocxBold(XWPFTableCell cell) {
+        XWPFRun run = firstDocxRun(cell);
+        return run != null && run.isBold();
+    }
+
+    private int resolveDocxFontSize(XWPFTableCell cell) {
+        XWPFRun run = firstDocxRun(cell);
+        if (run == null || run.getFontSize() <= 0) {
+            return 10;
+        }
+        return Math.max(8, run.getFontSize());
+    }
+
+    private String resolveDocxHorizontalAlign(XWPFTableCell cell) {
+        if (cell.getParagraphs().isEmpty()) {
+            return "left";
+        }
+        ParagraphAlignment alignment = cell.getParagraphs().get(0).getAlignment();
+        if (alignment == ParagraphAlignment.CENTER) {
+            return "center";
+        }
+        if (alignment == ParagraphAlignment.RIGHT) {
+            return "right";
+        }
+        return "left";
+    }
+
+    private int resolveDocxWidthPx(XWPFTableCell cell, int colSpan) {
+        CTTcPr tcPr = tcPr(cell);
+        if (tcPr == null || !tcPr.isSetTcW()) {
+            return Math.max(1, colSpan) * 120;
+        }
+        return toWidthUnits(toInt(tcPr.getTcW().getW(), Math.max(1, colSpan) * 1800));
+    }
+
+    private List<Integer> resolveDocxColumnWidths(List<List<MesProBatchRecordParsedCell>> rows, int maxColumnCount) {
+        List<Integer> widths = resolveSegmentColumnWidths(rows, maxColumnCount);
+        if (!widths.isEmpty()) {
+            return widths;
+        }
+        List<Integer> defaults = new ArrayList<>();
+        for (int index = 0; index < maxColumnCount; index++) {
+            defaults.add(120);
+        }
+        return defaults;
+    }
+
+    private XWPFRun firstDocxRun(XWPFTableCell cell) {
+        for (XWPFParagraph paragraph : cell.getParagraphs()) {
+            if (!paragraph.getRuns().isEmpty()) {
+                return paragraph.getRuns().get(0);
+            }
+        }
+        return null;
+    }
+
+    private CTTcPr tcPr(XWPFTableCell cell) {
+        CTTc ctTc = cell.getCTTc();
+        return ctTc == null || !ctTc.isSetTcPr() ? null : ctTc.getTcPr();
+    }
+
+    private int toInt(Object value, int defaultValue) {
+        if (value instanceof BigInteger bigInteger) {
+            return bigInteger.intValue();
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return new BigInteger(value.toString()).intValue();
+        } catch (NumberFormatException ex) {
+            return defaultValue;
+        }
     }
 
     private int toPixels(int twips, int defaultValue) {

@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 @Builder
 public record MesProBatchRecordReportView(
         String batchRecordName,
+        String formSlotType,
         String routeKey,
         Integer sourceTableIndex,
         String tableTitle,
