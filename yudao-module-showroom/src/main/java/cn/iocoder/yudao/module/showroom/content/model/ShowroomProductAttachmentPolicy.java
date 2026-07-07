@@ -17,7 +17,7 @@ public final class ShowroomProductAttachmentPolicy {
 
     private static final Map<String, Set<String>> EXTENSIONS_BY_TYPE = Map.of(
             ASSET_TYPE_IMAGE, Set.of("jpg", "jpeg", "png", "webp", "gif"),
-            ASSET_TYPE_VIDEO, Set.of("mp4", "webm", "mov", "avi"),
+            ASSET_TYPE_VIDEO, Set.of("mp4", "webm", "mov", "avi", "m4v"),
             ASSET_TYPE_TEXT, Set.of("txt", "md", "pdf", "doc", "docx")
     );
 
