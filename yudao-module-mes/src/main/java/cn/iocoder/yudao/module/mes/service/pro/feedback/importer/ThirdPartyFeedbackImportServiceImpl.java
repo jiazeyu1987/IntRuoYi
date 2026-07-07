@@ -163,6 +163,11 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         if (fileBytes == null || fileBytes.length == 0) {
             throw exception(PRO_FEEDBACK_IMPORT_FILE_EMPTY);
         }
+        ThirdPartyFeedbackExcelParser.ImportWorkbookTemplate template =
+                parser.detectTemplate(new ByteArrayInputStream(fileBytes));
+        if (template == ThirdPartyFeedbackExcelParser.ImportWorkbookTemplate.LI_PING_DIRECT_WORK_REPORT) {
+            return importDirectWorkReportWorkbook(sourceFileName, fileBytes);
+        }
         String sourceFileSha256 = sha256Hex(fileBytes);
         ThirdPartyFeedbackExcelParseResult parseResult = parser.parse(new ByteArrayInputStream(fileBytes));
         List<Long> importRecordIds = new ArrayList<>();

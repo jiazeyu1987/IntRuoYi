@@ -30,6 +30,12 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_
 @Component
 public class ThirdPartyFeedbackExcelParser {
 
+    public enum ImportWorkbookTemplate {
+        THIRD_PARTY,
+        LI_PING_DIRECT_WORK_REPORT,
+        UNKNOWN
+    }
+
     private static final List<String> REQUIRED_HEADERS = List.of(
             "报工日期", "报工人编码", "报工人名称", "工段长", "生产订单号", "生产资源组", "生产资源", "派工单号",
             "产品编码", "产品名称", "规格", "模具编码", "工序编码", "工序名称", "所属部门", "报工数量", "支数",
@@ -52,6 +58,38 @@ public class ThirdPartyFeedbackExcelParser {
             DateTimeFormatter.ofPattern("yyyy/M/d HH:mm"),
             DateTimeFormatter.ofPattern("yyyy/M/d H:mm")
     );
+
+    public ImportWorkbookTemplate detectTemplate(InputStream inputStream) {
+        try (Workbook workbook = WorkbookFactory.create(inputStream)) {
+            DataFormatter formatter = new DataFormatter();
+            ImportWorkbookTemplate detectedTemplate = ImportWorkbookTemplate.UNKNOWN;
+            int nonEmptySheetCount = 0;
+            int headerSize = Math.max(REQUIRED_HEADERS.size(), LI_PING_DIRECT_WORK_REPORT_HEADERS.size());
+            for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
+                Sheet sheet = workbook.getSheetAt(sheetIndex);
+                if (isBlankSheet(sheet, formatter, headerSize)) {
+                    continue;
+                }
+                nonEmptySheetCount++;
+                ImportWorkbookTemplate currentTemplate = detectSheetTemplate(sheet, formatter);
+                if (currentTemplate == ImportWorkbookTemplate.UNKNOWN) {
+                    return ImportWorkbookTemplate.UNKNOWN;
+                }
+                if (detectedTemplate == ImportWorkbookTemplate.UNKNOWN) {
+                    detectedTemplate = currentTemplate;
+                    continue;
+                }
+                if (detectedTemplate != currentTemplate) {
+                    return ImportWorkbookTemplate.UNKNOWN;
+                }
+            }
+            return nonEmptySheetCount == 0 ? ImportWorkbookTemplate.UNKNOWN : detectedTemplate;
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, ex.getMessage());
+        }
+    }
 
     public ThirdPartyFeedbackExcelParseResult parse(InputStream inputStream) {
         try (Workbook workbook = WorkbookFactory.create(inputStream)) {
@@ -130,31 +168,37 @@ public class ThirdPartyFeedbackExcelParser {
     }
 
     private void validateHeaders(Sheet sheet, DataFormatter formatter) {
-        Row headerRow = sheet.getRow(0);
-        if (headerRow == null) {
-            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
-        }
-        List<String> actualHeaders = new ArrayList<>(REQUIRED_HEADERS.size());
-        for (int cellIndex = 0; cellIndex < REQUIRED_HEADERS.size(); cellIndex++) {
-            actualHeaders.add(normalize(formatter.formatCellValue(headerRow.getCell(cellIndex))));
-        }
-        if (!REQUIRED_HEADERS.equals(actualHeaders)) {
+        if (!matchesHeaders(sheet, formatter, REQUIRED_HEADERS)) {
             throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
         }
     }
 
     private void validateLiPingDirectWorkReportHeaders(Sheet sheet, DataFormatter formatter) {
+        if (!matchesHeaders(sheet, formatter, LI_PING_DIRECT_WORK_REPORT_HEADERS)) {
+            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
+        }
+    }
+
+    private ImportWorkbookTemplate detectSheetTemplate(Sheet sheet, DataFormatter formatter) {
+        if (matchesHeaders(sheet, formatter, LI_PING_DIRECT_WORK_REPORT_HEADERS)) {
+            return ImportWorkbookTemplate.LI_PING_DIRECT_WORK_REPORT;
+        }
+        if (matchesHeaders(sheet, formatter, REQUIRED_HEADERS)) {
+            return ImportWorkbookTemplate.THIRD_PARTY;
+        }
+        return ImportWorkbookTemplate.UNKNOWN;
+    }
+
+    private boolean matchesHeaders(Sheet sheet, DataFormatter formatter, List<String> expectedHeaders) {
         Row headerRow = sheet.getRow(0);
         if (headerRow == null) {
-            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
+            return false;
         }
-        List<String> actualHeaders = new ArrayList<>(LI_PING_DIRECT_WORK_REPORT_HEADERS.size());
-        for (int cellIndex = 0; cellIndex < LI_PING_DIRECT_WORK_REPORT_HEADERS.size(); cellIndex++) {
+        List<String> actualHeaders = new ArrayList<>(expectedHeaders.size());
+        for (int cellIndex = 0; cellIndex < expectedHeaders.size(); cellIndex++) {
             actualHeaders.add(normalize(formatter.formatCellValue(headerRow.getCell(cellIndex))));
         }
-        if (!LI_PING_DIRECT_WORK_REPORT_HEADERS.equals(actualHeaders)) {
-            throw exception(PRO_FEEDBACK_IMPORT_HEADERS_INVALID, sheet.getSheetName());
-        }
+        return expectedHeaders.equals(actualHeaders);
     }
 
     private List<ThirdPartyFeedbackExcelRow> parseRows(Sheet sheet, DataFormatter formatter) {
