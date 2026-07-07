@@ -60,7 +60,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private static final String REQUIRED_POLICY_REQUIRED = "REQUIRED";
     private static final String ARCHIVE_VISIBILITY_FINAL_DHR = "FINAL_DHR";
     private static final String OWNER_ROLE_PRODUCTION = "PRODUCTION";
-    private static final String PROCESS_CODE_PREFIX = "EDHR_PROC_";
+    private static final String PROCESS_CODE_PREFIX = "ER";
 
     @Resource
     private MesMdAutoCodeRecordService autoCodeRecordService;
