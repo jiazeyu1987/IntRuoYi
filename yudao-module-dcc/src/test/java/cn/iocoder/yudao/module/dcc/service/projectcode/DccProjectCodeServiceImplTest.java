@@ -375,6 +375,30 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void classifyAssociatedFileByNameShouldRejectAlreadyCategorizedVisibleFile() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_006", "风险管理计划", DccFileCategoryLifecycleStageEnum.PLAN);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
+                "风险管理计划.docx", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
+        file.setFileTypeLevel1("QMS文档");
+        file.setFileTypeLevel4("现有四级分类");
+        file.setFileTypeLevel5("现有五级分类");
+        controlledFileMapper.updateById(file);
+        mockVisibleAssociatedFiles(userId, file);
+
+        assertThrows(IllegalStateException.class,
+                () -> projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId()));
+
+        DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
+        assertEquals("QMS文档", updated.getFileTypeLevel1());
+        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
+        assertEquals("项目策划书", updated.getFileTypeLevel3());
+        assertEquals("现有四级分类", updated.getFileTypeLevel4());
+        assertEquals("现有五级分类", updated.getFileTypeLevel5());
+    }
+
+    @Test
     void previewAndConfirmShouldPreserveDisplayValuesAllowDuplicateCodeAndDisableMissingRows() throws Exception {
         DccProjectCodeDO legacy = DccProjectCodeDO.builder()
                 .docControlNo("旧文控")

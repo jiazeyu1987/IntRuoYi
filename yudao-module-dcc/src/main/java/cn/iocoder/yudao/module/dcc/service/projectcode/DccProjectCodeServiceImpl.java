@@ -169,6 +169,10 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
             throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_NOT_FOUND: projectCodeId="
                     + id + ", fileId=" + fileId);
         }
+        if (!requiresAiCategory(controlledFile)) {
+            throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_ALREADY_CATEGORIZED: projectCodeId="
+                    + id + ", fileId=" + fileId);
+        }
 
         FileTypeCategoryTarget target = resolveAiCategoryTarget(controlledFile);
         LambdaUpdateWrapper<DccControlledFileDO> updateWrapper = new LambdaUpdateWrapper<DccControlledFileDO>()
