@@ -46,6 +46,9 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
     private static final String EXECUTION_MODE_SEQUENTIAL = "SEQUENTIAL";
     private static final String RECORD_CATEGORY_BATCH_RECORD = "BATCH_RECORD";
     private static final String VALIDATION_PROFILE_CONTROLLED_BATCH = "CONTROLLED_BATCH";
+    private static final String REQUIRED_POLICY_REQUIRED = "REQUIRED";
+    private static final String ARCHIVE_VISIBILITY_FINAL_DHR = "FINAL_DHR";
+    private static final String OWNER_ROLE_PRODUCTION = "PRODUCTION";
     private static final String PROCESS_CODE_PREFIX = "EDHR_PROC_";
 
     @Resource
@@ -143,10 +146,14 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .routeProcessId(routeProcess.getId())
                     .useType(USE_TYPE_BATCH)
                     .batchRecordReportId(binding.report().reportId())
+                    .formSlotType(MesProBatchRecordFormSlotType.MAIN.getType())
                     .recordCategory(RECORD_CATEGORY_BATCH_RECORD)
                     .validationProfile(VALIDATION_PROFILE_CONTROLLED_BATCH)
                     .recordCategorySnapshotHash(buildSnapshotHash(route.getId(), routeProcess.getId(),
                             binding.report().reportId()))
+                    .requiredPolicy(REQUIRED_POLICY_REQUIRED)
+                    .ownerRoleKey(OWNER_ROLE_PRODUCTION)
+                    .archiveVisibility(ARCHIVE_VISIBILITY_FINAL_DHR)
                     .reportSort(1)
                     .remark("eDHR Word导入自动绑定批记录报表")
                     .build());

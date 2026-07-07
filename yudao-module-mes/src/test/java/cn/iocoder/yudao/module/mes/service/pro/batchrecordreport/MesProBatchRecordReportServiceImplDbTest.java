@@ -465,8 +465,10 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 """, result.routeId(), useType, "SEQUENTIAL"));
         assertEquals(2, rawCount("""
                 SELECT COUNT(*) FROM mes_pro_route_use_process_batch_record
-                WHERE route_id = ? AND use_type = ? AND record_category = ? AND validation_profile = ? AND report_sort = 1
-                """, result.routeId(), useType, "BATCH_RECORD", "CONTROLLED_BATCH"));
+                WHERE route_id = ? AND use_type = ? AND record_category = ? AND validation_profile = ?
+                  AND required_policy = ? AND owner_role_key = ? AND archive_visibility = ? AND report_sort = 1
+                """, result.routeId(), useType, "BATCH_RECORD", "CONTROLLED_BATCH",
+                "REQUIRED", "PRODUCTION", "FINAL_DHR"));
     }
 
     @Test
@@ -707,6 +709,33 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 () -> reportService.deleteGeneratedReport("bound-report-1"));
         assertEquals(PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("bound-report-1"));
+    }
+
+    @Test
+    void deleteExtraFormSlot_whenBoundByRouteUseProcessBatchRecord_failsFast() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                12L, "sample-extra-bind", 1, "loss-report-1", "EBR_LOSS_T01", "生产过程损耗报告单", "loss.doc");
+        report.setBatchRecordName("球囊扩张压力泵方案");
+        report.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+        report.setRouteKey(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+        reportMapper.insert(report);
+        jdbcTemplate().update("""
+                INSERT INTO mes_pro_route_use_process_batch_record
+                (id, route_use_process_config_id, route_id, route_process_id, use_type, batch_record_report_id,
+                 form_slot_type, record_category, validation_profile, report_sort, creator, updater, deleted, tenant_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                920001L, 920002L, 920003L, 920004L, MesProRouteUseTypeEnum.BATCH.getType(), "loss-report-1",
+                MesProBatchRecordFormSlotType.LOSS_REPORT.getType(), "BATCH_RECORD", "CONTROLLED_BATCH",
+                1, "tester", "tester", false, 1L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> reportService.deleteGeneratedReportByBatchRecordNameAndFormSlotType(
+                        "球囊扩张压力泵方案", MesProBatchRecordFormSlotType.LOSS_REPORT.getType()));
+
+        assertEquals(PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS.getCode(), exception.getCode());
+        assertTrue(exception.getMessage().contains("loss-report-1"));
+        verify(jimuReportGateway, never()).deleteReport("loss-report-1");
     }
 
     @Test
