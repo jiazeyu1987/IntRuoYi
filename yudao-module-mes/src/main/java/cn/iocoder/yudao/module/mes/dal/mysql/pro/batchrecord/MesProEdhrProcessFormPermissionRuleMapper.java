@@ -3,7 +3,9 @@ package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -48,4 +50,12 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
                 .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
                 .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId));
     }
+
+    @Delete("""
+            DELETE FROM mes_pro_edhr_process_form_permission_rule
+            WHERE route_process_id = #{routeProcessId}
+              AND batch_record_report_id = #{batchRecordReportId}
+            """)
+    int physicalDeleteByRouteProcessAndReport(@Param("routeProcessId") Long routeProcessId,
+                                              @Param("batchRecordReportId") String batchRecordReportId);
 }

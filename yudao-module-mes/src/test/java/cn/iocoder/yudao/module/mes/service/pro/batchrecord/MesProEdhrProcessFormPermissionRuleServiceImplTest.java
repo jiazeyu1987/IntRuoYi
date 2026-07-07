@@ -229,6 +229,54 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     @Test
+    void saveRule_replacesExistingRulesWithoutSoftDeleteUniqueConflict() {
+        insertRouteBatchRecord(8805L, 5501L, "REPORT-040", null);
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
+                adminUser(101L, "生产旧", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserList(List.of(102L))).thenReturn(List.of(
+                adminUser(102L, "生产新", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserList(List.of(103L))).thenReturn(List.of(
+                adminUser(103L, "设备新", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserList(List.of(104L))).thenReturn(List.of(
+                adminUser(104L, "质量新", CommonStatusEnum.ENABLE.getStatus())));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5501L)
+                            .setBatchRecordReportId("REPORT-040")
+                            .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120, true, "旧生产"))
+                            .setEquipmentFillRule(candidateRule("USER", List.of(103L), "ANY_ONE", 90, true, "旧设备"))
+                            .setQualityFillRule(candidateRule("USER", List.of(104L), "ANY_ONE", 60, true, "旧质量")));
+
+            MesProEdhrProcessFormPermissionRuleRespVO saved = processFormPermissionRuleService.saveRule(
+                    new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                            .setRouteProcessId(5501L)
+                            .setBatchRecordReportId("REPORT-040")
+                            .setFillRule(candidateRule("USER", List.of(102L), "ANY_ONE", 120, true, "新生产"))
+                            .setEquipmentFillRule(candidateRule("USER", List.of(103L), "ANY_ONE", 90, true, "新设备"))
+                            .setQualityFillRule(candidateRule("USER", List.of(104L), "ANY_ONE", 60, true, "新质量")));
+
+            assertEquals(List.of(102L), saved.getFillRule().getCandidateSourceIds());
+        }
+
+        List<MesProEdhrProcessFormPermissionRuleDO> persisted =
+                processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5501L, "REPORT-040");
+        assertEquals(3, persisted.size());
+        assertTrue(persisted.stream().allMatch(rule -> Boolean.TRUE.equals(rule.getEnabled())));
+        assertTrue(persisted.stream().anyMatch(rule -> "FILL".equals(rule.getRuleType())
+                && "102".equals(rule.getCandidateSourceIds())));
+        assertEquals(3L, new JdbcTemplate(dataSource).queryForObject("""
+                SELECT COUNT(*)
+                FROM mes_pro_edhr_process_form_permission_rule
+                WHERE route_process_id = 5501
+                  AND batch_record_report_id = 'REPORT-040'
+                """, Long.class));
+    }
+
+    @Test
     void saveRule_defaultsMissingDueMinutesToUnlimited() {
         insertRouteBatchRecord(8804L, 5401L, "REPORT-030", null);
         when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(

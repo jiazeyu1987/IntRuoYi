@@ -106,7 +106,7 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         validateCandidateRule(reqVO.getFillRule());
         validateOptionalCandidateRule(reqVO.getEquipmentFillRule());
         validateOptionalCandidateRule(reqVO.getQualityFillRule());
-        processFormPermissionRuleMapper.deleteByRouteProcessAndReport(
+        processFormPermissionRuleMapper.physicalDeleteByRouteProcessAndReport(
                 reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
         processFormPermissionRuleMapper.insert(toDO(reqVO, RULE_TYPE_FILL, "", null, reqVO.getFillRule()));
         if (reqVO.getEquipmentFillRule() != null) {
