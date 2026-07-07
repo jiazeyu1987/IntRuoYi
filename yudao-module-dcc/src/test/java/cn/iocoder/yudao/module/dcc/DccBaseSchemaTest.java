@@ -624,6 +624,34 @@ class DccBaseSchemaTest {
     }
 
     @Test
+    void mysqlSchemaShouldRepairDccAiCategoryMenuPermissions() throws Exception {
+        Path projectDir = findProjectDir();
+        Path migrationFile = projectDir.resolve("sql/mysql/20260707_dcc_ai_category_permission_menu.sql");
+
+        assertTrue(Files.exists(migrationFile), "DCC AI category permission repair migration must exist");
+
+        String migrationSchema = Files.readString(migrationFile);
+        assertSchemaIsNonDestructive(migrationSchema, "DCC AI category permission menu repair");
+        for (String permission : List.of(
+                "dcc:project-code:update",
+                "dcc:controlled-file:update"
+        )) {
+            assertTrue(migrationSchema.contains(permission),
+                    "DCC AI category permission migration must seed permission " + permission);
+        }
+        assertTrue(migrationSchema.contains("@dcc_project_code_menu_id"),
+                "DCC AI category permission migration must resolve the project-code page before adding buttons");
+        assertTrue(migrationSchema.contains("@dcc_controlled_file_browser_menu_id"),
+                "DCC AI category permission migration must resolve the controlled-file browser page before adding buttons");
+        assertTrue(migrationSchema.contains("`permission` IN ("),
+                "DCC AI category permission migration must repair existing project-code action button parents by permission");
+        assertTrue(migrationSchema.contains("source_menu.`path` = 'controlled-file/categories'"),
+                "DCC AI category permission migration must mirror existing DCC role coverage from the category maintenance page");
+        assertTrue(migrationSchema.contains("target_menu.`permission` IN ("),
+                "DCC AI category permission migration must grant repaired permissions through role-menu mirroring");
+    }
+
+    @Test
     void mysqlSchemaShouldSupportDccCategoryLifecycleStage() throws Exception {
         Path projectDir = findProjectDir();
         Path baseSchemaFile = projectDir.resolve("sql/mysql/20260513_dcc_base_schema.sql");
