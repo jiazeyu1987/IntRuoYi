@@ -532,20 +532,6 @@ public class ShowroomAdminController {
         return success(runtime.publishProduct(reqVO, operatorUserId));
     }
 
-    @PutMapping("/product/freeze")
-    public CommonResult<ProductFreezeRespVO> freezeProduct(@RequestBody ProductFreezeReqVO reqVO) {
-        Long operatorUserId = requireOperatorUserId();
-        requireProductManageAccess(operatorUserId, "冻结产品");
-        return success(runtime.freezeProduct(reqVO, operatorUserId));
-    }
-
-    @PutMapping("/product/unfreeze")
-    public CommonResult<ProductFreezeRespVO> unfreezeProduct(@RequestBody ProductFreezeReqVO reqVO) {
-        Long operatorUserId = requireOperatorUserId();
-        requireProductManageAccess(operatorUserId, "解冻产品");
-        return success(runtime.unfreezeProduct(reqVO, operatorUserId));
-    }
-
     @PostMapping("/product/batch-publish")
     public CommonResult<ProductBatchGenerateRespVO> batchPublishProducts(
             @RequestBody ProductBatchGenerateReqVO reqVO) {
@@ -1387,15 +1373,9 @@ public class ShowroomAdminController {
     public record ProductAssignmentRespVO(Long assignmentId, Long assigneeUserId, String status) {
     }
 
-    public record ProductFreezeReqVO(Long productId) {
-    }
-
-    public record ProductFreezeRespVO(Long productId, boolean frozen, List<Long> affectedHallIds) {
-    }
-
     public record ProductDetailRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
-                                      Long currentRevisionId, boolean incomplete,
-                                      boolean live, boolean frozen, Long revisionId, int revisionNo, String status, String nameCn,
+                                       Long currentRevisionId, boolean incomplete,
+                                       boolean live, Long revisionId, int revisionNo, String status, String nameCn,
                                       String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
                                       DiscussionSummaryRespVO discussionSummary,
                                       List<NarrationAvailabilityRespVO> narrations,
@@ -1415,25 +1395,11 @@ public class ShowroomAdminController {
                     editable, List.of(), List.of());
         }
 
-        public ProductDetailRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
-                                   Long currentRevisionId, boolean incomplete,
-                                   boolean live, Long revisionId, int revisionNo, String status, String nameCn,
-                                   String nameEn, Map<String, String> fields, List<Long> relatedProductIds,
-                                   DiscussionSummaryRespVO discussionSummary,
-                                   List<NarrationAvailabilityRespVO> narrations,
-                                   ProductAssignmentRespVO activeAssignment,
-                                   boolean editable,
-                                   List<ProductAttachmentRespVO> attachments,
-                                   List<MaterialBlockerRespVO> materialBlockers) {
-            this(productId, productMasterId, productCode, legacyProductCode, currentRevisionId, incomplete, live,
-                    false, revisionId, revisionNo, status, nameCn, nameEn, fields, relatedProductIds,
-                    discussionSummary, narrations, activeAssignment, editable, attachments, materialBlockers);
-        }
     }
 
     public record ProductPageRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
                                     Long currentRevisionId, boolean incomplete,
-                                    boolean live, boolean frozen, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
+                                    boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                     LatestNarrationRespVO latestNarration,
                                     boolean editable) {
 
@@ -1441,18 +1407,10 @@ public class ShowroomAdminController {
                                  boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
                                  LatestNarrationRespVO latestNarration,
                                  boolean editable) {
-            this(productId, null, productCode, null, currentRevisionId, incomplete, live, false, revision, displayRevision,
+            this(productId, null, productCode, null, currentRevisionId, incomplete, live, revision, displayRevision,
                     latestNarration, editable);
         }
 
-        public ProductPageRespVO(Long productId, Long productMasterId, String productCode, String legacyProductCode,
-                                 Long currentRevisionId, boolean incomplete,
-                                 boolean live, ProductDetailRespVO revision, ProductDetailRespVO displayRevision,
-                                 LatestNarrationRespVO latestNarration,
-                                 boolean editable) {
-            this(productId, productMasterId, productCode, legacyProductCode, currentRevisionId, incomplete, live,
-                    false, revision, displayRevision, latestNarration, editable);
-        }
     }
 
     public record HallPageRespVO(Long hallId, String hallCode, String name, String nameEn, String description,

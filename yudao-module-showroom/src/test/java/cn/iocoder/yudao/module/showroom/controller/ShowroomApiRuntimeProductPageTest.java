@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.showroom.workflow.service.ShowroomAssignmentServi
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -127,6 +129,12 @@ class ShowroomApiRuntimeProductPageTest {
                 .toList());
     }
 
+    @Test
+    void productPagePayloadShouldNotExposeFreezeState() {
+        assertFalse(hasRecordComponent(ShowroomAdminController.ProductPageRespVO.class, "frozen"));
+        assertFalse(hasRecordComponent(ShowroomAdminController.ProductDetailRespVO.class, "frozen"));
+    }
+
     private static RuntimeFixture createRuntime(ShowroomPersistentContentService contentService) {
         ShowroomProductCommentService commentService = mock(ShowroomProductCommentService.class);
         ShowroomProductCoverBatchTaskService batchTaskService = mock(ShowroomProductCoverBatchTaskService.class);
@@ -192,6 +200,11 @@ class ShowroomApiRuntimeProductPageTest {
             revisionsByRevisionId.put(revision.revisionId(), revision);
         }
         return revisionsByRevisionId;
+    }
+
+    private static boolean hasRecordComponent(Class<?> type, String componentName) {
+        return Arrays.stream(type.getRecordComponents())
+                .anyMatch(component -> component.getName().equals(componentName));
     }
 
     private record RuntimeFixture(ShowroomApiRuntime runtime,

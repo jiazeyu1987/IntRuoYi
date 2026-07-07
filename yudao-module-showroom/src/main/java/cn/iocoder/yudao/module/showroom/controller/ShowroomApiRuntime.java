@@ -21,7 +21,6 @@ import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallItemMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomHallProductMapping;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductComment;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductDraft;
-import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductFreezeResult;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductRevision;
 import cn.iocoder.yudao.module.showroom.content.model.ShowroomProductSnapshot;
 import cn.iocoder.yudao.module.showroom.content.service.ShowroomPersistentContentService;
@@ -1383,22 +1382,6 @@ public class ShowroomApiRuntime {
         contentService.deleteProduct(productId);
     }
 
-    public ShowroomAdminController.ProductFreezeRespVO freezeProduct(
-            ShowroomAdminController.ProductFreezeReqVO req, Long operatorUserId) {
-        Long productId = requireId(req.productId(), "SHOWROOM_TARGET_NOT_FOUND: product id is required");
-        ShowroomProductFreezeResult result = contentService.freezeProduct(productId, operatorUserId);
-        return new ShowroomAdminController.ProductFreezeRespVO(result.productId(), result.frozen(),
-                result.affectedHallIds());
-    }
-
-    public ShowroomAdminController.ProductFreezeRespVO unfreezeProduct(
-            ShowroomAdminController.ProductFreezeReqVO req, Long operatorUserId) {
-        Long productId = requireId(req.productId(), "SHOWROOM_TARGET_NOT_FOUND: product id is required");
-        ShowroomProductFreezeResult result = contentService.unfreezeProduct(productId, operatorUserId);
-        return new ShowroomAdminController.ProductFreezeRespVO(result.productId(), result.frozen(),
-                result.affectedHallIds());
-    }
-
     public ShowroomAdminController.ProductDetailRespVO getProductDetail(Long productId, Long revisionId,
                                                                         boolean editable) {
         ShowroomProductSnapshot snapshot = contentService.getProduct(productId);
@@ -2724,7 +2707,7 @@ public class ShowroomApiRuntime {
                 editable && latestRevision.revisionId().equals(displayRevision.revisionId()));
         return new ShowroomAdminController.ProductPageRespVO(snapshot.productId(), snapshot.productMasterId(),
                 snapshot.productCode(), snapshot.legacyProductCode(), displayDetail.currentRevisionId(),
-                displayDetail.incomplete(), displayDetail.live(), snapshot.frozen(), detail,
+                displayDetail.incomplete(), displayDetail.live(), detail,
                 displayDetail, latestNarrationSummary(snapshot.productId(), displayRevision.revisionId()), editable);
     }
 
@@ -2735,7 +2718,6 @@ public class ShowroomApiRuntime {
         return new ShowroomAdminController.ProductDetailRespVO(snapshot.productId(), snapshot.productMasterId(),
                 snapshot.productCode(), snapshot.legacyProductCode(),
                 snapshot.currentRevisionId().orElse(revision.revisionId()), revision.incomplete(), snapshot.live(),
-                snapshot.frozen(),
                 revision.revisionId(), revision.revisionNo(), resolveProductStatus(snapshot.productId(), revision),
                 revision.nameCn(), revision.nameEn(), revision.fields(), relatedProductIds(revision.revisionId()),
                 discussionSummary(comments), narrationAvailabilities(ShowroomNarrationTargetType.PRODUCT,
