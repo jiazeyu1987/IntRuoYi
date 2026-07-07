@@ -37,3 +37,4 @@ in progress
 
 ## 当前状态
 - completed
+- 追加修复：正式服芋道源码租户已补写 15 个可靠 `legacy_product_code` 映射；`INT-83/product_082` 因历史名称匹配歧义未强行映射。备份：`/opt/intruoyi/runtime/backups/prod-showroom-product-legacy-before-20260707T130917Z.sql.gz`。
