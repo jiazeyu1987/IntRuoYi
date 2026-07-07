@@ -21,6 +21,8 @@ public class MesProBatchRecordExecutionTrackingRespVO {
     private String currentNodeName;
     private List<String> currentAssigneeNames;
     private String lastEventType;
+    private String lastEvidenceCategory;
+    private String lastEvidenceCategoryName;
     private String lastEventReason;
     private LocalDateTime lastEventAt;
     private LocalDateTime closedAt;

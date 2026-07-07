@@ -893,6 +893,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                         .setExecutionId(signature.getExecutionId())
                         .setEventType(signature.getActionType())
                         .setActionType(signature.getActionType())
+                        .setEvidenceCategory(resolveTrackingEvidenceCategory(signature.getActionType()))
+                        .setEvidenceCategoryName(resolveTrackingEvidenceCategoryName(signature.getActionType()))
                         .setProcessInstanceId(signature.getProcessInstanceId())
                         .setBpmTaskId(signature.getBpmTaskId())
                         .setTaskDefinitionKey(signature.getBpmTaskDefinitionKey())
@@ -1853,6 +1855,8 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 .stream().findFirst().orElse(null);
         fillTrackingLastOperationFields(respVO, detail, execution, lastSignature);
         respVO.setLastEventType(lastSignature == null ? null : lastSignature.getActionType());
+        respVO.setLastEvidenceCategory(lastSignature == null ? null : resolveTrackingEvidenceCategory(lastSignature.getActionType()));
+        respVO.setLastEvidenceCategoryName(lastSignature == null ? null : resolveTrackingEvidenceCategoryName(lastSignature.getActionType()));
         respVO.setLastEventReason(resolveLastEventReason(lastSignature));
         respVO.setLastEventAt(lastSignature == null ? execution.getUpdateTime() : lastSignature.getSignedAt());
         MesProBatchRecordExecutionArchiveDO archive = archiveMapper.selectLatestByExecutionId(execution.getId());
@@ -1900,6 +1904,26 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
             return bpmTaskName;
         }
         return resolveSignatureMeaning(lastSignature.getActionType());
+    }
+
+    private String resolveTrackingEvidenceCategory(String actionType) {
+        return switch (String.valueOf(actionType)) {
+            case "SUBMIT" -> "ORDINARY_FILL_SIGNATURE";
+            case "APPROVE", "REVIEW_APPROVE", "REJECT" -> "RELEASE_REVIEW_APPROVAL";
+            case "FORM_REVIEW" -> "HISTORICAL_FORM_REVIEW_APPROVAL";
+            case "ARCHIVE_SEAL" -> "ARCHIVE_SEAL";
+            default -> "TECHNICAL_TRACE";
+        };
+    }
+
+    private String resolveTrackingEvidenceCategoryName(String actionType) {
+        return switch (resolveTrackingEvidenceCategory(actionType)) {
+            case "ORDINARY_FILL_SIGNATURE" -> "普通工序填写提交证据";
+            case "RELEASE_REVIEW_APPROVAL" -> "放行阶段审核/批准证据";
+            case "HISTORICAL_FORM_REVIEW_APPROVAL" -> "历史工序审核/批准证据（只读）";
+            case "ARCHIVE_SEAL" -> "归档封存证据";
+            default -> "技术追踪证据";
+        };
     }
 
     private String resolveLastEventReason(MesProBatchRecordExecutionSignatureDO signature) {

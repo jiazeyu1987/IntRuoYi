@@ -13,6 +13,8 @@ public class MesProBatchRecordExecutionTrackingEventRespVO {
     private Long executionId;
     private String eventType;
     private String actionType;
+    private String evidenceCategory;
+    private String evidenceCategoryName;
     private String processInstanceId;
     private String bpmTaskId;
     private String taskDefinitionKey;

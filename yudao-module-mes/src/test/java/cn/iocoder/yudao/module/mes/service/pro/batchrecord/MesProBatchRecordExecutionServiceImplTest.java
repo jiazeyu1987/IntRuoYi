@@ -2215,9 +2215,13 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         List<MesProBatchRecordExecutionTrackingEventRespVO> timeline = executionService.getTrackingTimeline(execution.getId());
         assertEquals(2, timeline.size());
         assertEquals("SUBMIT", timeline.get(0).getEventType());
+        assertEquals("ORDINARY_FILL_SIGNATURE", timeline.get(0).getEvidenceCategory());
+        assertEquals("普通工序填写提交证据", timeline.get(0).getEvidenceCategoryName());
         assertEquals("process-track", timeline.get(0).getProcessInstanceId());
         assertEquals(submittedAt, timeline.get(0).getOccurredAt());
         assertEquals("APPROVE", timeline.get(1).getEventType());
+        assertEquals("RELEASE_REVIEW_APPROVAL", timeline.get(1).getEvidenceCategory());
+        assertEquals("放行阶段审核/批准证据", timeline.get(1).getEvidenceCategoryName());
         assertEquals("task-track", timeline.get(1).getBpmTaskId());
         assertEquals(approvedAt, timeline.get(1).getOccurredAt());
     }
