@@ -137,6 +137,7 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
     private static final int EXECUTION_STATUS_SUBMITTED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_SUBMITTED;
     private static final int EXECUTION_STATUS_REJECTED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_REJECTED;
     private static final int EXECUTION_STATUS_APPROVED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_APPROVED;
+    private static final int EXECUTION_STATUS_FILL_COMPLETED = MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_FILL_COMPLETED;
     private static final List<Integer> ACTIVE_EXECUTION_STATUSES = List.of(
             EXECUTION_STATUS_DRAFT, EXECUTION_STATUS_SUBMITTED);
     private static final String EDHR_PROCESS_DEFINITION_KEY = "mes-edhr-approval-v1";
@@ -486,11 +487,9 @@ public class MesProBatchRecordExecutionServiceImpl implements MesProBatchRecordE
                 approvalContext.fieldAuditRevision(), approvalContext.fieldAuditHeadHash(), approvalContext.cellValuesHash());
         executionMapper.updateById(new MesProBatchRecordExecutionDO()
                 .setId(execution.getId())
-                .setStatus(EXECUTION_STATUS_APPROVED)
+                .setStatus(EXECUTION_STATUS_FILL_COMPLETED)
                 .setSubmittedBy(userId)
                 .setSubmittedAt(now)
-                .setApprovedBy(userId)
-                .setApprovedAt(now)
                 .setClosedAt(now)
                 .setDomainTraceSnapshotId(domainTrace.getDomainTraceSnapshotId())
                 .setDomainTraceHash(domainTrace.getDomainTraceHash())

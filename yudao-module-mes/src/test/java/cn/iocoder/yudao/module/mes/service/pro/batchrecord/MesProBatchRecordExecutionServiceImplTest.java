@@ -918,9 +918,11 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
 
         MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
-        assertEquals(3, completed.getStatus());
+        assertEquals(4, completed.getStatus());
         assertEquals(99L, completed.getSubmittedBy());
         assertNotNull(completed.getSubmittedAt());
+        assertNull(completed.getApprovedBy());
+        assertNull(completed.getApprovedAt());
         assertNotNull(completed.getClosedAt());
         assertNull(completed.getProcessInstanceId());
     }
@@ -956,8 +958,11 @@ class MesProBatchRecordExecutionServiceImplTest extends BaseDbUnitTest {
         assertNull(approvalSnapshotMapper.selectByExecutionId(execution.getId()));
 
         MesProBatchRecordExecutionDO completed = executionMapper.selectById(execution.getId());
-        assertEquals(3, completed.getStatus());
+        assertEquals(4, completed.getStatus());
         assertEquals(99L, completed.getSubmittedBy());
+        assertNotNull(completed.getSubmittedAt());
+        assertNull(completed.getApprovedBy());
+        assertNull(completed.getApprovedAt());
         assertNotNull(completed.getClosedAt());
         assertNull(completed.getProcessInstanceId());
     }

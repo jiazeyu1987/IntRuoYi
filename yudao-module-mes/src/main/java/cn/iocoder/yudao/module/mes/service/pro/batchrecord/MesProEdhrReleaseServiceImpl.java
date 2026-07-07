@@ -515,7 +515,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             return false;
         }
         MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
-        if (execution == null || !Objects.equals(execution.getStatus(), MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_APPROVED)
+        if (execution == null || !Objects.equals(execution.getStatus(), MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_FILL_COMPLETED)
+                || execution.getSubmittedAt() == null
+                || execution.getClosedAt() == null
                 || StrUtil.isBlank(execution.getCellValuesHash())
                 || execution.getFieldAuditRevision() == null
                 || StrUtil.isBlank(execution.getFieldAuditHeadHash())) {

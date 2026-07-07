@@ -1751,6 +1751,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return switch (execution.getStatus()) {
             case 1 -> TASK_STATUS_SUBMITTED;
             case 3 -> TASK_STATUS_APPROVED;
+            case 4 -> TASK_STATUS_APPROVED;
             default -> TASK_STATUS_DRAFT;
         };
     }

@@ -122,7 +122,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 .routeProcessId(randomLongId())
                 .batchRecordReportId("RPT-" + randomLongId())
                 .batchCode("BATCH")
-                .status(3)
+                .status(4)
                 .sheetLayoutJson("{\"rows\":{}}")
                 .metaJson("{}")
                 .executionSnapshotJson("{\"layout\":{\"rows\":{}},\"fields\":[]}")
@@ -132,8 +132,6 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 .fieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
                 .submittedBy(10001L)
                 .submittedAt(LocalDateTime.now())
-                .approvedBy(10001L)
-                .approvedAt(LocalDateTime.now())
                 .closedAt(LocalDateTime.now())
                 .domainTraceStatus("VERIFIED")
                 .build());

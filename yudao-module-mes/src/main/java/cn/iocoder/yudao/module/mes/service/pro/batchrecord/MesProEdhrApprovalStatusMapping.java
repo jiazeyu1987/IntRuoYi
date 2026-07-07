@@ -10,6 +10,7 @@ public final class MesProEdhrApprovalStatusMapping {
     public static final int EXECUTION_STATUS_SUBMITTED = 1;
     public static final int EXECUTION_STATUS_REJECTED = 2;
     public static final int EXECUTION_STATUS_APPROVED = 3;
+    public static final int EXECUTION_STATUS_FILL_COMPLETED = 4;
 
     public static final String APPROVAL_STATUS_SUBMITTED = "SUBMITTED";
     public static final String APPROVAL_STATUS_REJECTED = "REJECTED";
