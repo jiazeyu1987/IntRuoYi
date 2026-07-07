@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionCreateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionTaskRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.directory.DccFileDirectoryDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileBatchRecognitionTaskDO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRecognitionClaimDO;
@@ -298,14 +299,27 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 if (!acquireBatchFileClaim(task, file)) {
                     return CandidateOutcome.skipped();
                 }
-                projectCodeRecognitionService.recognizeProjectCode(task.getOperatorUserId(), fileId, task.getId());
-                return CandidateOutcome.success();
+                DccControlledFileProjectCodeRecognitionRespVO recognitionResp =
+                        projectCodeRecognitionService.recognizeProjectCode(
+                                task.getOperatorUserId(), fileId, task.getId());
+                return resolveRecognitionOutcome(task, fileId, recognitionResp);
             }
         } catch (RuntimeException exception) {
             lastFailureMessage = resolveThrowableMessage(exception);
             recordBatchFailureIfMissing(task, fileId, lastFailureMessage);
             return new CandidateOutcome(ProgressOutcome.FAILED, lastFailureMessage);
         }
+    }
+
+    private CandidateOutcome resolveRecognitionOutcome(DccControlledFileBatchRecognitionTaskDO task, Long fileId,
+                                                       DccControlledFileProjectCodeRecognitionRespVO recognitionResp) {
+        String recognitionStatus = recognitionResp == null ? null : StrUtil.trimToNull(recognitionResp.getRecognitionStatus());
+        if (isNonFailedRecognitionStatus(recognitionStatus)) {
+            return CandidateOutcome.success();
+        }
+        String failureMessage = StrUtil.blankToDefault(recognitionStatus, "DCC project-code recognition returned no status");
+        recordBatchFailureIfMissing(task, fileId, failureMessage);
+        return new CandidateOutcome(ProgressOutcome.FAILED, failureMessage);
     }
 
     private void recordBatchFailureIfMissing(DccControlledFileBatchRecognitionTaskDO task, Long fileId,

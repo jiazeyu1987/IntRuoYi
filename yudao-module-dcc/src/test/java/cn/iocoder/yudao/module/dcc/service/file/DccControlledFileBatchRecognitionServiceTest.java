@@ -362,9 +362,9 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(null);
         when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 917L, 308L))
-                .thenReturn(new DccControlledFileProjectCodeRecognitionRespVO());
+                .thenReturn(successRecognitionResp());
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 918L, 308L))
-                .thenReturn(new DccControlledFileProjectCodeRecognitionRespVO());
+                .thenReturn(successRecognitionResp());
 
         service.processWaitingTasks();
 
@@ -410,7 +410,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         when(recognitionRecordMapper.selectLatestByFileAndVersion(904L, "BASIC_INFO",
                 "project-code-v2")).thenReturn(null);
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 904L, 303L))
-                .thenReturn(new DccControlledFileProjectCodeRecognitionRespVO());
+                .thenReturn(successRecognitionResp());
         holder[0].setOperatorUserId(99L);
 
         service.processWaitingTasks();
@@ -559,6 +559,55 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void processWaitingTasksTreatsUnexpectedRecognitionStatusAsFailedMessage() {
+        DccControlledFileBatchRecognitionTaskDO task = task(315L);
+        task.setCandidateIdsJson("[921]");
+        task.setTotalCount(1L);
+        task.setRemainingCount(1L);
+        task.setOverwriteExisting(true);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(315L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(315L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(controlledFileMapper.selectById(921L)).thenReturn(DccControlledFileDO.builder()
+                .id(921L)
+                .tenantId(0L)
+                .build());
+        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        String longStatusLikeError = "DCC project-code recognition failed: Codex CLI exited with code 1 ".repeat(20);
+        DccControlledFileProjectCodeRecognitionRespVO respVO = new DccControlledFileProjectCodeRecognitionRespVO();
+        respVO.setControlledFileId(921L);
+        respVO.setRecognitionStatus(longStatusLikeError);
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 921L, 315L)).thenReturn(respVO);
+        holder[0].setOperatorUserId(99L);
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(1L, holder[0].getProcessedCount());
+        assertEquals(0L, holder[0].getSuccessCount());
+        assertEquals(1L, holder[0].getFailedCount());
+        assertEquals(0L, holder[0].getRemainingCount());
+        String normalizedFailureMessage = longStatusLikeError.trim();
+        assertEquals(normalizedFailureMessage, holder[0].getLastFailureMessage());
+        ArgumentCaptor<DccControlledFileRecognitionRecordDO> recordCaptor =
+                ArgumentCaptor.forClass(DccControlledFileRecognitionRecordDO.class);
+        verify(recognitionRecordMapper).upsert(recordCaptor.capture());
+        assertEquals(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_FAILED,
+                recordCaptor.getValue().getStatus());
+        assertEquals(normalizedFailureMessage, recordCaptor.getValue().getFailureMessage());
+    }
+
+    @Test
     void processWaitingTasksTreatsExistingNoMatchLedgerAsCompletedSuccess() {
         DccControlledFileBatchRecognitionTaskDO task = task(313L);
         task.setCandidateIdsJson("[918]");
@@ -627,7 +676,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectById(901L)).thenReturn(DccControlledFileDO.builder().id(901L).tenantId(0L).build());
         when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 901L, 301L))
-                .thenReturn(new DccControlledFileProjectCodeRecognitionRespVO());
+                .thenReturn(successRecognitionResp());
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 902L, 301L))
                 .thenThrow(new IllegalStateException("no match"));
         holder[0].setOperatorUserId(99L);
@@ -779,7 +828,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
             entered.countDown();
             assertTrue(release.await(2, TimeUnit.SECONDS));
             running.decrementAndGet();
-            return new DccControlledFileProjectCodeRecognitionRespVO();
+            return successRecognitionResp();
         });
         holder[0].setOperatorUserId(99L);
 
@@ -843,7 +892,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
             enteredRecognition.countDown();
             assertTrue(releaseRecognition.await(2, TimeUnit.SECONDS));
             runningRecognition.decrementAndGet();
-            return new DccControlledFileProjectCodeRecognitionRespVO();
+            return successRecognitionResp();
         });
         holder[0].setOperatorUserId(99L);
 
@@ -944,8 +993,8 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals("COMPLETED", holder[0].getStatus());
         assertEquals(1L, holder[0].getProcessedCount());
         assertEquals(0L, holder[0].getSuccessCount());
-        assertEquals(1L, holder[0].getFailedCount());
-        assertEquals(0L, holder[0].getSkippedExistingCount());
+        assertEquals(0L, holder[0].getFailedCount());
+        assertEquals(1L, holder[0].getSkippedExistingCount());
         verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any());
     }
 
@@ -1000,6 +1049,12 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         reqVO.setSyncFileNameTitle(true);
         reqVO.setWorkerCount(5);
         return reqVO;
+    }
+
+    private DccControlledFileProjectCodeRecognitionRespVO successRecognitionResp() {
+        DccControlledFileProjectCodeRecognitionRespVO respVO = new DccControlledFileProjectCodeRecognitionRespVO();
+        respVO.setRecognitionStatus(DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS);
+        return respVO;
     }
 
     private DccControlledFileBatchRecognitionTaskDO task(Long id) {
