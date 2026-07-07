@@ -166,7 +166,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final int SPECIAL_SORT_FINISHED_PRODUCT_INSPECTION_REPORT = 9010;
     private static final int SPECIAL_SORT_FINISHED_PRODUCT_INSPECTION_RECORD = 9020;
 
-    private static final Set<String> REQUIRED_FORM_SIGNATURES = Set.of("SUBMIT", "FORM_REVIEW", "APPROVE");
+    private static final Set<Integer> COMPLETED_FORM_EXECUTION_STATUSES = Set.of(3, 4);
+    private static final Set<String> REQUIRED_FORM_SIGNATURES = Set.of("SUBMIT");
     private static final String DEFAULT_SIGNATURE_DISPLAY_FORMAT = "ACTOR_SIGNED_AT";
     private static final String SIGNATURE_TIME_MODE_SERVER = "SERVER_TIME";
     private static final String SIGNATURE_TIME_MODE_USER_SELECTED = "USER_SELECTED";
@@ -1587,7 +1588,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .filter(candidate -> !isRouteForm(task) || isRouteForm(candidate))
                 .allMatch(this::isTaskApproved);
         if (!previousProcessesApproved) {
-            return new TaskGate(false, "上一工序批记录未全部审批通过");
+            return new TaskGate(false, "上一工序批记录未全部填写完成");
         }
         if (EXECUTION_MODE_SEQUENTIAL.equals(task.getExecutionMode())) {
             boolean previousReportsApproved = allTasks.stream()
@@ -1596,7 +1597,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     .filter(candidate -> !Boolean.FALSE.equals(candidate.getRequiredFlag()))
                     .allMatch(this::isTaskApproved);
             if (!previousReportsApproved) {
-                return new TaskGate(false, "前一张批记录未审批通过");
+                return new TaskGate(false, "前一张批记录未填写完成");
             }
         }
         if (!EXECUTION_MODE_SEQUENTIAL.equals(task.getExecutionMode())
@@ -1686,9 +1687,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 continue;
             }
             MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
-            if (execution == null || !Integer.valueOf(3).equals(execution.getStatus())
+            if (execution == null || !COMPLETED_FORM_EXECUTION_STATUSES.contains(execution.getStatus())
                     || !Objects.equals(task.getStatus(), TASK_STATUS_APPROVED)) {
-                blockers.add(task.getProcessName() + ": 未审批通过");
+                blockers.add(task.getProcessName() + ": 未填写完成");
                 continue;
             }
             if (StrUtil.isBlank(execution.getCellValuesHash()) || StrUtil.isBlank(execution.getFieldAuditHeadHash())
@@ -1700,7 +1701,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     .map(MesProBatchRecordExecutionSignatureDO::getActionType)
                     .collect(Collectors.toSet());
             if (!actions.containsAll(REQUIRED_FORM_SIGNATURES)) {
-                blockers.add(task.getProcessName() + ": 缺少提交/复核/审批签名");
+                blockers.add(task.getProcessName() + ": 缺少提交签名");
             }
             List<MesProBatchRecordExecutionAttachmentDO> attachments =
                     attachmentMapper.selectListByExecutionId(task.getExecutionId());

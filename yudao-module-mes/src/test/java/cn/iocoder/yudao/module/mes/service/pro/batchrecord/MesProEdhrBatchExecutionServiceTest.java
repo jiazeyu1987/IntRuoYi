@@ -827,24 +827,18 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void close_requiresSubmitReviewApproveSignaturesForEveryRequiredTask() {
+    void close_allowsFillCompletedOrdinaryTasksWithSubmitSignatureOnly() {
         Fixture fixture = insertRouteFixture(true, true);
         EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-CLOSE")
                 .setRouteId(fixture.routeId()));
-        bindApprovedExecution(routeTask(batch, 0).getId(), 7001L, true, false, true);
-        bindApprovedExecution(routeTask(batch, 1).getId(), 7002L, true, true, true);
+        bindFillCompletedExecution(routeTask(batch, 0).getId(), 7001L);
+        bindFillCompletedExecution(routeTask(batch, 1).getId(), 7002L);
         completeFinalInspectionDossier(batch.getId());
-
-        assertCloseBlocked(() -> batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
-                .setId(batch.getId())
-                .setPassword("secret")
-                .setComment("close batch")));
-
-        insertSignature(7001L, "FORM_REVIEW");
         skipAllSpecialNodes(batch);
         markBatchOwner(batch.getId(), 0L);
+
         EdhrBatchExecutionRespVO closed = batchExecutionService.close(new EdhrBatchExecutionCloseReqVO()
                 .setId(batch.getId())
                 .setPassword("secret")
@@ -1023,7 +1017,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         List<EdhrBatchExecutionTaskRespVO> tasks = routeTasks(refreshedBatch);
         assertEquals(Boolean.TRUE, tasks.get(0).getAvailable());
         assertEquals(Boolean.FALSE, tasks.get(1).getAvailable());
-        assertEquals("前一张批记录未审批通过", tasks.get(1).getGateMessage());
+        assertEquals("前一张批记录未填写完成", tasks.get(1).getGateMessage());
         insertProductionTask(fixture.workOrderId(), fixture.routeId(), firstProcess.getProcessId(), 81001L);
         insertProductionTask(fixture.workOrderId(), fixture.routeId(), secondProcess.getProcessId(), 81002L);
         when(singleExecutionService.openOrCreateByContext(any()))
@@ -2469,6 +2463,31 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         if (approve) {
             insertSignature(executionId, "APPROVE");
         }
+    }
+
+    private void bindFillCompletedExecution(Long taskId, Long executionId) {
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(taskId)
+                .setExecutionId(executionId)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED));
+        executionMapper.insert(new MesProBatchRecordExecutionDO()
+                .setId(executionId)
+                .setExecutionCode("BRE-" + executionId)
+                .setWorkOrderId(1L)
+                .setWorkOrderCode("WO")
+                .setBatchCode("BATCH")
+                .setStatus(4)
+                .setSubmittedAt(LocalDateTime.of(2026, 6, 15, 9, 30))
+                .setClosedAt(LocalDateTime.of(2026, 6, 15, 10, 0))
+                .setSheetLayoutJson("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"产品信息\"}}}}}")
+                .setMetaJson("{\"tableTitle\":\"产品信息\"}")
+                .setExecutionSnapshotJson("{}")
+                .setCellValuesJson("[]")
+                .setCellValuesHash("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+                .setFieldAuditRevision(1L)
+                .setFieldAuditHeadHash("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+                .setDomainTraceStatus("VERIFIED"));
+        insertSignature(executionId, "SUBMIT");
     }
 
     private void bindApprovedExecutionWithSnapshot(Long taskId, Long executionId, String executionSnapshotJson) {
