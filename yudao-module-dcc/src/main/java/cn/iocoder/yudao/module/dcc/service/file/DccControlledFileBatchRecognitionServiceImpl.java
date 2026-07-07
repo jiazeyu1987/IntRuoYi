@@ -295,7 +295,9 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 ProgressOutcome outcome = resolveExistingRecognitionOutcome(existingRecord);
                 return new CandidateOutcome(outcome, resolveExistingFailureMessage(existingRecord));
             } else {
-                acquireBatchFileClaim(task, file);
+                if (!acquireBatchFileClaim(task, file)) {
+                    return CandidateOutcome.skipped();
+                }
                 projectCodeRecognitionService.recognizeProjectCode(task.getOperatorUserId(), fileId, task.getId());
                 return CandidateOutcome.success();
             }
@@ -367,10 +369,12 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     private boolean isNonFailedRecognitionStatus(String status) {
         return DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_SUCCESS.equals(status)
-                || DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_NO_MATCH.equals(status);
+                || DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_NO_MATCH.equals(status)
+                || DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA.equals(status)
+                || DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME.equals(status);
     }
 
-    private void acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {
+    private boolean acquireBatchFileClaim(DccControlledFileBatchRecognitionTaskDO task, DccControlledFileDO file) {
         if (recognitionClaimMapper.tryClaimBasicInfo(
                 file.getTenantId(),
                 file.getId(),
@@ -378,16 +382,16 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 task.getOperatorUserId(),
                 task.getId(),
                 LocalDateTime.now()) > 0) {
-            return;
+            return true;
         }
         DccControlledFileRecognitionClaimDO currentClaim = recognitionClaimMapper.selectByFileAndScope(
                 file.getId(), DccControlledFileProjectCodeRecognitionServiceImpl.RECOGNITION_SCOPE_BASIC_INFO);
         if (currentClaim != null
                 && Objects.equals(currentClaim.getClaimedBy(), task.getOperatorUserId())
                 && Objects.equals(currentClaim.getClaimTaskId(), task.getId())) {
-            return;
+            return true;
         }
-        throw new IllegalStateException("controlled file recognition already in progress: " + file.getId());
+        return false;
     }
 
     private void updateTaskProgress(Long taskId, Long totalCount, Long processedCount, Long successCount,

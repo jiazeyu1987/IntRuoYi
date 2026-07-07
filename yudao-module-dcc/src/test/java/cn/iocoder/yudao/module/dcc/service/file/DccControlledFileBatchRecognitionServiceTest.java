@@ -508,6 +508,57 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void processWaitingTasksTreatsNewBusinessClassificationStatusesAsCompletedSuccess() {
+        DccControlledFileBatchRecognitionTaskDO task = task(314L);
+        task.setCandidateIdsJson("[919,920]");
+        task.setTotalCount(2L);
+        task.setRemainingCount(2L);
+        task.setOverwriteExisting(true);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(314L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(314L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(controlledFileMapper.selectById(919L)).thenReturn(DccControlledFileDO.builder()
+                .id(919L)
+                .tenantId(0L)
+                .build());
+        when(controlledFileMapper.selectById(920L)).thenReturn(DccControlledFileDO.builder()
+                .id(920L)
+                .tenantId(0L)
+                .build());
+        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        DccControlledFileProjectCodeRecognitionRespVO unknownBasicDataResp =
+                new DccControlledFileProjectCodeRecognitionRespVO();
+        unknownBasicDataResp.setControlledFileId(919L);
+        unknownBasicDataResp.setRecognitionStatus("UNKNOWN_DCC_BASIC_DATA");
+        DccControlledFileProjectCodeRecognitionRespVO unrecognizedNameResp =
+                new DccControlledFileProjectCodeRecognitionRespVO();
+        unrecognizedNameResp.setControlledFileId(920L);
+        unrecognizedNameResp.setRecognitionStatus("UNRECOGNIZED_PROJECT_NAME");
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 919L, 314L)).thenReturn(unknownBasicDataResp);
+        when(projectCodeRecognitionService.recognizeProjectCode(99L, 920L, 314L)).thenReturn(unrecognizedNameResp);
+        holder[0].setOperatorUserId(99L);
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(2L, holder[0].getProcessedCount());
+        assertEquals(2L, holder[0].getSuccessCount());
+        assertEquals(0L, holder[0].getFailedCount());
+        assertEquals(0L, holder[0].getRemainingCount());
+        assertNull(holder[0].getLastFailureMessage());
+    }
+
+    @Test
     void processWaitingTasksTreatsExistingNoMatchLedgerAsCompletedSuccess() {
         DccControlledFileBatchRecognitionTaskDO task = task(313L);
         task.setCandidateIdsJson("[918]");
@@ -643,6 +694,53 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals("FAILED", record.getStatus());
         assertEquals(308L, record.getBatchTaskId());
         assertEquals("source file missing", record.getFailureMessage());
+    }
+
+    @Test
+    void processWaitingTasksSkipsDuplicateInProgressWithoutFailedLedger() {
+        DccControlledFileBatchRecognitionTaskDO task = task(309L);
+        task.setCandidateIdsJson("[921]");
+        task.setTotalCount(1L);
+        task.setRemainingCount(1L);
+        task.setOverwriteExisting(true);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(309L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(309L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(controlledFileMapper.selectById(921L)).thenReturn(DccControlledFileDO.builder()
+                .id(921L)
+                .tenantId(0L)
+                .build());
+        when(recognitionClaimMapper.tryClaimBasicInfo(any(), any(), any(), any(), any(), any())).thenReturn(0);
+        when(recognitionClaimMapper.selectByFileAndScope(921L, "BASIC_INFO")).thenReturn(
+                DccControlledFileRecognitionClaimDO.builder()
+                        .controlledFileId(921L)
+                        .recognitionScope("BASIC_INFO")
+                        .claimedBy(120L)
+                        .claimTaskId(999L)
+                        .build());
+        holder[0].setOperatorUserId(99L);
+
+        service.processWaitingTasks();
+
+        assertEquals("COMPLETED", holder[0].getStatus());
+        assertEquals(1L, holder[0].getProcessedCount());
+        assertEquals(0L, holder[0].getSuccessCount());
+        assertEquals(0L, holder[0].getFailedCount());
+        assertEquals(1L, holder[0].getSkippedExistingCount());
+        assertEquals(0L, holder[0].getRemainingCount());
+        assertNull(holder[0].getLastFailureMessage());
+        verify(recognitionRecordMapper, never()).upsert(any(DccControlledFileRecognitionRecordDO.class));
+        verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any(), any());
     }
 
     @Test

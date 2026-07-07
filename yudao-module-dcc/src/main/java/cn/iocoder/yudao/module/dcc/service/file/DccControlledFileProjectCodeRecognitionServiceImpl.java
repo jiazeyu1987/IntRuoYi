@@ -62,6 +62,8 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     static final String RECOGNITION_METHOD_CODEX_CLI_CONTENT = "CODEX_CLI_CONTENT";
     static final String RECOGNITION_STATUS_SUCCESS = "SUCCESS";
     static final String RECOGNITION_STATUS_NO_MATCH = "NO_MATCH";
+    static final String RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA = "UNKNOWN_DCC_BASIC_DATA";
+    static final String RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME = "UNRECOGNIZED_PROJECT_NAME";
     static final String RECOGNITION_STATUS_FAILED = "FAILED";
 
     @Resource
@@ -164,7 +166,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                         .recognitionScope(RECOGNITION_SCOPE_BASIC_INFO)
                         .recognitionMethod(recognitionMethod)
                         .recognitionVersion(recognitionVersion)
-                        .status(RECOGNITION_STATUS_NO_MATCH)
+                        .status(RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA)
                         .batchTaskId(claimTaskId)
                         .fileTypeLevel1(fileTypeLevels.level1())
                         .fileTypeLevel2(fileTypeLevels.level2())
@@ -180,10 +182,17 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 DccControlledFileProjectCodeRecognitionRespVO respVO =
                         new DccControlledFileProjectCodeRecognitionRespVO();
                 respVO.setControlledFileId(controlledFile.getId());
-                respVO.setRecognitionStatus(RECOGNITION_STATUS_NO_MATCH);
+                respVO.setRecognitionStatus(RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA);
                 respVO.setRecognitionMethod(recognitionMethod);
                 respVO.setRecognitionVersion(recognitionVersion);
                 return respVO;
+            }
+
+            DccControlledFileProjectCodeRecognitionRespVO unrecognizedProjectNameResp = resolveUnrecognizedProjectName(
+                    controlledFile, sourceFile, recognitionResult, candidates, recognitionMethod, recognitionVersion,
+                    claimTaskId, fileTypeLevels, userId);
+            if (unrecognizedProjectNameResp != null) {
+                return unrecognizedProjectNameResp;
             }
 
             DccProjectCodeDO matchedProjectCode = validateRecognitionResult(recognitionResult, candidates);
@@ -671,6 +680,60 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             case PROJECT_NAME -> validateProjectNameMatch(result, matched, candidates);
             case PROJECT_CODE -> validateProjectCodeMatch(result, matched, candidates);
         };
+    }
+
+    private DccControlledFileProjectCodeRecognitionRespVO resolveUnrecognizedProjectName(
+            DccControlledFileDO controlledFile, FileDO sourceFile, DccProjectCodeRecognitionResult result,
+            List<DccProjectCodeDO> candidates, String recognitionMethod, String recognitionVersion,
+            Long claimTaskId, FileTypeLevels fileTypeLevels, Long userId) {
+        if (result.matchType() != DccProjectCodeRecognitionMatchType.PROJECT_NAME || result.hasAliasEvidence()) {
+            return null;
+        }
+        DccProjectCodeDO matched = candidates.stream()
+                .filter(candidate -> Objects.equals(candidate.getId(), result.projectCodeId()))
+                .findFirst()
+                .orElse(null);
+        if (matched == null || isProjectNameMatchRecognized(result, matched)) {
+            return null;
+        }
+        LocalDateTime recognizedTime = LocalDateTime.now();
+        DccControlledFileRecognitionRecordDO recognitionRecord = DccControlledFileRecognitionRecordDO.builder()
+                .tenantId(controlledFile.getTenantId())
+                .controlledFileId(controlledFile.getId())
+                .recognitionScope(RECOGNITION_SCOPE_BASIC_INFO)
+                .recognitionMethod(recognitionMethod)
+                .recognitionVersion(recognitionVersion)
+                .status(RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME)
+                .batchTaskId(claimTaskId)
+                .matchedProjectCodeId(matched.getId())
+                .matchType(result.matchType().name())
+                .matchText(StrUtil.trim(result.matchText()))
+                .fileTypeLevel1(fileTypeLevels.level1())
+                .fileTypeLevel2(fileTypeLevels.level2())
+                .fileTypeLevel3(fileTypeLevels.level3())
+                .fileTypeLevel4(fileTypeLevels.level4())
+                .fileTypeLevel5(fileTypeLevels.level5())
+                .recognizedBy(userId)
+                .recognizedTime(recognizedTime)
+                .sourceFileId(sourceFile.getId())
+                .build();
+        persistNoMatchRecognitionRecord(recognitionRecord);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO = new DccControlledFileProjectCodeRecognitionRespVO();
+        respVO.setControlledFileId(controlledFile.getId());
+        respVO.setRecognitionStatus(RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME);
+        respVO.setRecognitionMethod(recognitionMethod);
+        respVO.setRecognitionVersion(recognitionVersion);
+        respVO.setMatchType(result.matchType().name());
+        respVO.setMatchText(StrUtil.trim(result.matchText()));
+        return respVO;
+    }
+
+    private boolean isProjectNameMatchRecognized(DccProjectCodeRecognitionResult result, DccProjectCodeDO matched) {
+        String projectName = StrUtil.trimToNull(matched.getProjectName());
+        String matchText = StrUtil.trimToNull(result.matchText());
+        return projectName != null && Objects.equals(normalizeProjectNameAlias(projectName),
+                normalizeProjectNameAlias(matchText));
     }
 
     private DccProjectCodeDO validateProjectNameMatch(DccProjectCodeRecognitionResult result,

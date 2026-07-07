@@ -665,7 +665,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
-    void recognizeProjectCode_emptyAiResultPersistsNoMatchWithoutUpdatingFile() throws Exception {
+    void recognizeProjectCode_emptyAiResultPersistsUnknownBasicDataWithoutUpdatingFile() throws Exception {
         DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
         mockReadableFile(new byte[] {1}, List.of(candidate));
         when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class))).thenReturn(null);
@@ -673,13 +673,13 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
 
         assertEquals(900L, result.getControlledFileId());
-        assertEquals("NO_MATCH", result.getRecognitionStatus());
+        assertEquals("UNKNOWN_DCC_BASIC_DATA", result.getRecognitionStatus());
         assertNull(result.getDccProjectCodeId());
         assertNull(result.getProjectName());
         assertNull(result.getProjectCode());
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
-        assertEquals("NO_MATCH", record.getStatus());
+        assertEquals("UNKNOWN_DCC_BASIC_DATA", record.getStatus());
         assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
         assertNull(record.getFailureMessage());
         assertNull(record.getMatchedProjectCodeId());
@@ -718,6 +718,30 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertTrue(record.getFailureMessage().contains("projectCodeId=701"));
         assertTrue(record.getFailureMessage().contains("matchType=PROJECT_NAME"));
         assertTrue(record.getFailureMessage().contains("matchText=禁用项目"));
+    }
+
+    @Test
+    void recognizeProjectCode_projectNameTextMismatchPersistsUnrecognizedProjectNameWithoutUpdatingFile() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "按压式球囊扩张压力泵", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_NAME, "按压式球囊扩张压力泵（螺杆带封盖）"));
+
+        DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals(900L, result.getControlledFileId());
+        assertEquals("UNRECOGNIZED_PROJECT_NAME", result.getRecognitionStatus());
+        assertNull(result.getDccProjectCodeId());
+        assertNull(result.getProjectName());
+        assertNull(result.getProjectCode());
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("UNRECOGNIZED_PROJECT_NAME", record.getStatus());
+        assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
+        assertNull(record.getFailureMessage());
+        assertEquals(700L, record.getMatchedProjectCodeId());
+        assertEquals("按压式球囊扩张压力泵（螺杆带封盖）", record.getMatchText());
     }
 
     @Test
