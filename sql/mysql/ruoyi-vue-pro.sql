@@ -1858,6 +1858,10 @@ INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_i
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1010, '角色修改', 'system:role:update', 3, 3, 900183, '', '', '', NULL, 0, b'1', b'1', b'1', 'admin', '2021-01-05 17:03:48', '1', '2022-04-20 17:03:10', b'0');
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1011, '角色删除', 'system:role:delete', 3, 4, 900183, '', '', '', NULL, 0, b'1', b'1', b'1', 'admin', '2021-01-05 17:03:48', '1', '2022-04-20 17:03:10', b'0');
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1012, '角色导出', 'system:role:export', 3, 5, 900183, '', '#', '', NULL, 0, b'1', b'1', b'1', 'admin', '2021-01-05 17:03:48', '', '2022-04-20 17:03:10', b'0');
+INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900259, '角色分类查询', 'system:role-category:query', 3, 6, 900183, '', '', '', NULL, 0, b'1', b'1', b'1', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0');
+INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900260, '角色分类新增', 'system:role-category:create', 3, 7, 900183, '', '', '', NULL, 0, b'1', b'1', b'1', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0');
+INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900261, '角色分类修改', 'system:role-category:update', 3, 8, 900183, '', '', '', NULL, 0, b'1', b'1', b'1', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0');
+INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (900262, '角色分类删除', 'system:role-category:delete', 3, 9, 900183, '', '', '', NULL, 0, b'1', b'1', b'1', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0');
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1013, '菜单查询', 'system:menu:query', 3, 1, 102, '', '#', '', NULL, 0, b'1', b'1', b'1', 'admin', '2021-01-05 17:03:48', '', '2022-04-20 17:03:10', b'0');
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1014, '菜单新增', 'system:menu:create', 3, 2, 102, '', '#', '', NULL, 0, b'1', b'1', b'1', 'admin', '2021-01-05 17:03:48', '', '2022-04-20 17:03:10', b'0');
 INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`) VALUES (1015, '菜单修改', 'system:menu:update', 3, 3, 102, '', '#', '', NULL, 0, b'1', b'1', b'1', 'admin', '2021-01-05 17:03:48', '', '2022-04-20 17:03:10', b'0');
@@ -3529,6 +3533,7 @@ CREATE TABLE `system_role`  (
   `name` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '角色名称',
   `code` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '角色权限字符串',
   `sort` int NOT NULL COMMENT '显示顺序',
+  `category_id` bigint NULL DEFAULT NULL COMMENT '角色分类编号',
   `data_scope` tinyint NOT NULL DEFAULT 1 COMMENT '数据范围（1：全部数据权限 2：自定数据权限 3：本部门数据权限 4：本部门及以下数据权限）',
   `data_scope_dept_ids` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '数据范围(指定部门数组)',
   `status` tinyint NOT NULL COMMENT '角色状态（0正常 1停用）',
@@ -3540,19 +3545,66 @@ CREATE TABLE `system_role`  (
   `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
   `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_role_category_id` (`category_id`) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 160 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '角色信息表';
+
+-- ----------------------------
+-- Table structure for system_role_category
+-- ----------------------------
+DROP TABLE IF EXISTS `system_role_category`;
+CREATE TABLE `system_role_category`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '角色分类ID',
+  `name` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '角色分类名称',
+  `code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '角色分类标识',
+  `sort` int NOT NULL COMMENT '显示顺序',
+  `status` tinyint NOT NULL COMMENT '状态（0正常 1停用）',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '备注',
+  `creator` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE KEY `uk_role_category_tenant_code` (`tenant_id`, `code`, `deleted`) USING BTREE,
+  KEY `idx_role_category_tenant_sort` (`tenant_id`, `sort`) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 900228 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '角色分类表';
+
+-- ----------------------------
+-- Records of system_role_category
+-- ----------------------------
+BEGIN;
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900200, '展厅', 'showroom', 10, 0, '展厅权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 1);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900201, '批记录', 'batch-record', 20, 0, '批记录权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 1);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900202, '排产', 'scheduling', 30, 0, '排产权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 1);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900203, '文控', 'dcc', 40, 0, '文控权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 1);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900204, 'SRM', 'srm', 50, 0, 'SRM 权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 1);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900205, '菜单', 'menu', 60, 0, '菜单权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 1);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900206, '展厅', 'showroom', 10, 0, '展厅权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 121);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900207, '批记录', 'batch-record', 20, 0, '批记录权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 121);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900208, '排产', 'scheduling', 30, 0, '排产权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 121);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900209, '文控', 'dcc', 40, 0, '文控权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 121);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900210, 'SRM', 'srm', 50, 0, 'SRM 权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 121);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900211, '菜单', 'menu', 60, 0, '菜单权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 121);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900212, '展厅', 'showroom', 10, 0, '展厅权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 122);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900213, '批记录', 'batch-record', 20, 0, '批记录权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 122);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900214, '排产', 'scheduling', 30, 0, '排产权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 122);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900215, '文控', 'dcc', 40, 0, '文控权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 122);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900216, 'SRM', 'srm', 50, 0, 'SRM 权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 122);
+INSERT INTO `system_role_category` (`id`, `name`, `code`, `sort`, `status`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (900217, '菜单', 'menu', 60, 0, '菜单权限角色', '20260707-role-category', '2026-07-07 00:00:00', '20260707-role-category', '2026-07-07 00:00:00', b'0', 122);
+COMMIT;
 
 -- ----------------------------
 -- Records of system_role
 -- ----------------------------
 BEGIN;
-INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (1, '超级管理员', 'super_admin', 1, 1, '', 0, 1, '超级管理员', 'admin', '2021-01-05 17:03:48', '', '2022-02-22 05:08:21', b'0', 1);
-INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (2, '普通角色', 'common', 2, 2, '', 0, 1, '普通角色', 'admin', '2021-01-05 17:03:48', '', '2022-02-22 05:08:20', b'0', 1);
-INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (3, 'CRM 管理员', 'crm_admin', 2, 1, '', 0, 1, 'CRM 专属角色', '1', '2024-02-24 10:51:13', '1', '2024-02-24 02:51:32', b'0', 1);
-INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (109, '租户管理员', 'tenant_admin', 0, 1, '', 0, 1, '系统自动生成', '1', '2022-02-22 00:56:14', '1', '2022-02-22 00:56:14', b'0', 121);
-INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (111, '租户管理员', 'tenant_admin', 0, 1, '', 0, 1, '系统自动生成', '1', '2022-03-07 21:37:58', '1', '2022-03-07 21:37:58', b'0', 122);
-INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (155, '测试数据权限1', 'test-dp', 4, 2, '[112,100,102,103,104,105,107,108]', 0, 2, '1111', '1', '2025-03-31 14:58:06', '1', '2025-12-04 23:29:40', b'0', 1);
+INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `category_id`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (1, '超级管理员', 'super_admin', 1, 900205, 1, '', 0, 1, '超级管理员', 'admin', '2021-01-05 17:03:48', '', '2022-02-22 05:08:21', b'0', 1);
+INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `category_id`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (2, '普通角色', 'common', 2, 900205, 2, '', 0, 1, '普通角色', 'admin', '2021-01-05 17:03:48', '', '2022-02-22 05:08:20', b'0', 1);
+INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `category_id`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (3, 'CRM 管理员', 'crm_admin', 2, 900205, 1, '', 0, 1, 'CRM 专属角色', '1', '2024-02-24 10:51:13', '1', '2024-02-24 02:51:32', b'0', 1);
+INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `category_id`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (109, '租户管理员', 'tenant_admin', 0, 900211, 1, '', 0, 1, '系统自动生成', '1', '2022-02-22 00:56:14', '1', '2022-02-22 00:56:14', b'0', 121);
+INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `category_id`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (111, '租户管理员', 'tenant_admin', 0, 900217, 1, '', 0, 1, '系统自动生成', '1', '2022-03-07 21:37:58', '1', '2022-03-07 21:37:58', b'0', 122);
+INSERT INTO `system_role` (`id`, `name`, `code`, `sort`, `category_id`, `data_scope`, `data_scope_dept_ids`, `status`, `type`, `remark`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`) VALUES (155, '测试数据权限1', 'test-dp', 4, 900205, 2, '[112,100,102,103,104,105,107,108]', 0, 2, '1111', '1', '2025-03-31 14:58:06', '1', '2025-12-04 23:29:40', b'0', 1);
 COMMIT;
 
 -- ----------------------------

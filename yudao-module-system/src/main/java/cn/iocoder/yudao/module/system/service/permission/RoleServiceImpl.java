@@ -11,6 +11,7 @@ import cn.iocoder.yudao.framework.common.util.collection.CollectionUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RolePageReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RoleSaveReqVO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleCategoryDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
 import cn.iocoder.yudao.module.system.dal.redis.RedisKeyConstants;
@@ -50,6 +51,8 @@ public class RoleServiceImpl implements RoleService {
 
     @Resource
     private RoleMapper roleMapper;
+    @Resource
+    private RoleCategoryService roleCategoryService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -58,6 +61,7 @@ public class RoleServiceImpl implements RoleService {
     public Long createRole(RoleSaveReqVO createReqVO, Integer type) {
         // 1. 校验角色
         validateRoleDuplicate(createReqVO.getName(), createReqVO.getCode(), null);
+        roleCategoryService.validateRoleCategoryEnabled(createReqVO.getCategoryId());
 
         // 2. 插入到数据库
         RoleDO role = BeanUtils.toBean(createReqVO, RoleDO.class)
@@ -80,6 +84,7 @@ public class RoleServiceImpl implements RoleService {
         RoleDO role = validateRoleForUpdate(updateReqVO.getId());
         // 1.2 校验角色的唯一字段是否重复
         validateRoleDuplicate(updateReqVO.getName(), updateReqVO.getCode(), updateReqVO.getId());
+        roleCategoryService.validateRoleCategoryEnabled(updateReqVO.getCategoryId());
 
         // 2. 更新到数据库
         RoleDO updateObj = BeanUtils.toBean(updateReqVO, RoleDO.class);
@@ -228,6 +233,11 @@ public class RoleServiceImpl implements RoleService {
     @Override
     public PageResult<RoleDO> getRolePage(RolePageReqVO reqVO) {
         return roleMapper.selectPage(reqVO);
+    }
+
+    @Override
+    public Map<Long, RoleCategoryDO> getRoleCategoryMap(Collection<Long> ids) {
+        return roleCategoryService.getRoleCategoryMap(ids);
     }
 
     @Override

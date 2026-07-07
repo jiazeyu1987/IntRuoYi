@@ -19,6 +19,7 @@ public interface RoleMapper extends BaseMapperX<RoleDO> {
         return selectPage(reqVO, new LambdaQueryWrapperX<RoleDO>()
                 .likeIfPresent(RoleDO::getName, reqVO.getName())
                 .likeIfPresent(RoleDO::getCode, reqVO.getCode())
+                .eqIfPresent(RoleDO::getCategoryId, reqVO.getCategoryId())
                 .eqIfPresent(RoleDO::getStatus, reqVO.getStatus())
                 .betweenIfPresent(BaseDO::getCreateTime, reqVO.getCreateTime())
                 .orderByAsc(RoleDO::getSort));
@@ -34,6 +35,10 @@ public interface RoleMapper extends BaseMapperX<RoleDO> {
 
     default List<RoleDO> selectListByStatus(@Nullable Collection<Integer> statuses) {
         return selectList(RoleDO::getStatus, statuses);
+    }
+
+    default Long selectCountByCategoryId(Long categoryId) {
+        return selectCount(RoleDO::getCategoryId, categoryId);
     }
 
 }

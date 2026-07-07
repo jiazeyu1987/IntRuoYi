@@ -11,6 +11,7 @@ import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RolePageReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RoleRespVO;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RoleSaveReqVO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleCategoryDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.service.permission.RoleService;
 import cn.iocoder.yudao.module.system.service.permission.RoleConfigPackageService;
@@ -25,8 +26,11 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -81,7 +85,7 @@ public class RoleController {
     @PreAuthorize("@ss.hasPermission('system:role:query')")
     public CommonResult<RoleRespVO> getRole(@RequestParam("id") Long id) {
         RoleDO role = roleService.getRole(id);
-        return success(BeanUtils.toBean(role, RoleRespVO.class));
+        return success(buildRoleRespVO(role));
     }
 
     @GetMapping("/page")
@@ -89,7 +93,9 @@ public class RoleController {
     @PreAuthorize("@ss.hasPermission('system:role:query')")
     public CommonResult<PageResult<RoleRespVO>> getRolePage(RolePageReqVO pageReqVO) {
         PageResult<RoleDO> pageResult = roleService.getRolePage(pageReqVO);
-        return success(BeanUtils.toBean(pageResult, RoleRespVO.class));
+        PageResult<RoleRespVO> result = BeanUtils.toBean(pageResult, RoleRespVO.class);
+        fillCategoryInfo(result.getList(), pageResult.getList());
+        return success(result);
     }
 
     @GetMapping({"/list-all-simple", "/simple-list"})
@@ -97,7 +103,9 @@ public class RoleController {
     public CommonResult<List<RoleRespVO>> getSimpleRoleList() {
         List<RoleDO> list = roleService.getRoleListByStatus(singleton(CommonStatusEnum.ENABLE.getStatus()));
         list.sort(Comparator.comparing(RoleDO::getSort));
-        return success(BeanUtils.toBean(list, RoleRespVO.class));
+        List<RoleRespVO> result = BeanUtils.toBean(list, RoleRespVO.class);
+        fillCategoryInfo(result, list);
+        return success(result);
     }
 
     @GetMapping("/export-excel")
@@ -109,7 +117,7 @@ public class RoleController {
         List<RoleDO> list = roleService.getRolePage(exportReqVO).getList();
         // 输出
         ExcelUtils.write(response, "角色数据.xls", "数据", RoleRespVO.class,
-                BeanUtils.toBean(list, RoleRespVO.class));
+                buildRoleRespVOList(list));
     }
 
     @GetMapping("/config-package/export")
@@ -131,6 +139,37 @@ public class RoleController {
             throws IOException {
         roleConfigPackageService.importPackage(file.getBytes());
         return success(true);
+    }
+
+    private RoleRespVO buildRoleRespVO(RoleDO role) {
+        RoleRespVO respVO = BeanUtils.toBean(role, RoleRespVO.class);
+        if (role == null) {
+            return respVO;
+        }
+        fillCategoryInfo(List.of(respVO), List.of(role));
+        return respVO;
+    }
+
+    private List<RoleRespVO> buildRoleRespVOList(List<RoleDO> roles) {
+        List<RoleRespVO> result = BeanUtils.toBean(roles, RoleRespVO.class);
+        fillCategoryInfo(result, roles);
+        return result;
+    }
+
+    private void fillCategoryInfo(List<RoleRespVO> result, List<RoleDO> roles) {
+        Collection<Long> categoryIds = roles.stream()
+                .map(RoleDO::getCategoryId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, RoleCategoryDO> categoryMap = roleService.getRoleCategoryMap(categoryIds);
+        for (int i = 0; i < result.size(); i++) {
+            RoleCategoryDO category = categoryMap.get(roles.get(i).getCategoryId());
+            if (category == null) {
+                continue;
+            }
+            result.get(i).setCategoryName(category.getName());
+            result.get(i).setCategoryCode(category.getCode());
+        }
     }
 
 }

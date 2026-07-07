@@ -6,7 +6,9 @@ import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RolePageReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RoleSaveReqVO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleCategoryDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleCategoryMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleTypeEnum;
@@ -43,16 +45,22 @@ public class RoleServiceImplTest extends BaseDbUnitTest {
 
     @Resource
     private RoleMapper roleMapper;
+    @Resource
+    private RoleCategoryMapper roleCategoryMapper;
 
     @MockitoBean
     private PermissionService permissionService;
+
+    @MockitoBean
+    private RoleCategoryService roleCategoryService;
 
     @Test
     public void testCreateRole() {
         // 准备参数
         RoleSaveReqVO reqVO = randomPojo(RoleSaveReqVO.class)
                 .setId(null)  // 防止 id 被赋值
-                .setStatus(randomCommonStatus());
+                .setStatus(randomCommonStatus())
+                .setCategoryId(randomLongId());
 
         // 调用
         Long roleId = roleService.createRole(reqVO, null);
@@ -61,6 +69,7 @@ public class RoleServiceImplTest extends BaseDbUnitTest {
         assertPojoEquals(reqVO, roleDO, "id");
         assertEquals(RoleTypeEnum.CUSTOM.getType(), roleDO.getType());
         assertEquals(DataScopeEnum.ALL.getScope(), roleDO.getDataScope());
+        verify(roleCategoryService).validateRoleCategoryEnabled(reqVO.getCategoryId());
     }
 
     @Test
@@ -71,13 +80,15 @@ public class RoleServiceImplTest extends BaseDbUnitTest {
         // 准备参数
         Long id = roleDO.getId();
         RoleSaveReqVO reqVO = randomPojo(RoleSaveReqVO.class, o -> o.setId(id)
-                .setStatus(randomCommonStatus()));
+                .setStatus(randomCommonStatus())
+                .setCategoryId(randomLongId()));
 
         // 调用
         roleService.updateRole(reqVO);
         // 断言
         RoleDO newRoleDO = roleMapper.selectById(id);
         assertPojoEquals(reqVO, newRoleDO);
+        verify(roleCategoryService).validateRoleCategoryEnabled(reqVO.getCategoryId());
     }
 
     @Test
@@ -292,6 +303,7 @@ public class RoleServiceImplTest extends BaseDbUnitTest {
         RolePageReqVO reqVO = new RolePageReqVO();
         reqVO.setName("土豆");
         reqVO.setCode("tu");
+        reqVO.setCategoryId(dbRole.getCategoryId());
         reqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
         reqVO.setCreateTime(buildBetweenTime(2022, 2, 1, 2022, 2, 12));
 

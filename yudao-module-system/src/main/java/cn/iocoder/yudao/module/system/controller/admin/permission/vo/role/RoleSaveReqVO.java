@@ -44,4 +44,9 @@ public class RoleSaveReqVO {
     @DiffLogField(name = "备注")
     private String remark;
 
+    @Schema(description = "角色分类编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
+    @NotNull(message = "角色分类不能为空")
+    @DiffLogField(name = "角色分类")
+    private Long categoryId;
+
 }

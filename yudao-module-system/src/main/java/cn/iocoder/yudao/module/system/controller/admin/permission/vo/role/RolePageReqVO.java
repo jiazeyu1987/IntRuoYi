@@ -21,6 +21,9 @@ public class RolePageReqVO extends PageParam {
     @Schema(description = "角色标识，模糊匹配", example = "yudao")
     private String code;
 
+    @Schema(description = "角色分类编号", example = "1")
+    private Long categoryId;
+
     @Schema(description = "展示状态，参见 CommonStatusEnum 枚举类", example = "1")
     private Integer status;
 

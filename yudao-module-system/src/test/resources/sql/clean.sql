@@ -1,6 +1,7 @@
 DELETE FROM "system_dept";
 DELETE FROM "system_dict_data";
 DELETE FROM "system_role";
+DELETE FROM "system_role_category";
 DELETE FROM "system_role_menu";
 DELETE FROM "system_menu";
 DELETE FROM "system_user_role";

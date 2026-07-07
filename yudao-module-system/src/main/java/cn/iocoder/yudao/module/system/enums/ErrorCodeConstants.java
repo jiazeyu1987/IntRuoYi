@@ -34,6 +34,11 @@ public interface ErrorCodeConstants {
     ErrorCode ROLE_CAN_NOT_UPDATE_SYSTEM_TYPE_ROLE = new ErrorCode(1_002_002_003, "不能操作类型为系统内置的角色");
     ErrorCode ROLE_IS_DISABLE = new ErrorCode(1_002_002_004, "名字为【{}】的角色已被禁用");
     ErrorCode ROLE_ADMIN_CODE_ERROR = new ErrorCode(1_002_002_005, "标识【{}】不能使用");
+    ErrorCode ROLE_CATEGORY_NOT_EXISTS = new ErrorCode(1_002_002_006, "角色分类不存在");
+    ErrorCode ROLE_CATEGORY_NAME_DUPLICATE = new ErrorCode(1_002_002_007, "已经存在名为【{}】的角色分类");
+    ErrorCode ROLE_CATEGORY_CODE_DUPLICATE = new ErrorCode(1_002_002_008, "已经存在标识为【{}】的角色分类");
+    ErrorCode ROLE_CATEGORY_DISABLE = new ErrorCode(1_002_002_009, "角色分类【{}】已被禁用");
+    ErrorCode ROLE_CATEGORY_HAS_ROLES = new ErrorCode(1_002_002_010, "角色分类【{}】下仍存在权限角色，无法删除");
 
     // ========== 配置包 1-002-030-000 ==========
     ErrorCode CONFIG_PACKAGE_FILE_EMPTY = new ErrorCode(1_002_030_000, "配置包文件不能为空");

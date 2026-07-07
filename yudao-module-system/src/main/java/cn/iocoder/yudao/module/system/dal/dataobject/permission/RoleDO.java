@@ -60,6 +60,10 @@ public class RoleDO extends TenantBaseDO {
      * 备注
      */
     private String remark;
+    /**
+     * 角色分类编号
+     */
+    private Long categoryId;
 
     /**
      * 数据范围

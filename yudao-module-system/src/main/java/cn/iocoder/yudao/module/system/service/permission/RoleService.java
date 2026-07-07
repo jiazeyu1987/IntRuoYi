@@ -3,11 +3,13 @@ package cn.iocoder.yudao.module.system.service.permission;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RolePageReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RoleSaveReqVO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleCategoryDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import jakarta.validation.Valid;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -110,6 +112,14 @@ public interface RoleService {
      * @return 角色分页结果
      */
     PageResult<RoleDO> getRolePage(RolePageReqVO reqVO);
+
+    /**
+     * 获得角色分类 Map
+     *
+     * @param ids 角色分类编号数组
+     * @return 角色分类 Map
+     */
+    Map<Long, RoleCategoryDO> getRoleCategoryMap(Collection<Long> ids);
 
     /**
      * 判断角色编号数组中，是否有管理员

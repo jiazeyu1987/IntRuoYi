@@ -3,8 +3,10 @@ package cn.iocoder.yudao.module.system.service.permission;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleCategoryDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.MenuMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleCategoryMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleTypeEnum;
@@ -36,13 +38,15 @@ import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.CONFIG_PAC
 @Slf4j
 public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
 
-    private static final String PACKAGE_VERSION = "2";
+    private static final String PACKAGE_VERSION = "3";
     private static final String MENU_KEY_PERMISSION_PREFIX = "permission:";
     private static final String MENU_KEY_ROUTE_PREFIX = "route:";
     private static final String MENU_KEY_SEPARATOR = "|";
 
     @Resource
     private RoleMapper roleMapper;
+    @Resource
+    private RoleCategoryMapper roleCategoryMapper;
 
     @Resource
     private MenuMapper menuMapper;
@@ -55,6 +59,9 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         Map<Long, String> menuKeyById = buildMenuKeyById();
         RoleConfigPackage payload = new RoleConfigPackage();
         payload.setPackageVersion(PACKAGE_VERSION);
+        payload.setCategories(roleCategoryMapper.selectListOrderBySort().stream()
+                .map(this::toCategoryItem)
+                .toList());
         payload.setRoles(roleMapper.selectList().stream()
                 .sorted(Comparator.comparing(RoleDO::getSort).thenComparing(RoleDO::getId))
                 .map(role -> toItem(role, menuKeyById))
@@ -67,10 +74,13 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
     public void importPackage(byte[] content) {
         RoleConfigPackage payload = parsePayload(content);
         validatePayload(payload);
+        payload.getCategories().forEach(this::validateCategoryItem);
+        payload.getRoles().forEach(this::validateItem);
         Map<String, Long> menuIdByKey = buildMenuIdByKey();
+        Map<String, Long> categoryIdByCode = resolveCategories(payload.getCategories());
         for (RoleConfigItem item : payload.getRoles()) {
-            validateItem(item);
             Set<Long> menuIds = resolveMenuIds(item, menuIdByKey);
+            Long categoryId = resolveCategoryId(item, categoryIdByCode);
             RoleDO existing = roleMapper.selectByCode(item.getCode());
             if (existing == null) {
                 RoleDO role = new RoleDO();
@@ -80,6 +90,7 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
                 role.setStatus(item.getStatus());
                 role.setType(defaultRoleType(item.getType()));
                 role.setRemark(item.getRemark());
+                role.setCategoryId(categoryId);
                 role.setDataScope(defaultDataScope(item.getDataScope()));
                 role.setDataScopeDeptIds(item.getDataScopeDeptIds());
                 roleMapper.insert(role);
@@ -93,6 +104,7 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
             existing.setSort(item.getSort());
             existing.setStatus(item.getStatus());
             existing.setRemark(item.getRemark());
+            existing.setCategoryId(categoryId);
             existing.setDataScope(defaultDataScope(item.getDataScope()));
             existing.setDataScopeDeptIds(item.getDataScopeDeptIds());
             roleMapper.updateById(existing);
@@ -122,6 +134,7 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         item.setStatus(role.getStatus());
         item.setType(role.getType());
         item.setRemark(role.getRemark());
+        item.setCategoryCode(resolveCategoryCode(role));
         item.setDataScope(role.getDataScope());
         item.setDataScopeDeptIds(role.getDataScopeDeptIds());
         item.setMenuKeys(buildMenuKeys(permissionService.getRoleMenuListByRoleId(role.getId()), menuKeyById));
@@ -137,6 +150,9 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         }
         if (payload.getRoles() == null || payload.getRoles().isEmpty()) {
             throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包 roles 不能为空");
+        }
+        if (payload.getCategories() == null || payload.getCategories().isEmpty()) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包 categories 不能为空");
         }
     }
 
@@ -156,9 +172,79 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         if (item.getStatus() == null) {
             throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 role status，code={}", item.getCode());
         }
+        if (!StringUtils.hasText(item.getCategoryCode())) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 role categoryCode，code={}", item.getCode());
+        }
         if (item.getMenuKeys() == null) {
             throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 menuKeys，code={}", item.getCode());
         }
+    }
+
+    private RoleCategoryConfigItem toCategoryItem(RoleCategoryDO category) {
+        RoleCategoryConfigItem item = new RoleCategoryConfigItem();
+        item.setCode(category.getCode());
+        item.setName(category.getName());
+        item.setSort(category.getSort());
+        item.setStatus(category.getStatus());
+        item.setRemark(category.getRemark());
+        return item;
+    }
+
+    private Map<String, Long> resolveCategories(List<RoleCategoryConfigItem> items) {
+        Map<String, Long> result = new HashMap<>();
+        for (RoleCategoryConfigItem item : items) {
+            RoleCategoryDO existing = roleCategoryMapper.selectByCode(item.getCode());
+            if (existing == null) {
+                throw exception0(CONFIG_PACKAGE_REFERENCE_MISSING.getCode(),
+                        CONFIG_PACKAGE_REFERENCE_MISSING.getMsg(),
+                        "分类标识【" + item.getCode() + "】在目标环境不存在");
+            }
+            result.put(existing.getCode(), existing.getId());
+        }
+        return result;
+    }
+
+    private void validateCategoryItem(RoleCategoryConfigItem item) {
+        if (item == null) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包存在空分类");
+        }
+        if (!StringUtils.hasText(item.getCode())) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 category code");
+        }
+        if (!StringUtils.hasText(item.getName())) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 category name，code={}", item.getCode());
+        }
+        if (item.getSort() == null) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 category sort，code={}", item.getCode());
+        }
+        if (item.getStatus() == null) {
+            throw exception(CONFIG_PACKAGE_CONTENT_INVALID, "权限角色配置包缺少 category status，code={}", item.getCode());
+        }
+    }
+
+    private Long resolveCategoryId(RoleConfigItem item, Map<String, Long> categoryIdByCode) {
+        Long categoryId = categoryIdByCode.get(item.getCategoryCode());
+        if (categoryId == null) {
+            throw exception0(CONFIG_PACKAGE_REFERENCE_MISSING.getCode(),
+                    CONFIG_PACKAGE_REFERENCE_MISSING.getMsg(),
+                    "角色【" + item.getCode() + "】引用的分类标识【" + item.getCategoryCode() + "】在目标环境不存在");
+        }
+        return categoryId;
+    }
+
+    private String resolveCategoryCode(RoleDO role) {
+        if (role.getCategoryId() == null) {
+            throw exception0(CONFIG_PACKAGE_REFERENCE_MISSING.getCode(),
+                    CONFIG_PACKAGE_REFERENCE_MISSING.getMsg(),
+                    "角色【" + role.getCode() + "】缺少分类");
+        }
+        RoleCategoryDO category = roleCategoryMapper.selectById(role.getCategoryId());
+        if (category == null) {
+            throw exception0(CONFIG_PACKAGE_REFERENCE_MISSING.getCode(),
+                    CONFIG_PACKAGE_REFERENCE_MISSING.getMsg(),
+                    "角色【" + role.getCode() + "】引用的分类编号【" + role.getCategoryId() + "】不存在");
+        }
+        return category.getCode();
     }
 
     private List<String> buildMenuKeys(Set<Long> menuIds, Map<Long, String> menuKeyById) {
@@ -257,7 +343,17 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
     @Data
     public static class RoleConfigPackage {
         private String packageVersion;
+        private List<RoleCategoryConfigItem> categories = new ArrayList<>();
         private List<RoleConfigItem> roles = new ArrayList<>();
+    }
+
+    @Data
+    public static class RoleCategoryConfigItem {
+        private String code;
+        private String name;
+        private Integer sort;
+        private Integer status = CommonStatusEnum.ENABLE.getStatus();
+        private String remark;
     }
 
     @Data
@@ -268,6 +364,7 @@ public class RoleConfigPackageServiceImpl implements RoleConfigPackageService {
         private Integer status = CommonStatusEnum.ENABLE.getStatus();
         private Integer type = RoleTypeEnum.CUSTOM.getType();
         private String remark;
+        private String categoryCode;
         private Integer dataScope = DataScopeEnum.ALL.getScope();
         private Set<Long> dataScopeDeptIds;
         private List<String> menuKeys = new ArrayList<>();
