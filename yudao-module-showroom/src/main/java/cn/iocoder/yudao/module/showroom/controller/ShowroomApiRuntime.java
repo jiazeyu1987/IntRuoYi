@@ -1678,6 +1678,7 @@ public class ShowroomApiRuntime {
                                     createDraft.productCode(),
                                     createDraft.nameCn(),
                                     createDraft.nameEn(),
+                                    createDraft.legacyProductCode(),
                                     createDraft.fields()
                             ), operatorUserId, resolveProductNarrationImportPair(productCode,
                                     createDraft.nameCn(), narrationByTargetAndLanguage));
@@ -2979,6 +2980,7 @@ public class ShowroomApiRuntime {
                 productCode,
                 resolveImportNameCn(row, rowExtra, rowNo, null),
                 requireExcelText(row.getNameEn(), "产品名-英文", rowNo),
+                normalizeExcelCell(row.getLegacyProductCode()),
                 fields
         );
     }

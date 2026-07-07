@@ -2313,6 +2313,28 @@ class ShowroomProductExcelImportExportIntegrationTest extends BaseDbUnitTest {
     }
 
     @Test
+    void importProductExcelShouldCreateMissingProductWithLegacyProductCode() throws Exception {
+        seedOwnerCompany();
+        byte[] excelBytes = buildReplacementHeaderImportExcel(List.of(
+                replacementRow("INT-3", "Y\u578b\u8fde\u63a5\u5668", "Y-Connector", "\u521b\u65b0\u5c55\u67dc",
+                        "\u745b\u6cf0\u533b\u7597", "\u5df2\u6ce8\u518c", "\u5fc3\u5185\u4ecb\u5165BU", "\u4e2d\u56fd", "\u9002\u5e94\u75c7",
+                        "\u578b\u53f7", "\u6ce8\u518c\u8bc1\u4fe1\u606f", "", "")
+        ), "product_003");
+
+        ShowroomAdminController.ShowroomProductImportRespVO response = importExcel(excelBytes);
+
+        assertEquals(1, response.totalRows());
+        assertEquals(1, response.successCount(), response.failures().toString());
+        assertEquals(0, response.failureCount());
+        var created = contentService.listProducts().stream()
+                .filter(item -> "INT-3".equals(item.productCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("product_003", created.legacyProductCode());
+        assertEquals("Y\u578b\u8fde\u63a5\u5668", contentService.requireCurrentProductRevision(created.productId()).nameCn());
+    }
+
+    @Test
     void importProductExcelShouldReviveSoftDeletedProductWithSameCode() throws Exception {
         ShowroomCompanySnapshot ownerCompany = seedOwnerCompany();
         var deletedProduct = contentService.publishProductRevision(contentService.saveProductDraft(new ShowroomProductDraft(
