@@ -239,6 +239,8 @@ public class ThirdPartyFeedbackExcelParser {
     private LiPingSheetRows parseLiPingDirectWorkReportRows(Sheet sheet, DataFormatter formatter) {
         List<DirectWorkReportExcelRow> result = new ArrayList<>();
         int skippedRows = 0;
+        String lastProductionTaskCode = "";
+        String lastProductionWorkOrderCode = "";
         for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
             Row row = sheet.getRow(rowIndex);
             if (row == null || isBlankRow(row, formatter, LI_PING_DIRECT_WORK_REPORT_HEADERS.size())) {
@@ -246,12 +248,14 @@ public class ThirdPartyFeedbackExcelParser {
             }
             int rowNo = rowIndex + 1;
             String taskCode = normalize(formatter.formatCellValue(row.getCell(0)));
-            if (taskCode.isBlank()) {
-                skippedRows++;
-                continue;
-            }
             String workOrderCode = normalizeLiPingWorkOrderCode(formatter.formatCellValue(row.getCell(1)));
+            if (taskCode.isBlank()) {
+                taskCode = lastProductionTaskCode;
+            }
             if (workOrderCode.isBlank()) {
+                workOrderCode = lastProductionWorkOrderCode;
+            }
+            if (taskCode.isBlank() || workOrderCode.isBlank()) {
                 skippedRows++;
                 continue;
             }
@@ -270,6 +274,8 @@ public class ThirdPartyFeedbackExcelParser {
             result.add(new DirectWorkReportExcelRow(sheet.getSheetName(), rowNo, taskCode, workOrderCode,
                     itemCode, itemName, processCode, processName, department, feedbackUserCode, feedbackUserName,
                     approverName, feedbackTime, feedbackQuantity));
+            lastProductionTaskCode = taskCode;
+            lastProductionWorkOrderCode = workOrderCode;
         }
         return new LiPingSheetRows(skippedRows, result);
     }
