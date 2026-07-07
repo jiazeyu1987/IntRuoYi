@@ -17,3 +17,10 @@ GREEN: pnpm.cmd exec eslint src/api/system/role/index.ts src/views/system/role/i
 - 状态：completed
 - 后端提交范围：角色响应、用户角色聚合 Mapper、角色服务聚合方法、控制器填充逻辑和后端单元测试。
 - 前端提交范围：角色 API 类型、角色表格分配人数列和静态契约测试。
+
+GREEN: mvn.cmd -pl yudao-server -am -DskipTests package -> PASS, 本机后端新 jar 构建成功。
+
+GREEN: experience-preflight -> PASS, 使用系统 Chrome 执行官方登录预检进入本机 `http://localhost:8081/system/role`，租户 `测试租户`，账号 `aoteman`，路径验证通过。
+
+GREEN: role-page-assigned-user-count-runtime -> PASS, 真实登录后监听 `/admin-api/system/role/page` 返回 HTTP 200、业务 `code=0`；首条角色 `assignedUserCount` 为 number，页面表头“分配人数”可见，未捕获 `系统异常`、`role/page` 或 `Uncaught` 控制台错误。
+

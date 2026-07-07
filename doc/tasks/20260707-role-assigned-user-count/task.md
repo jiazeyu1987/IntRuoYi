@@ -36,4 +36,4 @@
 - 状态：completed
 - 已完成：后端基于 `system_user_role` 聚合角色分配人数，角色分页、详情和导出响应统一返回 `assignedUserCount`；前端角色表格新增“分配人数”列。
 - 验证：`mvn.cmd -pl yudao-module-system -Dtest=RoleServiceImplTest test`、`node tests/e2e/system-role-category-static.spec.js`、`pnpm.cmd exec eslint src/api/system/role/index.ts src/views/system/role/index.vue tests/e2e/system-role-category-static.spec.js` 均通过。
-- 阻塞：暂无。
+- 阻塞：暂无本任务阻塞；前端全量类型检查仍被既有未触碰 `BatchRecordHistoryPage.vue closedAt` 类型问题阻塞。
