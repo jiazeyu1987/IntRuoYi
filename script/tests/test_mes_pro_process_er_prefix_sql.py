@@ -22,6 +22,14 @@ def test_mes_process_er_prefix_migration_has_collision_guard() -> None:
         assert token in sql, f"migration must include collision guard token: {token}"
 
 
+def test_mes_process_er_prefix_migration_has_release_metadata() -> None:
+    sql = read_sql()
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium"
+    )
+
+
 def test_mes_process_er_prefix_migration_only_rewrites_old_prefix() -> None:
     sql = read_sql()
 

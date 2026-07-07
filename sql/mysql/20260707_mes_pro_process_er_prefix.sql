@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 -- 将 eDHR Word 导入自动补齐工序编码从长前缀 EDHR_PROC_ 迁移为短前缀 ER。
 -- 安全门禁：如果目标 ER 编码已存在，先停止并人工处理冲突，避免唯一性/引用歧义。
 
