@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.MesProFeedbackSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackImportRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
@@ -16,6 +17,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProSchedu
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackImportRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
@@ -84,6 +86,8 @@ class ThirdPartyFeedbackImportServiceImplTest {
     private MesProWorkOrderMapper workOrderMapper;
     @Mock
     private MesMdItemMapper itemMapper;
+    @Mock
+    private MesMdWorkstationMapper workstationMapper;
     @Mock
     private MesProProcessMapper processMapper;
     @Mock
@@ -260,6 +264,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .build();
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(10L)
+                .code("SO-001")
                 .workOrderId(100L)
                 .routeId(500L)
                 .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
@@ -270,10 +275,14 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .routeProcessId(600L)
                 .processId(2000L)
                 .processCode("Z2570")
+                .processName("外鞘管组件包装")
                 .enabled(true)
+                .reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(new BigDecimal("300"))
+                .progressPercent(BigDecimal.ZERO)
                 .build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -294,6 +303,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         doAnswer(invocation -> {
             MesProFeedbackImportRecordDO record = invocation.getArgument(0);
@@ -301,6 +311,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             return 1;
         }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
         when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
@@ -361,14 +372,33 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .routeProcessId(600L)
                 .processId(2000L)
                 .processCode("Z2570")
+                .processName("外鞘管组件包装")
                 .enabled(true)
+                .plannedQuantity(new BigDecimal("1000"))
+                .reportedQuantity(new BigDecimal("300"))
                 .remainingQuantity(new BigDecimal("300"))
+                .progressPercent(new BigDecimal("30.000000"))
+                .build();
+        MesProScheduleOrderProcessDO refreshedScheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(20L)
+                .scheduleOrderId(10L)
+                .routeProcessId(600L)
+                .processId(2000L)
+                .processCode("Z2570")
+                .processName("外鞘管组件包装")
+                .enabled(true)
+                .plannedQuantity(new BigDecimal("1000"))
+                .reportedQuantity(new BigDecimal("513"))
+                .remainingQuantity(new BigDecimal("487"))
+                .progressPercent(new BigDecimal("51.300000"))
                 .build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
         when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
         when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
         when(adminUserMapper.selectListByNicknamesExact(List.of("李萍"))).thenReturn(List.of(approveUser));
         when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(List.of(100L))).thenReturn(List.of(scheduleOrder));
@@ -390,6 +420,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             return 1;
         }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
         when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(901L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(refreshedScheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
@@ -398,6 +429,25 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(1, result.getSkippedRows());
         assertEquals(List.of("FB-REPEAT"), result.getFeedbackCodes());
         assertEquals(List.of(701L), result.getImportRecordIds());
+        assertEquals(1, result.getDirectWorkReportDetails().size());
+        ThirdPartyFeedbackImportResult.DirectWorkReportDetail detail = result.getDirectWorkReportDetails().get(0);
+        assertEquals("881MO093613", detail.getWorkOrderCode());
+        assertEquals("SO-001", detail.getScheduleOrderCode());
+        assertEquals("3020110069", detail.getProductCode());
+        assertEquals("外鞘管组件", detail.getProductName());
+        assertEquals("WS-400", detail.getWorkstationCode());
+        assertEquals("棘突球囊扩张导管", detail.getWorkstationName());
+        assertEquals("Z2570", detail.getProcessCode());
+        assertEquals("外鞘管组件包装", detail.getProcessName());
+        assertEquals(new BigDecimal("213"), detail.getFeedbackQuantity());
+        assertEquals(new BigDecimal("300"), detail.getBeforeReportedQuantity());
+        assertEquals(new BigDecimal("513"), detail.getAfterReportedQuantity());
+        assertEquals(new BigDecimal("213"), detail.getReportedQuantityDelta());
+        assertEquals(new BigDecimal("30.000000"), detail.getBeforeProgressPercent());
+        assertEquals(new BigDecimal("51.300000"), detail.getAfterProgressPercent());
+        assertEquals(new BigDecimal("21.300000"), detail.getProgressDeltaPercent());
+        assertEquals("FB-REPEAT", detail.getFeedbackCode());
+        assertEquals(701L, detail.getImportRecordId());
         verify(feedbackService).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
         verify(feedbackService).submitFeedback(901L, true);
     }
@@ -432,10 +482,14 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .routeProcessId(600L)
                 .processId(2000L)
                 .processCode("Z2570")
+                .processName("外鞘管组件包装")
                 .enabled(true)
+                .reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(new BigDecimal("300"))
+                .progressPercent(BigDecimal.ZERO)
                 .build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -456,6 +510,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         doAnswer(invocation -> {
             MesProFeedbackImportRecordDO record = invocation.getArgument(0);
@@ -463,6 +518,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             return 1;
         }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
         when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importWorkbook(file);
 
@@ -506,10 +562,14 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .routeProcessId(600L)
                 .processId(2000L)
                 .processCode("Z2570")
+                .processName("外鞘管组件包装")
                 .enabled(true)
+                .reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(new BigDecimal("300"))
+                .progressPercent(BigDecimal.ZERO)
                 .build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -530,6 +590,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         doAnswer(invocation -> {
             MesProFeedbackImportRecordDO record = invocation.getArgument(0);
@@ -537,6 +598,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             return 1;
         }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
         when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
@@ -582,10 +644,14 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .routeProcessId(600L)
                 .processId(2000L)
                 .processCode("Z2570")
+                .processName("外鞘管组件包装")
                 .enabled(true)
+                .reportedQuantity(BigDecimal.ZERO)
                 .remainingQuantity(new BigDecimal("300"))
+                .progressPercent(BigDecimal.ZERO)
                 .build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -607,6 +673,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
         when(taskScheduleExtMapper.selectListByScheduleOrderProcessIds(List.of(20L)))
                 .thenReturn(List.of(MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L))).thenReturn(List.of(task));
+        when(workstationMapper.selectBatchIds(List.of(400L))).thenReturn(List.of(workstation));
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         doAnswer(invocation -> {
             MesProFeedbackImportRecordDO record = invocation.getArgument(0);
@@ -614,6 +681,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             return 1;
         }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
         when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
@@ -698,8 +766,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .id(10L).workOrderId(100L).routeId(500L).status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus()).build();
         MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
                 .id(20L).scheduleOrderId(10L).routeProcessId(600L).processId(2000L).processCode("Z2570")
-                .enabled(true).remainingQuantity(new BigDecimal("300")).build();
+                .processName("外鞘管组件包装").enabled(true).reportedQuantity(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("300")).progressPercent(BigDecimal.ZERO).build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -721,6 +791,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
                         MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build(),
                         MesProTaskScheduleExtDO.builder().taskId(301L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L, 301L))).thenReturn(List.of(taskA, taskB));
+        when(workstationMapper.selectBatchIds(List.of(400L, 401L))).thenReturn(List.of(workstation));
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         doAnswer(invocation -> {
             MesProFeedbackImportRecordDO record = invocation.getArgument(0);
@@ -728,6 +799,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             return 1;
         }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
         when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
@@ -763,8 +835,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .id(10L).workOrderId(100L).routeId(500L).status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus()).build();
         MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
                 .id(20L).scheduleOrderId(10L).routeProcessId(600L).processId(2000L).processCode("Z2570")
-                .enabled(true).remainingQuantity(new BigDecimal("300")).build();
+                .processName("外鞘管组件包装").enabled(true).reportedQuantity(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("300")).progressPercent(BigDecimal.ZERO).build();
         MesProProcessDO process = MesProProcessDO.builder().id(2000L).code("Z2570").name("外鞘管组件包装").build();
+        MesMdWorkstationDO workstation = MesMdWorkstationDO.builder().id(400L).code("WS-400").name("棘突球囊扩张导管").build();
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
@@ -786,6 +860,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
                         MesProTaskScheduleExtDO.builder().taskId(300L).scheduleOrderProcessId(20L).build(),
                         MesProTaskScheduleExtDO.builder().taskId(301L).scheduleOrderProcessId(20L).build()));
         when(taskMapper.selectListByIds(List.of(300L, 301L))).thenReturn(List.of(earlierTask, laterTask));
+        when(workstationMapper.selectBatchIds(List.of(400L, 401L))).thenReturn(List.of(workstation));
         when(autoCodeRecordService.generateAutoCode(MesMdAutoCodeRuleCodeEnum.PRO_FEEDBACK_CODE.getCode())).thenReturn("FB-001");
         doAnswer(invocation -> {
             MesProFeedbackImportRecordDO record = invocation.getArgument(0);
@@ -793,6 +868,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
             return 1;
         }).when(importRecordMapper).insert(any(MesProFeedbackImportRecordDO.class));
         when(feedbackService.createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class))).thenReturn(900L);
+        when(scheduleOrderProcessMapper.selectById(20L)).thenReturn(scheduleOrderProcess);
 
         ThirdPartyFeedbackImportResult result = service.importDirectWorkReportWorkbook(file);
 
