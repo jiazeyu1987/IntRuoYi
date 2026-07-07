@@ -148,6 +148,33 @@ class ThirdPartyFeedbackExcelParserTest {
         assertEquals(0, result.rows().size());
     }
 
+    @Test
+    void parseLiPingDirectWorkReport_skipsBlankTaskCodeBeforeRequiringOtherCells() throws Exception {
+        byte[] workbookBytes;
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("李萍报工单");
+            createLiPingHeader(sheet);
+            fillLiPingRow(sheet.createRow(1), "", "KDMO-309622-666472926", "YXN.037.011.1008", "冠状动脉棘突球囊扩张导管",
+                    "Z2570", "快速交换口焊接", "组装", "A2020002", "李萍", "李萍",
+                    "2026/7/5 15:24:22", 213);
+            fillLiPingRow(sheet.createRow(2), "881MO093616-1-16", "MO000093759", "YXN.069.001.1005", "冠状动脉棘突球囊扩张导管",
+                    "Z2570", "快速交换口焊接", "组装", "A2020002", "李萍", "李萍",
+                    "2026/7/5 15:30:00", 185);
+            workbook.write(outputStream);
+            workbookBytes = outputStream.toByteArray();
+        }
+
+        DirectWorkReportExcelParseResult result = parser.parseLiPingDirectWorkReport(new ByteArrayInputStream(workbookBytes));
+
+        assertEquals(1, result.sheetCount());
+        assertEquals(1, result.skippedRows());
+        assertEquals(1, result.rows().size());
+        DirectWorkReportExcelRow row = result.rows().get(0);
+        assertEquals(3, row.rowNo());
+        assertEquals("881MO093616-1-16", row.taskCode());
+        assertEquals("MO000093759", row.workOrderCode());
+    }
+
     private byte[] buildWorkbook() throws Exception {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             var first = workbook.createSheet("棘突球囊报工");

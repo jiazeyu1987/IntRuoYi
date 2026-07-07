@@ -201,12 +201,16 @@ public class ThirdPartyFeedbackExcelParser {
                 continue;
             }
             int rowNo = rowIndex + 1;
+            String taskCode = normalize(formatter.formatCellValue(row.getCell(0)));
+            if (taskCode.isBlank()) {
+                skippedRows++;
+                continue;
+            }
             String workOrderCode = normalizeLiPingWorkOrderCode(formatter.formatCellValue(row.getCell(1)));
             if (workOrderCode.isBlank()) {
                 skippedRows++;
                 continue;
             }
-            String taskCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 0, "任务单");
             String itemCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 2, "产品代码");
             String itemName = normalize(formatter.formatCellValue(row.getCell(3)));
             String processCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 4, "工序编码");
