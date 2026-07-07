@@ -388,10 +388,7 @@ public class ShowroomPersistentContentService implements ShowroomContentOperatio
 
     public PageResult<ShowroomProductSnapshot> pageProducts(Integer pageNo, Integer pageSize) {
         PageParam pageParam = productPageParam(pageNo, pageSize);
-        PageResult<ShowroomProductDO> page = productMapper.selectPage(pageParam,
-                new LambdaQueryWrapper<ShowroomProductDO>()
-                        .eq(ShowroomProductDO::getTenantId, TenantContextHolder.getRequiredTenantId())
-                        .orderByAsc(ShowroomProductDO::getId));
+        PageResult<ShowroomProductDO> page = productMapper.selectPageOrdered(pageParam);
         return new PageResult<>(page.getList().stream()
                 .map(this::toProductSnapshot)
                 .toList(), page.getTotal());

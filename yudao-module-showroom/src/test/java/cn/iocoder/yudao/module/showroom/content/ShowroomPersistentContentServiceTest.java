@@ -184,6 +184,30 @@ class ShowroomPersistentContentServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void productPageShouldOrderRowsByLegacyProductCodeNaturally() {
+        var product020 = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "YT-LEGACY-020", "Legacy Sort 20", "Legacy Sort 20",
+                "product_020", Map.of("target_market", "legacy sort market")));
+        var product003 = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "YT-LEGACY-003", "Legacy Sort 3", "Legacy Sort 3",
+                "product_003", Map.of("target_market", "legacy sort market")));
+        var product010 = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, null, "YT-LEGACY-010", "Legacy Sort 10", "Legacy Sort 10",
+                "product_010", Map.of("target_market", "legacy sort market")));
+        var productWithoutLegacy = contentService.saveProductDraft(new ShowroomProductDraft(
+                null, "YT-LEGACY-BLANK", "Legacy Sort Blank", "Legacy Sort Blank", Map.of()));
+
+        var page = contentService.pageProducts(1, 20);
+
+        assertEquals(List.of(product003.productId(), product010.productId(), product020.productId(),
+                        productWithoutLegacy.productId()),
+                page.getList().stream().map(row -> row.productId()).toList());
+        assertEquals(List.of("product_003", "product_010", "product_020"),
+                page.getList().subList(0, 3).stream().map(row -> row.legacyProductCode()).toList());
+        assertEquals(null, page.getList().get(3).legacyProductCode());
+    }
+
+    @Test
     void hallMappingsShouldPersistInDisplayOrder() {
         var productA = contentService.saveProductDraft(new ShowroomProductDraft(
                 null, "P-101", "产品A", "Product A", Map.of()));
