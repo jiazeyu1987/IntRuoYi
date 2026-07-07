@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260514_mes_batch_record_report.sql,20260612_mes_edhr_multi_batch_route.sql; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260514_mes_batch_record_report,20260612_mes_edhr_multi_batch_route; type=schema; riskLevel=medium
 DROP PROCEDURE IF EXISTS ensure_mes_batch_record_extra_form_slots;
 DELIMITER $$
 CREATE PROCEDURE ensure_mes_batch_record_extra_form_slots()

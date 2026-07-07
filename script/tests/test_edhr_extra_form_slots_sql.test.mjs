@@ -19,7 +19,7 @@ const tailGoals = readFileSync(tailGoalsPath, 'utf8')
 
 assert.match(
   migration,
-  /release-migration:\s*allowedEnvironments=test,backup,prod;[\s\S]+dependsOn=20260514_mes_batch_record_report\.sql,20260612_mes_edhr_multi_batch_route\.sql/,
+  /release-migration:\s*allowedEnvironments=test,backup,prod;[\s\S]+dependsOn=20260514_mes_batch_record_report,20260612_mes_edhr_multi_batch_route/,
   'migration must declare release metadata and dependency order'
 )
 assert.match(migration, /CREATE PROCEDURE ensure_mes_batch_record_extra_form_slots\(\)/)
