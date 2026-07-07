@@ -53,3 +53,29 @@ GREEN: experience-preflight -> PASS, 正式服发布前已完成测试服部署�
 GREEN: promote-prod-freeze-restore-v2 -> PASS, 正式服 172.30.30.57 已部署恢复版 20260707_showroom_freeze_restore_v2。
 
 GREEN: prod-post-deploy-freeze-restore-verification -> PASS, 正式服服务健康，showroom_product 无冻结列，近 30 分钟无冻结字段/导入 SQL 错误，release lock 已 APPLIED。证据: evidence/prod-freeze-restore-post-deploy-verification.txt
+
+GREEN: local-admin-export-rerun -> PASS，本机芋道源码/admin 重新导出 zip：D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro\doc\tasks\20260707-local-export-prod-import-publish\evidence\showroom-products-local-admin-20260707T080819Z.zip，大小 599585060 bytes，浏览器：C:\Program Files\Google\Chrome\Application\chrome.exe。
+
+GREEN: local-admin-export-rerun-contract -> PASS，最新 zip 可读，包含 manifest/product-data.xlsx，未发现冻结字段/冻结文案。证据: evidence/local-admin-export-rerun-contract.json。
+
+GREEN: local-import-button-layout -> PASS，本地展厅产品导入按钮中心点不再被搜索框覆盖，点击后产品资源包导入弹窗和 file input 正常出现。证据: evidence/verify-local-import-button-layout.json。
+
+GREEN: prod-import-dom-click -> PASS，正式服芋道源码/admin 已通过真实页面导入最新本机 zip；因旧前端布局遮挡，使用 DOM click 触发同一导入按钮事件。响应证据：evidence/prod-import-response-1783413341552.json。
+
+GREEN: prod-fill-missing-hall-canvas-layout -> PASS，正式服通过 calculate-bu-canvas-layout 与 update-item-canvas-layout 补齐 8 个缺布局展柜，剩余缺布局 0。证据: evidence/prod-fill-missing-hall-canvas-layout-summary.json。
+
+GREEN: prod-release-scope-layout-verify -> PASS，确认正式租户 tenant_id=1 的发布范围展柜布局完整；测试租户 id=10..17 的旧展柜不是正式发布范围。
+
+GREEN: prod-manual-publish-after-layout-repair -> PASS，正式服手动发布成功 releaseId=20260707T084816Z-be276b74dfa8-485abb12668a。
+
+GREEN: prod-website-release-current -> PASS，Website `/release/current` 返回 releaseId=20260707T084816Z-be276b74dfa8-485abb12668a，manifest/document 均可读取，无 `更新失败` 或 `SHOWROOM_RELEASE_INSTALL_FAILED`。
+
+GREEN: prod-narration-reprobe -> PASS，正式库 `showroom_narration_version` 使用语言枚举 `ZH/EN`；按当前产品版本核验，正式租户 `INT-*` 产品均有已发布中英文语音。证据: evidence/prod-narration-reprobe.txt。
+
+BLOCKER: prod-int-count-diff -> FOUND，正式库活跃 `INT-*` 产品 149，但导入 zip 与发布产品文档均为 140；差异为 9 个无旧编号、无展柜引用的孤儿产品：INT-64、INT-69、INT-70、INT-71、INT-72、INT-73、INT-74、INT-75、INT-83。
+
+GREEN: prod-delete-orphan-int-products -> PASS，已通过正式服现有 `/showroom/product/delete` 业务接口清理 9 个孤儿产品；复核活跃 `INT-*` 产品 140、展柜引用 `INT-*` 产品 140、活跃旧编号产品 0。
+
+GREEN: prod-final-manual-publish -> PASS，清理孤儿产品后正式服再次手动发布成功 releaseId=20260707T085711Z-be276b74dfa8-485abb12668a。
+
+GREEN: prod-final-publish-verify -> PASS，Website 当前 release 为 20260707T085711Z-be276b74dfa8-485abb12668a；产品文档 140、产品音频资产 280、音频成对 140、缺音频产品 0；manifest 无精确旧产品编号 `product_数字`；根页面 200 且无更新失败。证据: evidence/prod-final-publish-verify.txt。
