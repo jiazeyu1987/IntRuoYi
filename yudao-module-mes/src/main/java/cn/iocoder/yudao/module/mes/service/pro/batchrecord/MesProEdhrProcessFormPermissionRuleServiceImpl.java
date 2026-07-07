@@ -40,6 +40,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROC
 public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdhrProcessFormPermissionRuleService {
 
     private static final String RULE_TYPE_FILL = "FILL";
+    private static final String RULE_TYPE_EQUIPMENT_FILL = "EQUIPMENT_FILL";
+    private static final String RULE_TYPE_QUALITY_FILL = "QUALITY_FILL";
     private static final String SOURCE_TYPE_USER = "USER";
     private static final String SOURCE_TYPE_USERS = "USERS";
     private static final String SOURCE_TYPE_ROLE = "ROLE";
@@ -72,18 +74,25 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         List<MesProEdhrProcessFormPermissionRuleDO> rules =
                 processFormPermissionRuleMapper.selectListByRouteProcessAndReport(routeProcessId, batchRecordReportId);
         MesProRouteUseProcessBatchRecordDO routeBatchRecord = findRouteBatchRecord(routeProcessId, batchRecordReportId);
-        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule fillRule = rules.stream()
-                .filter(rule -> RULE_TYPE_FILL.equals(rule.getRuleType()))
-                .findFirst()
-                .map(this::toCandidateResp)
-                .orElse(null);
+        Map<String, MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule> ruleMap = rules.stream()
+                .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,
+                        this::toCandidateResp, (first, ignored) -> first));
+        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule fillRule = ruleMap.get(RULE_TYPE_FILL);
+        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule equipmentFillRule =
+                ruleMap.get(RULE_TYPE_EQUIPMENT_FILL);
+        MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule qualityFillRule =
+                ruleMap.get(RULE_TYPE_QUALITY_FILL);
         return new MesProEdhrProcessFormPermissionRuleRespVO()
                 .setRouteProcessId(routeProcessId)
                 .setBatchRecordReportId(batchRecordReportId)
                 .setFillRuleStatus(fillRule == null ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
+                .setEquipmentFillRuleStatus(equipmentFillRule == null ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
+                .setQualityFillRuleStatus(qualityFillRule == null ? STATUS_NOT_CONFIGURED : STATUS_CONFIGURED)
                 .setSignatureRuleStatus(STATUS_NOT_CONFIGURED)
                 .setPermissionScopeId(routeBatchRecord == null ? null : routeBatchRecord.getPermissionScopeId())
                 .setFillRule(fillRule)
+                .setEquipmentFillRule(equipmentFillRule)
+                .setQualityFillRule(qualityFillRule)
                 .setSignatureRules(List.of());
     }
 
@@ -91,9 +100,19 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrProcessFormPermissionRuleRespVO saveRule(MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO) {
         validateCandidateRule(reqVO.getFillRule());
+        validateOptionalCandidateRule(reqVO.getEquipmentFillRule());
+        validateOptionalCandidateRule(reqVO.getQualityFillRule());
         processFormPermissionRuleMapper.deleteByRouteProcessAndReport(
                 reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
         processFormPermissionRuleMapper.insert(toDO(reqVO, RULE_TYPE_FILL, "", null, reqVO.getFillRule()));
+        if (reqVO.getEquipmentFillRule() != null) {
+            processFormPermissionRuleMapper.insert(toDO(reqVO, RULE_TYPE_EQUIPMENT_FILL, "", null,
+                    reqVO.getEquipmentFillRule()));
+        }
+        if (reqVO.getQualityFillRule() != null) {
+            processFormPermissionRuleMapper.insert(toDO(reqVO, RULE_TYPE_QUALITY_FILL, "", null,
+                    reqVO.getQualityFillRule()));
+        }
         bindPermissionScope(reqVO);
         return getRule(reqVO.getRouteProcessId(), reqVO.getBatchRecordReportId());
     }
@@ -154,6 +173,8 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
             MesProEdhrProcessFormPermissionRuleSaveReqVO reqVO) {
         List<MesProEdhrPermissionRuleCommand> rules = new ArrayList<>();
         addRuleCommands(rules, reqVO.getFillRule(), List.of("VIEW", "FILL"), 10);
+        addRuleCommands(rules, reqVO.getEquipmentFillRule(), List.of("VIEW", "FILL", "EQUIPMENT_FILL"), 20);
+        addRuleCommands(rules, reqVO.getQualityFillRule(), List.of("VIEW", "FILL", "QUALITY_FILL"), 30);
         return rules;
     }
 
@@ -161,6 +182,9 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
                                  MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule candidateRule,
                                  List<String> abilities,
                                  int priority) {
+        if (candidateRule == null) {
+            return;
+        }
         for (Map.Entry<String, List<Long>> subjectEntry : resolvePermissionSubjects(candidateRule).entrySet()) {
             for (Long subjectId : subjectEntry.getValue()) {
                 for (String ability : abilities) {
@@ -240,6 +264,12 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
         List<Long> sourceIds = normalizeIds(rule.getCandidateSourceIds());
         if (sourceIds.isEmpty() || resolveEnabledUsers(rule.getCandidateSourceType(), sourceIds).isEmpty()) {
             throw exception(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY);
+        }
+    }
+
+    private void validateOptionalCandidateRule(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule rule) {
+        if (rule != null) {
+            validateCandidateRule(rule);
         }
     }
 

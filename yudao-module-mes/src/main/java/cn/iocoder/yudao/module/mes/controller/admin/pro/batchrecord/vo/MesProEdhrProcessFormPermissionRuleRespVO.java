@@ -16,11 +16,19 @@ public class MesProEdhrProcessFormPermissionRuleRespVO {
 
     private String fillRuleStatus;
 
+    private String equipmentFillRuleStatus;
+
+    private String qualityFillRuleStatus;
+
     private String signatureRuleStatus;
 
     private Long permissionScopeId;
 
     private CandidateRule fillRule;
+
+    private CandidateRule equipmentFillRule;
+
+    private CandidateRule qualityFillRule;
 
     private List<SignatureRule> signatureRules;
 

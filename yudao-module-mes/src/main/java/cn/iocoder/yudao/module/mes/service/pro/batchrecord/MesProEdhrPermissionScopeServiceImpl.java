@@ -42,7 +42,8 @@ public class MesProEdhrPermissionScopeServiceImpl implements MesProEdhrPermissio
     private static final Set<String> SUPPORTED_SUBJECT_TYPES = Set.of("USER", "ROLE", "DEPT");
     private static final Set<String> SUPPORTED_DECISIONS = Set.of(DECISION_ALLOW, DECISION_DENY);
     private static final Set<String> SUPPORTED_ABILITIES = Set.of(
-            "VIEW", "FILL", "SIGN", "APPROVE", "ARCHIVE", "AUDIT_VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN");
+            "VIEW", "FILL", "EQUIPMENT_FILL", "QUALITY_FILL", "SIGN", "APPROVE",
+            "ARCHIVE", "AUDIT_VIEW", "ROUTE_EDIT", "PERMISSION_ADMIN");
 
     @Resource
     private MesProEdhrPermissionScopeMapper scopeMapper;

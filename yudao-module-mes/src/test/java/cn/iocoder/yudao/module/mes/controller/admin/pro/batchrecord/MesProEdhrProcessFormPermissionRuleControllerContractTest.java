@@ -38,6 +38,8 @@ class MesProEdhrProcessFormPermissionRuleControllerContractTest {
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getRouteProcessId"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getBatchRecordReportId"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getFillRule"));
+        assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getEquipmentFillRule"));
+        assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getQualityFillRule"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.class.getDeclaredMethod("getSignatureRules"));
 
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule.class.getDeclaredMethod("getCandidateSourceType"));
@@ -50,7 +52,11 @@ class MesProEdhrProcessFormPermissionRuleControllerContractTest {
         assertNotNull(MesProEdhrProcessFormPermissionRuleSaveReqVO.SignatureRule.class.getDeclaredMethod("getRule"));
 
         assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getFillRuleStatus"));
+        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getEquipmentFillRuleStatus"));
+        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getQualityFillRuleStatus"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getSignatureRuleStatus"));
+        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getEquipmentFillRule"));
+        assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.class.getDeclaredMethod("getQualityFillRule"));
         assertNotNull(MesProEdhrProcessFormPermissionRuleRespVO.CandidateRule.class.getDeclaredMethod("getCandidateUsers"));
     }
 }
