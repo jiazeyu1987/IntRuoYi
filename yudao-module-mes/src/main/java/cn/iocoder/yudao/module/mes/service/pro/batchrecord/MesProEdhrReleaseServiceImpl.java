@@ -16,15 +16,22 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseSubmitReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseWithdrawReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProBatchRecordExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseCheckItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrReleaseTransactionEventDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseCheckItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionEventMapper;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.alibaba.fastjson.JSON;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -88,6 +95,12 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
 
     @Resource
     private MesProEdhrBatchExecutionMapper batchExecutionMapper;
+    @Resource
+    private MesProEdhrBatchExecutionTaskMapper batchExecutionTaskMapper;
+    @Resource
+    private MesProBatchRecordExecutionMapper executionMapper;
+    @Resource
+    private MesProBatchRecordExecutionSignatureMapper executionSignatureMapper;
     @Resource
     private MesProEdhrReleaseTransactionMapper releaseTransactionMapper;
     @Resource
@@ -469,16 +482,53 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 && batch.getTaskTotal() > 0
                 && Objects.equals(batch.getTaskTotal(), batch.getTaskApprovedCount());
         boolean hasArchiveHash = StrUtil.isNotBlank(batch.getAggregateHash());
-        boolean pass = closed && taskComplete && hasArchiveHash;
-        String failureReason = pass ? "DHR 批次已关闭/归档，任务已全部批准且存在聚合摘要"
-                : "DHR 批次未关闭/归档、任务未全部批准或缺少聚合摘要";
+        boolean ordinaryEvidenceComplete = ordinaryProcessFillEvidenceComplete(batch.getId());
+        boolean pass = closed && taskComplete && hasArchiveHash && ordinaryEvidenceComplete;
+        String failureReason = pass ? "DHR 批次已关闭/归档，普通工序已填写并提交电子签名且存在聚合摘要"
+                : "DHR 批次未关闭/归档、普通工序未填写完成、缺少提交电子签名证据或缺少聚合摘要";
         String suggestion = pass ? "无需处理"
-                : "完成所有 eDHR 任务、生成聚合摘要并关闭或归档批次后重新预检";
+                : "完成普通工序填写、提交电子签名、生成聚合摘要并关闭或归档批次后重新预检";
         return buildItem(releaseTransactionId, batch, checkedAt, CHECK_DHR_COMPLETENESS,
                 "DHR", "DHR 完整性检查", pass ? CHECK_RESULT_PASS : CHECK_RESULT_FAIL,
                 pass ? SEVERITY_INFO : SEVERITY_BLOCKER, MODULE_EDHR,
                 "EDHR_BATCH_EXECUTION", String.valueOf(batch.getId()), batch.getBatchExecutionCode(),
                 failureReason, suggestion);
+    }
+
+    private boolean ordinaryProcessFillEvidenceComplete(Long batchExecutionId) {
+        List<MesProEdhrBatchExecutionTaskDO> tasks =
+                batchExecutionTaskMapper.selectListByBatchExecutionId(batchExecutionId);
+        List<MesProEdhrBatchExecutionTaskDO> ordinaryTasks = tasks.stream()
+                .filter(task -> Objects.equals(MesProEdhrBatchExecutionServiceImpl.NODE_TYPE_ROUTE_FORM, task.getNodeType()))
+                .filter(task -> Boolean.TRUE.equals(task.getRequiredFlag()))
+                .filter(task -> !"SKIPPABLE_CONTROLLED".equals(task.getRequiredPolicy()))
+                .toList();
+        if (ordinaryTasks.isEmpty()) {
+            return false;
+        }
+        return ordinaryTasks.stream().allMatch(this::ordinaryTaskFillEvidenceComplete);
+    }
+
+    private boolean ordinaryTaskFillEvidenceComplete(MesProEdhrBatchExecutionTaskDO task) {
+        if (!Objects.equals(task.getStatus(), MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED)
+                || task.getExecutionId() == null) {
+            return false;
+        }
+        MesProBatchRecordExecutionDO execution = executionMapper.selectById(task.getExecutionId());
+        if (execution == null || !Objects.equals(execution.getStatus(), MesProEdhrApprovalStatusMapping.EXECUTION_STATUS_APPROVED)
+                || StrUtil.isBlank(execution.getCellValuesHash())
+                || execution.getFieldAuditRevision() == null
+                || StrUtil.isBlank(execution.getFieldAuditHeadHash())) {
+            return false;
+        }
+        return executionSignatureMapper.selectCount(new LambdaQueryWrapperX<MesProBatchRecordExecutionSignatureDO>()
+                .eq(MesProBatchRecordExecutionSignatureDO::getExecutionId, execution.getId())
+                .eq(MesProBatchRecordExecutionSignatureDO::getActionType,
+                        MesProBatchRecordExecutionSignatureService.ACTION_SUBMIT)
+                .eq(MesProBatchRecordExecutionSignatureDO::getPasswordVerified, Boolean.TRUE)
+                .eq(MesProBatchRecordExecutionSignatureDO::getFieldAuditRevision, execution.getFieldAuditRevision())
+                .eq(MesProBatchRecordExecutionSignatureDO::getFieldAuditHeadHash, execution.getFieldAuditHeadHash())
+                .eq(MesProBatchRecordExecutionSignatureDO::getCellValuesHash, execution.getCellValuesHash())) > 0;
     }
 
     private MesProEdhrReleaseCheckItemDO buildSourceMissingItem(Long releaseTransactionId,
