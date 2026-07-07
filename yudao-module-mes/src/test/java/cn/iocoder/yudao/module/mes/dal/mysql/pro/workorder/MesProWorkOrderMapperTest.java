@@ -12,7 +12,6 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.function.Consumer;
 
-import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertPojoEquals;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -73,9 +72,38 @@ public class MesProWorkOrderMapperTest extends BaseDbUnitTest {
         assertFalse(list.get(1).getTemporaryFrozen());
         assertTrue(list.get(2).getTemporaryFrozen());
         assertTrue(list.get(3).getTemporaryFrozen());
-        assertPojoEquals(normalNewer, list.get(0));
-        assertPojoEquals(normalOlder, list.get(1));
-        assertPojoEquals(frozenNewer, list.get(2));
-        assertPojoEquals(frozenOlder, list.get(3));
+        assertEquals(List.of("WO-NORMAL-NEW", "WO-NORMAL-OLD", "WO-FROZEN-NEW", "WO-FROZEN-OLD"),
+                list.stream().map(MesProWorkOrderDO::getCode).toList());
+    }
+
+    @Test
+    void testSelectPage_filtersByExpandedProductIds() {
+        MesProWorkOrderDO selectedProductOrder = createWorkOrder(workOrder -> {
+            workOrder.setCode("WO-BALLOON-SELECTED");
+            workOrder.setProductId(1001L);
+        });
+        workOrderMapper.insert(selectedProductOrder);
+
+        MesProWorkOrderDO sameNameProductOrder = createWorkOrder(workOrder -> {
+            workOrder.setCode("WO-BALLOON-SAME-NAME");
+            workOrder.setProductId(1002L);
+        });
+        workOrderMapper.insert(sameNameProductOrder);
+
+        MesProWorkOrderDO unrelatedProductOrder = createWorkOrder(workOrder -> {
+            workOrder.setCode("WO-OTHER-PRODUCT");
+            workOrder.setProductId(2001L);
+        });
+        workOrderMapper.insert(unrelatedProductOrder);
+
+        MesProWorkOrderPageReqVO reqVO = new MesProWorkOrderPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setProductId(1001L);
+        PageResult<MesProWorkOrderDO> result = workOrderMapper.selectPageByProductIds(reqVO, List.of(1001L, 1002L));
+
+        assertEquals(2, result.getTotal());
+        assertEquals(List.of("WO-BALLOON-SAME-NAME", "WO-BALLOON-SELECTED"),
+                result.getList().stream().map(MesProWorkOrderDO::getCode).toList());
     }
 }

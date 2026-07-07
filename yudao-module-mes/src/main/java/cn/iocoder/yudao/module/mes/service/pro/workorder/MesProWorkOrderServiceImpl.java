@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkO
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemBatchConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
@@ -23,6 +24,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskDependencyMa
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.wm.BarcodeBizTypeEnum;
@@ -64,6 +66,8 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
     private MesProWorkOrderBomService workOrderBomService;
     @Resource
     private MesMdItemService itemService;
+    @Resource
+    private MesMdItemMapper itemMapper;
     @Resource
     private MesMdItemBatchConfigService itemBatchConfigService;
     @Resource
@@ -174,7 +178,24 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     @Override
     public PageResult<MesProWorkOrderDO> getWorkOrderPage(MesProWorkOrderPageReqVO pageReqVO) {
-        return workOrderMapper.selectPage(pageReqVO);
+        return workOrderMapper.selectPageByProductIds(pageReqVO, resolveProductSearchIds(pageReqVO.getProductId()));
+    }
+
+    private List<Long> resolveProductSearchIds(Long productId) {
+        if (productId == null) {
+            return Collections.emptyList();
+        }
+        MesMdItemDO selectedProduct = itemMapper.selectById(productId);
+        if (selectedProduct == null || selectedProduct.getName() == null || selectedProduct.getName().isBlank()) {
+            return Collections.emptyList();
+        }
+        List<Long> productIds = itemMapper.selectListByNameLike(selectedProduct.getName()).stream()
+                .map(MesMdItemDO::getId)
+                .collect(Collectors.toCollection(ArrayList::new));
+        if (!productIds.contains(productId)) {
+            productIds.add(productId);
+        }
+        return productIds;
     }
 
     @Override

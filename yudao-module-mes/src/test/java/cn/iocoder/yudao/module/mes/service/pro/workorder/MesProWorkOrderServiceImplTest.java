@@ -1,7 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderPageReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeStatusRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
@@ -16,6 +19,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskDependencyMa
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemBatchConfigService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
@@ -56,6 +60,8 @@ class MesProWorkOrderServiceImplTest {
     private MesProWorkOrderBomService workOrderBomService;
     @Mock
     private MesMdItemService itemService;
+    @Mock
+    private MesMdItemMapper itemMapper;
     @Mock
     private MesMdItemBatchConfigService itemBatchConfigService;
     @Mock
@@ -255,5 +261,29 @@ class MesProWorkOrderServiceImplTest {
         when(workOrderMapper.selectById(999L)).thenReturn(null);
 
         assertThrows(RuntimeException.class, () -> workOrderService.updateWorkOrderTemporaryFrozen(999L, true));
+    }
+
+    @Test
+    void getWorkOrderPage_shouldExpandSelectedProductToProductsContainingSameName() {
+        MesProWorkOrderPageReqVO reqVO = new MesProWorkOrderPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setProductId(1001L);
+        PageResult<MesProWorkOrderDO> expected = new PageResult<>(List.of(), 0L);
+        when(itemMapper.selectById(1001L)).thenReturn(MesMdItemDO.builder()
+                .id(1001L)
+                .name("球囊扩张压力泵")
+                .build());
+        when(itemMapper.selectListByNameLike("球囊扩张压力泵")).thenReturn(List.of(
+                MesMdItemDO.builder().id(1001L).name("球囊扩张压力泵").build(),
+                MesMdItemDO.builder().id(1002L).name("数显球囊扩张压力泵").build(),
+                MesMdItemDO.builder().id(1003L).name("按压式球囊扩张压力泵").build()
+        ));
+        when(workOrderMapper.selectPageByProductIds(reqVO, List.of(1001L, 1002L, 1003L))).thenReturn(expected);
+
+        PageResult<MesProWorkOrderDO> result = workOrderService.getWorkOrderPage(reqVO);
+
+        assertEquals(expected, result);
+        verify(workOrderMapper).selectPageByProductIds(reqVO, List.of(1001L, 1002L, 1003L));
     }
 }
