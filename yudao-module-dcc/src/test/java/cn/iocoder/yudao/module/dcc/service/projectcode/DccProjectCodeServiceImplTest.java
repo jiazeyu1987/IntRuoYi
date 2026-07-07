@@ -313,6 +313,29 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void classifyAssociatedFileByNameShouldUseFileNumberWhenFileNameLacksCategoryText() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_016", "设计和开发输入报告", DccFileCategoryLifecycleStageEnum.INPUT);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "血管内球囊导管设计和开发输入报告",
+                "血管内球囊导管设计和开发输入报告.pdf", null, null);
+        file.setFileName("血管内球囊导管.pdf");
+        controlledFileMapper.updateById(file);
+        mockVisibleAssociatedFiles(userId, file);
+
+        DccProjectCodeAssociatedFileAiCategoryRespVO result =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
+
+        assertTrue(Boolean.TRUE.equals(result.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), result.getTargetStage());
+        assertEquals("设计和开发输入报告", result.getTargetFileType());
+        DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
+        assertEquals("技术文档", updated.getFileTypeLevel1());
+        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), updated.getFileTypeLevel2());
+        assertEquals("设计和开发输入报告", updated.getFileTypeLevel3());
+    }
+
+    @Test
     void classifyAssociatedFileByNameShouldPersistUnclassifiedWhenNoCategoryMatchesAndExcludeNextRun() {
         Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");

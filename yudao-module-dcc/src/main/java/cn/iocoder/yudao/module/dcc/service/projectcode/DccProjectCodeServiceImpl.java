@@ -252,15 +252,14 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     }
 
     private FileTypeCategoryTarget resolveAiCategoryTarget(DccControlledFileDO controlledFile) {
-        String fileMatchText = normalizeCategoryMatchText(
-                StrUtil.blankToDefault(controlledFile.getFileName(), controlledFile.getTitle()));
-        if (fileMatchText == null) {
+        List<String> fileMatchTexts = resolveAssociatedFileMatchTexts(controlledFile);
+        if (fileMatchTexts.isEmpty()) {
             return FileTypeCategoryTarget.unclassified();
         }
         DccFileCategoryDO matchedCategory = categoryMapper.selectList().stream()
                 .filter(category -> Boolean.TRUE.equals(category.getActive()))
                 .filter(category -> resolveLifecycleStageLabel(category.getLifecycleStage()) != null)
-                .filter(category -> categoryNameMatches(fileMatchText, category))
+                .filter(category -> categoryNameMatches(fileMatchTexts, category))
                 .max(Comparator
                         .comparingInt((DccFileCategoryDO category) -> normalizeCategoryMatchText(category.getName()).length())
                         .thenComparing(DccFileCategoryDO::getId, Comparator.nullsLast(Long::compareTo)))
@@ -274,9 +273,20 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 true);
     }
 
-    private boolean categoryNameMatches(String fileMatchText, DccFileCategoryDO category) {
+    private boolean categoryNameMatches(List<String> fileMatchTexts, DccFileCategoryDO category) {
         String categoryName = normalizeCategoryMatchText(category.getName());
-        return categoryName != null && fileMatchText.contains(categoryName);
+        return categoryName != null && fileMatchTexts.stream().anyMatch(text -> text.contains(categoryName));
+    }
+
+    private List<String> resolveAssociatedFileMatchTexts(DccControlledFileDO controlledFile) {
+        return Arrays.asList(
+                controlledFile.getFileName(),
+                controlledFile.getTitle(),
+                controlledFile.getFileNumber()).stream()
+                .map(this::normalizeCategoryMatchText)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
     }
 
     private String resolveLifecycleStageLabel(String lifecycleStage) {
