@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.projectcode;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeSaveReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeExportExcelVO;
@@ -46,6 +47,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DELETE_REFERENCED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.PROJECT_CODE_DUPLICATE;
@@ -266,6 +270,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
 
     @Test
     void aiCategoryCandidatesShouldOnlyIncludeUnclassifiedAssociatedFiles() {
+        Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
         DccControlledFileDO blankStage = insertControlledFile(projectCode.getId(), "A-001",
                 "项目策划书-V1.pdf", null, null);
@@ -275,9 +280,12 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 "已分类.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
         insertControlledFile(projectCode.getId(), "A-004",
                 "未知文件.pdf", "未分类", "未分类文件类型");
+        insertControlledFile(projectCode.getId(), "A-005",
+                "不可见项目策划书.pdf", null, null);
+        mockVisibleAssociatedFiles(userId, blankStage, legacyStage);
 
         List<DccProjectCodeAssociatedFileAiCategoryRespVO> candidates =
-                projectCodeService.getAssociatedFileAiCategoryCandidates(projectCode.getId());
+                projectCodeService.getAssociatedFileAiCategoryCandidates(userId, projectCode.getId());
 
         assertEquals(List.of(blankStage.getId(), legacyStage.getId()),
                 candidates.stream().map(DccProjectCodeAssociatedFileAiCategoryRespVO::getFileId).toList());
@@ -285,13 +293,15 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
 
     @Test
     void classifyAssociatedFileByNameShouldMapMatchingFileNameToLifecycleStage() {
+        Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
         insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
         DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
                 "IRPTCA-项目策划书-V1.pdf", null, null);
+        mockVisibleAssociatedFiles(userId, file);
 
         DccProjectCodeAssociatedFileAiCategoryRespVO result =
-                projectCodeService.classifyAssociatedFileByName(projectCode.getId(), file.getId());
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
 
         assertTrue(Boolean.TRUE.equals(result.getMatched()));
         assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), result.getTargetStage());
@@ -304,13 +314,15 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
 
     @Test
     void classifyAssociatedFileByNameShouldPersistUnclassifiedWhenNoCategoryMatchesAndExcludeNextRun() {
+        Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
         insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
         DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
                 "完全未知文件.pdf", null, null);
+        mockVisibleAssociatedFiles(userId, file);
 
         DccProjectCodeAssociatedFileAiCategoryRespVO result =
-                projectCodeService.classifyAssociatedFileByName(projectCode.getId(), file.getId());
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
 
         assertTrue(Boolean.FALSE.equals(result.getMatched()));
         assertEquals("未分类", result.getTargetStage());
@@ -319,7 +331,47 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         assertEquals("技术文档", updated.getFileTypeLevel1());
         assertEquals("未分类", updated.getFileTypeLevel2());
         assertEquals("未分类文件类型", updated.getFileTypeLevel3());
-        assertEquals(List.of(), projectCodeService.getAssociatedFileAiCategoryCandidates(projectCode.getId()));
+        assertEquals(List.of(), projectCodeService.getAssociatedFileAiCategoryCandidates(userId, projectCode.getId()));
+    }
+
+    @Test
+    void classifyAssociatedFileByNameShouldPreserveExistingNonBlankFileTypeLevel1() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
+                "IRPTCA-项目策划书-V1.pdf", null, null);
+        file.setFileTypeLevel1("QMS文档");
+        file.setFileTypeLevel4("现有四级分类");
+        file.setFileTypeLevel5("现有五级分类");
+        controlledFileMapper.updateById(file);
+        mockVisibleAssociatedFiles(userId, file);
+
+        projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId());
+
+        DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
+        assertEquals("QMS文档", updated.getFileTypeLevel1());
+        assertEquals(DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), updated.getFileTypeLevel2());
+        assertEquals("项目策划书", updated.getFileTypeLevel3());
+        assertEquals("现有四级分类", updated.getFileTypeLevel4());
+        assertEquals("现有五级分类", updated.getFileTypeLevel5());
+    }
+
+    @Test
+    void classifyAssociatedFileByNameShouldRejectInvisibleAssociatedFile() {
+        Long userId = 1L;
+        DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
+        insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
+        DccControlledFileDO file = insertControlledFile(projectCode.getId(), "A-001",
+                "IRPTCA-项目策划书-V1.pdf", null, null);
+        mockVisibleAssociatedFiles(userId);
+
+        assertThrows(IllegalStateException.class,
+                () -> projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), file.getId()));
+
+        DccControlledFileDO updated = controlledFileMapper.selectById(file.getId());
+        assertNull(updated.getFileTypeLevel2());
+        assertNull(updated.getFileTypeLevel3());
     }
 
     @Test
@@ -587,6 +639,27 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 .distributionRequired(Boolean.FALSE)
                 .trainingRequired(Boolean.FALSE)
                 .build());
+    }
+
+    private void mockVisibleAssociatedFiles(Long userId, DccControlledFileDO... files) {
+        List<DccControlledFileRespVO> visibleFiles = Arrays.stream(files)
+                .map(this::toControlledFileRespVO)
+                .toList();
+        when(controlledFileQueryService.getControlledFilePage(eq(userId), any()))
+                .thenReturn(new PageResult<>(visibleFiles, (long) visibleFiles.size()));
+    }
+
+    private DccControlledFileRespVO toControlledFileRespVO(DccControlledFileDO file) {
+        DccControlledFileRespVO respVO = new DccControlledFileRespVO();
+        respVO.setId(file.getId());
+        respVO.setFileName(file.getFileName());
+        respVO.setTitle(file.getTitle());
+        respVO.setFileTypeLevel1(file.getFileTypeLevel1());
+        respVO.setFileTypeLevel2(file.getFileTypeLevel2());
+        respVO.setFileTypeLevel3(file.getFileTypeLevel3());
+        respVO.setFileTypeLevel4(file.getFileTypeLevel4());
+        respVO.setFileTypeLevel5(file.getFileTypeLevel5());
+        return respVO;
     }
 
     private static List<String> readExcelHeaders(Class<?> type) {

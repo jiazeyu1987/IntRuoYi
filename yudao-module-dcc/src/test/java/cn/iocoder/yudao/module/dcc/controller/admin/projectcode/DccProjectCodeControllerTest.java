@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.projectcode;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodeAssociatedFileAiCategoryRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
@@ -12,6 +13,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
+import org.mockito.MockedStatic;
 import org.mockito.Mock;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -27,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mockStatic;
 
 class DccProjectCodeControllerTest extends BaseMockitoUnitTest {
 
@@ -151,14 +154,16 @@ class DccProjectCodeControllerTest extends BaseMockitoUnitTest {
                         .currentFileType(null)
                         .matched(Boolean.FALSE)
                         .build();
-        when(projectCodeService.getAssociatedFileAiCategoryCandidates(101L)).thenReturn(List.of(candidate));
-
-        CommonResult<List<DccProjectCodeAssociatedFileAiCategoryRespVO>> result =
-                controller.getAssociatedFileAiCategoryCandidates(101L);
+        CommonResult<List<DccProjectCodeAssociatedFileAiCategoryRespVO>> result;
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            when(projectCodeService.getAssociatedFileAiCategoryCandidates(99L, 101L)).thenReturn(List.of(candidate));
+            result = controller.getAssociatedFileAiCategoryCandidates(101L);
+        }
 
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals(201L, result.getData().get(0).getFileId());
-        verify(projectCodeService).getAssociatedFileAiCategoryCandidates(101L);
+        verify(projectCodeService).getAssociatedFileAiCategoryCandidates(99L, 101L);
     }
 
     @Test
@@ -182,13 +187,15 @@ class DccProjectCodeControllerTest extends BaseMockitoUnitTest {
                         .targetFileType("项目策划书")
                         .matched(Boolean.TRUE)
                         .build();
-        when(projectCodeService.classifyAssociatedFileByName(101L, 201L)).thenReturn(response);
-
-        CommonResult<DccProjectCodeAssociatedFileAiCategoryRespVO> result =
-                controller.classifyAssociatedFileByName(101L, 201L);
+        CommonResult<DccProjectCodeAssociatedFileAiCategoryRespVO> result;
+        try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
+            securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            when(projectCodeService.classifyAssociatedFileByName(99L, 101L, 201L)).thenReturn(response);
+            result = controller.classifyAssociatedFileByName(101L, 201L);
+        }
 
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals("01 plan 策划", result.getData().getTargetStage());
-        verify(projectCodeService).classifyAssociatedFileByName(101L, 201L);
+        verify(projectCodeService).classifyAssociatedFileByName(99L, 101L, 201L);
     }
 }

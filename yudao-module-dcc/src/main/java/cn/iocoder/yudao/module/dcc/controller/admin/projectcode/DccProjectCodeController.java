@@ -103,7 +103,7 @@ public class DccProjectCodeController {
     @PreAuthorize("@ss.hasPermission('dcc:project-code:update') and @ss.hasPermission('dcc:controlled-file:update')")
     public CommonResult<List<DccProjectCodeAssociatedFileAiCategoryRespVO>> getAssociatedFileAiCategoryCandidates(
             @PathVariable("id") Long id) {
-        return success(projectCodeService.getAssociatedFileAiCategoryCandidates(id));
+        return success(projectCodeService.getAssociatedFileAiCategoryCandidates(getLoginUserId(), id));
     }
 
     @PostMapping("/{id:\\d+}/associated-files/{fileId:\\d+}/ai-category")
@@ -112,7 +112,7 @@ public class DccProjectCodeController {
     public CommonResult<DccProjectCodeAssociatedFileAiCategoryRespVO> classifyAssociatedFileByName(
             @PathVariable("id") Long id,
             @PathVariable("fileId") Long fileId) {
-        return success(projectCodeService.classifyAssociatedFileByName(id, fileId));
+        return success(projectCodeService.classifyAssociatedFileByName(getLoginUserId(), id, fileId));
     }
 
     @GetMapping("/export-excel")

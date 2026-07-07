@@ -29,9 +29,9 @@ public interface DccProjectCodeService {
     PageResult<DccControlledFileRespVO> getControlledFilePage(Long userId, Long id,
                                                               DccProjectCodeControlledFilePageReqVO reqVO);
 
-    List<DccProjectCodeAssociatedFileAiCategoryRespVO> getAssociatedFileAiCategoryCandidates(Long id);
+    List<DccProjectCodeAssociatedFileAiCategoryRespVO> getAssociatedFileAiCategoryCandidates(Long userId, Long id);
 
-    DccProjectCodeAssociatedFileAiCategoryRespVO classifyAssociatedFileByName(Long id, Long fileId);
+    DccProjectCodeAssociatedFileAiCategoryRespVO classifyAssociatedFileByName(Long userId, Long id, Long fileId);
 
     List<DccProjectCodeExportExcelVO> getExportList(DccProjectCodePageReqVO reqVO);
 

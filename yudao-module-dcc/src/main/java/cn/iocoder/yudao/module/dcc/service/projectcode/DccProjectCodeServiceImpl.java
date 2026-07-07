@@ -30,7 +30,6 @@ import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportActionConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeImportStatusConstants;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileQueryService;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import jakarta.annotation.Resource;
 import org.apache.poi.ss.usermodel.Cell;
@@ -151,9 +150,11 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
     }
 
     @Override
-    public List<DccProjectCodeAssociatedFileAiCategoryRespVO> getAssociatedFileAiCategoryCandidates(Long id) {
+    public List<DccProjectCodeAssociatedFileAiCategoryRespVO> getAssociatedFileAiCategoryCandidates(Long userId, Long id) {
         getProjectCode(id);
-        return listAssociatedControlledFiles(id).stream()
+        return listVisibleAssociatedControlledFileIds(userId, id).stream()
+                .map(controlledFileMapper::selectById)
+                .filter(Objects::nonNull)
                 .filter(this::requiresAiCategory)
                 .map(file -> toAiCategoryResp(file, null))
                 .toList();
@@ -161,22 +162,23 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public DccProjectCodeAssociatedFileAiCategoryRespVO classifyAssociatedFileByName(Long id, Long fileId) {
+    public DccProjectCodeAssociatedFileAiCategoryRespVO classifyAssociatedFileByName(Long userId, Long id, Long fileId) {
         getProjectCode(id);
         DccControlledFileDO controlledFile = controlledFileMapper.selectById(fileId);
-        if (controlledFile == null || !isAssociatedControlledFile(id, fileId)) {
+        if (controlledFile == null || !listVisibleAssociatedControlledFileIds(userId, id).contains(fileId)) {
             throw new IllegalStateException("DCC_PROJECT_CODE_ASSOCIATED_FILE_NOT_FOUND: projectCodeId="
                     + id + ", fileId=" + fileId);
         }
 
         FileTypeCategoryTarget target = resolveAiCategoryTarget(controlledFile);
-        controlledFileMapper.update(null, new LambdaUpdateWrapper<DccControlledFileDO>()
+        LambdaUpdateWrapper<DccControlledFileDO> updateWrapper = new LambdaUpdateWrapper<DccControlledFileDO>()
                 .eq(DccControlledFileDO::getId, fileId)
-                .set(DccControlledFileDO::getFileTypeLevel1, TECHNICAL_FILE_TYPE_LEVEL1)
                 .set(DccControlledFileDO::getFileTypeLevel2, target.stage())
-                .set(DccControlledFileDO::getFileTypeLevel3, target.fileType())
-                .set(DccControlledFileDO::getFileTypeLevel4, null)
-                .set(DccControlledFileDO::getFileTypeLevel5, null));
+                .set(DccControlledFileDO::getFileTypeLevel3, target.fileType());
+        if (StrUtil.trimToNull(controlledFile.getFileTypeLevel1()) == null) {
+            updateWrapper.set(DccControlledFileDO::getFileTypeLevel1, TECHNICAL_FILE_TYPE_LEVEL1);
+        }
+        controlledFileMapper.update(null, updateWrapper);
         return toAiCategoryResp(controlledFile, target);
     }
 
@@ -230,39 +232,14 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 fileCountByProjectCodeId.getOrDefault(record.getId(), 0L)));
     }
 
-    private List<DccControlledFileDO> listAssociatedControlledFiles(Long projectCodeId) {
-        return controlledFileMapper.selectList(buildAssociatedFileQuery(projectCodeId)
-                .orderByAsc(DccControlledFileDO::getId));
-    }
-
-    private boolean isAssociatedControlledFile(Long projectCodeId, Long fileId) {
-        return controlledFileMapper.selectCount(buildAssociatedFileQuery(projectCodeId)
-                .eq(DccControlledFileDO::getId, fileId)) > 0;
-    }
-
-    private LambdaQueryWrapper<DccControlledFileDO> buildAssociatedFileQuery(Long projectCodeId) {
-        String projectCodeIdLiteral = String.valueOf(projectCodeId);
-        return new LambdaQueryWrapper<DccControlledFileDO>()
-                .and(wrapper -> wrapper
-                        .eq(DccControlledFileDO::getDccProjectCodeId, projectCodeId)
-                        .or()
-                        .inSql(DccControlledFileDO::getId, """
-                                SELECT recognition_record.controlled_file_id
-                                FROM dcc_controlled_file_recognition_record recognition_record
-                                JOIN (
-                                    SELECT controlled_file_id,
-                                           MAX(id) AS latest_id
-                                    FROM dcc_controlled_file_recognition_record
-                                    WHERE deleted = 0
-                                      AND status = 'SUCCESS'
-                                      AND matched_project_code_id IS NOT NULL
-                                    GROUP BY controlled_file_id
-                                ) latest
-                                  ON latest.latest_id = recognition_record.id
-                                WHERE recognition_record.deleted = 0
-                                  AND recognition_record.status = 'SUCCESS'
-                                  AND recognition_record.matched_project_code_id = %s
-                                """.formatted(projectCodeIdLiteral)));
+    private List<Long> listVisibleAssociatedControlledFileIds(Long userId, Long projectCodeId) {
+        DccProjectCodeControlledFilePageReqVO reqVO = new DccProjectCodeControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
+        return getControlledFilePage(userId, projectCodeId, reqVO).getList().stream()
+                .map(DccControlledFileRespVO::getId)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     private boolean requiresAiCategory(DccControlledFileDO file) {
