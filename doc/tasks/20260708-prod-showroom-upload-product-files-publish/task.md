@@ -9,11 +9,11 @@
 
 ## 里程碑
 
-- [ ] M1 建立任务记录并完成正式服/上传/发布经验门禁。
-- [ ] M2 确认正式服产品、分类/资源字段、上传接口和发布接口。
-- [ ] M3 备份正式服并执行最小安全上传/绑定。
-- [ ] M4 完成全部 27 个文件、81 条产品绑定并核验正式数据。
-- [ ] M5 手动发布展厅并验证 Website release。
+- [x] M1 建立任务记录并完成正式服/上传/发布经验门禁。
+- [x] M2 确认正式服产品、分类/资源字段、上传接口和发布接口。
+- [x] M3 备份正式服并执行最小安全上传/绑定。
+- [x] M4 完成全部 27 个文件、81 条产品绑定并核验正式数据。
+- [x] M5 手动发布展厅并验证 Website release。
 
 ## 经验门禁
 
@@ -38,9 +38,35 @@
 
 ## Current Status
 
-in progress
+completed
 
 - 已解析 Excel 映射并完成正式服 27 个文件、69 个目标产品、81 条产品附件绑定关系处理。
 - 已完成 `.m4v/.m4V` 上传策略修复、附件-only 产品发布复用已发布讲解音频修复，并部署到正式服。
 - 正式服产品修订已全部发布；展厅 release 发布因产品附件被整文件读入 release 内存触发 `Java heap space`，已完成本地根因修复与 RED/GREEN 回归验证。
 - 下一步：发布 release OOM 修复到测试服和正式服后，重新执行正式服展厅 release 发布并验证 Website。
+
+## Final Status
+
+completed
+
+- Excel 映射已完成解析并按正式服业务接口处理：81 条映射、27 个唯一文件、69 个目标产品，正式产品附件绑定与产品修订发布已完成。
+- 后端已修复并发布三项根因：`.m4v/.m4V` 上传策略、附件-only 产品发布复用既有讲解音频、展厅 release 发布大附件不读正文不内嵌 release asset。
+- OOM 修复发布包 `release-20260708-showroom-release-oom-6c7a613b9d` 已完成 build-release、测试服部署、mark-tested、正式服 preflight dry-run 与正式服部署。
+- 正式服后端运行态已确认：`IMAGE_TAG=release-20260708-showroom-release-oom-6c7a613b9d`，`intruoyi-backend:release-20260708-showroom-release-oom-6c7a613b9d`，`/actuator/health` 返回 `UP`。
+- 正式展厅 release 已发布成功：releaseId=`20260707T203144Z-be276b74dfa8-70f3eea512e2`，manifestHash=`b242c1d4e9bd894ea27d3d3b3e9de28ff374d3ebb18ac5b809d12e85d6aaae7c`，documentCount=194，assetCount=612。
+- Website 验证通过：`http://172.30.30.57:8083/`、`/showroom`、`/showroom/` 均 HTTP 200，JS/CSS 静态资源均 HTTP 200。
+- 产品详情附件抽查通过：website-index 中 147 个产品，抽样 20 个产品详情均有附件 URL；附件 URL 指向 `/admin-api/infra/file/28/get/showroom/product-attachments/...`，无本机路径、无 `assetId`、无 `contentHash`。
+
+## Final Verification
+
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomReleaseWebsiteIndexAssemblyTest#shouldPublishProductDetailAttachmentsAsUploadedFileReferencesWithoutReadingBinaryContent test` -> PASS。
+- `mvn -pl yudao-module-showroom -Dtest=ShowroomReleaseWebsiteIndexAssemblyTest test` -> PASS，8 tests, 0 failures。
+- `build-release-showroom-release-oom-manifest-validation.json` -> PASS，Manifest v1 validation passed。
+- `deploy-test-showroom-release-oom-backend-only` -> PASS，测试服 currentReleaseTag=`release-20260708-showroom-release-oom-6c7a613b9d`。
+- `mark-tested-showroom-release-oom-backend-only-success.log` -> PASS，NAS 发布包已标记测试通过。
+- `release-20260708-showroom-release-oom-6c7a613b9d-prod-preflight-release-dry-run.json` -> PASS，prod dry-run 只读证据通过，writeActions 为空。
+- `deploy-prod-showroom-release-oom-backend-only.log` -> PASS，正式服发布完成并释放发布锁。
+- `prod-release-publish-after-oom-deploy.json` -> PASS，正式展厅 release publish HTTP 200，耗时 20.89s。
+- `prod-backend-log-after-release-publish-after-oom-deploy.txt` -> PASS，release publish 请求完成，未再出现 `OutOfMemoryError` / `Java heap space`。
+- `prod-website-verification-after-release-publish.json` -> PASS，正式 Website 页面和静态资源可访问。
+- `prod-release-product-detail-attachment-url-probe-after-publish.json` -> PASS，产品详情附件为文件 URL 引用，无本地路径和 release asset 内嵌字段。
