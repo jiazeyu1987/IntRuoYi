@@ -99,9 +99,11 @@ BEGIN
         THEN 'batch-record'
       WHEN LOWER(CONCAT_WS(' ', role.`code`, role.`name`, IFNULL(role.`remark`, ''))) LIKE '%schedule%'
         OR LOWER(CONCAT_WS(' ', role.`code`, role.`name`, IFNULL(role.`remark`, ''))) LIKE '%scheduler%'
+        OR LOWER(role.`code`) LIKE 'post_release_mes_smoke_%'
         OR CONCAT_WS(' ', role.`code`, role.`name`, IFNULL(role.`remark`, '')) LIKE '%排产%'
         THEN 'scheduling'
       WHEN LOWER(CONCAT_WS(' ', role.`code`, role.`name`, IFNULL(role.`remark`, ''))) LIKE '%dcc%'
+        OR LOWER(role.`code`) IN ('doc_control', 'wenkong', 'wenkong_download')
         OR CONCAT_WS(' ', role.`code`, role.`name`, IFNULL(role.`remark`, '')) LIKE '%文控%'
         OR CONCAT_WS(' ', role.`code`, role.`name`, IFNULL(role.`remark`, '')) LIKE '%体系工程师%'
         THEN 'dcc'
