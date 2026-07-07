@@ -55,6 +55,10 @@ public class RoleRespVO {
     @Schema(description = "角色分类标识", requiredMode = Schema.RequiredMode.REQUIRED, example = "showroom")
     private String categoryCode;
 
+    @Schema(description = "已分配用户数", requiredMode = Schema.RequiredMode.REQUIRED, example = "12")
+    @ExcelProperty("分配人数")
+    private Long assignedUserCount;
+
     @Schema(description = "数据范围，参见 DataScopeEnum 枚举类", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     @ExcelProperty(value = "数据范围", converter = DictConvert.class)
     @DictFormat(DictTypeConstants.DATA_SCOPE)

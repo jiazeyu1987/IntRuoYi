@@ -14,6 +14,7 @@ import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RoleSa
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleCategoryDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
 import cn.iocoder.yudao.module.system.dal.redis.RedisKeyConstants;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
@@ -51,6 +52,8 @@ public class RoleServiceImpl implements RoleService {
 
     @Resource
     private RoleMapper roleMapper;
+    @Resource
+    private UserRoleMapper userRoleMapper;
     @Resource
     private RoleCategoryService roleCategoryService;
 
@@ -238,6 +241,16 @@ public class RoleServiceImpl implements RoleService {
     @Override
     public Map<Long, RoleCategoryDO> getRoleCategoryMap(Collection<Long> ids) {
         return roleCategoryService.getRoleCategoryMap(ids);
+    }
+
+    @Override
+    public Map<Long, Long> getAssignedUserCountMap(Collection<Long> roleIds) {
+        if (CollectionUtil.isEmpty(roleIds)) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Long> countMap = userRoleMapper.selectCountMapByRoleIds(roleIds);
+        roleIds.forEach(roleId -> countMap.putIfAbsent(roleId, 0L));
+        return countMap;
     }
 
     @Override

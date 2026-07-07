@@ -8,8 +8,10 @@ import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RolePa
 import cn.iocoder.yudao.module.system.controller.admin.permission.vo.role.RoleSaveReqVO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleCategoryDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.RoleDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.UserRoleDO;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleCategoryMapper;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleTypeEnum;
 import jakarta.annotation.Resource;
@@ -20,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static cn.hutool.core.util.RandomUtil.randomEle;
@@ -47,6 +50,8 @@ public class RoleServiceImplTest extends BaseDbUnitTest {
     private RoleMapper roleMapper;
     @Resource
     private RoleCategoryMapper roleCategoryMapper;
+    @Resource
+    private UserRoleMapper userRoleMapper;
 
     @MockitoBean
     private PermissionService permissionService;
@@ -313,6 +318,28 @@ public class RoleServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, pageResult.getTotal());
         assertEquals(1, pageResult.getList().size());
         assertPojoEquals(dbRole, pageResult.getList().get(0));
+    }
+
+    @Test
+    public void testGetAssignedUserCountMap() {
+        // mock 数据
+        RoleDO assignedRole = randomPojo(RoleDO.class);
+        roleMapper.insert(assignedRole);
+        RoleDO emptyRole = randomPojo(RoleDO.class);
+        roleMapper.insert(emptyRole);
+        RoleDO otherRole = randomPojo(RoleDO.class);
+        roleMapper.insert(otherRole);
+        userRoleMapper.insert(randomPojo(UserRoleDO.class).setRoleId(assignedRole.getId()).setUserId(101L));
+        userRoleMapper.insert(randomPojo(UserRoleDO.class).setRoleId(assignedRole.getId()).setUserId(102L));
+        userRoleMapper.insert(randomPojo(UserRoleDO.class).setRoleId(otherRole.getId()).setUserId(103L));
+
+        // 调用
+        Map<Long, Long> countMap = roleService.getAssignedUserCountMap(List.of(assignedRole.getId(), emptyRole.getId()));
+
+        // 断言
+        assertEquals(2L, countMap.get(assignedRole.getId()));
+        assertEquals(0L, countMap.get(emptyRole.getId()));
+        assertFalse(countMap.containsKey(otherRole.getId()));
     }
 
     @Test

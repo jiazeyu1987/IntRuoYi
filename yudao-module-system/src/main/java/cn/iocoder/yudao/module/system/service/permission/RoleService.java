@@ -122,6 +122,14 @@ public interface RoleService {
     Map<Long, RoleCategoryDO> getRoleCategoryMap(Collection<Long> ids);
 
     /**
+     * 获得角色已分配用户数 Map
+     *
+     * @param roleIds 角色编号数组
+     * @return key 为角色编号，value 为已分配用户数
+     */
+    Map<Long, Long> getAssignedUserCountMap(Collection<Long> roleIds);
+
+    /**
      * 判断角色编号数组中，是否有管理员
      *
      * @param ids 角色编号数组

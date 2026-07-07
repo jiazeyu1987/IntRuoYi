@@ -95,6 +95,7 @@ public class RoleController {
         PageResult<RoleDO> pageResult = roleService.getRolePage(pageReqVO);
         PageResult<RoleRespVO> result = BeanUtils.toBean(pageResult, RoleRespVO.class);
         fillCategoryInfo(result.getList(), pageResult.getList());
+        fillAssignedUserCount(result.getList(), pageResult.getList());
         return success(result);
     }
 
@@ -105,6 +106,7 @@ public class RoleController {
         list.sort(Comparator.comparing(RoleDO::getSort));
         List<RoleRespVO> result = BeanUtils.toBean(list, RoleRespVO.class);
         fillCategoryInfo(result, list);
+        fillAssignedUserCount(result, list);
         return success(result);
     }
 
@@ -147,12 +149,14 @@ public class RoleController {
             return respVO;
         }
         fillCategoryInfo(List.of(respVO), List.of(role));
+        fillAssignedUserCount(List.of(respVO), List.of(role));
         return respVO;
     }
 
     private List<RoleRespVO> buildRoleRespVOList(List<RoleDO> roles) {
         List<RoleRespVO> result = BeanUtils.toBean(roles, RoleRespVO.class);
         fillCategoryInfo(result, roles);
+        fillAssignedUserCount(result, roles);
         return result;
     }
 
@@ -169,6 +173,17 @@ public class RoleController {
             }
             result.get(i).setCategoryName(category.getName());
             result.get(i).setCategoryCode(category.getCode());
+        }
+    }
+
+    private void fillAssignedUserCount(List<RoleRespVO> result, List<RoleDO> roles) {
+        Collection<Long> roleIds = roles.stream()
+                .map(RoleDO::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, Long> countMap = roleService.getAssignedUserCountMap(roleIds);
+        for (int i = 0; i < result.size(); i++) {
+            result.get(i).setAssignedUserCount(countMap.getOrDefault(roles.get(i).getId(), 0L));
         }
     }
 
