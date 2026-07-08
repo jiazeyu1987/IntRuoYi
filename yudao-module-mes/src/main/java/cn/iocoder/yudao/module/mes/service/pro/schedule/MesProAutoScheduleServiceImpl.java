@@ -2417,9 +2417,51 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 addShiftWindow(computation, windowsByLineId, capacity.getLineId(), capacity.getCalendarDate(),
                         capacity.getShiftId(), capacity.getCapacityMinutes());
             }
+            addNightShiftWindowsFromDayCapacity(computation, windowsByLineId);
         }
         windowsByLineId.values().forEach(list -> list.sort(Comparator.comparing(window -> window.startTime)));
         return windowsByLineId;
+    }
+
+    private void addNightShiftWindowsFromDayCapacity(ScheduleComputation computation,
+                                                     Map<Long, List<ShiftWindow>> windowsByLineId) {
+        for (Map.Entry<Long, List<ShiftWindow>> entry : new ArrayList<>(windowsByLineId.entrySet())) {
+            Long lineId = entry.getKey();
+            MesMdProductionLineDO line = computation.lineMap.get(lineId);
+            if (line == null || line.getCalendarPlanId() == null) {
+                continue;
+            }
+            List<MesCalPlanShiftDO> nightShifts = computation.shiftListByPlanId
+                    .getOrDefault(line.getCalendarPlanId(), Collections.emptyList()).stream()
+                    .filter(this::isNightShift)
+                    .toList();
+            if (CollUtil.isEmpty(nightShifts)) {
+                continue;
+            }
+            List<ShiftWindow> existingWindows = entry.getValue();
+            Map<LocalDate, Integer> dayCapacityMinutesByDate = existingWindows.stream()
+                    .filter(window -> !isNightShift(window.shift))
+                    .collect(Collectors.toMap(window -> window.calendarDate,
+                            window -> (int) Duration.between(window.startTime, window.usableEnd).toMinutes(),
+                            Math::max, LinkedHashMap::new));
+            Set<String> existingWindowKeys = existingWindows.stream()
+                    .map(window -> buildShiftCapacityKey(window.calendarDate, window.shiftId))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            for (Map.Entry<LocalDate, Integer> dayCapacityEntry : dayCapacityMinutesByDate.entrySet()) {
+                LocalDate calendarDate = dayCapacityEntry.getKey();
+                Integer capacityMinutes = dayCapacityEntry.getValue();
+                if (calendarDate == null || capacityMinutes == null || capacityMinutes <= 0) {
+                    continue;
+                }
+                for (MesCalPlanShiftDO nightShift : nightShifts) {
+                    if (!existingWindowKeys.add(buildShiftCapacityKey(calendarDate, nightShift.getId()))) {
+                        continue;
+                    }
+                    addShiftWindow(computation, windowsByLineId, lineId, calendarDate.atStartOfDay(),
+                            nightShift.getId(), capacityMinutes);
+                }
+            }
+        }
     }
 
     private void addShiftWindow(ScheduleComputation computation, Map<Long, List<ShiftWindow>> windowsByLineId,

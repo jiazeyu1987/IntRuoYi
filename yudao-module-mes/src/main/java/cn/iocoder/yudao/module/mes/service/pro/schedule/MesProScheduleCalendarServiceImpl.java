@@ -1480,7 +1480,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .collect(Collectors.toSet());
         for (TaskCalendarRow row : rowsWithLine) {
             LocalDate cursor = row.startTime.toLocalDate();
-            LocalDate occupancyEnd = resolveTaskEndDate(row);
+            LocalDate occupancyEnd = resolveCapacityCoverageEndDate(row);
             while (!cursor.isAfter(occupancyEnd)) {
                 if (!availableKeys.contains(buildLineDateKey(row.getResourceLineId(), cursor))) {
                     throw exception(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED);
@@ -1488,6 +1488,14 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 cursor = cursor.plusDays(1);
             }
         }
+    }
+
+    private LocalDate resolveCapacityCoverageEndDate(TaskCalendarRow row) {
+        if ("NIGHT".equals(row.getShiftCode()) && row.endTime != null
+                && row.endTime.toLocalDate().isAfter(row.startTime.toLocalDate())) {
+            return row.startTime.toLocalDate();
+        }
+        return resolveTaskEndDate(row);
     }
 
     private Map<String, List<TaskCalendarRow>> buildTasksByDate(LocalDate rangeStart, LocalDate rangeEnd, List<TaskCalendarRow> taskRows) {

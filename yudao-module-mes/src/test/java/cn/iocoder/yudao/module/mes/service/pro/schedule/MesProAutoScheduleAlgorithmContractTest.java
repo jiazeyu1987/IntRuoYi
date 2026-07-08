@@ -365,6 +365,29 @@ class MesProAutoScheduleAlgorithmContractTest {
     }
 
     @Test
+    void preview_shouldReuseDayShiftCapacityForNightShiftWindow() {
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), new BigDecimal("5"), null, null, true)));
+        lenient().when(routeProcessService.getRouteProcessListByRouteId(200L)).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(30L).routeId(200L).processId(300L).sort(1)
+                        .prepareTime(0).waitTime(0).colorCode("#1677ff").build()));
+        lenient().when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(
+                capacityPlan(900L, LocalDateTime.of(2026, 5, 13, 0, 0), 701L)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(
+                req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
+
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        List<GanttDataRespVO> finiteTasks = processTasks(preview, 1L, 300L);
+        assertEquals(1, finiteTasks.size());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), finiteTasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 22, 0), finiteTasks.get(0).getEndDate());
+    }
+
+    @Test
     void preview_shouldPreferNightWindowsForEveryFiniteNightShiftSegment() {
         urgentWorkOrder.setQuantity(new BigDecimal("50"));
         lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
