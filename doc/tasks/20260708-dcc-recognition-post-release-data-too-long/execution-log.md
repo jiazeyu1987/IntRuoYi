@@ -27,3 +27,17 @@ BLOCKER: `build-release release-20260708-dcc-status-guard-v2-6c053a4f2b` -> FAIL
 GREEN: `python -X utf8 script/release/run-release-migration-policy-gate.py --sql-root sql/mysql` -> PASS，migrationCount=261；已为 `20260708_system_user_table_column_config.sql` 补齐 `allowedEnvironments=test,backup,prod; type=schema; riskLevel=medium`，发布迁移元数据门禁通过。
 
 GREEN: `python -X utf8 -m pytest script/tests/test_system_user_table_column_config_sql.py -q` -> PASS，3 tests，覆盖用户列表列配置迁移的 release 元数据、建表契约和非破坏性约束。
+
+GREEN: `build-release release-20260708-dcc-status-guard-v3-e1bd69ce96` -> PASS，operation `op-2026-07-08T093634259105900Z-8e8bd932-1b01-46bd-8b9b-d49b1a394d1d`；发布包位于 `E:\Int\CacheData\IntRuoyi\publish-int-ruoyi\release-20260708-dcc-status-guard-v3-e1bd69ce96`，manifest 显示后端 source commit `e1bd69ce9663d586b663d790fce063176e2655e0` 且 dirty=false，前端 source commit `bea908ae29e2c04ab3ebb622b1efbe27fc6ed973` 且 dirty=false，required SQL 包含 `20260629_dcc_controlled_file_recognition_record.sql` 与 `20260708_system_user_table_column_config.sql`。
+
+GREEN: `publish-test release-20260708-dcc-status-guard-v3-e1bd69ce96` -> PASS，operation `op-2026-07-08T095528809526300Z-fa95b6b7-01f2-4389-8c70-4948fce2c487`；测试服后端健康检查 HTTP 200，前端 HTTP 200，`pdf.worker.mjs` HTTP 200 `application/javascript`，`20260708_system_user_table_column_config` migration 状态为 APPLIED。
+
+GREEN: 测试服运行态审计 -> PASS，`.env IMAGE_TAG=release-20260708-dcc-status-guard-v3-e1bd69ce96`，后端镜像 `intruoyi-backend:release-20260708-dcc-status-guard-v3-e1bd69ce96`，前端镜像 `intruoyi-frontend:release-20260708-dcc-status-guard-v3-e1bd69ce96`；后端启动时间 `2026-07-08T10:08:30.462225196Z`，后端 health `{"status":"UP"}`，前端 HTTP 200，`pdf.worker.mjs` HTTP 200 `application/javascript`。
+
+GREEN: 测试服数据库后验审计 -> PASS，数据库 `NOW()=2026-07-08 18:11:42`、`UTC_TIMESTAMP()=2026-07-08 10:11:42`；`dcc_controlled_file_recognition_record.status` 为 `varchar(16)`；以后端新启动时间 `2026-07-08 10:08:30` UTC 为基准，`post_start_data_too_long_count=0`，确认新版本启动后无新增 `Data truncation: Data too long for column 'status'`。
+
+GREEN: migration audit -> PASS，`infra_release_migration` 中 `20260708_system_user_table_column_config` 对应 release tag `release-20260708-dcc-status-guard-v3-e1bd69ce96`，状态 APPLIED，`update_time=2026-07-08 18:08:13`，`error_message=NULL`。
+
+GREEN: task-closeout-cleanup preview -> PASS，`python -X utf8 C:\Users\BJB110\.codex\skills\task-closeout-cleanup\scripts\task_closeout.py --task-id 20260708-dcc-recognition-post-release-data-too-long --mode preview` 返回 `status: ready`；保留 `task.md` 与 `execution-log.md`，`delete=<none>`，`blocked=<none>`，`warnings=<none>`。
+
+GREEN: maintenance console config restore -> PASS，`runtime-control.local.yaml` 已恢复 `repo-root=D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro` 与 `frontend-root=D:/ProjectPackage/Int/IntRuoyi/yudao-ui-admin-vue3`；维护控制台从 PID 55256 精确重启为 PID 32160，`http://127.0.0.1:48181/actuator/health` 返回 HTTP 200 / UP。

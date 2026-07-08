@@ -11,7 +11,7 @@
 - [x] M3：补充会先失败的回归测试，证明长状态不得进入 `dcc_controlled_file_recognition_record.status`。
 - [x] M4：实施最小根因修复，禁止非白名单识别记录状态入库。
 - [x] M5：运行 targeted DCC 单测并记录 RED/GREEN。
-- [ ] M6：如代码变更，构建发布新测试服版本并以后端启动时间为基准审计无新增截断。
+- [x] M6：如代码变更，构建发布新测试服版本并以后端启动时间为基准审计无新增截断。
 
 ## 预期验证
 
@@ -34,4 +34,4 @@
 
 ## 当前状态
 
-进行中。本地根因修复和 targeted DCC 回归已完成；下一步需要构建新 releaseTag 发布到测试服，并以后端新启动时间为基准做无新增截断审计。
+COMPLETED。已构建并发布测试服版本 `release-20260708-dcc-status-guard-v3-e1bd69ce96`；测试服后端容器启动时间 `2026-07-08T10:08:30.462225196Z` 之后，真实库审计 `dcc_controlled_file_recognition_record.failure_message LIKE '%Data too long for column ''status''%'` 新增数为 0。根因修复、targeted 回归、发布门禁、测试服健康检查和后验审计均已完成。
