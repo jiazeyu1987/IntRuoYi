@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductCopyReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import jakarta.validation.Valid;
 
@@ -17,6 +18,11 @@ public interface MesProRouteProductService {
      * 创建工艺路线产品
      */
     Long createRouteProduct(@Valid MesProRouteProductSaveReqVO createReqVO);
+
+    /**
+     * 复制工艺路线产品
+     */
+    Long copyRouteProduct(@Valid MesProRouteProductCopyReqVO copyReqVO);
 
     /**
      * 更新工艺路线产品

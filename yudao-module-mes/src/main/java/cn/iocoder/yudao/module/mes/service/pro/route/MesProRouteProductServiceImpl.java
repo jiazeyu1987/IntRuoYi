@@ -2,8 +2,11 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.hutool.core.util.ObjUtil;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductCopyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import jakarta.annotation.Resource;
 import org.springframework.context.annotation.Lazy;
@@ -27,6 +30,8 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
 
     @Resource
     private MesProRouteProductMapper routeProductMapper;
+    @Resource
+    private MesProRouteProductBomMapper routeProductBomMapper;
 
     @Resource
     @Lazy
@@ -46,6 +51,37 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         MesProRouteProductDO routeProduct = BeanUtils.toBean(createReqVO, MesProRouteProductDO.class);
         routeProductMapper.insert(routeProduct);
         return routeProduct.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long copyRouteProduct(MesProRouteProductCopyReqVO copyReqVO) {
+        MesProRouteProductDO sourceProduct = routeProductMapper.selectById(copyReqVO.getSourceRouteProductId());
+        validateRouteProductExists(sourceProduct);
+        routeService.validateRouteNotEnable(sourceProduct.getRouteId());
+        validateItemUnique(null, copyReqVO.getTargetItemId());
+
+        MesProRouteProductDO targetProduct = BeanUtils.toBean(sourceProduct, MesProRouteProductDO.class);
+        targetProduct.setId(null);
+        targetProduct.setRouteId(sourceProduct.getRouteId());
+        targetProduct.setItemId(copyReqVO.getTargetItemId());
+        targetProduct.setQuantity(copyReqVO.getQuantity() != null ? copyReqVO.getQuantity() : sourceProduct.getQuantity());
+        targetProduct.setProductionTime(copyReqVO.getProductionTime() != null
+                ? copyReqVO.getProductionTime() : sourceProduct.getProductionTime());
+        targetProduct.setTimeUnitType(copyReqVO.getTimeUnitType() != null
+                ? copyReqVO.getTimeUnitType() : sourceProduct.getTimeUnitType());
+        targetProduct.setRemark(copyReqVO.getRemark() != null ? copyReqVO.getRemark() : sourceProduct.getRemark());
+        routeProductMapper.insert(targetProduct);
+
+        for (MesProRouteProductBomDO sourceBom : routeProductBomMapper.selectListByRouteIdAndProductId(
+                sourceProduct.getRouteId(), sourceProduct.getItemId())) {
+            MesProRouteProductBomDO targetBom = BeanUtils.toBean(sourceBom, MesProRouteProductBomDO.class);
+            targetBom.setId(null);
+            targetBom.setRouteId(sourceProduct.getRouteId());
+            targetBom.setProductId(copyReqVO.getTargetItemId());
+            routeProductBomMapper.insert(targetBom);
+        }
+        return targetProduct.getId();
     }
 
     @Override

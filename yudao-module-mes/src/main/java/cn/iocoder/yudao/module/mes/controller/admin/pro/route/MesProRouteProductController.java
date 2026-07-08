@@ -5,6 +5,7 @@ import cn.hutool.core.collection.ListUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.collection.MapUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductCopyReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
@@ -48,6 +49,13 @@ public class MesProRouteProductController {
     @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
     public CommonResult<Long> createRouteProduct(@Valid @RequestBody MesProRouteProductSaveReqVO createReqVO) {
         return success(routeProductService.createRouteProduct(createReqVO));
+    }
+
+    @PostMapping("/copy")
+    @Operation(summary = "复制工艺路线产品")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
+    public CommonResult<Long> copyRouteProduct(@Valid @RequestBody MesProRouteProductCopyReqVO copyReqVO) {
+        return success(routeProductService.copyRouteProduct(copyReqVO));
     }
 
     @PutMapping("/update")
