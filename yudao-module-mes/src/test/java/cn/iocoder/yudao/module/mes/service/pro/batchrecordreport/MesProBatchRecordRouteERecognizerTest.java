@@ -100,6 +100,24 @@ class MesProBatchRecordRouteERecognizerTest {
     }
 
     @Test
+    void recognize_whenImageParserMergesLossReportEntryCells_restoresSourceFillableBlanks() {
+        MesProBatchRecordRouteERecognizer recognizer =
+                new MesProBatchRecordRouteERecognizer(
+                        new StubDocParser(List.of(createLossReportSourceTable())),
+                        new LossReportMergedEntryImageParser());
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, SOURCE_DOC_FILE_NAME);
+
+        List<MesProBatchRecordParsedCell> metadataRow = tables.get(0).getRows().get(0);
+        assertEquals(8, metadataRow.size());
+        assertEquals("", metadataRow.get(1).getText());
+        assertEquals("", metadataRow.get(3).getText());
+        assertEquals("", metadataRow.get(5).getText());
+        assertEquals("", metadataRow.get(7).getText());
+    }
+
+    @Test
     void renderTemplatePng_whenTemplateHasManyRows_preservesSourceRowHeight() throws Exception {
         MesProBatchRecordRouteERecognizer recognizer =
                 new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(),
@@ -169,6 +187,46 @@ class MesProBatchRecordRouteERecognizerTest {
                 .rowCount(1)
                 .columnCount(4)
                 .rows(List.of(row))
+                .build();
+    }
+
+    private static MesProBatchRecordParsedTable createLossReportSourceTable() {
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("loss-report")
+                .rowCount(3)
+                .columnCount(8)
+                .rows(List.of(
+                        List.of(
+                                lossReportCell("产品名称"), lossReportCell(""),
+                                lossReportCell("型号规格"), lossReportCell(""),
+                                lossReportCell("批号"), lossReportCell(""),
+                                lossReportCell("生产数量"), lossReportCell("")),
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("损耗描述：")
+                                .colSpan(8)
+                                .rowSpan(1)
+                                .widthPx(960)
+                                .heightPx(220)
+                                .build()),
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("批准人/日期：")
+                                .colSpan(8)
+                                .rowSpan(1)
+                                .widthPx(960)
+                                .heightPx(48)
+                                .build())
+                ))
+                .build();
+    }
+
+    private static MesProBatchRecordParsedCell lossReportCell(String text) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(1)
+                .colSpan(1)
+                .widthPx(120)
+                .heightPx(29)
                 .build();
     }
 
@@ -270,6 +328,50 @@ class MesProBatchRecordRouteERecognizerTest {
                 tables.add(createStructuredTable(tableIndex, "collapsed-" + tableIndex, 4, 3));
             }
             return tables;
+        }
+    }
+
+    private static final class LossReportMergedEntryImageParser implements MesProBatchRecordImageParser {
+
+        @Override
+        public List<MesProBatchRecordParsedTable> parse(String originalFileName, byte[] bytes) {
+            return List.of(MesProBatchRecordParsedTable.builder()
+                    .sourceTableIndex(1)
+                    .tableTitle("loss-report")
+                    .rowCount(3)
+                    .columnCount(8)
+                    .rows(List.of(
+                            List.of(
+                                    mergedLossReportCell("产品名称"),
+                                    mergedLossReportCell("型号规格"),
+                                    mergedLossReportCell("批号"),
+                                    mergedLossReportCell("生产数量")),
+                            List.of(MesProBatchRecordParsedCell.builder()
+                                    .text("损耗描述：")
+                                    .colSpan(8)
+                                    .rowSpan(1)
+                                    .widthPx(960)
+                                    .heightPx(220)
+                                    .build()),
+                            List.of(MesProBatchRecordParsedCell.builder()
+                                    .text("批准人/日期：")
+                                    .colSpan(8)
+                                    .rowSpan(1)
+                                    .widthPx(960)
+                                    .heightPx(48)
+                                    .build())
+                    ))
+                    .build());
+        }
+
+        private MesProBatchRecordParsedCell mergedLossReportCell(String text) {
+            return MesProBatchRecordParsedCell.builder()
+                    .text(text)
+                    .rowSpan(1)
+                    .colSpan(2)
+                    .widthPx(240)
+                    .heightPx(29)
+                    .build();
         }
     }
 

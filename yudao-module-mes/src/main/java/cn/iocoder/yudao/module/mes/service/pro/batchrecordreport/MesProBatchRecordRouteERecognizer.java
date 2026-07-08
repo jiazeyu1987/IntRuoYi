@@ -89,14 +89,9 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
                     throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_IMAGE_OUTPUT_INVALID,
                             "route_e_template_rows_empty_" + templateIndex);
                 }
-                validateRecognizedStructure(sourceTable, recognized, templateIndex);
-                recognizedTables.add(MesProBatchRecordParsedTable.builder()
-                        .sourceTableIndex(templateIndex)
-                        .tableTitle(StrUtil.blankToDefault(recognized.getTableTitle(), "").trim())
-                        .rowCount(recognized.getRowCount())
-                        .columnCount(recognized.getColumnCount())
-                        .rows(recognized.getRows())
-                        .build());
+                MesProBatchRecordParsedTable restored = restoreStructuredEntryRows(sourceTable, recognized);
+                validateRecognizedStructure(sourceTable, restored, templateIndex);
+                recognizedTables.add(copyRecognizedTable(templateIndex, restored));
             }
         }
         if (recognizedTables.size() != sourceTables.size()) {
@@ -373,6 +368,172 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
                             + "_source_" + sourceColumnCount
                             + "_actual_" + recognizedColumnCount);
         }
+    }
+
+    private MesProBatchRecordParsedTable restoreStructuredEntryRows(MesProBatchRecordParsedTable sourceTable,
+                                                                    MesProBatchRecordParsedTable recognizedTable) {
+        if (sourceTable == null || recognizedTable == null
+                || sourceTable.getRows() == null || recognizedTable.getRows() == null
+                || sourceTable.getRows().size() != recognizedTable.getRows().size()) {
+            return recognizedTable;
+        }
+        List<List<MesProBatchRecordParsedCell>> restoredRows = new ArrayList<>();
+        boolean changed = false;
+        for (int rowIndex = 0; rowIndex < sourceTable.getRows().size(); rowIndex++) {
+            List<MesProBatchRecordParsedCell> sourceRow = sourceTable.getRows().get(rowIndex);
+            List<MesProBatchRecordParsedCell> recognizedRow = recognizedTable.getRows().get(rowIndex);
+            if (shouldRestoreStructuredEntryRow(sourceTable.getRows(), rowIndex, sourceRow, recognizedRow)) {
+                restoredRows.add(cloneRow(sourceRow));
+                changed = true;
+                continue;
+            }
+            restoredRows.add(recognizedRow);
+        }
+        return changed ? copyRecognizedTable(recognizedTable, restoredRows) : recognizedTable;
+    }
+
+    private boolean shouldRestoreStructuredEntryRow(List<List<MesProBatchRecordParsedCell>> sourceRows,
+                                                    int rowIndex,
+                                                    List<MesProBatchRecordParsedCell> sourceRow,
+                                                    List<MesProBatchRecordParsedCell> recognizedRow) {
+        if (sourceRow == null || recognizedRow == null || sourceRow.isEmpty() || recognizedRow.isEmpty()) {
+            return false;
+        }
+        if (sourceRow.size() <= recognizedRow.size()) {
+            return false;
+        }
+        MesProBatchRecordSharedRowTypeRules.RowType rowType =
+                MesProBatchRecordSharedRowTypeRules.classifyRow(sourceRows, rowIndex);
+        if (rowType != MesProBatchRecordSharedRowTypeRules.RowType.FIELD
+                && rowType != MesProBatchRecordSharedRowTypeRules.RowType.TABLE_HEADER) {
+            return false;
+        }
+        if (resolveEstimatedColumnCount(sourceRow) != resolveEstimatedColumnCount(recognizedRow)) {
+            return false;
+        }
+        return hasAlternatingLabelBlankShape(sourceRow)
+                && nonBlankTexts(sourceRow).equals(nonBlankTexts(recognizedRow));
+    }
+
+    private boolean hasAlternatingLabelBlankShape(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.size() < 4 || row.size() % 2 != 0) {
+            return false;
+        }
+        int labelCount = 0;
+        for (int index = 0; index < row.size(); index++) {
+            String text = textOf(row.get(index));
+            if (index % 2 == 0) {
+                if (text.isBlank()) {
+                    return false;
+                }
+                labelCount++;
+                continue;
+            }
+            if (!text.isBlank()) {
+                return false;
+            }
+        }
+        return labelCount >= 2;
+    }
+
+    private MesProBatchRecordParsedTable copyRecognizedTable(int templateIndex,
+                                                             MesProBatchRecordParsedTable recognizedTable) {
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(templateIndex)
+                .tableTitle(StrUtil.blankToDefault(recognizedTable.getTableTitle(), "").trim())
+                .rowCount(recognizedTable.getRows() == null ? 0 : recognizedTable.getRows().size())
+                .columnCount(resolveColumnCount(recognizedTable))
+                .columnWidths(recognizedTable.getColumnWidths())
+                .preserveSourceGrid(recognizedTable.getPreserveSourceGrid())
+                .routeBSource(recognizedTable.getRouteBSource())
+                .documentFrame(recognizedTable.getDocumentFrame())
+                .rows(recognizedTable.getRows())
+                .build();
+    }
+
+    private MesProBatchRecordParsedTable copyRecognizedTable(MesProBatchRecordParsedTable recognizedTable,
+                                                             List<List<MesProBatchRecordParsedCell>> rows) {
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(recognizedTable.getSourceTableIndex())
+                .sourceTopLevelTableIndex(recognizedTable.getSourceTopLevelTableIndex())
+                .sourceSplitIndex(recognizedTable.getSourceSplitIndex())
+                .tableTitle(recognizedTable.getTableTitle())
+                .rowCount(rows.size())
+                .columnCount(resolveColumnCount(rows))
+                .columnWidths(recognizedTable.getColumnWidths())
+                .preserveSourceGrid(recognizedTable.getPreserveSourceGrid())
+                .routeBSource(recognizedTable.getRouteBSource())
+                .documentFrame(recognizedTable.getDocumentFrame())
+                .rows(rows)
+                .build();
+    }
+
+    private int resolveColumnCount(List<List<MesProBatchRecordParsedCell>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return 1;
+        }
+        return rows.stream()
+                .filter(Objects::nonNull)
+                .mapToInt(this::resolveEstimatedColumnCount)
+                .max()
+                .orElse(1);
+    }
+
+    private List<MesProBatchRecordParsedCell> cloneRow(List<MesProBatchRecordParsedCell> row) {
+        List<MesProBatchRecordParsedCell> clones = new ArrayList<>();
+        for (MesProBatchRecordParsedCell cell : row) {
+            clones.add(cloneCell(cell));
+        }
+        return clones;
+    }
+
+    private MesProBatchRecordParsedCell cloneCell(MesProBatchRecordParsedCell source) {
+        if (source == null) {
+            return null;
+        }
+        return MesProBatchRecordParsedCell.builder()
+                .text(source.getText())
+                .rowSpan(source.getRowSpan())
+                .colSpan(source.getColSpan())
+                .columnIndex(source.getColumnIndex())
+                .logicalColumnIndex(source.getLogicalColumnIndex())
+                .logicalColSpan(source.getLogicalColSpan())
+                .bold(source.isBold())
+                .fontSize(source.getFontSize())
+                .horizontalAlign(source.getHorizontalAlign())
+                .verticalAlign(source.getVerticalAlign())
+                .widthPx(source.getWidthPx())
+                .heightPx(source.getHeightPx())
+                .fillable(source.isFillable())
+                .visualBlank(source.isVisualBlank())
+                .borderless(source.isBorderless())
+                .topBorderStyle(source.getTopBorderStyle())
+                .bottomBorderStyle(source.getBottomBorderStyle())
+                .leftBorderStyle(source.getLeftBorderStyle())
+                .rightBorderStyle(source.getRightBorderStyle())
+                .backgroundColor(source.getBackgroundColor())
+                .documentFrameRole(source.getDocumentFrameRole())
+                .placeholder(source.getPlaceholder())
+                .inputType(source.getInputType())
+                .build();
+    }
+
+    private List<String> nonBlankTexts(List<MesProBatchRecordParsedCell> row) {
+        List<String> texts = new ArrayList<>();
+        if (row == null) {
+            return texts;
+        }
+        for (MesProBatchRecordParsedCell cell : row) {
+            String text = textOf(cell);
+            if (!text.isBlank()) {
+                texts.add(text);
+            }
+        }
+        return texts;
+    }
+
+    private String textOf(MesProBatchRecordParsedCell cell) {
+        return cell == null || cell.getText() == null ? "" : cell.getText().trim();
     }
 
     private int countNonBlankRows(List<List<MesProBatchRecordParsedCell>> rows) {
