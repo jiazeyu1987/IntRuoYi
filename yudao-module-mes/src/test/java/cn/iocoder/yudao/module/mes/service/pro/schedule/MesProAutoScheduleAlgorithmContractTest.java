@@ -15,7 +15,9 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstatio
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPlanDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
@@ -28,8 +30,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityActualMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProCapacityPlanMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCalendarRuleMapper;
@@ -91,6 +95,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -109,8 +114,10 @@ class MesProAutoScheduleAlgorithmContractTest {
     @Mock private MesProRouteProductService routeProductService;
     @Mock private MesProRouteProcessService routeProcessService;
     @Mock private MesProRouteService routeService;
+    @Mock private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
     @Mock private MesProRouteUseConfigMapper routeUseConfigMapper;
     @Mock private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
+    @Mock private MesProRouteVersionMapper routeVersionMapper;
     @Mock private MesProScheduleOrderService scheduleOrderService;
     @Mock private MesMdProductionLineService productionLineService;
     @Mock private MesMdWorkstationCapacityService workstationCapacityService;
@@ -355,6 +362,104 @@ class MesProAutoScheduleAlgorithmContractTest {
         assertEquals(1, finiteTasks.size());
         assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), finiteTasks.get(0).getStartDate());
         assertEquals(LocalDateTime.of(2026, 5, 13, 22, 0), finiteTasks.get(0).getEndDate());
+    }
+
+    @Test
+    void preview_shouldPreferNightWindowsForEveryFiniteNightShiftSegment() {
+        urgentWorkOrder.setQuantity(new BigDecimal("50"));
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        MesProScheduleOrderProcessDO nightProcess = scheduleOrderProcess(601L, 501L, 300L, 1,
+                MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), new BigDecimal("5"), null, null, true);
+        nightProcess.setPlannedQuantity(new BigDecimal("50"));
+        nightProcess.setRemainingQuantity(new BigDecimal("50"));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                nightProcess,
+                scheduleOrderProcess(602L, 501L, 301L, 2, MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), null, new BigDecimal("3"), new BigDecimal("30"), false)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+        MesProAutoSchedulePreviewReqVO reqVO = req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
+
+        List<GanttDataRespVO> finiteTasks = processTasks(preview, 1L, 300L);
+        assertEquals(2, finiteTasks.size());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), finiteTasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 4, 0), finiteTasks.get(0).getEndDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 20, 0), finiteTasks.get(1).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 14, 22, 0), finiteTasks.get(1).getEndDate());
+    }
+
+    @Test
+    void preview_shouldBlockNightShiftProcessWhenLineHasOnlyDayShift() {
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenReturn(List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), new BigDecimal("5"), null, null, true)));
+        lenient().when(routeProcessService.getRouteProcessListByRouteId(200L)).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(30L).routeId(200L).processId(300L).sort(1)
+                        .prepareTime(0).waitTime(0).colorCode("#1677ff").build()));
+        lenient().when(planShiftService.getPlanShiftListByPlanId(700L)).thenReturn(List.of(
+                MesCalPlanShiftDO.builder().id(701L).planId(700L).sort(1).name("AUTO-DAY").startTime("08:00").endTime("15:00").build()));
+        lenient().when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(List.of(
+                capacityPlan(900L, LocalDateTime.of(2026, 5, 13, 0, 0), 701L)));
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(
+                req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0)));
+
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+        assertTrue(preview.getIssues().stream()
+                .anyMatch(issue -> "CAPACITY".equals(issue.getIssueType())
+                        && "BLOCKING".equals(issue.getSeverity())
+                        && issue.getMessage().contains("夜班工序缺少可用夜班班次或夜班产能")));
+    }
+
+    @Test
+    void apply_shouldRefreshAndPersistNightShiftFromProductRouteConfigBeforeScheduling() {
+        urgentOrder = scheduleOrder(501L, 1L, LocalDate.of(2026, 5, 14), null);
+        urgentOrder.setRouteVersionId(700L);
+        lenient().when(scheduleOrderMapper.selectAutoSchedulableByIds(List.of(501L))).thenReturn(List.of(urgentOrder));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(501L)).thenAnswer(invocation -> List.of(
+                scheduleOrderProcess(601L, 501L, 300L, 1, 30L, MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(),
+                        new BigDecimal("5"), null, null, false),
+                scheduleOrderProcess(602L, 501L, 301L, 2, 31L, MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(),
+                        null, new BigDecimal("3"), new BigDecimal("30"), false)));
+        lenient().when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9001L).routeVersionId(700L).itemId(100L).routeProcessId(30L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacity(new BigDecimal("5")).nightShiftEnabled(Boolean.TRUE).calendarRuleId(1L).build(),
+                MesProRouteScheduleConfigDO.builder()
+                        .id(9002L).routeVersionId(700L).itemId(100L).routeProcessId(31L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode())
+                        .infiniteDurationQuantityFactor(new BigDecimal("3"))
+                        .infiniteDurationBaseMinutes(new BigDecimal("30"))
+                        .nightShiftEnabled(Boolean.FALSE).build()));
+        lenient().when(scheduleCalendarRuleMapper.selectById(1L)).thenReturn(MesProScheduleCalendarRuleDO.builder()
+                .id(1L)
+                .skipStatutoryHolidays(false)
+                .weekendRestMode("SINGLE")
+                .dateShiftModeByDateJson("{}")
+                .temporaryFreezeEnabled(false)
+                .build());
+        lenient().when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(urgentWorkOrder));
+        MesProAutoSchedulePreviewReqVO reqVO = req(List.of(501L), LocalDateTime.of(2026, 5, 13, 8, 0));
+
+        MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(reqVO);
+        reqVO.setCalendarContextToken(preview.getCalendarContextToken());
+        autoScheduleService.apply(reqVO);
+
+        List<GanttDataRespVO> finiteTasks = processTasks(preview, 1L, 300L);
+        assertEquals(1, finiteTasks.size());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 20, 0), finiteTasks.get(0).getStartDate());
+        assertEquals(LocalDateTime.of(2026, 5, 13, 22, 0), finiteTasks.get(0).getEndDate());
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor = ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper, atLeastOnce()).updateById(processCaptor.capture());
+        MesProScheduleOrderProcessDO refreshedProcess = processCaptor.getAllValues().stream()
+                .filter(process -> Long.valueOf(601L).equals(process.getId()))
+                .findFirst().orElseThrow();
+        assertEquals(9001L, refreshedProcess.getRouteScheduleConfigId());
+        assertEquals(Boolean.TRUE, refreshedProcess.getNightShiftEnabled());
+        assertEquals(1L, refreshedProcess.getCalendarRuleId());
     }
 
     @Test
@@ -615,8 +720,22 @@ class MesProAutoScheduleAlgorithmContractTest {
     private MesProScheduleOrderProcessDO scheduleOrderProcess(Long id, Long scheduleOrderId, Long processId, Integer sort,
             String capacityMode, BigDecimal hourlyCapacity, BigDecimal quantityFactor, BigDecimal baseMinutes,
             Boolean nightShiftEnabled, Long calendarRuleId) {
+        return scheduleOrderProcess(id, scheduleOrderId, processId, sort, null, capacityMode, hourlyCapacity,
+                quantityFactor, baseMinutes, nightShiftEnabled, calendarRuleId);
+    }
+
+    private MesProScheduleOrderProcessDO scheduleOrderProcess(Long id, Long scheduleOrderId, Long processId, Integer sort,
+            Long routeProcessId, String capacityMode, BigDecimal hourlyCapacity, BigDecimal quantityFactor,
+            BigDecimal baseMinutes, Boolean nightShiftEnabled) {
+        return scheduleOrderProcess(id, scheduleOrderId, processId, sort, routeProcessId, capacityMode, hourlyCapacity,
+                quantityFactor, baseMinutes, nightShiftEnabled, null);
+    }
+
+    private MesProScheduleOrderProcessDO scheduleOrderProcess(Long id, Long scheduleOrderId, Long processId, Integer sort,
+            Long routeProcessId, String capacityMode, BigDecimal hourlyCapacity, BigDecimal quantityFactor,
+            BigDecimal baseMinutes, Boolean nightShiftEnabled, Long calendarRuleId) {
         return MesProScheduleOrderProcessDO.builder()
-                .id(id).scheduleOrderId(scheduleOrderId).processId(processId).sort(sort).enabled(Boolean.TRUE)
+                .id(id).scheduleOrderId(scheduleOrderId).routeProcessId(routeProcessId).processId(processId).sort(sort).enabled(Boolean.TRUE)
                 .capacityMode(capacityMode).hourlyCapacityTotal(hourlyCapacity)
                 .infiniteDurationQuantityFactor(quantityFactor).infiniteDurationBaseMinutes(baseMinutes)
                 .plannedQuantity(new BigDecimal("10")).remainingQuantity(new BigDecimal("10"))
