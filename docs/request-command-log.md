@@ -256,3 +256,21 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 
 - 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/server-access.md`、`docs/release-backup-restore.md`、`bug-regression-fix-loop` 技能与证据契约 -> PASS。
 - 创建 `doc/tasks/20260708-dcc-recognition-post-release-data-too-long/`，记录 BDD、经验门禁、设计约束与测试服后验审计目标 -> PASS。
+
+# 2026-07-09 工艺路线工序对应工序设置主数据
+
+## 用户需求
+
+- 将当前工序设置里的列表里的工序与工艺流程里的工序做对应。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`database-schema-delivery`、`database-contract.md`、`backend-api-delivery`、`backend-contract.md` -> PASS。
+- 创建 `doc/tasks/20260709-route-process-master-alignment/`，记录 BDD、设计约束、数据库证据和执行日志 -> PASS。
+- RED: `python -X utf8 -m pytest script/tests/test_mes_route_process_alignment_sql.py -q` -> FAIL，缺少 `sql/mysql/20260709_mes_route_process_master_alignment.sql`。
+- 新增 `sql/mysql/20260709_mes_route_process_master_alignment.sql`，按 `tenant_id + code` 归一 `mes_pro_route_process.process_id` 到规范工序主数据，保留 `mes_pro_process` 不删除不合并。
+- GREEN: `python -X utf8 -m pytest script/tests/test_mes_route_process_alignment_sql.py -q` -> PASS，5 tests。
+- GREEN: 本机 MySQL 只读预检 -> PASS，有效关系 421 条、空 `process_id` 0 条、断链 0 条、编码名称冲突 0 个、待归一 18 条。
+- GREEN: 本机执行 SQL -> PASS，更新 18 条路线工序关系；复查后待归一 0 条。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProProcessServiceImplTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，5 tests。
+- GREEN: 数据库 evidence 校验与 closeout preview -> PASS。
