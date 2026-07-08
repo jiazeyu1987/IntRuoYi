@@ -20,6 +20,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMappe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessFlowService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductBomService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProductService;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import org.junit.jupiter.api.Test;
@@ -31,12 +35,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
@@ -66,6 +72,15 @@ class MesProRouteVersionAndCopyTest {
     private MesProRouteUseProcessConfigMapper routeUseProcessConfigMapper;
     @Mock
     private MesProRouteUseProcessBatchRecordMapper routeUseProcessBatchRecordMapper;
+    @Mock
+    private MesProRouteProcessFlowService routeProcessFlowService;
+    @Mock
+    private MesProRouteProcessService routeProcessService;
+    @Mock
+    private MesProRouteProductService routeProductService;
+    @Mock
+    private MesProRouteProductBomService routeProductBomService;
+
     @Test
     void updateRoute_shouldCreateNewVersionWhenActiveVersionIsReferencedByScheduleOrder() {
         Long routeId = 10L;
@@ -362,6 +377,80 @@ class MesProRouteVersionAndCopyTest {
         assertEquals(900L, copiedProductBom.getItemId());
         assertEquals(new BigDecimal("1.25"), copiedProductBom.getQuantity());
         assertEquals("source bom binding", copiedProductBom.getRemark());
+    }
+
+    @Test
+    void copyRoute_shouldCopyFlowGraphWithMappedRouteProcessIds() {
+        Long sourceRouteId = 40L;
+        Long targetRouteId = 41L;
+        MesProRouteDO sourceRoute = MesProRouteDO.builder()
+                .id(sourceRouteId)
+                .code("R-FLOW-COPY")
+                .name("flow source")
+                .status(CommonStatusEnum.DISABLE.getStatus())
+                .build();
+        MesProRouteProcessDO sourceStart = MesProRouteProcessDO.builder()
+                .id(401L)
+                .routeId(sourceRouteId)
+                .processId(4001L)
+                .sort(1)
+                .keyFlag(true)
+                .build();
+        MesProRouteProcessDO sourceEnd = MesProRouteProcessDO.builder()
+                .id(402L)
+                .routeId(sourceRouteId)
+                .processId(4002L)
+                .sort(2)
+                .keyFlag(false)
+                .build();
+
+        when(routeMapper.selectById(sourceRouteId)).thenReturn(sourceRoute);
+        when(routeMapper.selectByCode("R-FLOW-COPY-2")).thenReturn(null);
+        when(routeProcessMapper.selectListByRouteId(sourceRouteId)).thenReturn(List.of(sourceStart, sourceEnd));
+        when(routeVersionMapper.selectActiveByRouteId(sourceRouteId)).thenReturn(null);
+        doAnswer(invocation -> {
+            MesProRouteDO data = invocation.getArgument(0);
+            data.setId(targetRouteId);
+            return 1;
+        }).when(routeMapper).insert(any(MesProRouteDO.class));
+        doAnswer(invocation -> {
+            MesProRouteProcessDO data = invocation.getArgument(0);
+            data.setId(data.getProcessId().equals(4001L) ? 411L : 412L);
+            return 1;
+        }).when(routeProcessMapper).insert(any(MesProRouteProcessDO.class));
+        doAnswer(invocation -> {
+            MesProRouteVersionDO data = invocation.getArgument(0);
+            data.setId(4100L);
+            return 1;
+        }).when(routeVersionMapper).insert(any(MesProRouteVersionDO.class));
+
+        Long copiedRouteId = routeService.copyRoute(sourceRouteId, "R-FLOW-COPY-2", "flow copied");
+
+        assertEquals(targetRouteId, copiedRouteId);
+        verify(routeProcessFlowService).copyGraph(eq(sourceRouteId), eq(targetRouteId),
+                argThat((Map<Long, Long> idMap) -> idMap.size() == 2
+                        && idMap.get(401L).equals(411L)
+                        && idMap.get(402L).equals(412L)));
+    }
+
+    @Test
+    void deleteRoute_shouldDeleteFlowGraphWithRouteCascade() {
+        Long routeId = 50L;
+        MesProRouteDO route = MesProRouteDO.builder()
+                .id(routeId)
+                .code("R-FLOW-DELETE")
+                .name("delete flow")
+                .status(CommonStatusEnum.DISABLE.getStatus())
+                .build();
+        when(routeMapper.selectById(routeId)).thenReturn(route);
+
+        routeService.deleteRoute(routeId);
+
+        verify(routeProcessFlowService).deleteByRouteId(routeId);
+        verify(routeProcessService).deleteRouteProcessByRouteId(routeId);
+        verify(routeProductService).deleteRouteProductByRouteId(routeId);
+        verify(routeProductBomService).deleteRouteProductBomByRouteId(routeId);
+        verify(routeMapper).deleteById(routeId);
     }
 
     @Test

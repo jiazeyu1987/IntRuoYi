@@ -365,6 +365,8 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_PROCESS_SORT_DUPLICATE = new ErrorCode(1_040_501_101, "序号已存在");
     ErrorCode PRO_ROUTE_PROCESS_DUPLICATE = new ErrorCode(1_040_501_102, "不能重复添加工序");
     ErrorCode PRO_ROUTE_PROCESS_KEY_DUPLICATE = new ErrorCode(1_040_501_103, "当前工艺路线已经指定过关键工序");
+    ErrorCode PRO_ROUTE_PROCESS_FLOW_INVALID = new ErrorCode(1_040_501_120, "工艺路线流转关系图无效，请先修正关系图");
+    ErrorCode PRO_ROUTE_PROCESS_FLOW_VERSION_CONFLICT = new ErrorCode(1_040_501_121, "关系图已被其他用户修改，请刷新后重试");
     // ========== MES 生产管理-工艺路线产品（1-040-501-200） ==========
     ErrorCode PRO_ROUTE_PRODUCT_NOT_EXISTS = new ErrorCode(1_040_501_200, "工艺路线产品不存在");
     ErrorCode PRO_ROUTE_PRODUCT_ITEM_DUPLICATE = new ErrorCode(1_040_501_201, "此产品已配置了工艺路线");

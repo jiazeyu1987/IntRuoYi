@@ -108,6 +108,9 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteProductBomService routeProductBomService;
     @Resource
     @Lazy
+    private MesProRouteProcessFlowService routeProcessFlowService;
+    @Resource
+    @Lazy
     private MesMdItemService itemService;
     @Resource
     private MesProSchedulerWorkbenchService schedulerWorkbenchService;
@@ -175,6 +178,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             copyScheduleConfigs(sourceVersion.getId(), targetVersion.getId(), copiedRouteProcessIds);
         }
         copyRouteUseConfigs(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
+        routeProcessFlowService.copyGraph(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
         return targetRoute.getId();
     }
 
@@ -274,6 +278,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         validateRouteNotEnable(id);
 
         // 2.1 级联删除
+        routeProcessFlowService.deleteByRouteId(id);
         routeProcessService.deleteRouteProcessByRouteId(id);
         routeProductService.deleteRouteProductByRouteId(id);
         routeProductBomService.deleteRouteProductBomByRouteId(id);
@@ -314,7 +319,9 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         if (BooleanUtil.isFalse(hasKeyProcess)) {
             throw exception(PRO_ROUTE_ENABLE_NO_KEY_PROCESS);
         }
-        // 3. 所有产品必须配置了 BOM 消耗
+        // 3. 流转关系图必须完整有效
+        routeProcessFlowService.validateRouteEnable(routeId);
+        // 4. 所有产品必须配置了 BOM 消耗
     }
 
     @Override

@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder;
 
+import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
@@ -33,6 +34,7 @@ import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrder
 import cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -47,6 +49,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.EXPORT;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -539,6 +543,20 @@ class MesProScheduleOrderControllerTest {
                 .getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize);
         assertEquals("@ss.hasPermission('mes:pro-schedule-order:query')", preAuthorize.value());
+    }
+
+    @Test
+    void exportScheduleOrderExcel_usesExportPermissionAndAccessLog() throws NoSuchMethodException {
+        var method = MesProScheduleOrderController.class
+                .getMethod("exportScheduleOrderExcel", MesProScheduleOrderPageReqVO.class, HttpServletResponse.class);
+
+        PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(preAuthorize);
+        assertEquals("@ss.hasPermission('mes:pro-schedule-order:export')", preAuthorize.value());
+        ApiAccessLog accessLog = method.getAnnotation(ApiAccessLog.class);
+        assertNotNull(accessLog);
+        assertArrayEquals(new cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum[]{EXPORT},
+                accessLog.operateType());
     }
 
     @Test

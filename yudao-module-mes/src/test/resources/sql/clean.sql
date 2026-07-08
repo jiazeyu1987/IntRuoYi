@@ -45,6 +45,8 @@ DELETE FROM "mes_pro_task";
 DELETE FROM "mes_pro_route_use_process_batch_record";
 DELETE FROM "mes_pro_route_use_process_config";
 DELETE FROM "mes_pro_route_use_config";
+DELETE FROM "mes_pro_route_process_flow_layout";
+DELETE FROM "mes_pro_route_process_flow_edge";
 DELETE FROM "mes_pro_route_process";
 DELETE FROM "mes_pro_route";
 DELETE FROM "mes_pro_process";

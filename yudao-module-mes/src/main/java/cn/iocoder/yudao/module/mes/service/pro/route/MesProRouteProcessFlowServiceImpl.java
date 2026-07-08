@@ -1,0 +1,490 @@
+package cn.iocoder.yudao.module.mes.service.pro.route;
+
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjUtil;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowEdgeReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowEdgeRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowGraphRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowLayoutReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowNodeRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationMessageRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowEdgeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessFlowLayoutDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowLayoutMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
+import jakarta.annotation.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.validation.annotation.Validated;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_VERSION_CONFLICT;
+
+/**
+ * MES 工艺路线工序流转关系图 Service 实现类
+ */
+@Service
+@Validated
+public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlowService {
+
+    private static final String STATUS_EMPTY_PROCESS = "EMPTY_PROCESS";
+    private static final String STATUS_UNINITIALIZED = "UNINITIALIZED";
+    private static final String STATUS_INVALID = "INVALID";
+    private static final String STATUS_VALID = "VALID";
+    private static final String RELATION_TYPE_NORMAL = "NORMAL";
+
+    @Resource
+    private MesProRouteMapper routeMapper;
+    @Resource
+    private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessFlowEdgeMapper flowEdgeMapper;
+    @Resource
+    private MesProRouteProcessFlowLayoutMapper flowLayoutMapper;
+    @Resource
+    private MesProProcessService processService;
+
+    @Override
+    public MesProRouteProcessFlowGraphRespVO getGraph(Long routeId) {
+        validateRouteExists(routeId);
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(routeId);
+        List<MesProRouteProcessFlowEdgeDO> edges = flowEdgeMapper.selectListByRouteId(routeId);
+        List<MesProRouteProcessFlowLayoutDO> layouts = flowLayoutMapper.selectListByRouteId(routeId);
+        Long graphVersion = currentGraphVersion(routeId);
+
+        MesProRouteProcessFlowGraphRespVO respVO = new MesProRouteProcessFlowGraphRespVO();
+        respVO.setRouteId(routeId);
+        respVO.setGraphVersion(graphVersion);
+        respVO.setNodes(buildNodes(routeProcesses, layouts));
+        respVO.setEdges(edges.stream().map(this::toEdgeRespVO).toList());
+
+        if (CollUtil.isEmpty(routeProcesses)) {
+            mark(respVO, true, STATUS_EMPTY_PROCESS, graphVersion, List.of());
+            return respVO;
+        }
+        if (CollUtil.isEmpty(edges)) {
+            mark(respVO, false, STATUS_UNINITIALIZED, graphVersion,
+                    List.of(message("ERROR", "UNINITIALIZED_GRAPH", "请先配置流转关系图",
+                            routeProcessIds(routeProcesses).stream().toList())));
+            return respVO;
+        }
+        MesProRouteProcessFlowSaveReqVO validateReq = new MesProRouteProcessFlowSaveReqVO();
+        validateReq.setRouteId(routeId);
+        validateReq.setGraphVersion(graphVersion);
+        validateReq.setEdges(edges.stream().map(this::toEdgeReqVO).toList());
+        validateReq.setLayouts(layouts.stream().map(this::toLayoutReqVO).toList());
+        copyValidation(respVO, validateGraph(validateReq));
+        return respVO;
+    }
+
+    @Override
+    public MesProRouteProcessFlowValidationRespVO validateGraph(MesProRouteProcessFlowSaveReqVO reqVO) {
+        validateRouteExists(reqVO.getRouteId());
+        List<MesProRouteProcessDO> routeProcesses = routeProcessMapper.selectListByRouteId(reqVO.getRouteId());
+        Long graphVersion = currentGraphVersion(reqVO.getRouteId());
+        MesProRouteProcessFlowValidationRespVO respVO = new MesProRouteProcessFlowValidationRespVO();
+        respVO.setGraphVersion(graphVersion);
+        if (CollUtil.isEmpty(routeProcesses)) {
+            return mark(respVO, true, STATUS_EMPTY_PROCESS, graphVersion, List.of());
+        }
+        List<MesProRouteProcessFlowValidationMessageRespVO> messages =
+                validateEdges(routeProcesses, reqVO.getEdges() == null ? List.of() : reqVO.getEdges());
+        return mark(respVO, messages.isEmpty(), messages.isEmpty() ? STATUS_VALID : STATUS_INVALID, graphVersion, messages);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProRouteProcessFlowValidationRespVO saveGraph(MesProRouteProcessFlowSaveReqVO reqVO) {
+        Long currentVersion = currentGraphVersion(reqVO.getRouteId());
+        if (!Objects.equals(currentVersion, reqVO.getGraphVersion())) {
+            throw exception(PRO_ROUTE_PROCESS_FLOW_VERSION_CONFLICT);
+        }
+        MesProRouteProcessFlowValidationRespVO validation = validateGraph(reqVO);
+        if (!Boolean.TRUE.equals(validation.getValid())) {
+            throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+        }
+        Long nextVersion = currentVersion + 1;
+        flowEdgeMapper.deleteByRouteId(reqVO.getRouteId());
+        flowLayoutMapper.deleteByRouteId(reqVO.getRouteId());
+
+        List<MesProRouteProcessFlowEdgeReqVO> edges = reqVO.getEdges() == null ? List.of() : reqVO.getEdges();
+        for (int index = 0; index < edges.size(); index++) {
+            MesProRouteProcessFlowEdgeReqVO edge = edges.get(index);
+            flowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                    .routeId(reqVO.getRouteId())
+                    .graphVersion(nextVersion)
+                    .sourceRouteProcessId(edge.getSourceRouteProcessId())
+                    .targetRouteProcessId(edge.getTargetRouteProcessId())
+                    .relationType(normalRelationType(edge.getRelationType()))
+                    .sort(index + 1)
+                    .build());
+        }
+        List<MesProRouteProcessFlowLayoutReqVO> layouts = reqVO.getLayouts() == null ? List.of() : reqVO.getLayouts();
+        for (MesProRouteProcessFlowLayoutReqVO layout : layouts) {
+            flowLayoutMapper.insert(MesProRouteProcessFlowLayoutDO.builder()
+                    .routeId(reqVO.getRouteId())
+                    .routeProcessId(layout.getRouteProcessId())
+                    .x(layout.getX())
+                    .y(layout.getY())
+                    .width(layout.getWidth())
+                    .height(layout.getHeight())
+                    .graphVersion(nextVersion)
+                    .build());
+        }
+        return mark(new MesProRouteProcessFlowValidationRespVO(), true, STATUS_VALID, nextVersion, List.of());
+    }
+
+    @Override
+    public void validateRouteEnable(Long routeId) {
+        MesProRouteProcessFlowGraphRespVO graph = getGraph(routeId);
+        if (!STATUS_VALID.equals(graph.getValidationStatus()) && !STATUS_EMPTY_PROCESS.equals(graph.getValidationStatus())) {
+            throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void copyGraph(Long sourceRouteId, Long targetRouteId, Map<Long, Long> routeProcessIdMap) {
+        List<MesProRouteProcessFlowEdgeDO> sourceEdges = flowEdgeMapper.selectListByRouteId(sourceRouteId);
+        List<MesProRouteProcessFlowLayoutDO> sourceLayouts = flowLayoutMapper.selectListByRouteId(sourceRouteId);
+
+        flowEdgeMapper.deleteByRouteId(targetRouteId);
+        flowLayoutMapper.deleteByRouteId(targetRouteId);
+        if (CollUtil.isEmpty(sourceEdges) && CollUtil.isEmpty(sourceLayouts)) {
+            return;
+        }
+
+        Long nextVersion = currentGraphVersion(targetRouteId) + 1;
+        for (MesProRouteProcessFlowEdgeDO sourceEdge : sourceEdges) {
+            Long targetSourceRouteProcessId = routeProcessIdMap.get(sourceEdge.getSourceRouteProcessId());
+            Long targetTargetRouteProcessId = routeProcessIdMap.get(sourceEdge.getTargetRouteProcessId());
+            if (targetSourceRouteProcessId == null || targetTargetRouteProcessId == null) {
+                throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+            }
+            flowEdgeMapper.insert(MesProRouteProcessFlowEdgeDO.builder()
+                    .routeId(targetRouteId)
+                    .graphVersion(nextVersion)
+                    .sourceRouteProcessId(targetSourceRouteProcessId)
+                    .targetRouteProcessId(targetTargetRouteProcessId)
+                    .relationType(normalRelationType(sourceEdge.getRelationType()))
+                    .sort(sourceEdge.getSort())
+                    .build());
+        }
+        for (MesProRouteProcessFlowLayoutDO sourceLayout : sourceLayouts) {
+            Long targetRouteProcessId = routeProcessIdMap.get(sourceLayout.getRouteProcessId());
+            if (targetRouteProcessId == null) {
+                throw exception(PRO_ROUTE_PROCESS_FLOW_INVALID);
+            }
+            flowLayoutMapper.insert(MesProRouteProcessFlowLayoutDO.builder()
+                    .routeId(targetRouteId)
+                    .routeProcessId(targetRouteProcessId)
+                    .x(sourceLayout.getX())
+                    .y(sourceLayout.getY())
+                    .width(sourceLayout.getWidth())
+                    .height(sourceLayout.getHeight())
+                    .graphVersion(nextVersion)
+                    .build());
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteByRouteId(Long routeId) {
+        flowEdgeMapper.deleteByRouteId(routeId);
+        flowLayoutMapper.deleteByRouteId(routeId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteByRouteProcessId(Long routeId, Long routeProcessId) {
+        flowEdgeMapper.deleteByRouteProcessId(routeId, routeProcessId);
+        flowLayoutMapper.deleteByRouteProcessId(routeId, routeProcessId);
+    }
+
+    private MesProRouteDO validateRouteExists(Long routeId) {
+        MesProRouteDO route = routeMapper.selectById(routeId);
+        if (route == null) {
+            throw exception(PRO_ROUTE_NOT_EXISTS);
+        }
+        return route;
+    }
+
+    private Long currentGraphVersion(Long routeId) {
+        Long version = flowLayoutMapper.selectMaxGraphVersionByRouteId(routeId);
+        return version == null ? 0L : version;
+    }
+
+    private List<MesProRouteProcessFlowValidationMessageRespVO> validateEdges(
+            List<MesProRouteProcessDO> routeProcesses, List<MesProRouteProcessFlowEdgeReqVO> edges) {
+        List<MesProRouteProcessFlowValidationMessageRespVO> messages = new ArrayList<>();
+        Set<Long> routeProcessIds = routeProcessIds(routeProcesses);
+        Map<Long, Set<Long>> outgoing = new LinkedHashMap<>();
+        Map<Long, Set<Long>> incoming = new LinkedHashMap<>();
+        routeProcessIds.forEach(id -> {
+            outgoing.put(id, new LinkedHashSet<>());
+            incoming.put(id, new LinkedHashSet<>());
+        });
+
+        Set<String> seenEdges = new HashSet<>();
+        for (MesProRouteProcessFlowEdgeReqVO edge : edges) {
+            Long source = edge.getSourceRouteProcessId();
+            Long target = edge.getTargetRouteProcessId();
+            if (ObjUtil.equal(source, target)) {
+                messages.add(message("ERROR", "SELF_LOOP", "工序不能连接自身", List.of(source)));
+                continue;
+            }
+            if (!routeProcessIds.contains(source) || !routeProcessIds.contains(target)) {
+                messages.add(message("ERROR", "CROSS_ROUTE_EDGE", "流转关系包含非当前路线工序", List.of(source, target)));
+                continue;
+            }
+            String edgeKey = source + "->" + target;
+            if (!seenEdges.add(edgeKey)) {
+                messages.add(message("ERROR", "DUPLICATE_EDGE", "重复的工序流转关系", List.of(source, target)));
+                continue;
+            }
+            outgoing.get(source).add(target);
+            incoming.get(target).add(source);
+        }
+
+        List<Long> starts = routeProcessIds.stream().filter(id -> incoming.get(id).isEmpty()).toList();
+        List<Long> ends = routeProcessIds.stream().filter(id -> outgoing.get(id).isEmpty()).toList();
+        List<Long> isolated = routeProcessIds.stream()
+                .filter(id -> incoming.get(id).isEmpty() && outgoing.get(id).isEmpty())
+                .toList();
+        if (!isolated.isEmpty()) {
+            messages.add(message("ERROR", "ISOLATED_NODE", "存在未连接工序", isolated));
+        }
+        if (starts.size() != 1) {
+            messages.add(message("ERROR", "MULTI_START", "只能存在一个开始工序", starts));
+        }
+        if (ends.size() != 1) {
+            messages.add(message("ERROR", "MULTI_END", "只能存在一个结束工序", ends));
+        }
+        List<Long> cycle = findCycle(routeProcessIds, outgoing);
+        if (!cycle.isEmpty()) {
+            messages.add(message("ERROR", "CYCLE_DETECTED", "工序流转关系存在循环", cycle));
+        }
+        if (starts.size() == 1) {
+            Set<Long> reachableFromStart = reachable(starts.get(0), outgoing);
+            List<Long> unreachable = routeProcessIds.stream().filter(id -> !reachableFromStart.contains(id)).toList();
+            if (!unreachable.isEmpty()) {
+                messages.add(message("ERROR", "ISOLATED_NODE", "存在无法从开始工序到达的工序", unreachable));
+            }
+        }
+        if (ends.size() == 1) {
+            Set<Long> canReachEnd = reachable(ends.get(0), reverse(outgoing));
+            List<Long> cannotReachEnd = routeProcessIds.stream().filter(id -> !canReachEnd.contains(id)).toList();
+            if (!cannotReachEnd.isEmpty()) {
+                messages.add(message("ERROR", "ISOLATED_NODE", "存在无法到达结束工序的工序", cannotReachEnd));
+            }
+        }
+        return deduplicateMessages(messages);
+    }
+
+    private List<MesProRouteProcessFlowValidationMessageRespVO> deduplicateMessages(
+            List<MesProRouteProcessFlowValidationMessageRespVO> messages) {
+        Map<String, MesProRouteProcessFlowValidationMessageRespVO> deduplicated = new LinkedHashMap<>();
+        for (MesProRouteProcessFlowValidationMessageRespVO message : messages) {
+            String key = message.getCode() + ":" + message.getRouteProcessIds();
+            deduplicated.putIfAbsent(key, message);
+        }
+        return new ArrayList<>(deduplicated.values());
+    }
+
+    private List<Long> findCycle(Set<Long> nodeIds, Map<Long, Set<Long>> outgoing) {
+        Set<Long> visiting = new HashSet<>();
+        Set<Long> visited = new HashSet<>();
+        ArrayDeque<Long> stack = new ArrayDeque<>();
+        for (Long nodeId : nodeIds) {
+            List<Long> cycle = dfsCycle(nodeId, outgoing, visiting, visited, stack);
+            if (!cycle.isEmpty()) {
+                return cycle;
+            }
+        }
+        return List.of();
+    }
+
+    private List<Long> dfsCycle(Long nodeId, Map<Long, Set<Long>> outgoing, Set<Long> visiting,
+                                Set<Long> visited, ArrayDeque<Long> stack) {
+        if (visited.contains(nodeId)) {
+            return List.of();
+        }
+        if (visiting.contains(nodeId)) {
+            List<Long> path = new ArrayList<>(stack);
+            int startIndex = path.indexOf(nodeId);
+            if (startIndex >= 0) {
+                return path.subList(startIndex, path.size());
+            }
+            return List.of(nodeId);
+        }
+        visiting.add(nodeId);
+        stack.addLast(nodeId);
+        for (Long next : outgoing.getOrDefault(nodeId, Set.of())) {
+            List<Long> cycle = dfsCycle(next, outgoing, visiting, visited, stack);
+            if (!cycle.isEmpty()) {
+                return cycle;
+            }
+        }
+        stack.removeLast();
+        visiting.remove(nodeId);
+        visited.add(nodeId);
+        return List.of();
+    }
+
+    private Set<Long> reachable(Long start, Map<Long, Set<Long>> graph) {
+        Set<Long> visited = new LinkedHashSet<>();
+        Queue<Long> queue = new ArrayDeque<>();
+        queue.add(start);
+        visited.add(start);
+        while (!queue.isEmpty()) {
+            Long current = queue.poll();
+            for (Long next : graph.getOrDefault(current, Set.of())) {
+                if (visited.add(next)) {
+                    queue.add(next);
+                }
+            }
+        }
+        return visited;
+    }
+
+    private Map<Long, Set<Long>> reverse(Map<Long, Set<Long>> graph) {
+        Map<Long, Set<Long>> reversed = new LinkedHashMap<>();
+        graph.keySet().forEach(id -> reversed.put(id, new LinkedHashSet<>()));
+        graph.forEach((source, targets) -> targets.forEach(target ->
+                reversed.computeIfAbsent(target, ignored -> new LinkedHashSet<>()).add(source)));
+        return reversed;
+    }
+
+    private MesProRouteProcessFlowValidationMessageRespVO message(String level, String code, String message,
+                                                                  List<Long> routeProcessIds) {
+        MesProRouteProcessFlowValidationMessageRespVO respVO = new MesProRouteProcessFlowValidationMessageRespVO();
+        respVO.setLevel(level);
+        respVO.setCode(code);
+        respVO.setMessage(message);
+        respVO.setRouteProcessIds(routeProcessIds.stream().filter(Objects::nonNull).distinct().toList());
+        return respVO;
+    }
+
+    private <T extends MesProRouteProcessFlowValidationRespVO> T mark(
+            T respVO, boolean valid, String status, Long graphVersion,
+            List<MesProRouteProcessFlowValidationMessageRespVO> messages) {
+        respVO.setValid(valid);
+        respVO.setValidationStatus(status);
+        respVO.setGraphVersion(graphVersion);
+        respVO.setValidationMessages(new ArrayList<>(messages));
+        respVO.setInvalidRouteProcessIds(messages.stream()
+                .flatMap(message -> message.getRouteProcessIds().stream())
+                .distinct()
+                .toList());
+        return respVO;
+    }
+
+    private void copyValidation(MesProRouteProcessFlowGraphRespVO graph,
+                                MesProRouteProcessFlowValidationRespVO validation) {
+        graph.setValid(validation.getValid());
+        graph.setValidationStatus(validation.getValidationStatus());
+        graph.setGraphVersion(validation.getGraphVersion());
+        graph.setValidationMessages(validation.getValidationMessages());
+        graph.setCyclePaths(validation.getCyclePaths());
+        graph.setInvalidRouteProcessIds(validation.getInvalidRouteProcessIds());
+        graph.setInvalidEdgeIds(validation.getInvalidEdgeIds());
+    }
+
+    private List<MesProRouteProcessFlowNodeRespVO> buildNodes(
+            List<MesProRouteProcessDO> routeProcesses, List<MesProRouteProcessFlowLayoutDO> layouts) {
+        Map<Long, MesProRouteProcessFlowLayoutDO> layoutMap = layouts.stream()
+                .collect(Collectors.toMap(MesProRouteProcessFlowLayoutDO::getRouteProcessId, item -> item,
+                        (left, right) -> right));
+        List<Long> processIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getProcessId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, MesProProcessDO> processMap = processService.getProcessList(processIds).stream()
+                .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (left, right) -> right));
+        return routeProcesses.stream()
+                .sorted(Comparator.comparing(MesProRouteProcessDO::getSort, Comparator.nullsLast(Integer::compareTo)))
+                .map(routeProcess -> {
+                    MesProProcessDO process = processMap.get(routeProcess.getProcessId());
+                    if (process == null) {
+                        throw exception(PRO_PROCESS_NOT_EXISTS);
+                    }
+                    MesProRouteProcessFlowNodeRespVO node = new MesProRouteProcessFlowNodeRespVO();
+                    node.setRouteProcessId(routeProcess.getId());
+                    node.setProcessId(routeProcess.getProcessId());
+                    node.setProcessCode(process.getCode());
+                    node.setProcessName(process.getName());
+                    node.setSort(routeProcess.getSort());
+                    node.setKeyFlag(routeProcess.getKeyFlag());
+                    node.setCheckFlag(routeProcess.getCheckFlag());
+                    MesProRouteProcessFlowLayoutDO layout = layoutMap.get(routeProcess.getId());
+                    if (layout != null) {
+                        node.setX(layout.getX());
+                        node.setY(layout.getY());
+                    }
+                    return node;
+                }).toList();
+    }
+
+    private MesProRouteProcessFlowEdgeRespVO toEdgeRespVO(MesProRouteProcessFlowEdgeDO edge) {
+        MesProRouteProcessFlowEdgeRespVO respVO = new MesProRouteProcessFlowEdgeRespVO();
+        respVO.setId(edge.getId());
+        respVO.setSourceRouteProcessId(edge.getSourceRouteProcessId());
+        respVO.setTargetRouteProcessId(edge.getTargetRouteProcessId());
+        respVO.setRelationType(edge.getRelationType());
+        return respVO;
+    }
+
+    private MesProRouteProcessFlowEdgeReqVO toEdgeReqVO(MesProRouteProcessFlowEdgeDO edge) {
+        MesProRouteProcessFlowEdgeReqVO reqVO = new MesProRouteProcessFlowEdgeReqVO();
+        reqVO.setSourceRouteProcessId(edge.getSourceRouteProcessId());
+        reqVO.setTargetRouteProcessId(edge.getTargetRouteProcessId());
+        reqVO.setRelationType(edge.getRelationType());
+        return reqVO;
+    }
+
+    private MesProRouteProcessFlowLayoutReqVO toLayoutReqVO(MesProRouteProcessFlowLayoutDO layout) {
+        MesProRouteProcessFlowLayoutReqVO reqVO = new MesProRouteProcessFlowLayoutReqVO();
+        reqVO.setRouteProcessId(layout.getRouteProcessId());
+        reqVO.setX(layout.getX());
+        reqVO.setY(layout.getY());
+        reqVO.setWidth(layout.getWidth());
+        reqVO.setHeight(layout.getHeight());
+        return reqVO;
+    }
+
+    private Set<Long> routeProcessIds(List<MesProRouteProcessDO> routeProcesses) {
+        return routeProcesses.stream().map(MesProRouteProcessDO::getId)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    private String normalRelationType(String relationType) {
+        return relationType == null || relationType.isBlank() ? RELATION_TYPE_NORMAL : relationType;
+    }
+
+}

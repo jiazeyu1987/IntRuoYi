@@ -42,6 +42,9 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
     @Resource
     @Lazy
     private MesProRouteService routeService;
+    @Resource
+    @Lazy
+    private MesProRouteProcessFlowService routeProcessFlowService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -99,6 +102,7 @@ public class MesProRouteProcessServiceImpl implements MesProRouteProcessService 
 
         // 2. 删除
         routeProcessMapper.deleteById(id);
+        routeProcessFlowService.deleteByRouteProcessId(routeProcess.getRouteId(), id);
 
         // 3. 重建工序链
         rebuildProcessChain(routeProcess.getRouteId());
