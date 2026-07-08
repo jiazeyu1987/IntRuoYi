@@ -37,6 +37,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrFlowEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
@@ -65,6 +66,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTr
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
@@ -181,6 +183,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String WORK_TASK_TYPE_APPROVE = "APPROVE";
     private static final String WORK_TASK_TYPE_ARCHIVE = "ARCHIVE";
     private static final String WORK_TASK_TYPE_CLOSE = "CLOSE";
+    private static final String PROCESS_RULE_TYPE_FILL = "FILL";
+    private static final String PROCESS_RULE_TYPE_EQUIPMENT_FILL = "EQUIPMENT_FILL";
+    private static final String PROCESS_RULE_TYPE_QUALITY_FILL = "QUALITY_FILL";
     private static final String RULE_SCOPE_TYPE_ROUTE = "ROUTE";
     private static final String CANDIDATE_SOURCE_TYPE_USER = "USER";
     private static final String CANDIDATE_SOURCE_TYPE_ROLE_GROUP = "ROLE_GROUP";
@@ -280,6 +285,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProEdhrWorkTaskMapper workTaskMapper;
     @Resource
     private FileService fileService;
+    @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
+    @Resource
+    private MesProEdhrCandidateResolver candidateResolver;
     @Resource
     private AdminUserApi adminUserApi;
     @Resource
@@ -1778,6 +1787,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         var releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
         String mainStage = batchStageResolver.resolveMainStageCode(latest, releaseTransaction);
         MesProEdhrBatchExecutionTaskDO currentProcessTask = resolveCurrentProcessTask(tasks);
+        Map<String, List<EdhrBatchExecutionRespVO.CurrentProcessFiller>> currentProcessFillerMap =
+                resolveCurrentProcessFillerMap(currentProcessTask);
         return new EdhrBatchExecutionRespVO()
                 .setId(latest.getId())
                 .setBatchExecutionCode(latest.getBatchExecutionCode())
@@ -1792,6 +1803,12 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRouteName(latest.getRouteName())
                 .setCurrentProcessCode(currentProcessTask == null ? null : currentProcessTask.getProcessCode())
                 .setCurrentProcessName(currentProcessTask == null ? null : currentProcessTask.getProcessName())
+                .setCurrentProcessProductionFillers(
+                        currentProcessFillerMap.getOrDefault(PROCESS_RULE_TYPE_FILL, List.of()))
+                .setCurrentProcessEquipmentFillers(
+                        currentProcessFillerMap.getOrDefault(PROCESS_RULE_TYPE_EQUIPMENT_FILL, List.of()))
+                .setCurrentProcessQualityFillers(
+                        currentProcessFillerMap.getOrDefault(PROCESS_RULE_TYPE_QUALITY_FILL, List.of()))
                 .setStatus(latest.getStatus())
                 .setTaskTotal(latest.getTaskTotal())
                 .setTaskApprovedCount(latest.getTaskApprovedCount())
@@ -1838,6 +1855,61 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .or(() -> routeTasks.stream().filter(task -> !isTaskApproved(task)).findFirst())
                 .or(() -> routeTasks.stream().reduce((previous, current) -> current))
                 .orElse(null);
+    }
+
+    private Map<String, List<EdhrBatchExecutionRespVO.CurrentProcessFiller>> resolveCurrentProcessFillerMap(
+            MesProEdhrBatchExecutionTaskDO currentProcessTask) {
+        if (currentProcessTask == null || currentProcessTask.getRouteProcessId() == null
+                || StrUtil.isBlank(currentProcessTask.getBatchRecordReportId())) {
+            return Map.of();
+        }
+        Map<String, MesProEdhrProcessFormPermissionRuleDO> latestRuleMap =
+                processFormPermissionRuleMapper.selectEnabledFillRules(
+                                currentProcessTask.getRouteProcessId(), currentProcessTask.getBatchRecordReportId())
+                        .stream()
+                        .collect(Collectors.toMap(MesProEdhrProcessFormPermissionRuleDO::getRuleType,
+                                rule -> rule, (first, ignored) -> first, LinkedHashMap::new));
+        Map<String, List<Long>> ruleUserIdMap = new LinkedHashMap<>();
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (Map.Entry<String, MesProEdhrProcessFormPermissionRuleDO> entry : latestRuleMap.entrySet()) {
+            MesProEdhrCandidateResolver.MesProEdhrCandidateContract candidate =
+                    candidateResolver.resolveProcessFormRule(entry.getValue());
+            List<Long> ruleUserIds = parseCommaSeparatedIds(candidate.userSnapshot(),
+                    "EDHR_CURRENT_PROCESS_FILLER_SNAPSHOT_INVALID: ruleId=" + entry.getValue().getId());
+            ruleUserIdMap.put(entry.getKey(), ruleUserIds);
+            userIds.addAll(ruleUserIds);
+        }
+        Map<Long, AdminUserRespDTO> userMap = userIds.isEmpty() ? Map.of()
+                : Objects.requireNonNull(adminUserApi.getUserMap(userIds),
+                "EDHR_CURRENT_PROCESS_FILLER_USER_MAP_REQUIRED: admin user map is required");
+        Map<String, List<EdhrBatchExecutionRespVO.CurrentProcessFiller>> result = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Long>> entry : ruleUserIdMap.entrySet()) {
+            result.put(entry.getKey(), entry.getValue().stream()
+                    .map(userId -> new EdhrBatchExecutionRespVO.CurrentProcessFiller()
+                            .setUserId(userId)
+                            .setDisplayName(resolveFillableUserDisplayName(userMap, userId)))
+                    .toList());
+        }
+        return result;
+    }
+
+    private List<Long> parseCommaSeparatedIds(String rawIds, String errorPrefix) {
+        if (StrUtil.isBlank(rawIds)) {
+            return List.of();
+        }
+        Set<Long> ids = new LinkedHashSet<>();
+        for (String item : rawIds.split(",")) {
+            String token = StrUtil.trim(item);
+            if (StrUtil.isBlank(token)) {
+                continue;
+            }
+            try {
+                ids.add(Long.valueOf(token));
+            } catch (NumberFormatException ex) {
+                throw new IllegalStateException(errorPrefix + ", token=" + token, ex);
+            }
+        }
+        return List.copyOf(ids);
     }
 
     private void syncIfActive(MesProEdhrBatchExecutionDO batch) {

@@ -33,6 +33,18 @@ public interface MesProEdhrProcessFormPermissionRuleMapper
                 .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
     }
 
+    default List<MesProEdhrProcessFormPermissionRuleDO> selectEnabledFillRules(Long routeProcessId,
+                                                                               String batchRecordReportId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrProcessFormPermissionRuleDO>()
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getRouteProcessId, routeProcessId)
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getBatchRecordReportId, batchRecordReportId)
+                .in(MesProEdhrProcessFormPermissionRuleDO::getRuleType, List.of(
+                        "FILL", "EQUIPMENT_FILL", "QUALITY_FILL"))
+                .eq(MesProEdhrProcessFormPermissionRuleDO::getEnabled, true)
+                .orderByAsc(MesProEdhrProcessFormPermissionRuleDO::getRuleType)
+                .orderByDesc(MesProEdhrProcessFormPermissionRuleDO::getId));
+    }
+
     default MesProEdhrProcessFormPermissionRuleDO selectEnabledSignatureRule(Long routeProcessId,
                                                                              String batchRecordReportId,
                                                                              String signatureCellKey) {

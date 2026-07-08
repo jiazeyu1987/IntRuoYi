@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -32,6 +33,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionSignatureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
@@ -53,6 +55,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExec
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionSignatureMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrRecordChangeEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
@@ -69,6 +72,8 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
@@ -90,6 +95,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
@@ -125,6 +131,7 @@ import static org.mockito.Mockito.when;
 
 @Import({
         MesProEdhrBatchExecutionServiceImpl.class,
+        MesProEdhrCandidateResolver.class,
         MesProEdhrBatchWorkbenchServiceImpl.class,
         MesProEdhrBatchStageResolver.class
 })
@@ -178,6 +185,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private MesProEdhrWorkTaskAssignmentRuleMapper workTaskAssignmentRuleMapper;
     @Resource
     private MesProEdhrWorkTaskMapper workTaskMapper;
+    @Resource
+    private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
 
     @MockitoBean
     private MesProBatchRecordExecutionService singleExecutionService;
@@ -195,6 +204,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     private AdminUserApi adminUserApi;
     @MockitoBean
     private PermissionApi permissionApi;
+    @MockitoBean
+    private DeptApi deptApi;
 
     @BeforeEach
     void setTenant() {
@@ -278,6 +289,59 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(routeTasks.get(1).getProcessCode(), row.getCurrentProcessCode());
         assertFalse(row.getBatchCode().equals(row.getCurrentProcessName()));
         assertFalse(row.getCurrentProcessName().startsWith("ER"));
+    }
+
+    @Test
+    void getPage_includesCurrentProcessProductionEquipmentQualityFillers() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-CURRENT-FILLERS")
+                .setRouteId(fixture.routeId()));
+        List<EdhrBatchExecutionTaskRespVO> routeTasks = routeTasks(batch);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(routeTasks.get(0).getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_APPROVED));
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(routeTasks.get(1).getId())
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT));
+        Long currentRouteProcessId = routeTasks.get(1).getRouteProcessId();
+        insertCurrentProcessFillRule(currentRouteProcessId, fixture.reportId2(), "FILL", 101L);
+        insertCurrentProcessFillRule(currentRouteProcessId, fixture.reportId2(), "EQUIPMENT_FILL", 102L);
+        insertCurrentProcessFillRule(currentRouteProcessId, fixture.reportId2(), "QUALITY_FILL", "DEPT_LEADER", "9103");
+        DeptRespDTO qualityDept = new DeptRespDTO();
+        qualityDept.setId(9103L);
+        qualityDept.setLeaderUserId(103L);
+        qualityDept.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        when(deptApi.getDeptList(List.of(9103L))).thenReturn(List.of(qualityDept));
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
+                adminUser(101L, "生产填写人", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserList(List.of(102L))).thenReturn(List.of(
+                adminUser(102L, "设备填写人", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserList(List.of(103L))).thenReturn(List.of(
+                adminUser(103L, "质量填写人", CommonStatusEnum.ENABLE.getStatus())));
+        when(adminUserApi.getUserMap(Set.of(101L, 102L, 103L))).thenReturn(Map.of(
+                101L, adminUser(101L, "生产填写人", CommonStatusEnum.ENABLE.getStatus()),
+                102L, adminUser(102L, "设备填写人", CommonStatusEnum.ENABLE.getStatus()),
+                103L, adminUser(103L, "质量填写人", CommonStatusEnum.ENABLE.getStatus())));
+
+        PageResult<EdhrBatchExecutionRespVO> page = batchExecutionService.getPage(new EdhrBatchExecutionPageReqVO()
+                .setBatchCode("BATCH-CURRENT-FILLERS"));
+
+        EdhrBatchExecutionRespVO row = page.getList().stream()
+                .filter(item -> item.getId().equals(batch.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(routeTasks.get(1).getProcessName(), row.getCurrentProcessName());
+        assertEquals(List.of("生产填写人"), row.getCurrentProcessProductionFillers().stream()
+                .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
+                .toList());
+        assertEquals(List.of("设备填写人"), row.getCurrentProcessEquipmentFillers().stream()
+                .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
+                .toList());
+        assertEquals(List.of("质量填写人"), row.getCurrentProcessQualityFillers().stream()
+                .map(EdhrBatchExecutionRespVO.CurrentProcessFiller::getDisplayName)
+                .toList());
     }
 
     @Test
@@ -2476,6 +2540,32 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         }
         rule.setId(existing.getId());
         workTaskAssignmentRuleMapper.updateById(rule);
+    }
+
+    private void insertCurrentProcessFillRule(Long routeProcessId, String reportId, String ruleType, Long userId) {
+        insertCurrentProcessFillRule(routeProcessId, reportId, ruleType, "USER", String.valueOf(userId));
+    }
+
+    private void insertCurrentProcessFillRule(Long routeProcessId, String reportId, String ruleType,
+                                              String sourceType, String sourceIds) {
+        processFormPermissionRuleMapper.insert(new MesProEdhrProcessFormPermissionRuleDO()
+                .setRouteProcessId(routeProcessId)
+                .setBatchRecordReportId(reportId)
+                .setRuleType(ruleType)
+                .setSignatureCellKey("")
+                .setCandidateSourceType(sourceType)
+                .setCandidateSourceIds(sourceIds)
+                .setCompletionPolicy("ANY_ONE")
+                .setDueMinutes(Integer.MAX_VALUE)
+                .setEnabled(Boolean.TRUE));
+    }
+
+    private AdminUserRespDTO adminUser(Long userId, String nickname, Integer status) {
+        AdminUserRespDTO user = new AdminUserRespDTO();
+        user.setId(userId);
+        user.setNickname(nickname);
+        user.setStatus(status);
+        return user;
     }
 
     private void bindApprovedExecution(Long taskId, Long executionId, boolean submit, boolean review, boolean approve) {

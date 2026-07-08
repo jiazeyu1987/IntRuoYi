@@ -36,6 +36,12 @@ public class EdhrBatchExecutionRespVO {
 
     private String currentProcessName;
 
+    private List<CurrentProcessFiller> currentProcessProductionFillers;
+
+    private List<CurrentProcessFiller> currentProcessEquipmentFillers;
+
+    private List<CurrentProcessFiller> currentProcessQualityFillers;
+
     private Integer status;
 
     private Integer taskTotal;
@@ -75,4 +81,13 @@ public class EdhrBatchExecutionRespVO {
     private String rejectReason;
 
     private String aggregateHash;
+
+    @Data
+    @Accessors(chain = true)
+    public static class CurrentProcessFiller {
+
+        private Long userId;
+
+        private String displayName;
+    }
 }
