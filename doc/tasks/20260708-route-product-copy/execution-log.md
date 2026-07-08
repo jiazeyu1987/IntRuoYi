@@ -8,6 +8,8 @@ RED: `mvn -pl yudao-module-mes "-Dtest=MesProRouteProductServiceImplTest,MesProR
 
 GREEN: `mvn -pl yudao-module-mes "-Dtest=MesProRouteProductServiceImplTest" test` -> PASS, 4 tests, 0 failures, 0 errors；覆盖成功复制产品+BOM、源关联不存在、目标产品重复、启用路线禁止复制。
 
+GREEN: `mvn -pl yudao-module-mes "-Dtest=MesProRouteProductServiceImplTest" test` -> PASS, 6 tests, 0 failures, 0 errors；补充覆盖关联产品新增、修改与复制三条路径。
+
 GREEN: `mvn -pl yudao-module-mes "-Dtest=cn.iocoder.yudao.module.mes.MesProRouteVersionAndCopyTest" test` -> PASS, 6 tests, 0 failures, 0 errors；原整条路线复制和版本复制回归未破坏。
 
 CHANGE: 新增 `POST /mes/pro/route-product/copy`，请求体包含 `sourceRouteProductId`、`targetItemId` 与可选生产参数；服务层复制源产品关联并同步复制源产品在当前路线下的 BOM 配置到目标产品。

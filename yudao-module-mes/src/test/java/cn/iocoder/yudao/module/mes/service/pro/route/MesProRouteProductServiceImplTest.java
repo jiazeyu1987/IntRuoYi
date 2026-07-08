@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
 
 import cn.iocoder.yudao.framework.test.core.util.AssertUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductCopyReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.product.MesProRouteProductSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductBomDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
@@ -39,6 +40,67 @@ class MesProRouteProductServiceImplTest {
     private MesProRouteService routeService;
     @Mock
     private MesProRouteProductBomService routeProductBomService;
+
+    @Test
+    void createRouteProduct_shouldInsertRouteProductWhenRouteEditableAndItemUnique() {
+        MesProRouteProductSaveReqVO reqVO = new MesProRouteProductSaveReqVO();
+        reqVO.setRouteId(200L);
+        reqVO.setItemId(301L);
+        reqVO.setQuantity(5);
+        reqVO.setProductionTime(new BigDecimal("2.50"));
+        reqVO.setTimeUnitType("HOUR");
+        reqVO.setRemark("new product");
+        when(routeProductMapper.selectByItemId(301L)).thenReturn(null);
+        doAnswer(invocation -> {
+            MesProRouteProductDO data = invocation.getArgument(0);
+            data.setId(101L);
+            return 1;
+        }).when(routeProductMapper).insert(any(MesProRouteProductDO.class));
+
+        Long createdId = routeProductService.createRouteProduct(reqVO);
+
+        assertEquals(101L, createdId);
+        verify(routeService).validateRouteNotEnable(200L);
+        ArgumentCaptor<MesProRouteProductDO> productCaptor = ArgumentCaptor.forClass(MesProRouteProductDO.class);
+        verify(routeProductMapper).insert(productCaptor.capture());
+        assertEquals(200L, productCaptor.getValue().getRouteId());
+        assertEquals(301L, productCaptor.getValue().getItemId());
+        assertEquals(5, productCaptor.getValue().getQuantity());
+        assertEquals(new BigDecimal("2.50"), productCaptor.getValue().getProductionTime());
+        assertEquals("HOUR", productCaptor.getValue().getTimeUnitType());
+        assertEquals("new product", productCaptor.getValue().getRemark());
+    }
+
+    @Test
+    void updateRouteProduct_shouldUpdateRouteProductWhenRouteEditableAndItemUnique() {
+        MesProRouteProductSaveReqVO reqVO = new MesProRouteProductSaveReqVO();
+        reqVO.setId(100L);
+        reqVO.setRouteId(200L);
+        reqVO.setItemId(301L);
+        reqVO.setQuantity(8);
+        reqVO.setProductionTime(new BigDecimal("3.00"));
+        reqVO.setTimeUnitType("MINUTE");
+        reqVO.setRemark("updated product");
+        when(routeProductMapper.selectById(100L)).thenReturn(MesProRouteProductDO.builder()
+                .id(100L)
+                .routeId(200L)
+                .itemId(300L)
+                .build());
+        when(routeProductMapper.selectByItemId(301L)).thenReturn(null);
+
+        routeProductService.updateRouteProduct(reqVO);
+
+        verify(routeService).validateRouteNotEnable(200L);
+        ArgumentCaptor<MesProRouteProductDO> productCaptor = ArgumentCaptor.forClass(MesProRouteProductDO.class);
+        verify(routeProductMapper).updateById(productCaptor.capture());
+        assertEquals(100L, productCaptor.getValue().getId());
+        assertEquals(200L, productCaptor.getValue().getRouteId());
+        assertEquals(301L, productCaptor.getValue().getItemId());
+        assertEquals(8, productCaptor.getValue().getQuantity());
+        assertEquals(new BigDecimal("3.00"), productCaptor.getValue().getProductionTime());
+        assertEquals("MINUTE", productCaptor.getValue().getTimeUnitType());
+        assertEquals("updated product", productCaptor.getValue().getRemark());
+    }
 
     @Test
     void copyRouteProduct_shouldCloneProductAndBomBindingsToTargetProduct() {
