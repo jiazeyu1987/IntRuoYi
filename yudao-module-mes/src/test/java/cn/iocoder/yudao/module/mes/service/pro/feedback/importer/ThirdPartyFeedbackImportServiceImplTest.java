@@ -286,7 +286,6 @@ class ThirdPartyFeedbackImportServiceImplTest {
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
-        when(importRecordMapper.selectBySourceFingerprint(any(), any(), any())).thenReturn(null);
         when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
         when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));
@@ -681,7 +680,6 @@ class ThirdPartyFeedbackImportServiceImplTest {
         AdminUserDO feedbackUser = AdminUserDO.builder().id(1L).username("A2020002").nickname("李萍").build();
         AdminUserDO approveUser = AdminUserDO.builder().id(2L).username("approval_liping").nickname("李萍").build();
 
-        when(importRecordMapper.selectBySourceFingerprint(any(), any(), any())).thenReturn(null);
         when(workOrderMapper.selectListByCodes(List.of("881MO093613"))).thenReturn(List.of(workOrder));
         when(itemMapper.selectListByIds(List.of(1000L))).thenReturn(List.of(item));
         when(adminUserMapper.selectListByUsernames(List.of("A2020002"))).thenReturn(List.of(feedbackUser));

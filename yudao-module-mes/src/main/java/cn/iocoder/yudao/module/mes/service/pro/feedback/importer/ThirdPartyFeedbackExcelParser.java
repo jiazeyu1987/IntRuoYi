@@ -241,6 +241,8 @@ public class ThirdPartyFeedbackExcelParser {
         int skippedRows = 0;
         String lastProductionTaskCode = "";
         String lastProductionWorkOrderCode = "";
+        String lastProductionItemCode = "";
+        String lastProductionItemName = "";
         for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
             Row row = sheet.getRow(rowIndex);
             if (row == null || isBlankRow(row, formatter, LI_PING_DIRECT_WORK_REPORT_HEADERS.size())) {
@@ -259,8 +261,17 @@ public class ThirdPartyFeedbackExcelParser {
                 skippedRows++;
                 continue;
             }
-            String itemCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 2, "产品代码");
+            String itemCode = normalize(formatter.formatCellValue(row.getCell(2)));
             String itemName = normalize(formatter.formatCellValue(row.getCell(3)));
+            if (itemCode.isBlank()) {
+                itemCode = lastProductionItemCode;
+            }
+            if (itemName.isBlank()) {
+                itemName = lastProductionItemName;
+            }
+            if (itemCode.isBlank()) {
+                throw exception(PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY, sheet.getSheetName(), rowNo, "产品代码");
+            }
             String processCode = requireCell(sheet.getSheetName(), rowNo, formatter, row, 4, "工序编码");
             String processName = requireCell(sheet.getSheetName(), rowNo, formatter, row, 5, "工序名称");
             String department = normalize(formatter.formatCellValue(row.getCell(6)));
@@ -276,6 +287,8 @@ public class ThirdPartyFeedbackExcelParser {
                     approverName, feedbackTime, feedbackQuantity));
             lastProductionTaskCode = taskCode;
             lastProductionWorkOrderCode = workOrderCode;
+            lastProductionItemCode = itemCode;
+            lastProductionItemName = itemName;
         }
         return new LiPingSheetRows(skippedRows, result);
     }

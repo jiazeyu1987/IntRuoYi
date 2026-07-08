@@ -147,6 +147,36 @@ class ThirdPartyFeedbackExcelParserTest {
     }
 
     @Test
+    void parseLiPingDirectWorkReport_fillsBlankProductCodeFromPreviousProductionRow() throws Exception {
+        byte[] workbookBytes;
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Sheet1");
+            createLiPingHeader(sheet);
+            fillLiPingRow(sheet.createRow(1), "881MO093616-1", "881MO093616-1", "YXN.069.001.1005",
+                    "冠状动脉棘突球囊扩张导管", "Z2976", "棘突丝切割", "组装", "A2020113",
+                    "朱欣妮", "李萍临时工", "2026/7/5 16:32:40", 449);
+            fillLiPingRow(sheet.createRow(2), "", "", "",
+                    "", "Z2977", "棘突丝折弯", "组装", "A2020114",
+                    "张雅倩", "李萍临时工", "2026/7/5 16:44:38", 5);
+            workbook.write(outputStream);
+            workbookBytes = outputStream.toByteArray();
+        }
+
+        DirectWorkReportExcelParseResult result = parser.parseLiPingDirectWorkReport(new ByteArrayInputStream(workbookBytes));
+
+        assertEquals(1, result.sheetCount());
+        assertEquals(0, result.skippedRows());
+        assertEquals(2, result.rows().size());
+        DirectWorkReportExcelRow inheritedRow = result.rows().get(1);
+        assertEquals(3, inheritedRow.rowNo());
+        assertEquals("881MO093616-1", inheritedRow.taskCode());
+        assertEquals("881MO093616", inheritedRow.workOrderCode());
+        assertEquals("YXN.069.001.1005", inheritedRow.itemCode());
+        assertEquals("冠状动脉棘突球囊扩张导管", inheritedRow.itemName());
+        assertEquals("Z2977", inheritedRow.processCode());
+    }
+
+    @Test
     void parseLiPingDirectWorkReport_withOnlyMiscRows_returnsSkippedRows() throws Exception {
         byte[] workbookBytes = buildLiPingMiscOnlyWorkbook();
 
