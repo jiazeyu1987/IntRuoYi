@@ -31,6 +31,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.math.BigDecimal;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_ROUTE_DISABLED;
@@ -145,6 +146,7 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals("BASE-REPORT", row.getBaseBatchRecordReportId());
         assertFalse(Boolean.TRUE.equals(row.getEnabled()));
         assertEquals("SEQUENTIAL", row.getExecutionMode());
+        assertEquals(new BigDecimal("1.000000"), row.getProductionQuantityFactor());
         assertEquals(List.of(), row.getBatchRecordReports());
     }
 
@@ -161,6 +163,7 @@ class MesProRouteUseConfigServiceImplTest {
                 .routeProcessId(100L)
                 .enabled(Boolean.FALSE)
                 .executionMode("PARALLEL")
+                .productionQuantityFactor(new BigDecimal("3.000000"))
                 .remark("隐藏首道工序")
                 .build();
         MesProRouteUseProcessConfigDO staleConfig = MesProRouteUseProcessConfigDO.builder()
@@ -191,11 +194,13 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals(100L, result.get(0).getRouteProcessId());
         assertEquals(Boolean.FALSE, result.get(0).getEnabled());
         assertEquals("PARALLEL", result.get(0).getExecutionMode());
+        assertEquals(new BigDecimal("3.000000"), result.get(0).getProductionQuantityFactor());
         assertEquals(1, result.get(0).getBatchRecordReports().size());
         assertEquals(101L, result.get(1).getRouteProcessId());
         assertEquals("BASE-REPORT-2", result.get(1).getBaseBatchRecordReportId());
         assertFalse(Boolean.TRUE.equals(result.get(1).getEnabled()));
         assertEquals("SEQUENTIAL", result.get(1).getExecutionMode());
+        assertEquals(new BigDecimal("1.000000"), result.get(1).getProductionQuantityFactor());
         assertEquals(List.of(), result.get(1).getBatchRecordReports());
     }
 
@@ -211,6 +216,7 @@ class MesProRouteUseConfigServiceImplTest {
         MesProRouteUseProcessConfigSaveReqVO processConfig = new MesProRouteUseProcessConfigSaveReqVO();
         processConfig.setRouteProcessId(100L);
         processConfig.setEnabled(Boolean.FALSE);
+        processConfig.setProductionQuantityFactor(new BigDecimal("3.000000"));
         reqVO.setProcessConfigs(List.of(processConfig));
 
         when(routeMapper.selectById(10L)).thenReturn(route);
@@ -234,6 +240,7 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals("BATCH", saved.getUseType());
         assertEquals(Boolean.FALSE, saved.getEnabled());
         assertEquals("SEQUENTIAL", saved.getExecutionMode());
+        assertEquals(new BigDecimal("3.000000"), saved.getProductionQuantityFactor());
         assertEquals(null, saved.getBatchRecordReportId());
         verify(routeUseProcessBatchRecordMapper).deleteByRouteProcessIdAndUseType(100L, "BATCH");
         verify(routeUseProcessBatchRecordMapper, never()).insert(any(MesProRouteUseProcessBatchRecordDO.class));
@@ -248,6 +255,31 @@ class MesProRouteUseConfigServiceImplTest {
                         && "10".equals(command.getObjectId())
                         && "ROUTE_EDIT".equals(command.getAbility())
                         && "mes:pro-batch-record-route:update".equals(command.getPermissionCode())));
+    }
+
+    @Test
+    void saveRouteUseConfig_shouldRejectZeroProductionQuantityFactor() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteUseConfigSaveReqVO reqVO = new MesProRouteUseConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteUseTypeEnum.SCHEDULE.getType());
+        MesProRouteUseProcessConfigSaveReqVO processConfig = new MesProRouteUseProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(100L);
+        processConfig.setEnabled(Boolean.TRUE);
+        processConfig.setProductionQuantityFactor(BigDecimal.ZERO);
+        reqVO.setProcessConfigs(List.of(processConfig));
+
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.saveRouteUseConfig(reqVO));
+
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID.getCode(),
+                ex.getCode());
+        verify(routeUseProcessConfigMapper, never()).insert(any(MesProRouteUseProcessConfigDO.class));
+        verify(routeUseProcessConfigMapper, never()).updateById(any(MesProRouteUseProcessConfigDO.class));
     }
 
     @Test

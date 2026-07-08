@@ -1062,6 +1062,7 @@ CREATE TABLE IF NOT EXISTS "mes_pro_route_use_process_config" (
     "use_type" varchar(32) NOT NULL,
     "enabled" bit NOT NULL DEFAULT TRUE,
     "execution_mode" varchar(32) DEFAULT NULL,
+    "production_quantity_factor" decimal(18,6) NOT NULL DEFAULT 1.000000,
     "batch_record_report_id" varchar(64) DEFAULT NULL,
     "remark" varchar(500) DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',

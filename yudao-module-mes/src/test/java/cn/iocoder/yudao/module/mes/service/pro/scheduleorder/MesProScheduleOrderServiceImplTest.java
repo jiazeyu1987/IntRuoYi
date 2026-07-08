@@ -871,6 +871,9 @@ class MesProScheduleOrderServiceImplTest {
         reqVO.setWorkOrderId(100L);
         reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
         stubSimpleSchedulableWorkOrder(100L, "MO-100", 20L, 30L, 300L, 40L, 700L, 800L, "B010", "首道工序");
+        MesProWorkOrderDO workOrder = workOrder(100L, "MO-100", 20L);
+        workOrder.setQuantity(new BigDecimal("100.000000"));
+        when(workOrderMapper.selectById(100L)).thenReturn(workOrder);
         when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
                 .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
                         .routeProcessId(300L)

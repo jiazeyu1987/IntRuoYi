@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Schema(description = "管理后台 - MES 工艺路线工序用途配置保存 Request VO")
@@ -21,6 +22,9 @@ public class MesProRouteUseProcessConfigSaveReqVO {
 
     @Schema(description = "批记录执行模式：SEQUENTIAL/PARALLEL", example = "SEQUENTIAL")
     private String executionMode;
+
+    @Schema(description = "生产数量系数，工序计划数量=成品数量*生产数量系数，默认 1", example = "3.000000")
+    private BigDecimal productionQuantityFactor;
 
     @Schema(description = "用途内批记录报表列表")
     @Valid

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_use_process_config` (
   `route_process_id` bigint NOT NULL COMMENT '工艺路线工序ID',
   `use_type` varchar(16) NOT NULL COMMENT '用途类型：SCHEDULE/BATCH',
   `enabled` bit(1) NOT NULL DEFAULT b'1' COMMENT '当前用途下是否启用',
+  `production_quantity_factor` decimal(18,6) NOT NULL DEFAULT 1.000000 COMMENT '生产数量系数，工序计划数量=成品数量*生产数量系数',
   `batch_record_report_id` varchar(64) DEFAULT NULL COMMENT '当前用途下默认批记录报表ID，仅批处理用途有效',
   `remark` varchar(500) DEFAULT NULL COMMENT '备注',
   `creator` varchar(64) NOT NULL DEFAULT '',

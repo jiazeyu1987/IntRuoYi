@@ -35,6 +35,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Collections;
@@ -65,6 +67,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_RECORD_CATEGORY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_REQUIRED_POLICY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_ROUTE_DISABLED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_VALIDATION_PROFILE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
 
@@ -87,6 +90,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
     public static final String ARCHIVE_VISIBILITY_INTERNAL_REVIEW = "INTERNAL_REVIEW";
     public static final String ARCHIVE_VISIBILITY_AUDIT_ONLY = "AUDIT_ONLY";
     public static final String ARCHIVE_VISIBILITY_ATTACHMENT_REFERENCE = "ATTACHMENT_REFERENCE";
+    private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
 
     @Resource
     private MesProRouteMapper routeMapper;
@@ -145,6 +149,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             if (config == null) {
                 vo.setEnabled(Boolean.FALSE);
                 vo.setExecutionMode(routeUseType == MesProRouteUseTypeEnum.BATCH ? EXECUTION_MODE_SEQUENTIAL : null);
+                vo.setProductionQuantityFactor(DEFAULT_PRODUCTION_QUANTITY_FACTOR);
                 vo.setBatchRecordReports(Collections.emptyList());
                 result.add(vo);
                 continue;
@@ -153,6 +158,8 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             vo.setExecutionMode(routeUseType == MesProRouteUseTypeEnum.BATCH
                     ? StrUtil.blankToDefault(config.getExecutionMode(), EXECUTION_MODE_SEQUENTIAL)
                     : config.getExecutionMode());
+            vo.setProductionQuantityFactor(resolveProductionQuantityFactor(
+                    config.getRouteProcessId(), config.getProductionQuantityFactor()));
             vo.setBatchRecordReports(toBatchRecordRespList(
                     batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList()), reportMap));
             vo.setRemark(config.getRemark());
@@ -268,6 +275,8 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 continue;
             }
             validateBatchProcessConfig(routeUseType, saveConfig);
+            BigDecimal productionQuantityFactor = resolveProductionQuantityFactor(
+                    saveConfig.getRouteProcessId(), saveConfig.getProductionQuantityFactor());
             MesProRouteUseProcessConfigDO existingConfig =
                     routeUseProcessConfigMapper.selectByRouteProcessIdAndUseType(routeProcess.getId(), routeUseType.getType());
             if (existingConfig == null) {
@@ -278,6 +287,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                         .useType(routeUseType.getType())
                         .enabled(saveConfig.getEnabled())
                         .executionMode(resolveExecutionMode(routeUseType, saveConfig.getExecutionMode()))
+                        .productionQuantityFactor(productionQuantityFactor)
                         .batchRecordReportId(null)
                         .remark(saveConfig.getRemark())
                         .build();
@@ -288,11 +298,13 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                         .id(existingConfig.getId())
                         .enabled(saveConfig.getEnabled())
                         .executionMode(resolveExecutionMode(routeUseType, saveConfig.getExecutionMode()))
+                        .productionQuantityFactor(productionQuantityFactor)
                         .batchRecordReportId(null)
                         .remark(saveConfig.getRemark())
                         .build());
                 existingConfig.setRouteId(route.getId());
                 existingConfig.setExecutionMode(resolveExecutionMode(routeUseType, saveConfig.getExecutionMode()));
+                existingConfig.setProductionQuantityFactor(productionQuantityFactor);
                 replaceBatchRecordReports(route, routeUseType, existingConfig, saveConfig);
             }
         }
@@ -317,6 +329,10 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
 
     private void validateBatchProcessConfig(MesProRouteUseTypeEnum routeUseType,
                                             MesProRouteUseProcessConfigSaveReqVO saveConfig) {
+        if (saveConfig.getProductionQuantityFactor() != null
+                && saveConfig.getProductionQuantityFactor().compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID, saveConfig.getRouteProcessId());
+        }
         if (routeUseType != MesProRouteUseTypeEnum.BATCH) {
             return;
         }
@@ -360,6 +376,16 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             throw exception(PRO_ROUTE_USE_CONFIG_EXECUTION_MODE_INVALID);
         }
         return resolved;
+    }
+
+    private BigDecimal resolveProductionQuantityFactor(Long routeProcessId, BigDecimal factor) {
+        if (factor == null) {
+            return DEFAULT_PRODUCTION_QUANTITY_FACTOR;
+        }
+        if (factor.compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID, routeProcessId);
+        }
+        return factor.setScale(6, RoundingMode.HALF_UP);
     }
 
     private String resolveRouteUsePermissionCode(MesProRouteUseTypeEnum routeUseType) {

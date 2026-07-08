@@ -11,6 +11,8 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
+import java.math.BigDecimal;
+
 /**
  * MES 工艺路线工序用途配置 DO
  */
@@ -38,6 +40,8 @@ public class MesProRouteUseProcessConfigDO extends BaseDO {
     private Boolean enabled;
 
     private String executionMode;
+
+    private BigDecimal productionQuantityFactor;
 
     private String batchRecordReportId;
 

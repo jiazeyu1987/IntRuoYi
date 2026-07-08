@@ -75,6 +75,8 @@ public class MesProScheduleOrderProcessDO extends BaseDO {
 
     private BigDecimal shiftCapacityTotal;
 
+    private BigDecimal productionQuantityFactor;
+
     private String resourceSnapshotJson;
 
     private BigDecimal plannedQuantity;

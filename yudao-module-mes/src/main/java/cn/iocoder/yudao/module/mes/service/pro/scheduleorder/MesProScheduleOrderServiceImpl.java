@@ -124,6 +124,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_FROZEN;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_NOT_CONFIRMED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_NOT_EXISTS;
 
 /**
@@ -148,6 +149,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private static final String PERMISSION_ROUTE_UPDATE = "mes:pro-schedule-route:update";
     private static final String PERMISSION_ROUTE_CONFIG_UPDATE = "mes:pro-route-schedule-config:update";
     private static final String PERMISSION_CALENDAR_UPDATE = "mes:pro-schedule-calendar:update";
+    private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR = new BigDecimal("1.000000");
 
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
@@ -785,11 +787,17 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private AdmissionRouteCheck checkWorkOrderRoute(MesProWorkOrderDO workOrder) {
-        MesProRouteProductDO routeProduct = routeProductMapper.selectByItemId(workOrder.getProductId());
-        if (routeProduct == null) {
+        List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByItemId(workOrder.getProductId());
+        if (CollUtil.isEmpty(routeProducts)) {
             return AdmissionRouteCheck.blocked("BLOCKED_MISSING_ROUTE", "产品未绑定启用工艺排产路线",
                     "工艺维护", routeAction(workOrder.getProductId(), null, "维护路线"));
         }
+        if (routeProducts.size() > 1) {
+            return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_PRODUCT_AMBIGUOUS",
+                    "产品绑定了多条工艺排产路线，请保留唯一启用路线后再入池", "工艺维护",
+                    routeAction(workOrder.getProductId(), null, "维护路线"));
+        }
+        MesProRouteProductDO routeProduct = routeProducts.get(0);
         MesProRouteDO route = routeMapper.selectById(routeProduct.getRouteId());
         if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_DISABLED", "产品绑定的工艺路线不存在或未启用",
@@ -1749,8 +1757,14 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                                                               MesProRouteVersionDO activeRouteVersion,
                                                               MesProRouteScheduleConfigDO scheduleConfig,
                                                               MesProRouteUseProcessConfigDO scheduleRouteUseConfig) {
-        BigDecimal quantity = workOrder.getQuantity();
+        Boolean processEnabled = resolveScheduleProcessEnabled(routeProcess, scheduleRouteUseConfig);
+        BigDecimal productionQuantityFactor = resolveProductionQuantityFactor(routeProcess, scheduleRouteUseConfig);
+        BigDecimal quantity = normalizeQuantity(workOrder.getQuantity())
+                .multiply(productionQuantityFactor)
+                .setScale(6, RoundingMode.HALF_UP);
         ResourceSnapshot configuredSnapshot = applyScheduleConfig(resourceSnapshot, scheduleConfig);
+        configuredSnapshot.payload.put("productionQuantityFactor", productionQuantityFactor);
+        configuredSnapshot.payload.put("plannedQuantity", quantity);
         return MesProScheduleOrderProcessDO.builder()
                 .scheduleOrderId(scheduleOrderId)
                 .routeProcessId(routeProcess.getId())
@@ -1760,7 +1774,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .processCode(process == null ? null : process.getCode())
                 .processName(process == null ? null : process.getName())
                 .sort(routeProcess.getSort())
-                .enabled(resolveScheduleProcessEnabled(routeProcess, scheduleRouteUseConfig))
+                .enabled(processEnabled)
                 .capacitySource(configuredSnapshot.capacitySource)
                 .capacityMode(scheduleConfig.getCapacityMode())
                 .hourlyCapacityTotal(configuredSnapshot.hourlyCapacityTotal)
@@ -1768,6 +1782,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .infiniteDurationBaseMinutes(scheduleConfig.getInfiniteDurationBaseMinutes())
                 .shiftHours(configuredSnapshot.shiftHours)
                 .shiftCapacityTotal(configuredSnapshot.shiftCapacityTotal)
+                .productionQuantityFactor(productionQuantityFactor)
                 .resourceSnapshotJson(JsonUtils.toJsonString(configuredSnapshot.payload))
                 .plannedQuantity(quantity)
                 .reportedQuantity(BigDecimal.ZERO)
@@ -1778,6 +1793,18 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .bottleneckFlag(Boolean.FALSE)
                 .remark(routeProcess.getRemark())
                 .build();
+    }
+
+    private BigDecimal resolveProductionQuantityFactor(MesProRouteProcessDO routeProcess,
+                                                       MesProRouteUseProcessConfigDO scheduleRouteUseConfig) {
+        if (scheduleRouteUseConfig == null || scheduleRouteUseConfig.getProductionQuantityFactor() == null) {
+            return DEFAULT_PRODUCTION_QUANTITY_FACTOR;
+        }
+        BigDecimal factor = scheduleRouteUseConfig.getProductionQuantityFactor();
+        if (factor.compareTo(BigDecimal.ZERO) <= 0) {
+            throw exception(PRO_ROUTE_USE_CONFIG_PRODUCTION_QUANTITY_FACTOR_INVALID, routeProcess.getId());
+        }
+        return factor.setScale(6, RoundingMode.HALF_UP);
     }
 
     private Map<Long, MesProRouteUseProcessConfigDO> resolveScheduleRouteUseConfigMap(Long routeId) {

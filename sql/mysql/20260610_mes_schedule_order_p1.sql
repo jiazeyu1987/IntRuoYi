@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_schedule_order_process` (
   `hourly_capacity_total` decimal(18, 6) NULL DEFAULT 0 COMMENT '快照小时总产能',
   `shift_hours` decimal(10, 2) NULL DEFAULT 10.50 COMMENT '快照班次小时数',
   `shift_capacity_total` decimal(18, 6) NULL DEFAULT 0 COMMENT '快照班次总产能',
+  `production_quantity_factor` decimal(18,6) NOT NULL DEFAULT 1.000000 COMMENT '生产数量系数快照',
   `resource_snapshot_json` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '工序资源快照',
   `planned_quantity` decimal(18, 6) NOT NULL DEFAULT 0 COMMENT '计划数量',
   `reported_quantity` decimal(18, 6) NOT NULL DEFAULT 0 COMMENT '已归属报工数量',
