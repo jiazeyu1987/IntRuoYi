@@ -184,6 +184,17 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void recoverInterruptedTasksOnStartupReleasesClaimsOwnedByTerminalTasks() {
+        when(recognitionClaimMapper.releaseClaimsOwnedByTerminalTasks()).thenReturn(127);
+        when(taskMapper.selectRunningTasks()).thenReturn(List.of());
+
+        service.recoverInterruptedTasksOnStartup();
+
+        verify(recognitionClaimMapper).releaseClaimsOwnedByTerminalTasks();
+        verify(taskMapper).failRunningTasksOnStartup(any(), any());
+    }
+
+    @Test
     void createTaskPersistsRetryFailedPolicyWithoutLegacyOverwriteFlag() {
         when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         when(taskMapper.selectActiveTask()).thenReturn(null);
@@ -299,6 +310,35 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals(0L, holder[0].getFailedCount());
         assertEquals(0L, holder[0].getSkippedExistingCount());
         verify(projectCodeRecognitionService, never()).recognizeProjectCode(any(), any());
+        verify(recognitionClaimMapper).releaseClaimsByTaskId(300L);
+    }
+
+    @Test
+    void processWaitingTasksReleasesClaimsWhenTaskFails() {
+        DccControlledFileBatchRecognitionTaskDO task = task(317L);
+        task.setCandidateIdsJson("[901]");
+        task.setTotalCount(1L);
+        task.setRemainingCount(1L);
+        final DccControlledFileBatchRecognitionTaskDO[] holder = { cloneTask(task) };
+        when(taskMapper.selectWaitingTasks()).thenReturn(List.of(holder[0]));
+        when(taskMapper.selectById(317L)).thenAnswer(invocation -> holder[0]);
+        when(taskMapper.claimWaitingTask(eq(317L), any())).thenAnswer(invocation -> {
+            holder[0].setStatus("RUNNING");
+            holder[0].setStartedAt(java.time.LocalDateTime.now());
+            return 1;
+        });
+        doAnswer(invocation -> {
+            DccControlledFileBatchRecognitionTaskDO update = invocation.getArgument(0);
+            applyTaskUpdate(holder[0], update);
+            return 1;
+        }).when(taskMapper).updateById(any(DccControlledFileBatchRecognitionTaskDO.class));
+        when(controlledFileMapper.selectById(901L)).thenThrow(new IllegalStateException("database unavailable"));
+
+        service.processWaitingTasks();
+
+        assertEquals("FAILED", holder[0].getStatus());
+        assertEquals("database unavailable", holder[0].getLastFailureMessage());
+        verify(recognitionClaimMapper).releaseClaimsByTaskId(317L);
     }
 
     @Test
@@ -983,6 +1023,7 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals(1L, respVO.getRecordedFileCount());
         assertEquals("Stopped by user", respVO.getLastFailureMessage());
         verify(taskMapper).stopActiveTask(eq(309L), eq(99L), any(), eq("Stopped by user"));
+        verify(recognitionClaimMapper).releaseClaimsByTaskId(309L);
     }
 
     @Test

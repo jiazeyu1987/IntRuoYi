@@ -55,4 +55,15 @@ public interface DccControlledFileRecognitionClaimMapper extends BaseMapperX<Dcc
             WHERE claim_task_id = #{claimTaskId}
             """)
     int releaseClaimsByTaskId(@Param("claimTaskId") Long claimTaskId);
+
+    @Delete("""
+            DELETE claim
+            FROM dcc_controlled_file_recognition_claim claim
+            INNER JOIN dcc_controlled_file_batch_recognition_task task
+                    ON task.id = claim.claim_task_id
+                   AND task.tenant_id = claim.tenant_id
+            WHERE claim.deleted = 0
+              AND task.status IN ('COMPLETED', 'FAILED', 'STOPPED')
+            """)
+    int releaseClaimsOwnedByTerminalTasks();
 }

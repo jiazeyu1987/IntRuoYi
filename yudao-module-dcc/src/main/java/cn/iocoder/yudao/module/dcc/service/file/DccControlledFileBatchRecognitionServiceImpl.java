@@ -157,6 +157,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
             return toRespVO(task);
         }
         taskMapper.stopActiveTask(taskId, userId, LocalDateTime.now(), USER_STOPPED_REASON);
+        recognitionClaimMapper.releaseClaimsByTaskId(taskId);
         return getTask(userId, taskId);
     }
 
@@ -174,6 +175,10 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     @Override
     public void recoverInterruptedTasksOnStartup() {
+        int releasedTerminalClaimCount = recognitionClaimMapper.releaseClaimsOwnedByTerminalTasks();
+        if (releasedTerminalClaimCount > 0) {
+            log.info("[recoverInterruptedTasksOnStartup][releasedTerminalClaimCount({})]", releasedTerminalClaimCount);
+        }
         List<DccControlledFileBatchRecognitionTaskDO> runningTasks = taskMapper.selectRunningTasks();
         for (DccControlledFileBatchRecognitionTaskDO task : runningTasks) {
             recognitionClaimMapper.releaseClaimsByTaskId(task.getId());
@@ -446,6 +451,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .completedAt(LocalDateTime.now())
                 .build();
         taskMapper.updateById(update);
+        recognitionClaimMapper.releaseClaimsByTaskId(taskId);
     }
 
     private void markTaskFailed(Long taskId, String reason) {
@@ -456,6 +462,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
                 .completedAt(LocalDateTime.now())
                 .build();
         taskMapper.updateById(update);
+        recognitionClaimMapper.releaseClaimsByTaskId(taskId);
     }
 
     private DccControlledFilePageReqVO buildBrowserCandidateReq(DccControlledFileBatchRecognitionCreateReqVO reqVO,
