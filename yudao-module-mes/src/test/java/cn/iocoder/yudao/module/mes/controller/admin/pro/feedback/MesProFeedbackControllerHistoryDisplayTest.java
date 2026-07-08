@@ -168,5 +168,9 @@ class MesProFeedbackControllerHistoryDisplayTest {
         assertEquals("苗庆红", vo.getExcelEmployeeName());
         assertEquals("李萍", vo.getExcelSectionLeader());
         assertEquals(feedbackTime, vo.getExcelFeedbackTime());
+        assertEquals(2002L, vo.getSourceImportRecordId());
+        assertEquals("report.xlsx", vo.getSourceImportFileName());
+        assertEquals("报工", vo.getSourceImportSheetName());
+        assertEquals(3, vo.getSourceImportRowNo());
     }
 }
