@@ -6,6 +6,15 @@ ROOT = Path(__file__).resolve().parents[2]
 DRAFT_SQL = ROOT / "sql/mysql/20260705_showroom_legacy_product_code_auto_confirmable_draft.sql"
 
 
+def test_showroom_legacy_product_code_auto_confirmable_draft_has_release_metadata():
+    sql = DRAFT_SQL.read_text(encoding="utf-8")
+
+    assert sql.splitlines()[0] == (
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=; type=data; riskLevel=medium"
+    )
+
+
 def test_showroom_legacy_product_code_auto_confirmable_draft_is_review_only():
     sql = DRAFT_SQL.read_text(encoding="utf-8")
     executable_lines = [
@@ -49,4 +58,3 @@ def test_showroom_legacy_product_code_auto_confirmable_draft_has_confirmed_updat
     assert all(legacy_update_pattern.fullmatch(line) for line in legacy_updates)
     assert any("tenant_id = 1" in line for line in legacy_updates)
     assert any("tenant_id = 122" in line for line in legacy_updates)
-

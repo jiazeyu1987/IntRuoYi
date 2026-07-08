@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=data; riskLevel=medium
 -- Auto-confirmable draft for remaining showroom legacy product-code mappings.
 -- REVIEW ONLY: every SQL statement below is commented out and must not be executed directly.
 -- Convert to executable SQL only after business confirms the target INT code and final equal product name.
