@@ -673,18 +673,33 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
 
         assertEquals(900L, result.getControlledFileId());
-        assertEquals("UNKNOWN_DCC_BASIC_DATA", result.getRecognitionStatus());
+        assertEquals("UNKNOWN_DCC", result.getRecognitionStatus());
         assertNull(result.getDccProjectCodeId());
         assertNull(result.getProjectName());
         assertNull(result.getProjectCode());
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
-        assertEquals("UNKNOWN_DCC_BASIC_DATA", record.getStatus());
+        assertEquals("UNKNOWN_DCC", record.getStatus());
         assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
         assertNull(record.getFailureMessage());
         assertNull(record.getMatchedProjectCodeId());
         assertNull(record.getRecognizedProductName());
         assertEquals(99L, record.getRecognizedBy());
+    }
+
+    @Test
+    void recognizeProjectCode_emptyAiResultPersistsDatabaseSafeStatus() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class))).thenReturn(null);
+
+        DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals("UNKNOWN_DCC", result.getRecognitionStatus());
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("UNKNOWN_DCC", record.getStatus());
+        assertTrue(record.getStatus().length() <= 16);
+        assertNull(record.getFailureMessage());
     }
 
     @Test
@@ -731,16 +746,33 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
 
         assertEquals(900L, result.getControlledFileId());
-        assertEquals("UNRECOGNIZED_PROJECT_NAME", result.getRecognitionStatus());
+        assertEquals("NAME_MISMATCH", result.getRecognitionStatus());
         assertNull(result.getDccProjectCodeId());
         assertNull(result.getProjectName());
         assertNull(result.getProjectCode());
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
-        assertEquals("UNRECOGNIZED_PROJECT_NAME", record.getStatus());
+        assertEquals("NAME_MISMATCH", record.getStatus());
         assertEquals("CODEX_CLI_CONTENT", record.getRecognitionMethod());
         assertNull(record.getFailureMessage());
         assertEquals(700L, record.getMatchedProjectCodeId());
+        assertEquals("按压式球囊扩张压力泵（螺杆带封盖）", record.getMatchText());
+    }
+
+    @Test
+    void recognizeProjectCode_projectNameTextMismatchPersistsDatabaseSafeStatus() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "按压式球囊扩张压力泵", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(700L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_NAME, "按压式球囊扩张压力泵（螺杆带封盖）"));
+
+        DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals("NAME_MISMATCH", result.getRecognitionStatus());
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("NAME_MISMATCH", record.getStatus());
+        assertTrue(record.getStatus().length() <= 16);
         assertEquals("按压式球囊扩张压力泵（螺杆带封盖）", record.getMatchText());
     }
 

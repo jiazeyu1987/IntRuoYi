@@ -539,11 +539,11 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         DccControlledFileProjectCodeRecognitionRespVO unknownBasicDataResp =
                 new DccControlledFileProjectCodeRecognitionRespVO();
         unknownBasicDataResp.setControlledFileId(919L);
-        unknownBasicDataResp.setRecognitionStatus("UNKNOWN_DCC_BASIC_DATA");
+        unknownBasicDataResp.setRecognitionStatus("UNKNOWN_DCC");
         DccControlledFileProjectCodeRecognitionRespVO unrecognizedNameResp =
                 new DccControlledFileProjectCodeRecognitionRespVO();
         unrecognizedNameResp.setControlledFileId(920L);
-        unrecognizedNameResp.setRecognitionStatus("UNRECOGNIZED_PROJECT_NAME");
+        unrecognizedNameResp.setRecognitionStatus("NAME_MISMATCH");
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 919L, 314L)).thenReturn(unknownBasicDataResp);
         when(projectCodeRecognitionService.recognizeProjectCode(99L, 920L, 314L)).thenReturn(unrecognizedNameResp);
         holder[0].setOperatorUserId(99L);
