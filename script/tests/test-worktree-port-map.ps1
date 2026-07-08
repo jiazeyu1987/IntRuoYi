@@ -51,11 +51,35 @@ $flatBackendName = ConvertTo-IntRuoyiWorktreeName `
     -RepoFolder 'ruoyi-vue-pro'
 Assert-Equal $flatBackendName 'dcc-nas-transfer-mirror-verify-20260525' 'Flat backend worktree path should derive the task name when branch is unavailable.'
 
+$intRuoyiWorktreesFlatBackendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\IntRuoyiWorktrees\ruoyi-vue-pro-showroom-legacy-order-release-clean' `
+    -Branch '' `
+    -RepoFolder 'ruoyi-vue-pro'
+Assert-Equal $intRuoyiWorktreesFlatBackendName 'showroom-legacy-order-release-clean' 'Flat backend worktree under IntRuoyiWorktrees should derive the task name when branch is unavailable.'
+
+$intRuoyiWorktreesFlatFrontendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\IntRuoyiWorktrees\yudao-ui-admin-vue3-showroom-legacy-order-release-clean' `
+    -Branch '' `
+    -RepoFolder 'yudao-ui-admin-vue3'
+Assert-Equal $intRuoyiWorktreesFlatFrontendName 'showroom-legacy-order-release-clean' 'Flat frontend worktree under IntRuoyiWorktrees should derive the task name when branch is unavailable.'
+
 $detachedBackendName = ConvertTo-IntRuoyiWorktreeName `
     -Path 'D:\ProjectPackage\Int\IntRuoyiWorktrees\20260623-dcc-batch-recognition-test\ruoyi-vue-pro' `
     -Branch '' `
     -RepoFolder 'ruoyi-vue-pro'
 Assert-Equal $detachedBackendName '20260623-dcc-batch-recognition-test' 'Detached backend worktree under IntRuoyiWorktrees should derive the task name from its parent directory.'
+
+$shortBackendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\IntRuoyiWorktrees\r260708dccfix\b' `
+    -Branch '' `
+    -RepoFolder 'ruoyi-vue-pro'
+Assert-Equal $shortBackendName 'r260708dccfix' 'Short backend worktree folder b should derive the task name from its parent directory.'
+
+$shortFrontendName = ConvertTo-IntRuoyiWorktreeName `
+    -Path 'D:\ProjectPackage\Int\IntRuoyiWorktrees\r260708dccfix\f' `
+    -Branch '' `
+    -RepoFolder 'yudao-ui-admin-vue3'
+Assert-Equal $shortFrontendName 'r260708dccfix' 'Short frontend worktree folder f should derive the task name from its parent directory.'
 
 $releaseBackendName = ConvertTo-IntRuoyiWorktreeName `
     -Path 'D:\ProjectPackage\Int\release-worktrees\IntRuoyi-backend-20260624-bdf2e35\ruoyi-vue-pro' `

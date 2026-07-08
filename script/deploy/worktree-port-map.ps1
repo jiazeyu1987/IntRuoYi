@@ -31,7 +31,12 @@ function ConvertTo-IntRuoyiWorktreeName {
     if ($normalizedPath -match $pattern) {
         return $Matches[1]
     }
-    $flatPattern = '\\worktrees\\' + [regex]::Escape($RepoFolder) + '-([^\\]+)$'
+    $shortFolder = if ($RepoFolder -eq 'ruoyi-vue-pro') { 'b' } else { 'f' }
+    $shortFolderPattern = '(?:\\worktrees\\|\\IntRuoyiWorktrees\\|\\release-worktrees\\)([^\\]+)\\' + [regex]::Escape($shortFolder) + '$'
+    if ($normalizedPath -match $shortFolderPattern) {
+        return $Matches[1]
+    }
+    $flatPattern = '(?:\\worktrees\\|\\IntRuoyiWorktrees\\|\\release-worktrees\\)' + [regex]::Escape($RepoFolder) + '-([^\\]+)$'
     if ($normalizedPath -match $flatPattern) {
         return $Matches[1]
     }
