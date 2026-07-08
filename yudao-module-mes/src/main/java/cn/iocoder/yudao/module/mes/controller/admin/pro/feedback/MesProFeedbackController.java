@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.importrecord.MesProFeedbackImportAttributeReqVO;
@@ -32,6 +33,7 @@ import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureServic
 import cn.iocoder.yudao.module.mes.service.md.workstation.MesMdWorkstationService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackImportRecordService;
+import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportPayload;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.importer.ThirdPartyFeedbackImportService;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessService;
@@ -333,9 +335,27 @@ public class MesProFeedbackController {
                         .setSourceImportSheetName(importRecord.getSheetName())
                         .setSourceImportRowNo(importRecord.getRowNo())
                         .setSourceImportAttributionTime(importRecord.getUpdateTime());
+                fillExcelDisplayFields(vo, importRecord);
             });
             vo.setApprovalImpactText(buildApprovalImpactText(vo));
         });
+    }
+
+    private void fillExcelDisplayFields(MesProFeedbackRespVO vo, MesProFeedbackImportRecordDO importRecord) {
+        ThirdPartyFeedbackImportPayload payload = JsonUtils.parseObject(
+                importRecord.getSourcePayloadJson(), ThirdPartyFeedbackImportPayload.class);
+        if (payload == null) {
+            return;
+        }
+        vo.setExcelProductCode(payload.getItemCode())
+                .setExcelProductName(payload.getItemName())
+                .setExcelProcessCode(payload.getProcessCode())
+                .setExcelProcessName(payload.getProcessName())
+                .setExcelDepartment(payload.getDepartment())
+                .setExcelEmployeeNo(payload.getFeedbackUserCode())
+                .setExcelEmployeeName(payload.getFeedbackUserName())
+                .setExcelSectionLeader(payload.getApproverName())
+                .setExcelFeedbackTime(payload.getFeedbackTime());
     }
 
     private String buildApprovalImpactText(MesProFeedbackRespVO vo) {
