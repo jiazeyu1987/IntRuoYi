@@ -14,7 +14,7 @@ public class MesProScheduleOrderCreateFromWorkOrderReqVO {
     @NotNull(message = "生产工单编号不能为空")
     private Long workOrderId;
 
-    @Schema(description = "承诺交期", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "承诺交期")
     private LocalDate promiseDate;
 
     @Schema(description = "优先级排序", example = "10")

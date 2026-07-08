@@ -85,6 +85,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -853,6 +854,7 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(new BigDecimal("168.0000000"), processSnapshots.get(0).getShiftCapacityTotal());
         assertTrue(processSnapshots.get(0).getResourceSnapshotJson().contains("A700"));
         assertEquals(new BigDecimal("120.000000"), processSnapshots.get(0).getPlannedQuantity());
+        assertEquals(new BigDecimal("1.000000"), processSnapshots.get(0).getProductionQuantityFactor());
         assertEquals(BigDecimal.ZERO, processSnapshots.get(0).getReportedQuantity());
         assertEquals(Boolean.TRUE, processSnapshots.get(0).getKeyProcessFlag());
         assertEquals("WORKER", processSnapshots.get(1).getCapacitySource());
@@ -861,6 +863,37 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(new BigDecimal("15.000000"), processSnapshots.get(1).getHourlyCapacityTotal());
         assertEquals(new BigDecimal("157.5000000"), processSnapshots.get(1).getShiftCapacityTotal());
         assertEquals(Boolean.FALSE, processSnapshots.get(1).getKeyProcessFlag());
+    }
+
+    @Test
+    void createFromWorkOrder_shouldMultiplyProcessPlannedQuantityByProductionFactor() {
+        MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        reqVO.setWorkOrderId(100L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 10));
+        stubSimpleSchedulableWorkOrder(100L, "MO-100", 20L, 30L, 300L, 40L, 700L, 800L, "B010", "首道工序");
+        when(routeUseProcessConfigMapper.selectListByRouteIdAndUseType(30L, MesProRouteUseTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteUseProcessConfigDO.builder()
+                        .routeProcessId(300L)
+                        .enabled(Boolean.TRUE)
+                        .productionQuantityFactor(new BigDecimal("3.000000"))
+                        .build()));
+        doAnswer(invocation -> {
+            MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
+            scheduleOrder.setId(900L);
+            return 1;
+        }).when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
+
+        Long id = scheduleOrderService.createFromWorkOrder(reqVO);
+
+        assertEquals(900L, id);
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).insert(processCaptor.capture());
+        MesProScheduleOrderProcessDO snapshot = processCaptor.getValue();
+        assertEquals(new BigDecimal("3.000000"), snapshot.getProductionQuantityFactor());
+        assertEquals(new BigDecimal("300.000000"), snapshot.getPlannedQuantity());
+        assertEquals(new BigDecimal("300.000000"), snapshot.getRemainingQuantity());
+        assertTrue(snapshot.getResourceSnapshotJson().contains("productionQuantityFactor"));
     }
 
     @Test
@@ -887,6 +920,31 @@ class MesProScheduleOrderServiceImplTest {
                 .toList());
         assertTrue(orderCaptor.getAllValues().stream()
                 .allMatch(order -> LocalDate.of(2026, 7, 10).equals(order.getPromiseDate())));
+        verify(scheduleOrderProcessMapper, times(2)).insert(any(MesProScheduleOrderProcessDO.class));
+    }
+
+    @Test
+    void createFromWorkOrders_shouldCreateScheduleOrdersWithoutPromiseDate() {
+        MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
+        reqVO.setWorkOrderIds(List.of(100L, 101L, 100L));
+        stubSimpleSchedulableWorkOrder(100L, "MO-100", 20L, 30L, 300L, 40L, 700L, 800L, "B010", "首道工序");
+        stubSimpleSchedulableWorkOrder(101L, "MO-101", 21L, 31L, 301L, 41L, 701L, 801L, "B011", "二道工序");
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L, 101L))).thenReturn(List.of());
+        doAnswer(invocation -> {
+            MesProScheduleOrderDO scheduleOrder = invocation.getArgument(0);
+            scheduleOrder.setId(scheduleOrder.getWorkOrderId() + 800L);
+            return 1;
+        }).when(scheduleOrderMapper).insert(any(MesProScheduleOrderDO.class));
+
+        List<Long> ids = scheduleOrderService.createFromWorkOrders(reqVO);
+
+        assertEquals(List.of(900L, 901L), ids);
+        ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
+        verify(scheduleOrderMapper, times(2)).insert(orderCaptor.capture());
+        assertEquals(List.of(100L, 101L), orderCaptor.getAllValues().stream()
+                .map(MesProScheduleOrderDO::getWorkOrderId)
+                .toList());
+        orderCaptor.getAllValues().forEach(order -> assertNull(order.getPromiseDate()));
         verify(scheduleOrderProcessMapper, times(2)).insert(any(MesProScheduleOrderProcessDO.class));
     }
 

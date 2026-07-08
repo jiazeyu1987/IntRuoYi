@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 import java.time.LocalDate;
@@ -16,8 +15,7 @@ public class MesProScheduleOrderCreateFromWorkOrdersReqVO {
     @NotEmpty(message = "生产工单不能为空")
     private List<Long> workOrderIds;
 
-    @Schema(description = "承诺交期", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotNull(message = "承诺交期不能为空")
+    @Schema(description = "承诺交期")
     private LocalDate promiseDate;
 
 }

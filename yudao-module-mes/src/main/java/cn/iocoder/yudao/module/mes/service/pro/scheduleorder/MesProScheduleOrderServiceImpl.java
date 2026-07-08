@@ -195,10 +195,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long createFromWorkOrder(MesProScheduleOrderCreateFromWorkOrderReqVO reqVO) {
-        if (reqVO.getPromiseDate() == null) {
-            throw exception(PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED);
-        }
-
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(reqVO.getWorkOrderId());
         if (workOrder == null) {
             throw exception(PRO_WORK_ORDER_NOT_EXISTS);
@@ -246,9 +242,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public List<Long> createFromWorkOrders(MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO) {
-        if (reqVO.getPromiseDate() == null) {
-            throw exception(PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED);
-        }
         if (CollUtil.isEmpty(reqVO.getWorkOrderIds())) {
             throw exception(PRO_SCHEDULE_ORDER_BATCH_REQUIRED);
         }
