@@ -1472,6 +1472,18 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .orElse(startDateTime.toLocalDate());
         LocalDateTime requiredStartDateTime = requiredStartDate.atStartOfDay();
         LocalDateTime requiredEndExclusive = requiredEndDate.plusDays(1).atStartOfDay();
+        MesProScheduleCalendarRuleDO rule = getOrCreateRule();
+        Map<String, String> ruleMap = parseDateShiftModeByDate(rule.getDateShiftModeByDateJson());
+        Set<String> holidayDateSet = holidayService.getHolidayList(requiredStartDateTime, requiredEndExclusive).stream()
+                .filter(holiday -> ObjUtil.equal(holiday.getType(), MesCalHolidayTypeEnum.HOLIDAY.getType()))
+                .map(holiday -> holiday.getDay().toLocalDate().toString())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<LocalDate> workingDates = new LinkedHashSet<>();
+        for (LocalDate cursor = requiredStartDate; !cursor.isAfter(requiredEndDate); cursor = cursor.plusDays(1)) {
+            if (!MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(resolveDateShiftMode(cursor, rule, ruleMap, holidayDateSet))) {
+                workingDates.add(cursor);
+            }
+        }
         ensureCapacityPlanCoverage(lineIds, requiredStartDate, requiredEndDate);
         List<MesProCapacityPlanDO> capacities = capacityPlanMapper.selectListByLineIdsAndDate(lineIds, requiredStartDateTime);
         Set<String> availableKeys = capacities.stream()
@@ -1482,7 +1494,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             LocalDate cursor = row.startTime.toLocalDate();
             LocalDate occupancyEnd = resolveCapacityCoverageEndDate(row);
             while (!cursor.isAfter(occupancyEnd)) {
-                if (!availableKeys.contains(buildLineDateKey(row.getResourceLineId(), cursor))) {
+                if (workingDates.contains(cursor) && !availableKeys.contains(buildLineDateKey(row.getResourceLineId(), cursor))) {
                     throw exception(PRO_AUTO_SCHEDULE_CAPACITY_REQUIRED);
                 }
                 cursor = cursor.plusDays(1);

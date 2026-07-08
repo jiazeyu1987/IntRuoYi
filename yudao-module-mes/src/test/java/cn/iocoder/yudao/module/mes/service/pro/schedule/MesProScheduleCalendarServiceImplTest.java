@@ -2075,6 +2075,60 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
+    void getMonth_shouldNotRequireCapacityForRestDateWithinTaskSpan() {
+        stubRuleAndSimulation();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-REST-SPAN")
+                .workOrderId(200L)
+                .workstationId(300L)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(BigDecimal.ONE)
+                .startTime(LocalDateTime.of(2026, 5, 15, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 17, 10, 0))
+                .build();
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(task));
+        when(taskMapper.selectCurrentScheduleCount()).thenReturn(1L);
+        when(taskMapper.selectLatestUpdatedTask()).thenReturn(task);
+        when(workOrderService.getWorkOrderMap(anyCollection())).thenReturn(Map.of(200L,
+                MesProWorkOrderDO.builder().id(200L).code("WO-001").build()));
+        when(productionMaterialListMapper.selectListByWorkOrderIds(anyCollection()))
+                .thenReturn(buildProductionMaterialListRows(Map.of(200L, Map.of(501L, BigDecimal.ONE))));
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(300L).workshopId(700L).productionLineId(600L).build()));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(600L,
+                MesMdProductionLineDO.builder().id(600L).calendarPlanId(800L).code("LINE-01").name("Line 01").build()));
+        when(productionLineMapper.selectListByIds(anyCollection())).thenReturn(List.of(
+                MesMdProductionLineDO.builder().id(600L).calendarPlanId(800L).code("LINE-01").name("Line 01").status(0).build()));
+        when(workshopService.getWorkshopMap(anyCollection())).thenReturn(Map.of(700L,
+                MesMdWorkshopDO.builder().id(700L).code("WS-01").name("Workshop 01").build()));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Map.of(400L,
+                MesProProcessDO.builder().id(400L).name("Cut").build()));
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L,
+                new MesMdItemDO().setId(500L).setCode("ITEM-01").setName("Item 01")));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("AUTO").locked(false).riskStatus("NONE").build()));
+        when(planShiftService.getPlanShiftListByPlanId(800L)).thenReturn(List.of(
+                MesCalPlanShiftDO.builder().id(801L).planId(800L).sort(1).name("Day").startTime("08:00").endTime("16:00").build()));
+        when(capacityPlanMapper.selectListByLineIdsAndDateRange(anyCollection(), any(), any())).thenReturn(List.of(
+                MesProCapacityPlanDO.builder()
+                        .id(950L).lineId(600L).shiftId(801L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                        .capacityMinutes(480).enabled(true).build()));
+        when(capacityPlanMapper.selectListByLineIdsAndDate(anyCollection(), any())).thenReturn(List.of(
+                MesProCapacityPlanDO.builder()
+                        .id(950L).lineId(600L).shiftId(801L)
+                        .calendarDate(LocalDateTime.of(2026, 5, 15, 0, 0))
+                        .capacityMinutes(480).enabled(true).build()));
+        when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
+
+        var resp = service.getMonth("2026-05");
+
+        assertEquals(31, resp.getDays().size());
+    }
+
+    @Test
     void getMonth_shouldFailFastWhenProductionMaterialListMissing() {
         stubRuleAndSimulation();
         MesProTaskDO task = MesProTaskDO.builder()
