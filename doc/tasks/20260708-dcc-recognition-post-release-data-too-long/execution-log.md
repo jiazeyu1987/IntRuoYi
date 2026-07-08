@@ -15,3 +15,9 @@ RED: `mvn.cmd -pl yudao-module-dcc "-Dtest=DccControlledFileProjectCodeRecogniti
 GREEN: `mvn.cmd -pl yudao-module-dcc "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest#upsertRecognitionRecordRejectsUnsupportedStatusBeforeDatabaseWrite" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，`upsertRecognitionRecord(...)` 已在调用 mapper 前拒绝非白名单状态。
 
 GREEN: `mvn.cmd -pl yudao-module-dcc "-Dtest=DccControlledFileProjectCodeRecognitionServiceTest,DccControlledFileBatchRecognitionServiceTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，60 tests，覆盖单文件识别与批量识别回归。
+
+BLOCKER: `mvn.cmd -pl yudao-server -am "-DskipTests" clean package` -> FAIL，测试服发布包构建被 MES 已提交代码阻塞：`MesProScheduleOrderServiceImpl` 调用 `MesProRouteProductMapper.selectListByItemId(Long)`，但当前已提交 HEAD 缺少 mapper 方法；该问题不由本次 DCC 修复引入，但会阻止新测试服版本发布。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderAdmissionDiffServiceTest#getAdmissionDiff_shouldBlockDuplicateRouteProductMappingsWithoutSystemException" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，补齐 `MesProRouteProductMapper.selectListByItemId(Long)` 后，MES 重复工艺路线产品映射阻断用例通过，证明构建前置缺口已被最小修复覆盖。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteProductMapperTest,MesProScheduleOrderAdmissionDiffServiceTest#getAdmissionDiff_shouldBlockDuplicateRouteProductMappingsWithoutSystemException" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，2 tests，新增 mapper 级真实数据库测试覆盖 `selectListByItemId(Long)` 仅返回目标产品的多条工艺路线关联。

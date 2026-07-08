@@ -25,6 +25,10 @@ public interface MesProRouteProductMapper extends BaseMapperX<MesProRouteProduct
         return selectOne(MesProRouteProductDO::getItemId, itemId);
     }
 
+    default List<MesProRouteProductDO> selectListByItemId(Long itemId) {
+        return selectList(MesProRouteProductDO::getItemId, itemId);
+    }
+
     default MesProRouteProductDO selectByRouteIdAndItemId(Long routeId, Long itemId) {
         return selectOne(MesProRouteProductDO::getRouteId, routeId,
                 MesProRouteProductDO::getItemId, itemId);
