@@ -29,4 +29,15 @@ class MesProRouteUseConfigControllerPermissionTest {
                 "@ss.hasAnyPermissions('mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')",
                 method.getAnnotation(PreAuthorize.class).value());
     }
+
+    @Test
+    void updateEnabled_allowsUsersWhoCanSeeMatchingRouteUsePage() throws Exception {
+        Method method = MesProRouteUseConfigController.class.getDeclaredMethod(
+                "updateRouteUseEnabled", Long.class, String.class, Boolean.class);
+
+        assertEquals(
+                "(#p1 == 'SCHEDULE' and @ss.hasPermission('mes:pro-schedule-route:query'))"
+                        + " or (#p1 == 'BATCH' and @ss.hasPermission('mes:pro-batch-record-route:query'))",
+                method.getAnnotation(PreAuthorize.class).value());
+    }
 }

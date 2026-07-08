@@ -59,7 +59,8 @@ public class MesProRouteUseConfigController {
             @Parameter(name = "useType", description = "用途类型：SCHEDULE/BATCH", required = true),
             @Parameter(name = "enabled", description = "是否启用", required = true)
     })
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-schedule-route:update', 'mes:pro-batch-record-route:update')")
+    @PreAuthorize("(#p1 == 'SCHEDULE' and @ss.hasPermission('mes:pro-schedule-route:query'))"
+            + " or (#p1 == 'BATCH' and @ss.hasPermission('mes:pro-batch-record-route:query'))")
     public CommonResult<Boolean> updateRouteUseEnabled(@RequestParam("routeId") Long routeId,
                                                        @RequestParam("useType") String useType,
                                                        @RequestParam("enabled") Boolean enabled) {
