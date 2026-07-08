@@ -622,8 +622,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             }
             scheduleOrderMap.putIfAbsent(scheduleOrder.getId(), scheduleOrder);
         }
+        Map<Long, List<MesProScheduleOrderProcessDO>> processMap = new LinkedHashMap<>();
+        for (MesProScheduleOrderDO scheduleOrder : scheduleOrderMap.values()) {
+            processMap.put(scheduleOrder.getId(), refreshScheduleOrderProcessesFromRouteConfig(scheduleOrder,
+                    scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId())));
+        }
         computation.scheduleOrders = scheduleOrderMap.values().stream()
-                .sorted(scheduleOrderComparator())
+                .sorted(scheduleOrderComparator(processMap))
                 .toList();
         computation.scheduleOrderMap = computation.scheduleOrders.stream()
                 .collect(Collectors.toMap(MesProScheduleOrderDO::getId, order -> order));
@@ -632,11 +637,6 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         reqVO.setWorkOrderIds(new ArrayList<>(workOrderIds));
-        Map<Long, List<MesProScheduleOrderProcessDO>> processMap = new LinkedHashMap<>();
-        for (MesProScheduleOrderDO scheduleOrder : computation.scheduleOrders) {
-            processMap.put(scheduleOrder.getId(), refreshScheduleOrderProcessesFromRouteConfig(scheduleOrder,
-                    scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId())));
-        }
         computation.scheduleOrderProcessesByOrderId = processMap;
     }
 
@@ -1282,6 +1282,25 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .comparing(MesProScheduleOrderDO::getPromiseDate, Comparator.nullsLast(LocalDate::compareTo))
                 .thenComparing(MesProScheduleOrderDO::getPriorityNo, Comparator.nullsLast(Integer::compareTo))
                 .thenComparing(MesProScheduleOrderDO::getId, Comparator.nullsLast(Long::compareTo));
+    }
+
+    private Comparator<MesProScheduleOrderDO> scheduleOrderComparator(
+            Map<Long, List<MesProScheduleOrderProcessDO>> processesByOrderId) {
+        return Comparator
+                .comparing((MesProScheduleOrderDO order) -> hasNightShiftUrgentProcess(order, processesByOrderId))
+                .reversed()
+                .thenComparing(scheduleOrderComparator());
+    }
+
+    private boolean hasNightShiftUrgentProcess(MesProScheduleOrderDO order,
+                                               Map<Long, List<MesProScheduleOrderProcessDO>> processesByOrderId) {
+        if (order == null || order.getId() == null || CollUtil.isEmpty(processesByOrderId)) {
+            return false;
+        }
+        return processesByOrderId.getOrDefault(order.getId(), Collections.emptyList()).stream()
+                .filter(Objects::nonNull)
+                .anyMatch(process -> Boolean.TRUE.equals(process.getNightShiftEnabled())
+                        && hasRemainingQuantity(process));
     }
 
     private List<MesProWorkOrderDO> orderWorkOrdersByScheduleOrder(List<MesProWorkOrderDO> workOrders,
