@@ -1777,6 +1777,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 || Objects.equals(latest.getStatus(), BATCH_STATUS_ARCHIVED) ? List.of() : collectCloseBlockers(batch.getId());
         var releaseTransaction = releaseTransactionMapper.selectByBatchExecutionId(batch.getId());
         String mainStage = batchStageResolver.resolveMainStageCode(latest, releaseTransaction);
+        MesProEdhrBatchExecutionTaskDO currentProcessTask = resolveCurrentProcessTask(tasks);
         return new EdhrBatchExecutionRespVO()
                 .setId(latest.getId())
                 .setBatchExecutionCode(latest.getBatchExecutionCode())
@@ -1789,6 +1790,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRouteId(latest.getRouteId())
                 .setRouteCode(latest.getRouteCode())
                 .setRouteName(latest.getRouteName())
+                .setCurrentProcessCode(currentProcessTask == null ? null : currentProcessTask.getProcessCode())
+                .setCurrentProcessName(currentProcessTask == null ? null : currentProcessTask.getProcessName())
                 .setStatus(latest.getStatus())
                 .setTaskTotal(latest.getTaskTotal())
                 .setTaskApprovedCount(latest.getTaskApprovedCount())
@@ -1818,6 +1821,23 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setRejectedAt(latest.getRejectedAt())
                 .setRejectReason(latest.getRejectReason())
                 .setAggregateHash(latest.getAggregateHash());
+    }
+
+    private MesProEdhrBatchExecutionTaskDO resolveCurrentProcessTask(List<MesProEdhrBatchExecutionTaskDO> tasks) {
+        List<MesProEdhrBatchExecutionTaskDO> routeTasks = tasks.stream()
+                .filter(this::isRouteForm)
+                .filter(task -> !Boolean.FALSE.equals(task.getRequiredFlag()))
+                .toList();
+        if (routeTasks.isEmpty()) {
+            return null;
+        }
+        return routeTasks.stream()
+                .filter(task -> !isTaskApproved(task))
+                .filter(task -> !Objects.equals(task.getStatus(), TASK_STATUS_WAITING))
+                .findFirst()
+                .or(() -> routeTasks.stream().filter(task -> !isTaskApproved(task)).findFirst())
+                .or(() -> routeTasks.stream().reduce((previous, current) -> current))
+                .orElse(null);
     }
 
     private void syncIfActive(MesProEdhrBatchExecutionDO batch) {

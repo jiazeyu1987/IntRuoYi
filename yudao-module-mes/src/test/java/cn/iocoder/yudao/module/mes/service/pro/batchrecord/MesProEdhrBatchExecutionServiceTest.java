@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatch
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionArchiveRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionCloseReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionOpenOrCreateReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionQualityRejectReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.EdhrBatchExecutionReviewTimelineRespVO;
@@ -109,6 +110,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatc
 import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_FAILED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -234,6 +236,48 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .toList();
         assertEquals(fixture.reportId1(), persistedRouteTasks.get(0).getBatchRecordReportId());
         assertEquals(fixture.reportId2(), persistedRouteTasks.get(1).getBatchRecordReportId());
+    }
+
+    @Test
+    void getPage_includesCurrentExecutableProcessNameWithoutUsingBatchCode() {
+        Fixture fixture = insertRouteFixture(true, true);
+        EdhrBatchExecutionRespVO batch = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-CURRENT-PROCESS")
+                .setRouteId(fixture.routeId()));
+        List<EdhrBatchExecutionTaskRespVO> routeTasks = routeTasks(batch);
+        bindFillCompletedExecution(routeTasks.get(0).getId(), 88001L);
+        batchTaskMapper.updateById(new MesProEdhrBatchExecutionTaskDO()
+                .setId(routeTasks.get(1).getId())
+                .setExecutionId(88002L)
+                .setStatus(MesProEdhrBatchExecutionServiceImpl.TASK_STATUS_DRAFT));
+        executionMapper.insert(new MesProBatchRecordExecutionDO()
+                .setId(88002L)
+                .setExecutionCode("BRE-88002")
+                .setWorkOrderId(fixture.workOrderId())
+                .setWorkOrderCode("WO-CURRENT-PROCESS")
+                .setBatchCode("BATCH-CURRENT-PROCESS")
+                .setStatus(0)
+                .setSheetLayoutJson("{\"rows\":{\"0\":{\"cells\":{\"0\":{\"text\":\"第二工序\"}}}}}")
+                .setMetaJson("{\"tableTitle\":\"第二工序\"}")
+                .setExecutionSnapshotJson("{}")
+                .setCellValuesJson("[]")
+                .setCellValuesHash("dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd")
+                .setFieldAuditRevision(1L)
+                .setFieldAuditHeadHash("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")
+                .setDomainTraceStatus("VERIFIED"));
+
+        PageResult<EdhrBatchExecutionRespVO> page = batchExecutionService.getPage(new EdhrBatchExecutionPageReqVO()
+                .setBatchCode("BATCH-CURRENT-PROCESS"));
+
+        EdhrBatchExecutionRespVO row = page.getList().stream()
+                .filter(item -> item.getId().equals(batch.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(routeTasks.get(1).getProcessName(), row.getCurrentProcessName());
+        assertEquals(routeTasks.get(1).getProcessCode(), row.getCurrentProcessCode());
+        assertFalse(row.getBatchCode().equals(row.getCurrentProcessName()));
+        assertFalse(row.getCurrentProcessName().startsWith("ER"));
     }
 
     @Test
