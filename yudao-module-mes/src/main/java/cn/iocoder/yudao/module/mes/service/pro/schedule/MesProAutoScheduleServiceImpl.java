@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteScheduleConfigDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderOperationLogDO;
@@ -39,6 +40,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterial
 import cn.iocoder.yudao.module.mes.dal.mysql.md.workstation.MesMdWorkstationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteScheduleConfigMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.*;
@@ -152,6 +154,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private MesProRouteService routeService;
     @Resource
     private MesProRouteScheduleConfigMapper routeScheduleConfigMapper;
+    @Resource
+    private MesProRouteUseConfigMapper routeUseConfigMapper;
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
@@ -788,6 +792,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         "工单未配置工艺路线"));
                 continue;
             }
+            if (!isScheduleRouteUseEnabled(routeProduct.getRouteId())) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(), null, null, null,
+                        "工艺路线已被禁用"));
+                continue;
+            }
             List<MesProRouteProcessDO> routeProcesses = routeProcessService.getRouteProcessListByRouteId(routeProduct.getRouteId())
                     .stream()
                     .sorted(Comparator.comparing(MesProRouteProcessDO::getSort))
@@ -808,6 +817,15 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             computation.routeMap = Objects.requireNonNull(
                     routeService.getRouteMapIgnoreDeleted(routeIds), "route map must not be null");
         }
+    }
+
+    private boolean isScheduleRouteUseEnabled(Long routeId) {
+        if (routeId == null) {
+            return false;
+        }
+        MesProRouteUseConfigDO useConfig = routeUseConfigMapper.selectByRouteIdAndUseType(
+                routeId, MesProRouteUseTypeEnum.SCHEDULE.getType());
+        return useConfig != null && Boolean.TRUE.equals(useConfig.getEnabled());
     }
 
     private List<MesProRouteProcessDO> mergeSnapshotRemainingRouteProcesses(Long routeId,
