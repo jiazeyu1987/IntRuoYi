@@ -71,6 +71,12 @@ public interface MesMdItemMapper extends BaseMapperX<MesMdItemDO> {
                 .orderByAsc(MesMdItemDO::getId));
     }
 
+    default List<MesMdItemDO> selectListByCodeLike(String code) {
+        return selectList(new LambdaQueryWrapperX<MesMdItemDO>()
+                .likeIfPresent(MesMdItemDO::getCode, code)
+                .orderByAsc(MesMdItemDO::getId));
+    }
+
     default Long selectCountByItemTypeId(Long itemTypeId) {
         return selectCount(MesMdItemDO::getItemTypeId, itemTypeId);
     }

@@ -304,6 +304,25 @@ class MesProWorkOrderServiceImplTest {
     }
 
     @Test
+    void getWorkOrderPage_shouldUseProductNameKeywordWhenCandidateNotSelected() {
+        MesProWorkOrderPageReqVO reqVO = new MesProWorkOrderPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+        reqVO.setProductNameKeyword("球囊扩张压力泵");
+        PageResult<MesProWorkOrderDO> expected = new PageResult<>(List.of(), 0L);
+        when(itemMapper.selectListByNameLike("球囊扩张压力泵")).thenReturn(List.of(
+                MesMdItemDO.builder().id(3001L).name("球囊扩张压力泵").build(),
+                MesMdItemDO.builder().id(3002L).name("数显球囊扩张压力泵").build()
+        ));
+        when(workOrderMapper.selectPageByProductIds(reqVO, List.of(3001L, 3002L))).thenReturn(expected);
+
+        PageResult<MesProWorkOrderDO> result = workOrderService.getWorkOrderPage(reqVO);
+
+        assertEquals(expected, result);
+        verify(workOrderMapper).selectPageByProductIds(reqVO, List.of(3001L, 3002L));
+    }
+
+    @Test
     void getWorkOrderPage_shouldReturnEmptyWhenProductCandidateFiltersConflict() {
         MesProWorkOrderPageReqVO reqVO = new MesProWorkOrderPageReqVO();
         reqVO.setPageNo(1);

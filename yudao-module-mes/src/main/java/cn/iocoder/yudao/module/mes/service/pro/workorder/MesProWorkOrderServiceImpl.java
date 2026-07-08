@@ -207,6 +207,14 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
 
     private List<Long> resolveProductSearchIds(MesProWorkOrderPageReqVO pageReqVO) {
         List<Long> selectedProductIds = resolveSelectedProductIds(pageReqVO);
+        List<Long> keywordProductIds = resolveKeywordProductIds(pageReqVO);
+        if (selectedProductIds.isEmpty()) {
+            return keywordProductIds;
+        }
+        if (!keywordProductIds.isEmpty()) {
+            selectedProductIds.retainAll(keywordProductIds);
+            return selectedProductIds.isEmpty() ? List.of(-1L) : selectedProductIds;
+        }
         if (selectedProductIds.isEmpty()) {
             return Collections.emptyList();
         }
@@ -237,6 +245,42 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
         addSelectedProductId(selectedProductIds, pageReqVO.getProductNameFilterId());
         addSelectedProductId(selectedProductIds, pageReqVO.getProductCodeFilterId());
         return selectedProductIds;
+    }
+
+    private List<Long> resolveKeywordProductIds(MesProWorkOrderPageReqVO pageReqVO) {
+        List<Long> productNameIds = resolveNameKeywordProductIds(pageReqVO.getProductNameKeyword());
+        List<Long> productCodeIds = resolveCodeKeywordProductIds(pageReqVO.getProductCodeKeyword());
+        if (productNameIds.isEmpty()) {
+            return productCodeIds;
+        }
+        if (productCodeIds.isEmpty()) {
+            return productNameIds;
+        }
+        productNameIds.retainAll(productCodeIds);
+        return productNameIds.isEmpty() ? List.of(-1L) : productNameIds;
+    }
+
+    private List<Long> resolveNameKeywordProductIds(String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        return toProductIds(itemMapper.selectListByNameLike(keyword.trim()));
+    }
+
+    private List<Long> resolveCodeKeywordProductIds(String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        return toProductIds(itemMapper.selectListByCodeLike(keyword.trim()));
+    }
+
+    private List<Long> toProductIds(List<MesMdItemDO> matchedProducts) {
+        if (CollUtil.isEmpty(matchedProducts)) {
+            return List.of(-1L);
+        }
+        return matchedProducts.stream()
+                .map(MesMdItemDO::getId)
+                .toList();
     }
 
     private void addSelectedProductId(List<Long> selectedProductIds, Long productId) {

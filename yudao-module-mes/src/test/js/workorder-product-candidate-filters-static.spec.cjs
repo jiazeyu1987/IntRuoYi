@@ -21,19 +21,25 @@ const testSource = read(
 
 assert(
   pageReqSource.includes('private Long productNameFilterId;') &&
-    pageReqSource.includes('private Long productCodeFilterId;'),
-  'Work order page request VO must expose product name/code candidate filter IDs.'
+    pageReqSource.includes('private Long productCodeFilterId;') &&
+    pageReqSource.includes('private String productNameKeyword;') &&
+    pageReqSource.includes('private String productCodeKeyword;'),
+  'Work order page request VO must expose product name/code candidate filter IDs and raw keywords.'
 )
 
 assert(
   serviceSource.includes('resolveProductSearchIds(MesProWorkOrderPageReqVO pageReqVO)') &&
     serviceSource.includes('pageReqVO.getProductNameFilterId()') &&
-    serviceSource.includes('pageReqVO.getProductCodeFilterId()'),
-  'Work order service must include product name/code candidate IDs when resolving product filters.'
+    serviceSource.includes('pageReqVO.getProductCodeFilterId()') &&
+    serviceSource.includes('pageReqVO.getProductNameKeyword()') &&
+    serviceSource.includes('pageReqVO.getProductCodeKeyword()'),
+  'Work order service must include product name/code candidate IDs and raw keywords when resolving product filters.'
 )
 
 assert(
-  serviceSource.includes('return allSame ? firstProductId : -1L;'),
+  serviceSource.includes('if (!allSame)') &&
+    serviceSource.includes('return List.of(-1L);') &&
+    serviceSource.includes('resolveKeywordProductIds(MesProWorkOrderPageReqVO pageReqVO)'),
   'Conflicting product filters must not silently downgrade to one selected product.'
 )
 
@@ -46,8 +52,9 @@ assert(
 
 assert(
   testSource.includes('getWorkOrderPage_shouldUseProductNameAndCodeCandidateFilterIds') &&
+    testSource.includes('getWorkOrderPage_shouldUseProductNameKeywordWhenCandidateNotSelected') &&
     testSource.includes('getWorkOrderPage_shouldReturnEmptyWhenProductCandidateFiltersConflict'),
-  'Backend tests must cover matching and conflicting product candidate filter IDs.'
+  'Backend tests must cover matching candidate IDs, raw keyword search, and conflicting product filters.'
 )
 
 console.log('PASS: backend work order product candidate filters static contract')
