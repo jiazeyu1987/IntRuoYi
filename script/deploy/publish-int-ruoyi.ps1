@@ -1199,7 +1199,7 @@ function Set-PublishRuntimeDefaultsForTarget {
     $script:DccOnlyOfficePublicFileBaseUrl = Resolve-PublishRuntimeValue `
         -Name 'DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL' `
         -CurrentValue $script:DccOnlyOfficePublicFileBaseUrl `
-        -HardcodedValue "http://backend:48080"
+        -HardcodedValue "http://backend:48081"
     $script:DccDownloadEncryptionPolicyVersion = Resolve-PublishRuntimeValue `
         -Name 'DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION' `
         -CurrentValue $script:DccDownloadEncryptionPolicyVersion `
@@ -1284,7 +1284,7 @@ function New-ReleaseRuntimeEnvContent {
     $resolvedDccViewerTokenHmacSecret = Resolve-PublishRuntimeValue -Name 'DCC_VIEWER_TOKEN_HMAC_SECRET' -CurrentValue $DccViewerTokenHmacSecret -HardcodedValue $DCC_HARDCODED_VIEWER_TOKEN_HMAC_SECRET
     $resolvedDccOnlyOfficeJwtSecret = Resolve-PublishRuntimeValue -Name 'DCC_ONLYOFFICE_JWT_SECRET' -CurrentValue $DccOnlyOfficeJwtSecret -HardcodedValue $DCC_HARDCODED_ONLYOFFICE_JWT_SECRET
     $resolvedDccOnlyOfficeBaseUrl = "http://${TargetServerHost}:$OnlyOfficeHostPort"
-    $resolvedDccOnlyOfficePublicFileBaseUrl = "http://backend:48080"
+    $resolvedDccOnlyOfficePublicFileBaseUrl = "http://backend:48081"
     $resolvedDccDownloadEncryptionPolicyVersion = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_POLICY_VERSION' -CurrentValue $DccDownloadEncryptionPolicyVersion -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_POLICY_VERSION
     $resolvedDccDownloadEncryptionKeyId = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_KEY_ID' -CurrentValue $DccDownloadEncryptionKeyId -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_KEY_ID
     $resolvedDccDownloadEncryptionBase64Key = Resolve-PublishRuntimeValue -Name 'DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY' -CurrentValue $DccDownloadEncryptionBase64Key -HardcodedValue $DCC_HARDCODED_DOWNLOAD_ENCRYPTION_BASE64_KEY

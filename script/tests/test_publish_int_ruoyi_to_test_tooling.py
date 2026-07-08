@@ -989,7 +989,7 @@ def test_release_package_embeds_runtime_env_for_all_targets() -> None:
     assert "New-ReleaseRuntimeEnvContent -TargetEnvironment $targetEnvironment -TargetServerHost $targetServerHost" in text
     assert "Apply-ReleaseRuntimeEnvPackage -TargetEnvironment $Environment" in text
     assert '-HardcodedValue "http://${TargetServerHost}:$OnlyOfficeHostPort"' in text
-    assert '-HardcodedValue "http://backend:48080"' in text
+    assert '-HardcodedValue "http://backend:48081"' in text
     assert "DCC_ONLYOFFICE_BASE_URL=$resolvedDccOnlyOfficeBaseUrl" in text
     assert "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL=$resolvedDccOnlyOfficePublicFileBaseUrl" in text
     assert "DCC_DOWNLOAD_ENCRYPTION_BASE64_KEY=$resolvedDccDownloadEncryptionBase64Key" in text
@@ -998,14 +998,14 @@ def test_release_package_embeds_runtime_env_for_all_targets() -> None:
 def test_onlyoffice_public_file_base_url_uses_compose_backend_service() -> None:
     text = read_publish_script()
 
-    assert '-HardcodedValue "http://backend:48080"' in text
+    assert '-HardcodedValue "http://backend:48081"' in text
     assert '-HardcodedValue "http://host.docker.internal:$BackendPort"' not in text
 
 
 def test_release_runtime_env_onlyoffice_public_file_url_uses_backend_service() -> None:
     text = read_publish_script()
 
-    assert '$resolvedDccOnlyOfficePublicFileBaseUrl = "http://backend:48080"' in text
+    assert '$resolvedDccOnlyOfficePublicFileBaseUrl = "http://backend:48081"' in text
     assert '$resolvedDccOnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"' not in text
 
 
@@ -1368,7 +1368,7 @@ def test_publish_compose_uses_isolated_runtime_names_ports_and_dcc_config() -> N
     assert "container_name: intruoyi-mysql" in compose
     assert "container_name: intruoyi-redis" in compose
     assert "container_name: intruoyi-onlyoffice" in compose
-    assert "${BACKEND_HOST_PORT}:48080" in compose
+    assert "${BACKEND_HOST_PORT}:48081" in compose
     assert "${FRONTEND_HOST_PORT}:80" in compose
     assert "${WEBSITE_HOST_PORT}:80" in compose
     assert "${ONLYOFFICE_HOST_PORT}:80" in compose
@@ -1399,7 +1399,7 @@ def test_publish_frontend_nginx_proxies_admin_file_assets_to_backend() -> None:
 
     assert "location /admin-api/" in text
     assert "location /admin-api/infra/file/" in text
-    assert "proxy_pass http://backend:48080;" in text
+    assert "proxy_pass http://backend:48081;" in text
     assert "proxy_read_timeout 300s;" in file_block
     assert "proxy_send_timeout 300s;" in file_block
     assert "proxy_read_timeout 300s;" in admin_block
