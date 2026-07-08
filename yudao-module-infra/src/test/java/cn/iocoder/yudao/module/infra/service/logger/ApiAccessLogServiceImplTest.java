@@ -20,6 +20,7 @@ import static cn.iocoder.yudao.framework.common.util.object.ObjectUtils.cloneIgn
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertPojoEquals;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomPojo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Import(ApiAccessLogServiceImpl.class)
 public class ApiAccessLogServiceImplTest extends BaseDbUnitTest {
@@ -104,6 +105,25 @@ public class ApiAccessLogServiceImplTest extends BaseDbUnitTest {
         apiAccessLogService.createApiAccessLog(createDTO);
         // 断言
         ApiAccessLogDO apiAccessLogDO = apiAccessLogMapper.selectOne(null);
+        assertPojoEquals(createDTO, apiAccessLogDO);
+    }
+
+    @Test
+    public void testCreateApiAccessLog_longOperateName() {
+        // 准备参数
+        String operateName = "Recognize controlled file DCC basic data with Codex CLI";
+        assertTrue(operateName.length() > 50);
+        ApiAccessLogCreateReqDTO createDTO = randomPojo(ApiAccessLogCreateReqDTO.class, o -> {
+            o.setOperateName(operateName);
+            o.setResultMsg("DCC project-code recognition failed: Codex CLI timed out after 300 seconds");
+        });
+
+        // 调用
+        apiAccessLogService.createApiAccessLog(createDTO);
+
+        // 断言
+        ApiAccessLogDO apiAccessLogDO = apiAccessLogMapper.selectOne(null);
+        assertEquals(operateName, apiAccessLogDO.getOperateName());
         assertPojoEquals(createDTO, apiAccessLogDO);
     }
 

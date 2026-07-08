@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS "infra_api_access_log" (
     "user_ip" varchar(50) not null,
     "user_agent" varchar(512) not null,
     `operate_module`           varchar(50)   NOT NULL,
-    `operate_name`             varchar(50)   NOT NULL,
+    `operate_name`             varchar(128)  NOT NULL,
     `operate_type`     bigint(4)     NOT NULL DEFAULT '0',
     "begin_time" timestamp not null,
     "end_time" timestamp not null,
