@@ -11,6 +11,7 @@ import org.apache.ibatis.annotations.Mapper;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.time.LocalDate;
 
 /**
  * MES 生产报工 Mapper
@@ -91,6 +92,20 @@ public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
                         MesProFeedbackStatusEnum.APPROVING.getStatus(),
                         MesProFeedbackStatusEnum.UNCHECK.getStatus(),
                         MesProFeedbackStatusEnum.FINISHED.getStatus()))
+                .orderByAsc(MesProFeedbackDO::getFeedbackTime)
+                .orderByAsc(MesProFeedbackDO::getId));
+    }
+
+    default List<MesProFeedbackDO> selectFinishedListByScheduleOrderProcessIdsToday(
+            Collection<Long> scheduleOrderProcessIds, LocalDate date) {
+        if (scheduleOrderProcessIds == null || scheduleOrderProcessIds.isEmpty() || date == null) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                .in(MesProFeedbackDO::getScheduleOrderProcessId, scheduleOrderProcessIds)
+                .eq(MesProFeedbackDO::getStatus, MesProFeedbackStatusEnum.FINISHED.getStatus())
+                .ge(MesProFeedbackDO::getFeedbackTime, date.atStartOfDay())
+                .lt(MesProFeedbackDO::getFeedbackTime, date.plusDays(1).atStartOfDay())
                 .orderByAsc(MesProFeedbackDO::getFeedbackTime)
                 .orderByAsc(MesProFeedbackDO::getId));
     }

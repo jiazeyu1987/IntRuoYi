@@ -1247,19 +1247,36 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .stream()
                 .collect(Collectors.toMap(MesProProcessDO::getId, item -> item, (left, right) -> left));
         Map<Long, List<Long>> scheduleOrderIdsByProcessId = new LinkedHashMap<>();
-        allProcesses.stream()
+        List<MesProScheduleOrderProcessDO> wipProcesses = allProcesses.stream()
                 .filter(this::isProcessWip)
-                .forEach(process -> scheduleOrderIdsByProcessId
+                .toList();
+        wipProcesses.forEach(process -> scheduleOrderIdsByProcessId
                         .computeIfAbsent(process.getProcessId(), key -> new ArrayList<>())
                         .add(process.getScheduleOrderId()));
+        Map<Long, List<MesProScheduleOrderProcessDO>> wipProcessesByProcessId = wipProcesses.stream()
+                .collect(Collectors.groupingBy(MesProScheduleOrderProcessDO::getProcessId, LinkedHashMap::new,
+                        Collectors.toList()));
+        Map<Long, BigDecimal> todayFeedbackQuantityByProcessId = sumTodayFinishedFeedbackByProcessId(wipProcesses);
         return scheduleOrderIdsByProcessId.entrySet().stream()
                 .map(entry -> {
                     MesProProcessDO process = processMap.get(entry.getKey());
+                    List<MesProScheduleOrderProcessDO> processRows = wipProcessesByProcessId
+                            .getOrDefault(entry.getKey(), Collections.emptyList());
+                    BigDecimal shiftCapacityTotal = sumProcessQuantity(processRows,
+                            MesProScheduleOrderProcessDO::getShiftCapacityTotal);
+                    BigDecimal unfinishedDemandQuantity = sumProcessQuantity(processRows,
+                            MesProScheduleOrderProcessDO::getRemainingQuantity);
                     return MesProScheduleOrderProcessWipRespVO.builder()
                             .processId(entry.getKey())
                             .processCode(process == null ? null : process.getCode())
                             .processName(process == null ? null : process.getName())
                             .wipOrderCount((long) entry.getValue().size())
+                            .shiftCapacityTotal(shiftCapacityTotal)
+                            .shiftStatus(resolveProcessShiftStatus(processRows))
+                            .unfinishedDemandQuantity(unfinishedDemandQuantity)
+                            .estimatedCompletionTime(estimateCompletionTime(unfinishedDemandQuantity, shiftCapacityTotal))
+                            .todayFeedbackQuantity(todayFeedbackQuantityByProcessId
+                                    .getOrDefault(entry.getKey(), BigDecimal.ZERO).setScale(6))
                             .scheduleOrderIds(entry.getValue().stream().sorted().toList())
                             .build();
                 })
@@ -1267,6 +1284,64 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         .thenComparing(MesProScheduleOrderProcessWipRespVO::getProcessName,
                                 Comparator.nullsLast(String::compareTo)))
                 .toList();
+    }
+
+    private Map<Long, BigDecimal> sumTodayFinishedFeedbackByProcessId(List<MesProScheduleOrderProcessDO> wipProcesses) {
+        if (CollUtil.isEmpty(wipProcesses)) {
+            return Collections.emptyMap();
+        }
+        Set<Long> scheduleOrderProcessIds = wipProcesses.stream()
+                .map(MesProScheduleOrderProcessDO::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (scheduleOrderProcessIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<MesProFeedbackDO> feedbackList = feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(
+                scheduleOrderProcessIds, LocalDate.now());
+        Map<Long, Long> processIdByScheduleOrderProcessId = wipProcesses.stream()
+                .filter(process -> process.getId() != null && process.getProcessId() != null)
+                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getId,
+                        MesProScheduleOrderProcessDO::getProcessId, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        for (MesProFeedbackDO feedback : feedbackList) {
+            Long processId = processIdByScheduleOrderProcessId.get(feedback.getScheduleOrderProcessId());
+            if (processId == null) {
+                continue;
+            }
+            result.merge(processId, normalizeQuantity(feedback.getFeedbackQuantity()), BigDecimal::add);
+        }
+        return result;
+    }
+
+    private BigDecimal sumProcessQuantity(List<MesProScheduleOrderProcessDO> processes,
+                                          java.util.function.Function<MesProScheduleOrderProcessDO, BigDecimal> getter) {
+        if (CollUtil.isEmpty(processes)) {
+            return BigDecimal.ZERO.setScale(6);
+        }
+        return processes.stream()
+                .map(getter)
+                .map(this::normalizeQuantity)
+                .reduce(BigDecimal.ZERO.setScale(6), BigDecimal::add)
+                .setScale(6);
+    }
+
+    private String resolveProcessShiftStatus(List<MesProScheduleOrderProcessDO> processes) {
+        return processes.stream().anyMatch(process -> Boolean.TRUE.equals(process.getNightShiftEnabled()))
+                ? "夜班" : "白班";
+    }
+
+    private LocalDateTime estimateCompletionTime(BigDecimal unfinishedDemandQuantity, BigDecimal shiftCapacityTotal) {
+        BigDecimal demand = normalizeQuantity(unfinishedDemandQuantity);
+        BigDecimal capacity = normalizeQuantity(shiftCapacityTotal);
+        if (demand.compareTo(BigDecimal.ZERO) <= 0) {
+            return LocalDate.now().atStartOfDay();
+        }
+        if (capacity.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        long remainingShifts = demand.divide(capacity, 0, RoundingMode.CEILING).longValue();
+        return LocalDate.now().atStartOfDay().plusDays(remainingShifts);
     }
 
     private boolean isProcessWip(MesProScheduleOrderProcessDO process) {

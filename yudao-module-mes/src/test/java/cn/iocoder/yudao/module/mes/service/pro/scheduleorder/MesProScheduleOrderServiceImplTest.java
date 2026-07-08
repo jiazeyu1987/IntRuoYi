@@ -59,6 +59,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRiskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
@@ -231,6 +232,57 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals("吹球囊成型", blowWip.getProcessName());
         assertEquals(1L, blowWip.getWipOrderCount());
         assertEquals(List.of(900401L), blowWip.getScheduleOrderIds());
+    }
+
+    @Test
+    void getProcessWipStatistics_shouldExposeListMetricsForWorkbenchTable() {
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(900501L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                .id(800501L)
+                .scheduleOrderId(900501L)
+                .processId(700501L)
+                .enabled(Boolean.TRUE)
+                .progressPercent(new BigDecimal("40"))
+                .remainingQuantity(new BigDecimal("150.000000"))
+                .shiftCapacityTotal(new BigDecimal("50.000000"))
+                .nightShiftEnabled(Boolean.TRUE)
+                .build();
+        MesProProcessDO processDefinition = MesProProcessDO.builder()
+                .id(700501L)
+                .code("P-501")
+                .name("球囊成型")
+                .build();
+        MesProFeedbackDO todayFeedback = MesProFeedbackDO.builder()
+                .id(910501L)
+                .scheduleOrderId(900501L)
+                .scheduleOrderProcessId(800501L)
+                .processId(700501L)
+                .feedbackQuantity(new BigDecimal("12.500000"))
+                .feedbackTime(LocalDateTime.now().withHour(10).withMinute(0).withSecond(0).withNano(0))
+                .status(MesProFeedbackStatusEnum.FINISHED.getStatus())
+                .build();
+
+        when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(order));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900501L)))
+                .thenReturn(List.of(process));
+        when(processMapper.selectListByIds(Set.of(700501L))).thenReturn(List.of(processDefinition));
+        when(feedbackMapper.selectFinishedListByScheduleOrderProcessIdsToday(Set.of(800501L), LocalDate.now()))
+                .thenReturn(List.of(todayFeedback));
+
+        List<MesProScheduleOrderProcessWipRespVO> result = scheduleOrderService.getProcessWipStatistics();
+
+        assertEquals(1, result.size());
+        MesProScheduleOrderProcessWipRespVO row = result.get(0);
+        assertEquals(new BigDecimal("50.000000"), row.getShiftCapacityTotal());
+        assertEquals("夜班", row.getShiftStatus());
+        assertEquals(new BigDecimal("150.000000"), row.getUnfinishedDemandQuantity());
+        assertEquals(LocalDateTime.now().withHour(0).withMinute(0).withSecond(0).withNano(0).plusDays(3),
+                row.getEstimatedCompletionTime());
+        assertEquals(new BigDecimal("12.500000"), row.getTodayFeedbackQuantity());
     }
 
     @Test
