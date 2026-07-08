@@ -1655,7 +1655,21 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .filter(window -> isWindowAllowedByCalendarMode(
                         resolveCalendarShiftMode(computation, window.calendarDate, scheduleOrderProcess),
                         window.shift, nightShiftEnabled))
+                .sorted(shiftWindowComparator(nightShiftEnabled))
                 .toList();
+    }
+
+    private Comparator<ShiftWindow> shiftWindowComparator(boolean preferNightShift) {
+        Comparator<ShiftWindow> chronologicalComparator = Comparator
+                .comparing((ShiftWindow window) -> window.startTime, Comparator.nullsLast(LocalDateTime::compareTo))
+                .thenComparing(window -> window.usableEnd, Comparator.nullsLast(LocalDateTime::compareTo));
+        if (!preferNightShift) {
+            return chronologicalComparator;
+        }
+        return Comparator
+                .comparing((ShiftWindow window) -> isNightShift(window.shift))
+                .reversed()
+                .thenComparing(chronologicalComparator);
     }
 
     private List<ScheduleIssueDraft> buildMissingShiftCapacityIssues(ScheduleComputation computation,
