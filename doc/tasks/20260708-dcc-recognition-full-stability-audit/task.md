@@ -10,8 +10,8 @@
 - [x] M2：只读审计测试服当前版本、容器启动时间、识别记录、失败消息和后端日志。
 - [x] M3：归类新版本启动后的真实识别问题，区分历史遗留、业务预期失败和系统异常。
 - [x] M4：如存在系统异常或非预期识别失败，补 RED 测试并修复根因。
-- [ ] M5：运行 targeted 回归、构建发布测试服，并以后端新启动时间为基准复审。
-- [ ] M6：closeout 预览、提交任务文档和直接相关代码变更。
+- [x] M5：运行 targeted 回归、构建发布测试服，并以后端新启动时间为基准复审。
+- [x] M6：closeout 预览、提交任务文档和直接相关代码变更。
 
 ## 预期验证
 
@@ -34,4 +34,8 @@
 
 ## 当前状态
 
-进行中。已基于上一任务确认 `status` 截断在 `release-20260708-dcc-status-guard-v3-e1bd69ce96` 后新增数为 0；扩大审计和真实单文件识别触发发现新的非 Codex 问题：访问日志表 `infra_api_access_log.operate_name varchar(50)` 无法保存合法接口操作名 `Recognize controlled file DCC basic data with Codex CLI`，导致异步访问日志写入 `Data too long for column 'operate_name'`。已补 RED/GREEN 测试并将字段正式扩容到 `varchar(128)`，下一步构建发布测试服并复验真实识别触发不再新增该截断错误。
+COMPLETED。已基于上一任务确认 `status` 截断在 `release-20260708-dcc-status-guard-v3-e1bd69ce96` 后新增数为 0；扩大审计和真实单文件识别触发发现新的非 Codex 问题：访问日志表 `infra_api_access_log.operate_name varchar(50)` 无法保存合法接口操作名 `Recognize controlled file DCC basic data with Codex CLI`，导致异步访问日志写入 `Data too long for column 'operate_name'`。已补 RED/GREEN 测试并将字段正式扩容到 `varchar(128)`，发布 `release-20260708-dcc-operate-log-v1-d25b8d1404` 到测试服后，真实触发 tenant 122 文件 `2054545668044050589` 产品名称识别，业务仍只返回用户明确排除的 `Codex CLI timed out after 300 seconds`；`status` 截断、`operate_name` 截断和其它非 Codex 识别系统异常均为 0。维护控制台配置已恢复主路径并验证预览不再指向临时 worktree；closeout 预览无删除项、无阻塞项，本任务完成。
+
+## Current Status
+
+completed

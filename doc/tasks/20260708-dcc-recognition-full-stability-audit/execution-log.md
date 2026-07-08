@@ -25,3 +25,22 @@ GREEN: `python -X utf8 -m pytest script/tests/test_infra_api_access_log_operate_
 GREEN: `python -X utf8 script/release/run-release-migration-policy-gate.py --sql-root sql/mysql --sql-file sql/mysql/20260708_infra_api_access_log_operate_name_length.sql` -> PASS，migrationId `20260708_infra_api_access_log_operate_name_length`，type=schema，allowedEnvironments=`test,backup,prod`，riskLevel=low。
 
 GREEN: release-preflight -> PASS，已读取 `docs/release-backup-restore.md`、`D:\ProjectPackage\Int\IntRuoyiMaintance\docs\release-build-preflight-lessons.md` 和 `D:\ProjectPackage\Int\IntRuoyiMaintance\docs\release-agent-checklist.md`；下一步只发布测试服，目标固定 `172.30.30.58`、`/opt/intruoyi/runtime`，不操作正式服或备份服。
+
+
+GREEN: release-worktree-targeted-verification -> PASS，干净发布 worktree 后端 `D:\ProjectPackage\Int\IntRuoyiWorktrees\r260708oplog\b` 指向 `d25b8d1404922471a21f63abea4d7c63cbd3f4ca`、前端 `D:\ProjectPackage\Int\IntRuoyiWorktrees\r260708oplog\f` 指向 `b019c504e77f0f6cf090e22916c246455baafdbf`，二者 `git status --short` 为空；在后端 worktree 上复跑 targeted Maven、SQL pytest、migration policy gate 均 PASS。
+
+GREEN: build-release -> PASS，运行控制台 operation `op-2026-07-08T104450030578300Z-1b6cd10b-aaa6-4992-be23-b7bf173a14ba` 构建 `release-20260708-dcc-operate-log-v1-d25b8d1404` 成功；manifest 确认 `publishScope=code-only`、backend commit `d25b8d1404922471a21f63abea4d7c63cbd3f4ca`、frontend commit `b019c504e77f0f6cf090e22916c246455baafdbf`、两个 sourceRepos `dirty=false`，并包含 `required-sql/20260708_infra_api_access_log_operate_name_length.sql`。
+
+EVIDENCE: publish-test transient blockers -> 第一次测试服发布 operation `op-2026-07-08T105753955788500Z-638f4553-e66e-48f0-af58-03c6e92db675` 因 SSH 到 `172.30.30.58:22` 超时失败，发布锁释放为 `FAILED`；只读复查确认 `.env` 已写入新 tag 但容器仍为旧 tag、`operate_name` 仍为 `varchar(50)`、目标 migration count 为 0。SSH 恢复后第二次发布 operation `op-2026-07-08T111304660883500Z-58a7034f-7cbf-449c-9165-73caa09c0d39` 因本地 release cache 半拷贝目录只剩 `docker-compose.yml`，从 NAS `Copy-Item` 大 tar 失败；只清理本次 releaseTag 本地缓存目录后，NAS 包 `intruoyi-images_release-20260708-dcc-operate-log-v1-d25b8d1404.tar` 仍可读且长度 `814707200`。
+
+GREEN: publish-test -> PASS，清理本次 releaseTag 本地半成品缓存后重跑测试服部署，operation `op-2026-07-08T111702295391Z-7ef8099a-5180-4523-b3b9-f03aa00fc7c6` 最终 `SUCCESS`；测试服 `/opt/intruoyi/runtime/.env` 为 `IMAGE_TAG=release-20260708-dcc-operate-log-v1-d25b8d1404`，backend/frontend 镜像 tag 均为该 releaseTag，backend health `{"status":"UP"}`，frontend HTTP `200`，后端启动时间 `2026-07-08T11:30:45.013587689Z`。
+
+GREEN: migration-runtime-verification -> PASS，测试服真实库 `ruoyi-vue-pro` 中 `infra_api_access_log.operate_name` 为 `varchar(128)`，`infra_release_migration` 记录 `20260708_infra_api_access_log_operate_name_length` 状态 `APPLIED`、releaseTag `release-20260708-dcc-operate-log-v1-d25b8d1404`，测试服发布锁状态 `APPLIED`。
+
+GREEN: real-recognition-probe-after-fix -> PASS，使用测试租户 tenant `122`、账号 `aoteman`，真实调用 `/admin-api/dcc/controlled-files/2054545668044050589/recognize-project-code`，耗时约 `301s`，业务返回 `1080000132 DCC project-code recognition failed: Codex CLI timed out after 300 seconds`；该 Codex CLI 超时为用户明确排除项。探针开始时间 `2026-07-08 19:33:36.928958` 后，`infra_api_access_log` 已保存完整 `operate_name=Recognize controlled file DCC basic data with Codex CLI` 的访问日志 `id=130449`，`result_code=1080000132`；`status_trunc_after_probe=0`、`suspicious_recognition_after_probe=0`、`operate_name_trunc_after_probe=0`。
+
+EVIDENCE: non-DCC-noise -> 新版本日志中仍存在 `ShowroomReleaseAutoPublishScheduler` 的 `SHOWROOM_RELEASE_SOURCE_MISSING: failed to read file 2272`，该错误属于 showroom 自动发布任务，不在 DCC 产品名称识别链路；DCC 识别请求日志仅出现受控业务异常处理和访问日志完成，无 `Data too long for column 'status'` 或 `Data too long for column 'operate_name'`。
+
+GREEN: maintenance-config-restore -> PASS，发布后已将 `D:\ProjectPackage\Int\IntRuoyiMaintance\config\runtime-control.local.yaml` 恢复为主路径 `D:/ProjectPackage/Int/IntRuoyi/ruoyi-vue-pro` 与 `D:/ProjectPackage/Int/IntRuoyi/yudao-ui-admin-vue3`，重启维护控制台后 health `UP`；build-release preview 确认 `BackendRepoRoot`/`FrontendRepoRoot` 为主路径，且不再包含 `D:/ProjectPackage/Int/IntRuoyiWorktrees/r260708oplog/*`。
+
+GREEN: task-closeout-cleanup preview -> PASS，workspace `D:\ProjectPackage\Int\IntRuoyi\ruoyi-vue-pro`，task id `20260708-dcc-recognition-full-stability-audit`，keep `task.md` 和 `execution-log.md`，delete `<none>`，blocked `<none>`，warnings `<none>`。
