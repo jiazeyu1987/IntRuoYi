@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileProjectCodeRecognitionRespVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileBatchRecognitionCreateReqVO;
@@ -31,7 +32,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -152,6 +155,19 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
         assertEquals("[900,901]", holder[0].getCandidateIdsJson());
         assertEquals(2L, holder[0].getTotalCount());
         assertEquals(2L, holder[0].getRemainingCount());
+    }
+
+    @Test
+    void createTaskFailsFastWithDccConfigErrorWhenRecognitionVersionMissing() {
+        when(recognitionProperties.getVersion()).thenReturn(" ");
+        when(taskMapper.selectActiveTask()).thenReturn(null);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.createTask(99L, createReq()));
+
+        assertEquals(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING.getCode(), exception.getCode());
+        verify(queryService, never()).listControlledFileBrowserCandidates(any(), any());
+        verify(taskMapper, never()).insert(any(DccControlledFileBatchRecognitionTaskDO.class));
     }
 
     @Test

@@ -43,6 +43,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.LinkedHashSet;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING;
+
 @Service
 @Validated
 @Slf4j
@@ -685,7 +688,7 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
     private String requireRecognitionVersion() {
         String version = StrUtil.trimToNull(recognitionProperties.getVersion());
         if (version == null) {
-            throw new IllegalStateException("project-code recognition version is required");
+            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING, "version is required");
         }
         return version;
     }
