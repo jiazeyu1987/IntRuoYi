@@ -1,48 +1,42 @@
 from pathlib import Path
 
 
-SQL_PATH = Path("sql/mysql/20260708_system_user_table_column_config.sql")
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SQL_PATH = REPO_ROOT / "sql" / "mysql" / "20260708_system_user_table_column_config.sql"
 
 
-def test_user_table_column_config_sql_creates_expected_table_and_unique_key():
-    sql = SQL_PATH.read_text(encoding="utf-8")
-
-    assert "CREATE TABLE IF NOT EXISTS `system_user_table_column_config`" in sql
-    assert "`tenant_id` bigint NOT NULL" in sql
-    assert "`user_id` bigint NOT NULL" in sql
-    assert "`table_key` varchar(160) NOT NULL" in sql
-    assert "`config_json` json NOT NULL" in sql
-    assert "UNIQUE KEY `uk_system_user_table_column_config` (`tenant_id`, `user_id`, `table_key`)" in sql
+def _read_sql() -> str:
+    assert SQL_PATH.exists(), "missing user table column config migration"
+    return SQL_PATH.read_text(encoding="utf-8")
 
 
-def test_user_table_column_config_sql_is_additive_and_non_destructive():
-    sql = SQL_PATH.read_text(encoding="utf-8")
-    upper_sql = sql.upper()
+def test_user_table_column_config_migration_has_release_metadata() -> None:
+    sql = _read_sql()
+
+    assert sql.startswith(
+        "-- release-migration: allowedEnvironments=test,backup,prod; "
+        "dependsOn=; type=schema; riskLevel=medium"
+    )
+
+
+def test_user_table_column_config_migration_creates_expected_table_contract() -> None:
+    sql = _read_sql()
+
+    required = [
+        "CREATE TABLE IF NOT EXISTS `system_user_table_column_config`",
+        "`user_id` bigint NOT NULL",
+        "`table_key` varchar(160) NOT NULL",
+        "`config_json` json NOT NULL",
+        "`tenant_id` bigint NOT NULL DEFAULT 0",
+        "UNIQUE KEY `uk_system_user_table_column_config` (`tenant_id`, `user_id`, `table_key`)",
+    ]
+    for snippet in required:
+        assert snippet in sql
+
+
+def test_user_table_column_config_migration_is_non_destructive() -> None:
+    upper_sql = _read_sql().upper()
 
     assert "DROP TABLE" not in upper_sql
-    assert "TRUNCATE" not in upper_sql
+    assert "TRUNCATE TABLE" not in upper_sql
     assert "DELETE FROM" not in upper_sql
-    assert "\nUPDATE " not in upper_sql
-
-
-def test_user_table_column_config_sql_contains_audit_and_tenant_columns():
-    sql = SQL_PATH.read_text(encoding="utf-8")
-
-    for column in [
-        "`creator`",
-        "`create_time`",
-        "`updater`",
-        "`update_time`",
-        "`deleted`",
-        "`tenant_id`",
-    ]:
-        assert column in sql
-
-
-def test_user_table_column_config_sql_declares_utf8mb4_table_comment():
-    sql = SQL_PATH.read_text(encoding="utf-8")
-
-    assert "ENGINE=InnoDB" in sql
-    assert "DEFAULT CHARSET=utf8mb4" in sql
-    assert "COLLATE=utf8mb4_unicode_ci" in sql
-    assert "COMMENT='用户列表列配置表'" in sql

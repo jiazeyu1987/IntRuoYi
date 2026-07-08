@@ -21,3 +21,9 @@ BLOCKER: `mvn.cmd -pl yudao-server -am "-DskipTests" clean package` -> FAIL，�
 GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderAdmissionDiffServiceTest#getAdmissionDiff_shouldBlockDuplicateRouteProductMappingsWithoutSystemException" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，补齐 `MesProRouteProductMapper.selectListByItemId(Long)` 后，MES 重复工艺路线产品映射阻断用例通过，证明构建前置缺口已被最小修复覆盖。
 
 GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteProductMapperTest,MesProScheduleOrderAdmissionDiffServiceTest#getAdmissionDiff_shouldBlockDuplicateRouteProductMappingsWithoutSystemException" "-Dsurefire.failIfNoSpecifiedTests=false" test` -> PASS，2 tests，新增 mapper 级真实数据库测试覆盖 `selectListByItemId(Long)` 仅返回目标产品的多条工艺路线关联。
+
+BLOCKER: `build-release release-20260708-dcc-status-guard-v2-6c053a4f2b` -> FAIL，发布门禁报 `Release migration metadata missing: sql/mysql/20260708_system_user_table_column_config.sql`；该 SQL 文件存在，但缺少首行 `-- release-migration:` 元数据，导致 manifest 无法纳入 required SQL。
+
+GREEN: `python -X utf8 script/release/run-release-migration-policy-gate.py --sql-root sql/mysql` -> PASS，migrationCount=261；已为 `20260708_system_user_table_column_config.sql` 补齐 `allowedEnvironments=test,backup,prod; type=schema; riskLevel=medium`，发布迁移元数据门禁通过。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_system_user_table_column_config_sql.py -q` -> PASS，3 tests，覆盖用户列表列配置迁移的 release 元数据、建表契约和非破坏性约束。

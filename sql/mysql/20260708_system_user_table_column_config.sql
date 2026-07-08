@@ -1,3 +1,4 @@
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
 CREATE TABLE IF NOT EXISTS `system_user_table_column_config` (
     `id` bigint NOT NULL AUTO_INCREMENT COMMENT '编号',
     `user_id` bigint NOT NULL COMMENT '用户编号',
