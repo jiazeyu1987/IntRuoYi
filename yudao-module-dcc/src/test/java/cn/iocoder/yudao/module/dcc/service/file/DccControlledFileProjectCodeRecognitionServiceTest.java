@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -700,6 +701,25 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         assertEquals("UNKNOWN_DCC", record.getStatus());
         assertTrue(record.getStatus().length() <= 16);
         assertNull(record.getFailureMessage());
+    }
+
+    @Test
+    void upsertRecognitionRecordRejectsUnsupportedStatusBeforeDatabaseWrite() {
+        DccControlledFileRecognitionRecordDO record = DccControlledFileRecognitionRecordDO.builder()
+                .tenantId(0L)
+                .controlledFileId(900L)
+                .recognitionScope("BASIC_INFO")
+                .recognitionMethod("CODEX_CLI_CONTENT")
+                .recognitionVersion("project-code-v1")
+                .status("UNRECOGNIZED_PROJECT_NAME")
+                .build();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> ReflectionTestUtils.invokeMethod(recognitionService, "upsertRecognitionRecord", record));
+
+        assertEquals("unsupported DCC recognition record status: UNRECOGNIZED_PROJECT_NAME",
+                exception.getMessage());
+        verify(recognitionRecordMapper, never()).upsert(any(DccControlledFileRecognitionRecordDO.class));
     }
 
     @Test

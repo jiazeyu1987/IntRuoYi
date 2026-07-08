@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -65,6 +66,12 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     static final String RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA = "UNKNOWN_DCC";
     static final String RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME = "NAME_MISMATCH";
     static final String RECOGNITION_STATUS_FAILED = "FAILED";
+    private static final Set<String> SUPPORTED_RECOGNITION_RECORD_STATUSES = Set.of(
+            RECOGNITION_STATUS_SUCCESS,
+            RECOGNITION_STATUS_NO_MATCH,
+            RECOGNITION_STATUS_UNKNOWN_DCC_BASIC_DATA,
+            RECOGNITION_STATUS_UNRECOGNIZED_PROJECT_NAME,
+            RECOGNITION_STATUS_FAILED);
 
     @Resource
     private DccControlledFileMapper controlledFileMapper;
@@ -315,11 +322,21 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     }
 
     private void upsertRecognitionRecord(DccControlledFileRecognitionRecordDO record) {
+        validateRecognitionRecordStatus(record);
         recognitionRecordMapper.upsert(record);
     }
 
+    private void validateRecognitionRecordStatus(DccControlledFileRecognitionRecordDO record) {
+        String status = record == null ? null : StrUtil.trimToNull(record.getStatus());
+        if (status == null || !SUPPORTED_RECOGNITION_RECORD_STATUSES.contains(status)) {
+            throw new IllegalStateException("unsupported DCC recognition record status: "
+                    + StrUtil.nullToEmpty(status));
+        }
+        record.setStatus(status);
+    }
+
     private void persistSuccessfulRecognition(DccControlledFileDO fileUpdate,
-                                              DccControlledFileRecognitionRecordDO recognitionRecord) {
+                                               DccControlledFileRecognitionRecordDO recognitionRecord) {
         tx().executeWithoutResult(status -> {
             int updatedRows = controlledFileMapper.updateById(fileUpdate);
             if (updatedRows != 1) {

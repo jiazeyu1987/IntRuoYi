@@ -245,3 +245,14 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - 移除产品导出时对 `hallNamesByProductId.containsKey(productId)` 的过滤，展柜名称保留为可选关联字段。
 - `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest#exportProductExcelShouldIgnorePaginationAndExcludeMediaColumns+exportProductExcelShouldIncludeNarrationsForAllExportedProducts -Dsurefire.failIfNoSpecifiedTests=false test` -> GREEN PASS。
 - `mvn -pl yudao-module-showroom -Dtest=ShowroomProductExcelImportExportIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test` -> PASS，55 tests, 0 failures, 0 errors。
+
+# 2026-07-08 DCC 产品名称识别 status 截断 post-release 修复
+
+## 用户需求
+
+- “继续”：继续真实分析并修复测试服识别产品名称时报错，确认 `release-20260708-dcc-recognition-fix-4` 后仍新增的 `Data too long for column 'status'` 根因，不靠经验判断。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/server-access.md`、`docs/release-backup-restore.md`、`bug-regression-fix-loop` 技能与证据契约 -> PASS。
+- 创建 `doc/tasks/20260708-dcc-recognition-post-release-data-too-long/`，记录 BDD、经验门禁、设计约束与测试服后验审计目标 -> PASS。
