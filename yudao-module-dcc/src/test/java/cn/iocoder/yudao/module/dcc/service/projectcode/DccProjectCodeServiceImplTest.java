@@ -269,7 +269,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void aiCategoryCandidatesShouldOnlyIncludeUnclassifiedAssociatedFiles() {
+    void aiCategoryCandidatesShouldIncludeBlankLegacyAndPreviousUnclassifiedAssociatedFiles() {
         Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
         DccControlledFileDO blankStage = insertControlledFile(projectCode.getId(), "A-001",
@@ -278,16 +278,16 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 "风险管理计划.docx", "旧阶段", null);
         insertControlledFile(projectCode.getId(), "A-003",
                 "已分类.pdf", DccFileCategoryLifecycleStageEnum.PLAN.getLabel(), "项目策划书");
-        insertControlledFile(projectCode.getId(), "A-004",
+        DccControlledFileDO previousUnclassified = insertControlledFile(projectCode.getId(), "A-004",
                 "未知文件.pdf", "未分类", "未分类文件类型");
         insertControlledFile(projectCode.getId(), "A-005",
                 "不可见项目策划书.pdf", null, null);
-        mockVisibleAssociatedFiles(userId, blankStage, legacyStage);
+        mockVisibleAssociatedFiles(userId, blankStage, legacyStage, previousUnclassified);
 
         List<DccProjectCodeAssociatedFileAiCategoryRespVO> candidates =
                 projectCodeService.getAssociatedFileAiCategoryCandidates(userId, projectCode.getId());
 
-        assertEquals(List.of(blankStage.getId(), legacyStage.getId()),
+        assertEquals(List.of(blankStage.getId(), legacyStage.getId(), previousUnclassified.getId()),
                 candidates.stream().map(DccProjectCodeAssociatedFileAiCategoryRespVO::getFileId).toList());
     }
 
@@ -342,6 +342,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         insertCategory("DCC_FVM_DHF_003", "临床注册路径分析", DccFileCategoryLifecycleStageEnum.INPUT);
         insertCategory("DCC_FVM_DHF_004", "项目立项书", DccFileCategoryLifecycleStageEnum.PLAN);
         insertCategory("DCC_FVM_DHF_009", "法规、标准清单", DccFileCategoryLifecycleStageEnum.INPUT);
+        insertCategory("DCC_FVM_DHF_007", "同类产品测试方案、报告", DccFileCategoryLifecycleStageEnum.INPUT);
         insertCategory("DCC_FVM_DHF_017", "运输包装验证方案/报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
         insertCategory("DCC_FVM_DHF_020", "设计转移方案/报告", DccFileCategoryLifecycleStageEnum.VALIDATION);
         insertCategory("DCC_FVM_DHF_021", "生产用设备清单", DccFileCategoryLifecycleStageEnum.OUTPUT);
@@ -367,6 +368,8 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 "血管内球囊导管项目立项申请书.pdf", null, null);
         DccControlledFileDO regulationList = insertControlledFile(projectCode.getId(), "血管内球囊导管法律法规标准清单",
                 "血管内球囊导管法律法规标准清单.pdf", null, null);
+        DccControlledFileDO designInput = insertControlledFile(projectCode.getId(), "血管内球囊导管设计和开发输入报告",
+                "血管内球囊导管设计和开发输入报告.pdf", null, null);
         DccControlledFileDO packageTransportReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管包装运输报告修改版",
                 "PTCA球囊扩张导管包装运输报告修改版.docx", null, null);
         DccControlledFileDO transferReport = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管设计开发转移报告",
@@ -405,7 +408,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 "PTCA球囊扩张导管组装过程检验规范.pdf", null, null);
         DccControlledFileDO finishedDrawing = insertControlledFile(projectCode.getId(), "PTCA球囊扩张导管 255ACSXXXXXX-X-CP-105",
                 "PTCA球囊扩张导管 255ACSXXXXXX-X-CP-105.pdf", null, null);
-        mockVisibleAssociatedFiles(userId, registrationPath, initiation, regulationList, packageTransportReport,
+        mockVisibleAssociatedFiles(userId, registrationPath, initiation, regulationList, designInput, packageTransportReport,
                 transferReport, productionEquipment, bom, instruction, purchaseList, riskReport, shelfLifeReport,
                 performanceReport, processMasterPlan, oqProtocol, oqReport, pqProtocol, pqReport, processSummary,
                 sterilization, workInstruction, processInspection, finishedDrawing);
@@ -416,6 +419,8 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
                 projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), initiation.getId());
         DccProjectCodeAssociatedFileAiCategoryRespVO regulationResult =
                 projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), regulationList.getId());
+        DccProjectCodeAssociatedFileAiCategoryRespVO designInputResult =
+                projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), designInput.getId());
         DccProjectCodeAssociatedFileAiCategoryRespVO packageResult =
                 projectCodeService.classifyAssociatedFileByName(userId, projectCode.getId(), packageTransportReport.getId());
         DccProjectCodeAssociatedFileAiCategoryRespVO transferResult =
@@ -464,6 +469,9 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         assertTrue(Boolean.TRUE.equals(regulationResult.getMatched()));
         assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), regulationResult.getTargetStage());
         assertEquals("法规、标准清单", regulationResult.getTargetFileType());
+        assertTrue(Boolean.TRUE.equals(designInputResult.getMatched()));
+        assertEquals(DccFileCategoryLifecycleStageEnum.INPUT.getLabel(), designInputResult.getTargetStage());
+        assertEquals("同类产品测试方案、报告", designInputResult.getTargetFileType());
         assertTrue(Boolean.TRUE.equals(packageResult.getMatched()));
         assertEquals(DccFileCategoryLifecycleStageEnum.VALIDATION.getLabel(), packageResult.getTargetStage());
         assertEquals("运输包装验证方案/报告", packageResult.getTargetFileType());
@@ -524,7 +532,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void classifyAssociatedFileByNameShouldPersistUnclassifiedWhenNoCategoryMatchesAndExcludeNextRun() {
+    void classifyAssociatedFileByNameShouldPersistUnclassifiedAndKeepCandidateForFutureRules() {
         Long userId = 1L;
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
         insertCategory("DCC_FVM_DHF_005", "项目策划书", DccFileCategoryLifecycleStageEnum.PLAN);
@@ -542,7 +550,8 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         assertEquals("技术文档", updated.getFileTypeLevel1());
         assertEquals("未分类", updated.getFileTypeLevel2());
         assertEquals("未分类文件类型", updated.getFileTypeLevel3());
-        assertEquals(List.of(), projectCodeService.getAssociatedFileAiCategoryCandidates(userId, projectCode.getId()));
+        assertEquals(List.of(file.getId()), projectCodeService.getAssociatedFileAiCategoryCandidates(userId, projectCode.getId())
+                .stream().map(DccProjectCodeAssociatedFileAiCategoryRespVO::getFileId).toList());
     }
 
     @Test

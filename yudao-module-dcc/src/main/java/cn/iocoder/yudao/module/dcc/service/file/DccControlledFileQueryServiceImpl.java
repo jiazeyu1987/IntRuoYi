@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -1838,6 +1839,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
     private <T> List<T> sliceRows(DccControlledFilePageReqVO reqVO, List<T> rows) {
         if (rows.isEmpty()) {
             return List.of();
+        }
+        if (PageParam.PAGE_SIZE_NONE.equals(reqVO.getPageSize())) {
+            return rows;
         }
         int pageNo = Math.max(reqVO.getPageNo(), 1);
         int pageSize = Math.max(reqVO.getPageSize(), 1);

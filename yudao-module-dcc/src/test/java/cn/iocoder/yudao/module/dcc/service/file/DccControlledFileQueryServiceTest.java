@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.test.core.ut.BaseMockitoUnitTest;
@@ -1886,6 +1887,41 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         assertEquals(12L, result.getTotal());
         assertEquals(List.of(1001L, 1002L), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
         verify(controlledFileMapper, times(2)).selectListByMasterId(anyLong());
+    }
+
+    @Test
+    void getControlledFilePage_pageSizeNoneReturnsAllVisibleRows() {
+        DccControlledFilePageReqVO reqVO = new DccControlledFilePageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(PageParam.PAGE_SIZE_NONE);
+        reqVO.setDirectoryId(20L);
+        reqVO.setLatestVersionOnly(Boolean.FALSE);
+        List<DccControlledFileDO> candidates = java.util.stream.IntStream.rangeClosed(1, 12)
+                .mapToObj(index -> DccControlledFileDO.builder()
+                        .id(1000L + index)
+                        .masterId(2000L + index)
+                        .categoryId(10L)
+                        .directoryId(20L)
+                        .requesterId(11L)
+                        .title("NAS-ALL-" + index)
+                        .fileNumber("NAS-ALL-" + index)
+                        .versionNo("1.0")
+                        .status(DccControlledFileStatusEnum.ACTIVE.getStatus())
+                        .effectiveDate(LocalDate.of(2026, 6, 1))
+                        .build())
+                .toList();
+        when(directoryAccessPermissionService.hasDirectoryManagementPermission(99L)).thenReturn(true);
+        when(controlledFileMapper.selectWorkflowList(any(DccControlledFilePageReqVO.class), eq(Set.of(20L))))
+                .thenReturn(candidates);
+        candidates.forEach(file -> when(controlledFileMapper.selectListByMasterId(file.getMasterId()))
+                .thenReturn(List.of(file)));
+
+        PageResult<DccControlledFileRespVO> result = queryService.getControlledFilePage(99L, reqVO);
+
+        assertEquals(12L, result.getTotal());
+        assertEquals(candidates.stream().map(DccControlledFileDO::getId).toList(),
+                result.getList().stream().map(DccControlledFileRespVO::getId).toList());
+        verify(controlledFileMapper, times(12)).selectListByMasterId(anyLong());
     }
 
     @Test

@@ -81,6 +81,8 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
             Map.entry("临床注册路径分析", List.of("注册临床路径")),
             Map.entry("项目立项书", List.of("项目立项申请书", "项目建议书")),
             Map.entry("法规、标准清单", List.of("法律法规标准清单", "法规标准清单")),
+            Map.entry("同类产品测试方案、报告", List.of("设计和开发输入报告", "设计开发输入报告",
+                    "同类产品测试方案", "同类产品测试报告")),
             Map.entry("运输包装验证方案/报告", List.of("包装运输报告", "包装运输方案", "包装运输验证报告", "包装运输验证方案")),
             Map.entry("设计转移方案/报告", List.of("设计开发转移报告", "设计开发转移方案", "设计开发转移策划书")),
             Map.entry("生产用设备清单", List.of("生产设备清单")),
@@ -286,7 +288,7 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
 
     private boolean requiresAiCategory(DccControlledFileDO file) {
         String stage = StrUtil.trimToNull(file.getFileTypeLevel2());
-        return stage == null || (!LIFECYCLE_STAGE_LABELS.contains(stage) && !UNCLASSIFIED_STAGE.equals(stage));
+        return stage == null || !LIFECYCLE_STAGE_LABELS.contains(stage);
     }
 
     private FileTypeCategoryTarget resolveAiCategoryTarget(DccControlledFileDO controlledFile) {
