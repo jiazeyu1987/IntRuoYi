@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 
 public final class DccProjectCodeCodexCliTestMain {
@@ -12,6 +13,13 @@ public final class DccProjectCodeCodexCliTestMain {
 
     public static void main(String[] args) throws Exception {
         List<String> arguments = List.of(args);
+        if (arguments.contains("hold-lock-child")) {
+            Path lockFile = Path.of(arguments.get(arguments.indexOf("hold-lock-child") + 1));
+            try (var ignored = Files.newOutputStream(lockFile, StandardOpenOption.WRITE, StandardOpenOption.CREATE)) {
+                Thread.sleep(5000L);
+            }
+            return;
+        }
         int execIndex = arguments.indexOf("exec");
         int approvalIndex = arguments.indexOf("--ask-for-approval");
         if (execIndex < 0) {
@@ -30,6 +38,23 @@ public final class DccProjectCodeCodexCliTestMain {
         String payload = arguments.contains("non-json")
                 ? "not-json"
                 : "{\"projectCodeId\":700,\"matchType\":\"PROJECT_CODE\",\"matchText\":\"CODE-A\"}";
-        Files.writeString(Path.of(arguments.get(outputIndex + 1)), payload, StandardCharsets.UTF_8);
+        Path outputFile = Path.of(arguments.get(outputIndex + 1));
+        Files.writeString(outputFile, payload, StandardCharsets.UTF_8);
+        if (arguments.contains("hold-output")) {
+            Path lockFile = outputFile.getParent().resolve("cleanup-lock.tmp");
+            Files.writeString(lockFile, "lock", StandardCharsets.UTF_8);
+            String javaBinary = Path.of(System.getProperty("java.home"), "bin",
+                    isWindows() ? "java.exe" : "java").toString();
+            new ProcessBuilder(javaBinary, "-cp", System.getProperty("java.class.path"),
+                    DccProjectCodeCodexCliTestMain.class.getName(), "hold-lock-child", lockFile.toString())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            Thread.sleep(300L);
+        }
+    }
+
+    private static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase().contains("win");
     }
 }

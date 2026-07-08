@@ -49,4 +49,10 @@ public interface DccControlledFileRecognitionClaimMapper extends BaseMapperX<Dcc
                      @Param("recognitionScope") String recognitionScope,
                      @Param("claimedBy") Long claimedBy,
                      @Param("claimTaskId") Long claimTaskId);
+
+    @Delete("""
+            DELETE FROM dcc_controlled_file_recognition_claim
+            WHERE claim_task_id = #{claimTaskId}
+            """)
+    int releaseClaimsByTaskId(@Param("claimTaskId") Long claimTaskId);
 }

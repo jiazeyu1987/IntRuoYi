@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -26,6 +27,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED;
 
 @Service
+@Slf4j
 public class DccProjectCodeCodexCliClientImpl implements DccProjectCodeRecognitionCodexCliClient {
 
     private static final int OUTPUT_WAIT_SECONDS = 5;
@@ -255,9 +257,8 @@ public class DccProjectCodeCodexCliClientImpl implements DccProjectCodeRecogniti
                 Files.deleteIfExists(path);
             }
         } catch (IOException ex) {
-            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_FAILED,
-                    "temporary file cleanup failed: "
-                            + StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()));
+            log.warn("[deleteTempDirectory][tempDir({}) cleanup failed]", tempDir,
+                    ex);
         }
     }
 

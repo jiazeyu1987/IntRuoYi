@@ -171,6 +171,19 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void recoverInterruptedTasksOnStartupReleasesClaimsOwnedByRunningTasks() {
+        DccControlledFileBatchRecognitionTaskDO runningTask = task(316L);
+        runningTask.setStatus(DccControlledFileBatchRecognitionServiceImpl.TASK_STATUS_RUNNING);
+        when(taskMapper.selectRunningTasks()).thenReturn(List.of(runningTask));
+        when(taskMapper.failRunningTasksOnStartup(any(), any())).thenReturn(1);
+
+        service.recoverInterruptedTasksOnStartup();
+
+        verify(recognitionClaimMapper).releaseClaimsByTaskId(316L);
+        verify(taskMapper).failRunningTasksOnStartup(any(), any());
+    }
+
+    @Test
     void createTaskPersistsRetryFailedPolicyWithoutLegacyOverwriteFlag() {
         when(recognitionProperties.getVersion()).thenReturn("project-code-v1");
         when(taskMapper.selectActiveTask()).thenReturn(null);

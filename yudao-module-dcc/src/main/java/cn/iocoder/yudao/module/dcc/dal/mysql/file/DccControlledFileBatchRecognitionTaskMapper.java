@@ -25,6 +25,12 @@ public interface DccControlledFileBatchRecognitionTaskMapper extends BaseMapperX
                 .orderByAsc(DccControlledFileBatchRecognitionTaskDO::getId));
     }
 
+    default List<DccControlledFileBatchRecognitionTaskDO> selectRunningTasks() {
+        return selectList(new LambdaQueryWrapperX<DccControlledFileBatchRecognitionTaskDO>()
+                .eq(DccControlledFileBatchRecognitionTaskDO::getStatus, "RUNNING")
+                .orderByAsc(DccControlledFileBatchRecognitionTaskDO::getId));
+    }
+
     default int claimWaitingTask(Long taskId, LocalDateTime startedAt) {
         return update(null, new LambdaUpdateWrapper<DccControlledFileBatchRecognitionTaskDO>()
                 .eq(DccControlledFileBatchRecognitionTaskDO::getId, taskId)

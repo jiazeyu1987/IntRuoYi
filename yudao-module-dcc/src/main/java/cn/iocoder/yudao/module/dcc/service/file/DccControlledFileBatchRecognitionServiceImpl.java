@@ -174,6 +174,10 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     @Override
     public void recoverInterruptedTasksOnStartup() {
+        List<DccControlledFileBatchRecognitionTaskDO> runningTasks = taskMapper.selectRunningTasks();
+        for (DccControlledFileBatchRecognitionTaskDO task : runningTasks) {
+            recognitionClaimMapper.releaseClaimsByTaskId(task.getId());
+        }
         int recoveredCount = taskMapper.failRunningTasksOnStartup(
                 STARTUP_INTERRUPTED_REASON, LocalDateTime.now());
         if (recoveredCount > 0) {

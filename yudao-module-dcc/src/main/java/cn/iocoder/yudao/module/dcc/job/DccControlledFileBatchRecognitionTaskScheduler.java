@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.dcc.job;
 import cn.iocoder.yudao.framework.tenant.core.service.TenantFrameworkService;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBatchRecognitionService;
-import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -20,13 +19,6 @@ public class DccControlledFileBatchRecognitionTaskScheduler {
 
     @Resource
     private DccControlledFileBatchRecognitionService batchRecognitionService;
-
-    @PostConstruct
-    public void recoverInterruptedTasksOnStartup() {
-        for (Long tenantId : tenantFrameworkService.getTenantIds()) {
-            TenantUtils.execute(tenantId, batchRecognitionService::recoverInterruptedTasksOnStartup);
-        }
-    }
 
     @Scheduled(cron = "0/30 * * * * ?")
     public void schedule() {
