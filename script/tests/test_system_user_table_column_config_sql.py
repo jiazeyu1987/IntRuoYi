@@ -37,3 +37,12 @@ def test_user_table_column_config_sql_contains_audit_and_tenant_columns():
         "`tenant_id`",
     ]:
         assert column in sql
+
+
+def test_user_table_column_config_sql_declares_utf8mb4_table_comment():
+    sql = SQL_PATH.read_text(encoding="utf-8")
+
+    assert "ENGINE=InnoDB" in sql
+    assert "DEFAULT CHARSET=utf8mb4" in sql
+    assert "COLLATE=utf8mb4_unicode_ci" in sql
+    assert "COMMENT='用户列表列配置表'" in sql
