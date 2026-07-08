@@ -253,6 +253,35 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
     }
 
     @Test
+    void getAdmissionDiff_shouldBlockDuplicateRouteProductMappingsWithoutSystemException() {
+        MesProWorkOrderDO workOrder = buildWorkOrder(106L, "MO-DUPLICATE-ROUTE", 16L, Boolean.FALSE,
+                MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
+
+        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(106L))).thenReturn(List.of());
+        when(routeProductMapper.selectListByItemId(16L)).thenReturn(List.of(
+                MesProRouteProductDO.builder().id(701L).routeId(207L).itemId(16L).build(),
+                MesProRouteProductDO.builder().id(702L).routeId(208L).itemId(16L).build()
+        ));
+
+        MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
+        reqVO.setPageNo(1);
+        reqVO.setPageSize(10);
+
+        MesProScheduleOrderAdmissionDiffPageRespVO result = scheduleOrderService.getAdmissionDiff(reqVO);
+
+        assertEquals(1L, result.getTotal());
+        assertEquals(1, result.getSummary().getBlockedCount());
+        MesProScheduleOrderAdmissionDiffRespVO row = result.getList().get(0);
+        assertEquals("MO-DUPLICATE-ROUTE", row.getWorkOrderCode());
+        assertEquals("BLOCKED_ROUTE_PRODUCT_AMBIGUOUS", row.getReasonCode());
+        assertEquals("BLOCKED", row.getAdmissionStatus());
+        assertFalse(row.getSelectable());
+        verify(routeMapper, never()).selectById(207L);
+    }
+
+    @Test
     void getAdmissionDiff_shouldBlockMissingWorkerQuantityBeforeSelection() {
         MesProWorkOrderDO workOrder = buildWorkOrder(105L, "MO-MISSING-WORKER-QUANTITY", 15L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
