@@ -60,6 +60,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
     static final String RECOGNITION_METHOD_FILE_NAME_RULE = "FILE_NAME_RULE";
     static final String RECOGNITION_METHOD_DIRECTORY_ALIAS = "DIRECTORY_ALIAS";
     static final String RECOGNITION_METHOD_DIRECTORY_RULE = "DIRECTORY_RULE";
+    static final String RECOGNITION_METHOD_BATCH_RULE_ONLY = "BATCH_RULE_ONLY";
     static final String RECOGNITION_METHOD_CODEX_CLI_CONTENT = "CODEX_CLI_CONTENT";
     static final String RECOGNITION_STATUS_SUCCESS = "SUCCESS";
     static final String RECOGNITION_STATUS_NO_MATCH = "NO_MATCH";
@@ -136,7 +137,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
             if (recognitionResult == null) {
                 recognitionResult = recognizeProjectCodeFromRule(sourceFile.getName(), candidates);
             }
-            if (recognitionResult != null && !recognitionResult.hasAliasEvidence()) {
+            if (recognitionResult != null && !RECOGNITION_METHOD_FILE_NAME_ALIAS.equals(recognitionMethod)) {
                 recognitionMethod = recognitionResult.matchType() == DccProjectCodeRecognitionMatchType.PROJECT_CODE
                         ? RECOGNITION_METHOD_FILE_NAME_SHORTCUT : RECOGNITION_METHOD_FILE_NAME_RULE;
             }
@@ -152,7 +153,10 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                     recognitionMethod = RECOGNITION_METHOD_DIRECTORY_RULE;
                 }
             }
-            if (recognitionResult == null) {
+            if (recognitionResult == null && claimTaskId != null) {
+                recognitionMethod = RECOGNITION_METHOD_BATCH_RULE_ONLY;
+            }
+            if (recognitionResult == null && !RECOGNITION_METHOD_BATCH_RULE_ONLY.equals(recognitionMethod)) {
                 recognitionMethod = RECOGNITION_METHOD_CODEX_CLI_CONTENT;
                 byte[] sourceContent = readSourceContent(sourceFile);
                 recognitionResult = codexCliClient.recognizeProjectCode(
@@ -314,11 +318,15 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
 
     private String requireRecognitionVersion() {
         String version = StrUtil.trimToNull(recognitionProperties.getVersion());
-        if (version == null) {
+        if (version == null || isUnresolvedConfigPlaceholder(version)) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING,
                     "version is required");
         }
         return version;
+    }
+
+    private boolean isUnresolvedConfigPlaceholder(String value) {
+        return value.contains("${");
     }
 
     private void upsertRecognitionRecord(DccControlledFileRecognitionRecordDO record) {

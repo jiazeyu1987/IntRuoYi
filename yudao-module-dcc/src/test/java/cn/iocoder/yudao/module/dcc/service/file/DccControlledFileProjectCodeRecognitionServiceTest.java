@@ -108,7 +108,7 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
         when(recognitionRecordMapper.upsert(any(DccControlledFileRecognitionRecordDO.class))).thenReturn(1);
 
-        recognitionService.recognizeProjectCode(99L, 900L, 310L);
+        recognitionService.recognizeProjectCode(99L, 900L);
 
         assertTrue(codexSequence.get() > 0, "Codex recognition should be executed");
         assertTrue(transactionSequence.get() > codexSequence.get(),
@@ -265,6 +265,21 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
         mockReadableFile(new byte[] {1}, List.of(candidate));
         when(recognitionProperties.getVersion()).thenReturn(" ");
+
+        assertEquals(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING.getCode(),
+                assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                        () -> recognitionService.recognizeProjectCode(99L, 900L)).getCode());
+
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+        verify(recognitionRecordMapper, never()).upsert(any(DccControlledFileRecognitionRecordDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_unresolvedRecognitionVersionPlaceholderFailsFastBeforeAnyWrite() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "项目A", "CODE-A");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(recognitionProperties.getVersion()).thenReturn("${DCC_PROJECT_CODE_RECOGNITION_VERSION}");
 
         assertEquals(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING.getCode(),
                 assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
@@ -524,6 +539,76 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProjectCode_fileNamePartialProductNameDoesNotGuessLongerCandidateBeforeCodex() throws Exception {
+        DccProjectCodeDO project = projectCode(126L, "Y型连接阀套件", "HV");
+        mockReadableFile(fileInDirectory(1003L),
+                sourceFile("推拉式Y阀套装1 220YCK118A-CP-102.PDF"),
+                new byte[] {1},
+                List.of(project));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class))).thenReturn(null);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals("UNKNOWN_DCC", respVO.getRecognitionStatus());
+        assertNull(respVO.getDccProjectCodeId());
+        assertNull(respVO.getProjectName());
+        assertNull(respVO.getProjectCode());
+        assertEquals("CODEX_CLI_CONTENT", respVO.getRecognitionMethod());
+        verify(codexCliClient).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_fileNameSharedLooseCharactersMustNotMatchUnrelatedLongCandidate() throws Exception {
+        DccProjectCodeDO project = projectCode(248L, "一次性使用导管鞘套装（FDA)", "IKFDA");
+        mockReadableFile(fileInDirectory(1003L),
+                sourceFile("Pebax管72D黑色（土耳其定制） 82705A-LJ-101 2026.3.4作废.pdf"),
+                new byte[] {1},
+                List.of(project));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class))).thenReturn(null);
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals("UNKNOWN_DCC", respVO.getRecognitionStatus());
+        assertNull(respVO.getDccProjectCodeId());
+        assertNull(respVO.getProjectName());
+        assertNull(respVO.getProjectCode());
+        assertEquals("CODEX_CLI_CONTENT", respVO.getRecognitionMethod());
+        verify(codexCliClient).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    @Test
+    void recognizeProjectCode_batchRuleOnlyUnknownDoesNotInvokeCodex() throws Exception {
+        DccProjectCodeDO project = projectCode(248L, "一次性使用导管鞘套装（FDA)", "IKFDA");
+        mockReadableFile(fileInDirectory(1003L),
+                sourceFile("Pebax管72D黑色（土耳其定制） 82705A-LJ-101 2026.3.4作废.pdf"),
+                null,
+                List.of(project));
+
+        DccControlledFileProjectCodeRecognitionRespVO respVO =
+                recognitionService.recognizeProjectCode(99L, 900L, 319L);
+
+        assertEquals("UNKNOWN_DCC", respVO.getRecognitionStatus());
+        assertNull(respVO.getDccProjectCodeId());
+        assertNull(respVO.getProjectName());
+        assertNull(respVO.getProjectCode());
+        assertEquals("BATCH_RULE_ONLY", respVO.getRecognitionMethod());
+        verify(fileService, never()).getFileContent(any(), any());
+        verify(codexCliClient, never()).recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class));
+        verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
+
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("UNKNOWN_DCC", record.getStatus());
+        assertEquals("BATCH_RULE_ONLY", record.getRecognitionMethod());
+        assertEquals(319L, record.getBatchTaskId());
+        assertNull(record.getMatchedProjectCodeId());
+        assertNull(record.getRecognizedProductName());
+    }
+
+    @Test
     void recognizeProjectCode_directoryAliasRuleMatchesNormalizedProjectNameAndSkipsCodex() throws Exception {
         DccProjectCodeDO project = projectCode(117L, "一次性使用指引导管", "CEGCT");
         mockReadableFile(fileInDirectory(1003L), sourceFile("设计输入表.pdf"), null, List.of(project));
@@ -730,11 +815,11 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
         when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
                 .thenThrow(new IllegalStateException(longFailureMessage));
 
-        assertThrows(IllegalStateException.class, () -> recognitionService.recognizeProjectCode(99L, 900L, 308L));
+        assertThrows(IllegalStateException.class, () -> recognitionService.recognizeProjectCode(99L, 900L));
 
         DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
         assertEquals("FAILED", record.getStatus());
-        assertEquals(308L, record.getBatchTaskId());
+        assertNull(record.getBatchTaskId());
         assertEquals(longFailureMessage, record.getFailureMessage());
     }
 

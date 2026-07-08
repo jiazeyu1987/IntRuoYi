@@ -698,10 +698,14 @@ public class DccControlledFileBatchRecognitionServiceImpl implements DccControll
 
     private String requireRecognitionVersion() {
         String version = StrUtil.trimToNull(recognitionProperties.getVersion());
-        if (version == null) {
+        if (version == null || isUnresolvedConfigPlaceholder(version)) {
             throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING, "version is required");
         }
         return version;
+    }
+
+    private boolean isUnresolvedConfigPlaceholder(String value) {
+        return value.contains("${");
     }
 
     private TransactionTemplate tx() {

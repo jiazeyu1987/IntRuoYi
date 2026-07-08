@@ -171,6 +171,19 @@ class DccControlledFileBatchRecognitionServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void createTaskFailsFastWhenRecognitionVersionIsUnresolvedPlaceholder() {
+        when(recognitionProperties.getVersion()).thenReturn("${DCC_PROJECT_CODE_RECOGNITION_VERSION}");
+        when(taskMapper.selectActiveTask()).thenReturn(null);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.createTask(99L, createReq()));
+
+        assertEquals(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_CONFIG_MISSING.getCode(), exception.getCode());
+        verify(queryService, never()).listControlledFileBrowserCandidates(any(), any());
+        verify(taskMapper, never()).insert(any(DccControlledFileBatchRecognitionTaskDO.class));
+    }
+
+    @Test
     void recoverInterruptedTasksOnStartupReleasesClaimsOwnedByRunningTasks() {
         DccControlledFileBatchRecognitionTaskDO runningTask = task(316L);
         runningTask.setStatus(DccControlledFileBatchRecognitionServiceImpl.TASK_STATUS_RUNNING);
