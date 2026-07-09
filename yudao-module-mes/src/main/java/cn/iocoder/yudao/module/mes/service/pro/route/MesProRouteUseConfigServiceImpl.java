@@ -502,6 +502,8 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                     vo.setBatchRecordReportId(record.getBatchRecordReportId());
                     vo.setBatchRecordReportCode(report == null ? null : report.getReportCode());
                     vo.setBatchRecordReportName(report == null ? null : report.getReportName());
+                    vo.setBatchRecordDefinitionId(record.getBatchRecordDefinitionId());
+                    vo.setBatchRecordVersionId(record.getBatchRecordVersionId());
                     vo.setFormSlotType(resolveFormSlotType(record, report));
                     vo.setRecordCategory(resolveExistingRecordCategory(record));
                     vo.setValidationProfile(resolveExistingValidationProfile(record));

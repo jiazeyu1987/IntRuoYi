@@ -28,6 +28,10 @@ public class MesProBatchRecordReportDO extends BaseDO {
 
     private String routeKey;
 
+    private Long batchRecordDefinitionId;
+
+    private Long batchRecordVersionId;
+
     private String sourceFileName;
 
     private String sourceFileSha256;

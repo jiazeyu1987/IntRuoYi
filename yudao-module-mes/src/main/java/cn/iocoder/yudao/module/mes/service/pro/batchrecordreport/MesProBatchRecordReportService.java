@@ -23,6 +23,13 @@ public interface MesProBatchRecordReportService {
                                                          String batchRecordName, Boolean upgrade,
                                                          List<String> productNames);
 
+    MesProBatchRecordVersionApprovalResult submitBatchRecordVersionApproval(Long versionId, Long actorUserId);
+
+    MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
+                                                                                   String approvalEventId,
+                                                                                   String approvalResult,
+                                                                                   Long actorUserId);
+
     MesProBatchRecordImportResult uploadExtraFormSlot(MultipartFile file, String batchRecordName, String formSlotType);
 
     Boolean existsBatchRecordName(String routeKey, String batchRecordName);

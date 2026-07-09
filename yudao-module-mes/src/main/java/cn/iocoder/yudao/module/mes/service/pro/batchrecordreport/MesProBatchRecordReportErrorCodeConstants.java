@@ -64,4 +64,24 @@ public interface MesProBatchRecordReportErrorCodeConstants {
             new ErrorCode(1_040_509_042, "所选产品名称未找到可绑定的产品编码，已中止导入并回滚：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_BIND_FAILED =
             new ErrorCode(1_040_509_043, "工艺路线对应产品绑定失败，已中止导入并回滚：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS =
+            new ErrorCode(1_040_509_044, "批记录版本不存在：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID =
+            new ErrorCode(1_040_509_045, "批记录版本状态不允许当前操作：{} / {}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED =
+            new ErrorCode(1_040_509_046, "批记录版本存在阻断迁移项，不能提交审批：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_NOT_EXISTS =
+            new ErrorCode(1_040_509_047, "批记录版本审批实例不存在：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVER_SELF =
+            new ErrorCode(1_040_509_048, "导入/提交人不能审批自己提交的批记录版本");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_RESULT_INVALID =
+            new ErrorCode(1_040_509_049, "批记录版本审批结果无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED =
+            new ErrorCode(1_040_509_050, "批记录当前版本已变化，请重新预检后再审批：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_CONFIRM_BLOCKER =
+            new ErrorCode(1_040_509_051, "阻断迁移项不能人工确认：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_CONFIRM_SCOPE_INVALID =
+            new ErrorCode(1_040_509_052, "迁移项不属于当前批记录版本：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_VERSION_DRAFT_REUPLOAD_INVALID =
+            new ErrorCode(1_040_509_053, "仅草稿、预检失败或驳回版本允许重新上传：{}");
 }

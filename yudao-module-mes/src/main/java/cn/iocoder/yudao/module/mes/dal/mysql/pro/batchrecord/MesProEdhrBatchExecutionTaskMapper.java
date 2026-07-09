@@ -29,4 +29,14 @@ public interface MesProEdhrBatchExecutionTaskMapper extends BaseMapperX<MesProEd
                 .eq(MesProEdhrBatchExecutionTaskDO::getExecutionId, executionId)
                 .orderByDesc(MesProEdhrBatchExecutionTaskDO::getId));
     }
+
+    default Long countByBatchRecordVersionId(Long batchRecordVersionId) {
+        return selectCount(MesProEdhrBatchExecutionTaskDO::getBatchRecordVersionId, batchRecordVersionId);
+    }
+
+    default List<MesProEdhrBatchExecutionTaskDO> selectListByBatchRecordVersionId(Long batchRecordVersionId) {
+        return selectList(new LambdaQueryWrapperX<MesProEdhrBatchExecutionTaskDO>()
+                .eq(MesProEdhrBatchExecutionTaskDO::getBatchRecordVersionId, batchRecordVersionId)
+                .orderByDesc(MesProEdhrBatchExecutionTaskDO::getId));
+    }
 }

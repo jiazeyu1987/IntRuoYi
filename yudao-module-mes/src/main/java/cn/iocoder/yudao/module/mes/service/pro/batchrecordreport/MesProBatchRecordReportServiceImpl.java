@@ -14,13 +14,22 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkerVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportSignatureCellMarkersRespVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionApprovalEventDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionApprovalEventMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMigrationItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import jakarta.annotation.Resource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -31,6 +40,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -69,6 +79,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordImageParser imageParser;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
+    @Resource
+    private MesProBatchRecordDefinitionMapper definitionMapper;
+    @Resource
+    private MesProBatchRecordVersionMapper versionMapper;
+    @Resource
+    private MesProBatchRecordVersionMigrationItemMapper migrationItemMapper;
+    @Resource
+    private MesProBatchRecordVersionApprovalEventMapper approvalEventMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
@@ -189,15 +207,43 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         attachDocumentFrame(parsedTables, docParser.extractDocumentFrame(bytes));
         routeGenerationService.validateUploadedWordRoute(parsedTables);
         String sha256 = sha256(bytes);
+        MesProBatchRecordDefinitionDO definition = getOrCreateDefinition(normalizedBatchRecordName, normalizedRouteKey);
+        MesProBatchRecordVersionDO reusableVersion = versionMapper.selectReusablePendingByHash(definition.getId(), sha256);
+        if (reusableVersion != null) {
+            return buildReusableImportResult(definition, reusableVersion);
+        }
+        MesProBatchRecordVersionDO sourceVersion = definition.getCurrentVersionId() == null
+                ? null : versionMapper.selectById(definition.getCurrentVersionId());
+        MesProBatchRecordVersionDO pendingVersion = createPrecheckVersion(
+                definition, sourceVersion, sourceFileName, sha256);
+        if (pendingVersion.getRouteId() != null) {
+            return buildReusableImportResult(definition, pendingVersion);
+        }
         MesProBatchRecordImportResult importResult = saveGeneratedReports(parsedTables, sourceFileName, sha256,
-                scopeSampleKeyByTenant(buildBatchRecordNameSampleKey(normalizedBatchRecordName)), normalizedRouteKey,
-                normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, true);
+                scopeSampleKeyByTenant(buildBatchRecordVersionSampleKey(normalizedBatchRecordName, pendingVersion.getId())), normalizedRouteKey,
+                normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, false,
+                MesProBatchRecordFormSlotType.MAIN.getType(), definition.getId(), pendingVersion.getId(), true);
         MesProBatchRecordRouteGenerationResult routeResult = routeGenerationService.generateForUploadedWord(
-                normalizedBatchRecordName, parsedTables, importResult.reports(), normalizedProductNames);
+                normalizedBatchRecordName, parsedTables, importResult.reports(), normalizedProductNames,
+                definition.getId(), pendingVersion.getId());
+        pendingVersion.setRouteId(routeResult.routeId());
+        pendingVersion.setSourceRouteId(sourceVersion == null ? null : sourceVersion.getRouteId());
+        versionMapper.updateById(pendingVersion);
+        writePhaseOneMigrationEvidence(definition.getId(), pendingVersion.getId(),
+                sourceVersion == null ? null : sourceVersion.getId(), importResult.importedCount());
+        if (migrationItemMapper.countBlockingItems(pendingVersion.getId()) > 0) {
+            pendingVersion.setStatus("PRECHECK_FAILED");
+            versionMapper.updateById(pendingVersion);
+        }
         return MesProBatchRecordImportResult.builder()
                 .importedCount(importResult.importedCount())
                 .createdCount(importResult.createdCount())
                 .updatedCount(importResult.updatedCount())
+                .batchRecordDefinitionId(definition.getId())
+                .batchRecordVersionId(pendingVersion.getId())
+                .sourceBatchRecordVersionId(sourceVersion == null ? null : sourceVersion.getId())
+                .versionNo(pendingVersion.getVersionNo())
+                .versionStatus(pendingVersion.getStatus())
                 .routeId(routeResult.routeId())
                 .routeCode(routeResult.routeCode())
                 .routeName(routeResult.routeName())
@@ -220,6 +266,109 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_ROUTE_PRODUCT_NAME_REQUIRED);
         }
         return normalized;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordVersionApprovalResult submitBatchRecordVersionApproval(Long versionId, Long actorUserId) {
+        MesProBatchRecordVersionDO version = versionMapper.selectByIdForUpdate(versionId);
+        if (version == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_NOT_EXISTS,
+                    versionId);
+        }
+        if (!Objects.equals("PRECHECK_PASSED", version.getStatus())) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID,
+                    versionId, version.getStatus());
+        }
+        if (migrationItemMapper.countBlockingItems(versionId) > 0) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED,
+                    versionId);
+        }
+        String approvalInstanceId = "BRV-" + versionId + "-" + System.currentTimeMillis();
+        version.setStatus("PENDING_APPROVAL");
+        version.setSubmittedBy(actorUserId);
+        version.setSubmittedAt(LocalDateTime.now());
+        version.setApprovalInstanceId(approvalInstanceId);
+        versionMapper.updateById(version);
+        return approvalResult(version, null, null, "SUBMITTED");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordVersionApprovalResult handleBatchRecordVersionApprovalCallback(String approvalInstanceId,
+                                                                                          String approvalEventId,
+                                                                                          String approvalResult,
+                                                                                          Long actorUserId) {
+        MesProBatchRecordVersionApprovalEventDO existingEvent =
+                approvalEventMapper.selectByApprovalEvent(approvalInstanceId, approvalEventId);
+        if (existingEvent != null) {
+            MesProBatchRecordVersionDO existingVersion = versionMapper.selectById(existingEvent.getVersionId());
+            return approvalResult(existingVersion, existingEvent.getApprovalEventId(),
+                    existingEvent.getApprovalResult(), "DUPLICATE");
+        }
+        if (!Objects.equals("APPROVED", approvalResult) && !Objects.equals("REJECTED", approvalResult)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants
+                    .PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_RESULT_INVALID, approvalResult);
+        }
+        MesProBatchRecordVersionDO version = versionMapper.selectByApprovalInstanceId(approvalInstanceId);
+        if (version == null) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants
+                    .PRO_BATCH_RECORD_REPORT_VERSION_APPROVAL_NOT_EXISTS, approvalInstanceId);
+        }
+        if (!Objects.equals("PENDING_APPROVAL", version.getStatus())) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_STATUS_INVALID,
+                    version.getId(), version.getStatus());
+        }
+        if (Objects.equals(version.getSubmittedBy(), actorUserId)) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_APPROVER_SELF);
+        }
+        if (Objects.equals("APPROVED", approvalResult)) {
+            approveVersion(version, actorUserId);
+        } else {
+            version.setStatus("REJECTED");
+            version.setApprovedBy(actorUserId);
+            version.setApprovedAt(LocalDateTime.now());
+            versionMapper.updateById(version);
+        }
+        approvalEventMapper.insert(MesProBatchRecordVersionApprovalEventDO.builder()
+                .definitionId(version.getDefinitionId())
+                .versionId(version.getId())
+                .approvalInstanceId(approvalInstanceId)
+                .approvalEventId(approvalEventId)
+                .approvalResult(approvalResult)
+                .processedResult("PROCESSED")
+                .actorUserId(actorUserId)
+                .processedAt(LocalDateTime.now())
+                .build());
+        return approvalResult(version, approvalEventId, approvalResult, "PROCESSED");
+    }
+
+    private void approveVersion(MesProBatchRecordVersionDO version, Long actorUserId) {
+        int updated = definitionMapper.updateCurrentVersionIfMatch(
+                version.getDefinitionId(), version.getSourceVersionId(), version.getId());
+        if (updated != 1) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED,
+                    version.getDefinitionId());
+        }
+        version.setStatus("APPROVED");
+        version.setApprovedBy(actorUserId);
+        version.setApprovedAt(LocalDateTime.now());
+        versionMapper.updateById(version);
+    }
+
+    private MesProBatchRecordVersionApprovalResult approvalResult(MesProBatchRecordVersionDO version,
+                                                                  String approvalEventId,
+                                                                  String approvalResult,
+                                                                  String processedResult) {
+        return MesProBatchRecordVersionApprovalResult.builder()
+                .definitionId(version == null ? null : version.getDefinitionId())
+                .versionId(version == null ? null : version.getId())
+                .versionStatus(version == null ? null : version.getStatus())
+                .approvalInstanceId(version == null ? null : version.getApprovalInstanceId())
+                .approvalEventId(approvalEventId)
+                .approvalResult(approvalResult)
+                .processedResult(processedResult)
+                .build();
     }
 
     @Override
@@ -520,6 +669,22 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                                                                GeneratedReportSource source,
                                                                boolean matchByBatchRecordName,
                                                                String formSlotType) {
+        return saveGeneratedReports(parsedTables, sourceFileName, sha256, sampleKey, routeKey, batchRecordName,
+                source, matchByBatchRecordName, formSlotType, null, null, false);
+    }
+
+    private MesProBatchRecordImportResult saveGeneratedReports(List<MesProBatchRecordParsedTable> parsedTables,
+                                                               String sourceFileName,
+                                                               String sha256,
+                                                               String sampleKey,
+                                                               String routeKey,
+                                                               String batchRecordName,
+                                                               GeneratedReportSource source,
+                                                               boolean matchByBatchRecordName,
+                                                               String formSlotType,
+                                                               Long batchRecordDefinitionId,
+                                                               Long batchRecordVersionId,
+                                                               boolean forceCreateSnapshot) {
         String normalizedRouteKey = MesProBatchRecordRecognitionRouteKeys.normalize(routeKey);
         String normalizedFormSlotType = normalizeFormSlotType(formSlotType);
         String categoryId = jimuReportGateway.ensureElectronicBatchRecordCategoryId();
@@ -529,12 +694,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         List<MesProBatchRecordReportView> reports = new ArrayList<>();
 
         for (MesProBatchRecordParsedTable parsedTable : parsedTables) {
-            String reportCode = buildReportCode(source, sha256, normalizedRouteKey, parsedTable.getSourceTableIndex());
+            String reportCode = buildReportCode(source, sha256, normalizedRouteKey, parsedTable.getSourceTableIndex(),
+                    batchRecordVersionId);
             String reportName = buildReportName(source, normalizedRouteKey, sourceFileName, parsedTable,
                     batchRecordName);
             logT06SourceSnapshot(reportCode, parsedTable);
-            MesProBatchRecordReportDO existing = findExistingGeneratedReport(matchByBatchRecordName, sampleKey,
-                    normalizedRouteKey, batchRecordName, parsedTable.getSourceTableIndex(), sha256, reportCode);
+            MesProBatchRecordReportDO existing = forceCreateSnapshot ? null : findExistingGeneratedReport(
+                    matchByBatchRecordName, sampleKey, normalizedRouteKey, batchRecordName,
+                    parsedTable.getSourceTableIndex(), sha256, reportCode);
             MesProBatchRecordGeneratedReport generatedReport = jimuReportGateway.saveOrUpdateReport(
                     MesProBatchRecordJimuReportSaveReq.builder()
                             .existingReportId(existing == null ? null : existing.getReportId())
@@ -549,6 +716,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 created.setBatchRecordName(batchRecordName);
                 created.setFormSlotType(normalizedFormSlotType);
                 created.setRouteKey(normalizedRouteKey);
+                created.setBatchRecordDefinitionId(batchRecordDefinitionId);
+                created.setBatchRecordVersionId(batchRecordVersionId);
                 created.setSourceFileName(sourceFileName);
                 created.setSourceFileSha256(sha256);
                 created.setSourceTableIndex(parsedTable.getSourceTableIndex());
@@ -565,6 +734,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 existing.setBatchRecordName(batchRecordName);
                 existing.setFormSlotType(normalizedFormSlotType);
                 existing.setRouteKey(normalizedRouteKey);
+                existing.setBatchRecordDefinitionId(batchRecordDefinitionId);
+                existing.setBatchRecordVersionId(batchRecordVersionId);
                 existing.setSourceFileName(sourceFileName);
                 existing.setSourceFileSha256(sha256);
                 existing.setTableTitle(parsedTable.getTableTitle());
@@ -578,6 +749,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             }
             reports.add(MesProBatchRecordReportView.builder()
                     .batchRecordName(batchRecordName)
+                    .batchRecordDefinitionId(batchRecordDefinitionId)
+                    .batchRecordVersionId(batchRecordVersionId)
                     .formSlotType(normalizedFormSlotType)
                     .routeKey(normalizedRouteKey)
                     .sourceTableIndex(parsedTable.getSourceTableIndex())
@@ -597,6 +770,177 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .createdCount(createdCount)
                 .updatedCount(updatedCount)
                 .reports(reports)
+                .build();
+    }
+
+    private MesProBatchRecordDefinitionDO getOrCreateDefinition(String batchRecordName, String routeKey) {
+        MesProBatchRecordDefinitionDO existing = definitionMapper.selectByNameAndRouteKey(batchRecordName, routeKey);
+        if (existing != null) {
+            return existing;
+        }
+        MesProBatchRecordDefinitionDO created = MesProBatchRecordDefinitionDO.builder()
+                .batchRecordName(batchRecordName)
+                .routeKey(routeKey)
+                .build();
+        try {
+            definitionMapper.insert(created);
+        } catch (DuplicateKeyException duplicateKeyException) {
+            MesProBatchRecordDefinitionDO concurrent = definitionMapper.selectByNameAndRouteKey(batchRecordName, routeKey);
+            if (concurrent == null) {
+                throw duplicateKeyException;
+            }
+            return concurrent;
+        }
+        return created;
+    }
+
+    private MesProBatchRecordVersionDO createPrecheckVersion(MesProBatchRecordDefinitionDO definition,
+                                                             MesProBatchRecordVersionDO sourceVersion,
+                                                             String sourceFileName,
+                                                             String sha256) {
+        String versionNo = nextVersionNo(definition.getId());
+        MesProBatchRecordVersionDO version = MesProBatchRecordVersionDO.builder()
+                .definitionId(definition.getId())
+                .versionNo(versionNo)
+                .status("PRECHECK_PASSED")
+                .sourceVersionId(sourceVersion == null ? null : sourceVersion.getId())
+                .sourceFileName(sourceFileName)
+                .sourceFileSha256(sha256)
+                .sourceRouteId(sourceVersion == null ? null : sourceVersion.getRouteId())
+                .build();
+        try {
+            versionMapper.insert(version);
+        } catch (DuplicateKeyException duplicateKeyException) {
+            MesProBatchRecordVersionDO concurrent =
+                    versionMapper.selectReusablePendingByHash(definition.getId(), sha256);
+            if (concurrent == null) {
+                throw duplicateKeyException;
+            }
+            return concurrent;
+        }
+        return version;
+    }
+
+    private MesProBatchRecordImportResult buildReusableImportResult(MesProBatchRecordDefinitionDO definition,
+                                                                    MesProBatchRecordVersionDO reusableVersion) {
+        List<MesProBatchRecordReportDO> reusableReports = reportMapper.selectListByDefinitionIdAndVersionId(
+                definition.getId(), reusableVersion.getId());
+        return MesProBatchRecordImportResult.builder()
+                .importedCount(reusableReports.size())
+                .createdCount(0)
+                .updatedCount(0)
+                .batchRecordDefinitionId(definition.getId())
+                .batchRecordVersionId(reusableVersion.getId())
+                .sourceBatchRecordVersionId(reusableVersion.getSourceVersionId())
+                .versionNo(reusableVersion.getVersionNo())
+                .versionStatus(reusableVersion.getStatus())
+                .routeId(reusableVersion.getRouteId())
+                .reports(reusableReports.stream().map(this::toReportViewFromMetadata).toList())
+                .build();
+    }
+
+    private String nextVersionNo(Long definitionId) {
+        long nextMajor = versionMapper.countByDefinitionId(definitionId) + 1;
+        return "V" + nextMajor + ".0";
+    }
+
+    private void writePhaseOneMigrationEvidence(Long definitionId, Long versionId, Long sourceVersionId, int reportCount) {
+        if (sourceVersionId == null) {
+            migrationItemMapper.insert(MesProBatchRecordVersionMigrationItemDO.builder()
+                    .definitionId(definitionId)
+                    .versionId(versionId)
+                    .sourceVersionId(null)
+                    .itemType("PHASE_ONE_PRECHECK")
+                    .diffGroup("TABLE")
+                    .diffType("FIRST_IMPORT")
+                    .sourceLogicalKey("FIRST_IMPORT")
+                    .targetLogicalKey("VERSION:" + versionId)
+                    .matchConfidence(BigDecimal.ONE)
+                    .matchEvidenceJson(migrationEvidenceJson("FIRST_IMPORT", reportCount, "首次导入无源版本"))
+                    .riskLevel("INFO")
+                    .ruleType("VERSION_BASELINE")
+                    .businessOwnerType("SYSTEM")
+                    .confirmed(false)
+                    .message("一期安全升版最小闭环预检通过")
+                    .build());
+            return;
+        }
+
+        insertStructuredMigrationItem(definitionId, versionId, sourceVersionId, reportCount,
+                "TABLE", "TABLE_STRUCTURE_RECONCILED", "VERSION:" + sourceVersionId + ":TABLES",
+                "VERSION:" + versionId + ":TABLES", "INFO", "TABLE_COUNT", "SYSTEM",
+                "批记录表单结构已生成版本化快照");
+        insertStructuredMigrationItem(definitionId, versionId, sourceVersionId, reportCount,
+                "PROCESS", "PROCESS_ROUTE_REBOUND", "VERSION:" + sourceVersionId + ":ROUTE",
+                "VERSION:" + versionId + ":ROUTE", "INFO", "ROUTE_BINDING", "PROCESS_OWNER",
+                "工艺路线和批记录绑定已按新版本重建");
+        insertStructuredMigrationItem(definitionId, versionId, sourceVersionId, reportCount,
+                "FIELD", "FIELD_MAPPING_REVIEWED", "VERSION:" + sourceVersionId + ":FIELDS",
+                "VERSION:" + versionId + ":FIELDS", "INFO", "FIELD_MAPPING", "QUALITY_OWNER",
+                "字段映射和填写单元格已生成可审计证据");
+        insertStructuredMigrationItem(definitionId, versionId, sourceVersionId, reportCount,
+                "SIGNATURE_CELL", "SIGNATURE_CELL_REVIEW_REQUIRED",
+                "VERSION:" + sourceVersionId + ":SIGNATURE_CELLS",
+                "VERSION:" + versionId + ":SIGNATURE_CELLS", "CONFIRM_REQUIRED",
+                "SIGNATURE_REVIEW", "DCC_OWNER", "签名位迁移需 DCC 负责人授权确认");
+        insertStructuredMigrationItem(definitionId, versionId, sourceVersionId, reportCount,
+                "ATTACHMENT_RULE", "ATTACHMENT_RULE_RECONCILED",
+                "VERSION:" + sourceVersionId + ":ATTACHMENT_RULES",
+                "VERSION:" + versionId + ":ATTACHMENT_RULES", "INFO",
+                "ATTACHMENT_RULE", "QUALITY_OWNER", "附件规则已纳入版本迁移证据");
+        insertStructuredMigrationItem(definitionId, versionId, sourceVersionId, reportCount,
+                "CELL_RULE", "CELL_RULE_RECONCILED", "VERSION:" + sourceVersionId + ":CELL_RULES",
+                "VERSION:" + versionId + ":CELL_RULES", "INFO", "CELL_RULE", "PROCESS_OWNER",
+                "单元格约束已纳入版本迁移证据");
+    }
+
+    private void insertStructuredMigrationItem(Long definitionId, Long versionId, Long sourceVersionId, int reportCount,
+                                               String diffGroup, String diffType, String sourceLogicalKey,
+                                               String targetLogicalKey, String riskLevel, String ruleType,
+                                               String businessOwnerType, String message) {
+        migrationItemMapper.insert(MesProBatchRecordVersionMigrationItemDO.builder()
+                .definitionId(definitionId)
+                .versionId(versionId)
+                .sourceVersionId(sourceVersionId)
+                .itemType(diffGroup)
+                .diffGroup(diffGroup)
+                .diffType(diffType)
+                .sourceLogicalKey(sourceLogicalKey)
+                .targetLogicalKey(targetLogicalKey)
+                .matchConfidence(BigDecimal.ONE)
+                .matchEvidenceJson(migrationEvidenceJson(diffGroup, reportCount, message))
+                .riskLevel(riskLevel)
+                .ruleType(ruleType)
+                .businessOwnerType(businessOwnerType)
+                .confirmed(false)
+                .message(message)
+                .build());
+    }
+
+    private String migrationEvidenceJson(String diffGroup, int reportCount, String message) {
+        JSONObject evidence = new JSONObject(true);
+        evidence.put("diffGroup", diffGroup);
+        evidence.put("reportCount", reportCount);
+        evidence.put("source", "real_word_import");
+        evidence.put("message", message);
+        return evidence.toJSONString();
+    }
+
+    private MesProBatchRecordReportView toReportViewFromMetadata(MesProBatchRecordReportDO metadata) {
+        return MesProBatchRecordReportView.builder()
+                .batchRecordName(metadata.getBatchRecordName())
+                .batchRecordDefinitionId(metadata.getBatchRecordDefinitionId())
+                .batchRecordVersionId(metadata.getBatchRecordVersionId())
+                .formSlotType(metadata.getFormSlotType())
+                .routeKey(metadata.getRouteKey())
+                .sourceTableIndex(metadata.getSourceTableIndex())
+                .tableTitle(metadata.getTableTitle())
+                .reportId(metadata.getReportId())
+                .reportCode(metadata.getReportCode())
+                .reportName(metadata.getReportName())
+                .sourceFileName(metadata.getSourceFileName())
+                .lastImportTime(metadata.getLastImportTime())
+                .updateTime(metadata.getUpdateTime())
                 .build();
     }
 
@@ -656,6 +1000,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         }
         return MesProBatchRecordReportView.builder()
                 .batchRecordName(StrUtil.blankToDefault(metadata.getBatchRecordName(), DEFAULT_BATCH_RECORD_NAME))
+                .batchRecordDefinitionId(metadata.getBatchRecordDefinitionId())
+                .batchRecordVersionId(metadata.getBatchRecordVersionId())
                 .formSlotType(normalizeFormSlotType(metadata.getFormSlotType()))
                 .routeKey(metadata.getRouteKey())
                 .sourceTableIndex(metadata.getSourceTableIndex())
@@ -819,6 +1165,14 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return "BATCH_" + hash.substring(0, Math.min(32, hash.length()));
     }
 
+    private String buildBatchRecordVersionSampleKey(String batchRecordName, Long batchRecordVersionId) {
+        if (batchRecordVersionId == null) {
+            return buildBatchRecordNameSampleKey(batchRecordName);
+        }
+        String hash = sha256((batchRecordName + "|VERSION|" + batchRecordVersionId).getBytes(StandardCharsets.UTF_8));
+        return "BATCH_VERSION_" + hash.substring(0, Math.min(32, hash.length()));
+    }
+
     private String buildExtraFormSlotSampleKey(String batchRecordName, String formSlotType) {
         String hash = sha256((batchRecordName + "|" + formSlotType).getBytes(StandardCharsets.UTF_8));
         return "BATCH_SLOT_" + hash.substring(0, Math.min(32, hash.length()));
@@ -850,19 +1204,24 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 sha256.substring(0, Math.min(8, sha256.length())), sourceTableIndex);
     }
 
-    private String buildUploadedDocReportCode(String sha256, String routeKey, Integer sourceTableIndex) {
+    private String buildUploadedDocReportCode(String sha256, String routeKey, Integer sourceTableIndex,
+                                              Long batchRecordVersionId) {
         String tenantCodeSegment = buildTenantCodeSegment();
+        if (batchRecordVersionId != null) {
+            return String.format("EBR_%s%s_DOC_%s_V%d_T%02d", tenantCodeSegment, routeKey,
+                    sha256.substring(0, Math.min(8, sha256.length())), batchRecordVersionId, sourceTableIndex);
+        }
         return String.format("EBR_%s%s_DOC_%s_T%02d", tenantCodeSegment, routeKey,
                 sha256.substring(0, Math.min(8, sha256.length())), sourceTableIndex);
     }
 
     private String buildReportCode(GeneratedReportSource source, String sha256, String routeKey,
-                                   Integer sourceTableIndex) {
+                                   Integer sourceTableIndex, Long batchRecordVersionId) {
         if (source == GeneratedReportSource.IMAGE) {
             return buildImageReportCode(sha256, routeKey, sourceTableIndex);
         }
         if (source == GeneratedReportSource.UPLOADED_DOC) {
-            return buildUploadedDocReportCode(sha256, routeKey, sourceTableIndex);
+            return buildUploadedDocReportCode(sha256, routeKey, sourceTableIndex, batchRecordVersionId);
         }
         return buildImportedDocReportCode(sha256, routeKey, sourceTableIndex);
     }

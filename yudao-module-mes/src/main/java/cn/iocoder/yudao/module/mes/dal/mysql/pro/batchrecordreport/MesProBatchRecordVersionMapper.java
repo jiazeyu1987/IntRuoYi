@@ -1,0 +1,52 @@
+package cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport;
+
+import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+
+@Mapper
+public interface MesProBatchRecordVersionMapper extends BaseMapperX<MesProBatchRecordVersionDO> {
+
+    default MesProBatchRecordVersionDO selectByDefinitionIdAndVersionNo(Long definitionId, String versionNo) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .eq(MesProBatchRecordVersionDO::getDefinitionId, definitionId)
+                .eq(MesProBatchRecordVersionDO::getVersionNo, versionNo));
+    }
+
+    default MesProBatchRecordVersionDO selectReusablePendingByHash(Long definitionId, String sourceFileSha256) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .eq(MesProBatchRecordVersionDO::getDefinitionId, definitionId)
+                .eq(MesProBatchRecordVersionDO::getSourceFileSha256, sourceFileSha256)
+                .in(MesProBatchRecordVersionDO::getStatus, List.of("DRAFT", "PRECHECK_PASSED", "PENDING_APPROVAL"))
+                .orderByDesc(MesProBatchRecordVersionDO::getId));
+    }
+
+    default List<MesProBatchRecordVersionDO> selectListByDefinitionId(Long definitionId) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .eq(MesProBatchRecordVersionDO::getDefinitionId, definitionId)
+                .orderByDesc(MesProBatchRecordVersionDO::getId));
+    }
+
+    default Long countByDefinitionId(Long definitionId) {
+        return selectCount(MesProBatchRecordVersionDO::getDefinitionId, definitionId);
+    }
+
+    default Long countByDefinitionIdAndStatus(Long definitionId, String status) {
+        return selectCount(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .eq(MesProBatchRecordVersionDO::getDefinitionId, definitionId)
+                .eq(MesProBatchRecordVersionDO::getStatus, status));
+    }
+
+    default MesProBatchRecordVersionDO selectByApprovalInstanceId(String approvalInstanceId) {
+        return selectOne(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .eq(MesProBatchRecordVersionDO::getApprovalInstanceId, approvalInstanceId));
+    }
+
+    @Select("SELECT * FROM mes_pro_batch_record_version WHERE id = #{id} FOR UPDATE")
+    MesProBatchRecordVersionDO selectByIdForUpdate(@Param("id") Long id);
+}

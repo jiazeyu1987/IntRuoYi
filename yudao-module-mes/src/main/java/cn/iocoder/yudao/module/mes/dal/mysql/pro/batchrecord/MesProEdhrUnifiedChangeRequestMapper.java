@@ -30,4 +30,21 @@ public interface MesProEdhrUnifiedChangeRequestMapper extends BaseMapperX<MesPro
                 .orderByDesc(MesProEdhrUnifiedChangeRequestDO::getRequestedAt)
                 .orderByDesc(MesProEdhrUnifiedChangeRequestDO::getId));
     }
+
+    default Long countByControlledObjectAndChangeType(String controlledObjectType, String controlledObjectId,
+                                                      String changeType) {
+        return selectCount(new LambdaQueryWrapperX<MesProEdhrUnifiedChangeRequestDO>()
+                .eq(MesProEdhrUnifiedChangeRequestDO::getControlledObjectType, controlledObjectType)
+                .eq(MesProEdhrUnifiedChangeRequestDO::getControlledObjectId, controlledObjectId)
+                .eq(MesProEdhrUnifiedChangeRequestDO::getChangeType, changeType));
+    }
+
+    default Long countByControlledObjectChangeTypeAndStatus(String controlledObjectType, String controlledObjectId,
+                                                            String changeType, String changeStatus) {
+        return selectCount(new LambdaQueryWrapperX<MesProEdhrUnifiedChangeRequestDO>()
+                .eq(MesProEdhrUnifiedChangeRequestDO::getControlledObjectType, controlledObjectType)
+                .eq(MesProEdhrUnifiedChangeRequestDO::getControlledObjectId, controlledObjectId)
+                .eq(MesProEdhrUnifiedChangeRequestDO::getChangeType, changeType)
+                .eq(MesProEdhrUnifiedChangeRequestDO::getChangeStatus, changeStatus));
+    }
 }

@@ -925,6 +925,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setProcessName(process == null ? null : process.getName())
                 .setBatchRecordReportId(batchRecord.getBatchRecordReportId())
                 .setBatchRecordReportName(report.getReportName())
+                .setBatchRecordDefinitionId(batchRecord.getBatchRecordDefinitionId())
+                .setBatchRecordVersionId(batchRecord.getBatchRecordVersionId())
                 .setBatchRecordSort(batchRecord.getReportSort())
                 .setExecutionMode(taskConfig.executionMode())
                 .setFormSlotType(batchRecord.getFormSlotType())
@@ -1040,6 +1042,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         executionPageQuery.put("batchExecutionId", batch.getId());
         executionPageQuery.put("batchTaskId", task.getId());
         executionPageQuery.put("batchCode", batch.getBatchCode());
+        executionPageQuery.put("batchRecordDefinitionId", task.getBatchRecordDefinitionId());
+        executionPageQuery.put("batchRecordVersionId", task.getBatchRecordVersionId());
         executionPageQuery.put("recordCategory", task.getRecordCategory());
         executionPageQuery.put("validationProfile", task.getValidationProfile());
         executionPageQuery.put("permissionScopeId", permissionScopeId);
@@ -1061,6 +1065,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setWorkTaskId(workTaskId)
                 .setRouteProcessId(task.getRouteProcessId())
                 .setBatchRecordReportId(task.getBatchRecordReportId())
+                .setBatchRecordDefinitionId(task.getBatchRecordDefinitionId())
+                .setBatchRecordVersionId(task.getBatchRecordVersionId())
                 .setBatchRecordSort(task.getBatchRecordSort())
                 .setExecutionMode(task.getExecutionMode())
                 .setFormSlotType(task.getFormSlotType())
@@ -1940,6 +1946,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 .setProcessName(task.getProcessName())
                 .setBatchRecordReportId(task.getBatchRecordReportId())
                 .setBatchRecordReportName(task.getBatchRecordReportName())
+                .setBatchRecordDefinitionId(task.getBatchRecordDefinitionId())
+                .setBatchRecordVersionId(task.getBatchRecordVersionId())
                 .setBatchRecordSort(task.getBatchRecordSort())
                 .setExecutionMode(task.getExecutionMode())
                 .setFormSlotType(task.getFormSlotType())

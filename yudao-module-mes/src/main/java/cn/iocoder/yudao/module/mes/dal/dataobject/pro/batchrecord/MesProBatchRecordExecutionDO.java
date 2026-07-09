@@ -48,6 +48,12 @@ public class MesProBatchRecordExecutionDO extends BaseDO {
 
     private String batchRecordReportId;
 
+    private Long batchRecordDefinitionId;
+
+    private Long batchRecordVersionId;
+
+    private Long routeId;
+
     private String formSlotType;
 
     private String recordCategory;

@@ -46,6 +46,10 @@ public class MesProEdhrBatchExecutionTaskDO extends BaseDO {
 
     private String batchRecordReportName;
 
+    private Long batchRecordDefinitionId;
+
+    private Long batchRecordVersionId;
+
     private Integer batchRecordSort;
 
     private String executionMode;

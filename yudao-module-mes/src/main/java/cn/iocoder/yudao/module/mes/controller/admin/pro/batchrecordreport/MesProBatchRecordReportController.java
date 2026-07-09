@@ -16,6 +16,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.Bat
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordImportResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordVersionApprovalResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,6 +37,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
+import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
 @Tag(name = "管理后台 - MES 电子批记录生成报表")
 @RestController
@@ -74,6 +76,25 @@ public class MesProBatchRecordReportController {
             @RequestParam("productNames") List<String> productNames) {
         return success(toImportRespVO(batchRecordReportService.recognizeUploadedRoute(
                 file, routeKey, batchRecordName, upgrade, productNames)));
+    }
+
+    @PostMapping("/version-approval/submit")
+    @Operation(summary = "提交批记录版本升版审批")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:version-approve')")
+    public CommonResult<MesProBatchRecordVersionApprovalResult> submitBatchRecordVersionApproval(
+            @RequestParam("versionId") Long versionId) {
+        return success(batchRecordReportService.submitBatchRecordVersionApproval(versionId, getLoginUserId()));
+    }
+
+    @PostMapping("/version-approval/callback")
+    @Operation(summary = "处理批记录版本升版审批回调")
+    @PreAuthorize("@ss.hasPermission('mes:pro-batch-record-template:version-approve')")
+    public CommonResult<MesProBatchRecordVersionApprovalResult> handleBatchRecordVersionApprovalCallback(
+            @RequestParam("approvalInstanceId") String approvalInstanceId,
+            @RequestParam("approvalEventId") String approvalEventId,
+            @RequestParam("approvalResult") String approvalResult) {
+        return success(batchRecordReportService.handleBatchRecordVersionApprovalCallback(
+                approvalInstanceId, approvalEventId, approvalResult, getLoginUserId()));
     }
 
     @PostMapping("/upload-extra-slot")
@@ -203,6 +224,11 @@ public class MesProBatchRecordReportController {
         response.setImportedCount(result.importedCount());
         response.setCreatedCount(result.createdCount());
         response.setUpdatedCount(result.updatedCount());
+        response.setBatchRecordDefinitionId(result.batchRecordDefinitionId());
+        response.setBatchRecordVersionId(result.batchRecordVersionId());
+        response.setSourceBatchRecordVersionId(result.sourceBatchRecordVersionId());
+        response.setVersionNo(result.versionNo());
+        response.setVersionStatus(result.versionStatus());
         response.setRouteId(result.routeId());
         response.setRouteCode(result.routeCode());
         response.setRouteName(result.routeName());

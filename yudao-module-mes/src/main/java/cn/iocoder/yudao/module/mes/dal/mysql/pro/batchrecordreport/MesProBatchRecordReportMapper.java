@@ -81,6 +81,13 @@ public interface MesProBatchRecordReportMapper extends BaseMapperX<MesProBatchRe
                 .orderByAsc(MesProBatchRecordReportDO::getSourceTableIndex));
     }
 
+    default List<MesProBatchRecordReportDO> selectListByDefinitionIdAndVersionId(Long definitionId, Long versionId) {
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordReportDO>()
+                .eq(MesProBatchRecordReportDO::getBatchRecordDefinitionId, definitionId)
+                .eq(MesProBatchRecordReportDO::getBatchRecordVersionId, versionId)
+                .orderByAsc(MesProBatchRecordReportDO::getSourceTableIndex));
+    }
+
     default List<MesProBatchRecordReportDO> selectListByReportIds(Collection<String> reportIds) {
         if (reportIds == null || reportIds.isEmpty()) {
             return List.of();

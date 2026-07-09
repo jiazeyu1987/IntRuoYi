@@ -105,6 +105,16 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                                                                           List<MesProBatchRecordParsedTable> parsedTables,
                                                                           List<MesProBatchRecordReportView> reports,
                                                                           List<String> productNames) {
+        return generateForUploadedWord(batchRecordName, parsedTables, reports, productNames, null, null);
+    }
+
+    @Override
+    public MesProBatchRecordRouteGenerationResult generateForUploadedWord(String batchRecordName,
+                                                                          List<MesProBatchRecordParsedTable> parsedTables,
+                                                                          List<MesProBatchRecordReportView> reports,
+                                                                          List<String> productNames,
+                                                                          Long batchRecordDefinitionId,
+                                                                          Long batchRecordVersionId) {
         validateUploadedWordRoute(parsedTables);
         List<String> normalizedProductNames = normalizeProductNames(productNames);
         List<RouteProcessReportBinding> bindings = buildProcessReportBindings(parsedTables, reports);
@@ -163,6 +173,8 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                     .routeProcessId(routeProcess.getId())
                     .useType(USE_TYPE_BATCH)
                     .batchRecordReportId(binding.report().reportId())
+                    .batchRecordDefinitionId(batchRecordDefinitionId)
+                    .batchRecordVersionId(batchRecordVersionId)
                     .formSlotType(MesProBatchRecordFormSlotType.MAIN.getType())
                     .recordCategory(RECORD_CATEGORY_BATCH_RECORD)
                     .validationProfile(VALIDATION_PROFILE_CONTROLLED_BATCH)
