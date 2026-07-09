@@ -278,30 +278,27 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_prefersEffectiveScheduleOrderRouteWhenProductHasMultipleRoutes() {
+    void openOrCreate_resolvesRouteByWorkOrderNameWhenProductHasMultipleBatchRecordRoutes() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        route.setName(workOrder.getName());
+        routeMapper.updateById(route);
         routeProductMapper.insert(MesProRouteProductDO.builder()
                 .routeId(fixture.routeId())
                 .itemId(workOrder.getProductId())
                 .quantity(1)
                 .build());
-        MesProRouteDO anotherRoute = MesProRouteDO.builder()
-                .code("ROUTE-" + randomLongId())
-                .name("另一条路线")
-                .status(0)
-                .build();
-        routeMapper.insert(anotherRoute);
+        MesProRouteDO anotherRoute = insertExecutableRoute("另一条路线", "RPT-ALT");
         routeProductMapper.insert(MesProRouteProductDO.builder()
                 .routeId(anotherRoute.getId())
                 .itemId(workOrder.getProductId())
                 .quantity(1)
                 .build());
-        insertEffectiveScheduleOrder(fixture.workOrderId(), workOrder.getProductId(), fixture.routeId());
 
         EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
-                .setBatchCode("BATCH-SCHEDULE-ROUTE-001"));
+                .setBatchCode("BATCH-NAME-ROUTE-001"));
 
         assertEquals(fixture.routeId(), created.getRouteId());
         assertEquals(6, created.getTaskTotal());
@@ -2299,9 +2296,21 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_resolvesRouteIdFromWorkOrderTaskWhenRouteIdMissing() {
+    void openOrCreate_doesNotUseProductionTaskRouteWhenResolvingBatchRecordRoute() {
         Fixture fixture = insertRouteFixture(true, true);
-        insertProductionTask(fixture.workOrderId(), fixture.routeId(), randomLongId(), randomLongId());
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        MesProRouteDO taskRoute = MesProRouteDO.builder()
+                .code("ROUTE-TASK-" + randomLongId())
+                .name("生产任务路线")
+                .status(0)
+                .build();
+        routeMapper.insert(taskRoute);
+        insertProductionTask(fixture.workOrderId(), taskRoute.getId(), randomLongId(), randomLongId());
 
         EdhrBatchExecutionRespVO result = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
@@ -2323,16 +2332,23 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_failsWhenMissingRouteIdAndWorkOrderHasMultipleTaskRoutes() {
+    void openOrCreate_failsWhenProductHasMultipleBatchRecordRoutesAndNoUniqueMatch() {
         Fixture fixture = insertRouteFixture(true, true);
-        insertProductionTask(fixture.workOrderId(), fixture.routeId(), randomLongId(), randomLongId());
-        MesProRouteDO anotherRoute = MesProRouteDO.builder()
-                .code("ROUTE-" + randomLongId())
-                .name("另一条路线")
-                .status(0)
-                .build();
-        routeMapper.insert(anotherRoute);
-        insertProductionTask(fixture.workOrderId(), anotherRoute.getId(), randomLongId(), randomLongId());
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        MesProRouteDO route = routeMapper.selectById(fixture.routeId());
+        route.setName("候选批记录路线A");
+        routeMapper.updateById(route);
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        MesProRouteDO anotherRoute = insertExecutableRoute("候选批记录路线B", "RPT-MULTI");
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(anotherRoute.getId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
 
         assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
@@ -2518,6 +2534,35 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         }
 
         return new Fixture(workOrder.getId(), route.getId(), reportId1, reportId2);
+    }
+
+    private MesProRouteDO insertExecutableRoute(String routeName, String reportIdPrefix) {
+        MesProRouteDO route = MesProRouteDO.builder()
+                .code("ROUTE-" + randomLongId())
+                .name(routeName)
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        routeMapper.insert(route);
+
+        MesProProcessDO process = MesProProcessDO.builder()
+                .code("P-ALT-" + randomLongId())
+                .name(routeName + "工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        processMapper.insert(process);
+
+        String reportId = insertReport(reportIdPrefix + "-" + Math.abs(randomLongId()), routeName + "表");
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .routeId(route.getId())
+                .processId(process.getId())
+                .sort(10)
+                .keyFlag(true)
+                .checkFlag(false)
+                .batchRecordReportId(reportId)
+                .build();
+        routeProcessMapper.insert(routeProcess);
+        insertBatchUseConfig(route.getId(), routeProcess.getId(), "SEQUENTIAL", reportId);
+        return route;
     }
 
     private String insertReport(String reportId, String name) {

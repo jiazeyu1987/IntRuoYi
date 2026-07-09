@@ -41,15 +41,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrRecordChangeEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordDefinitionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionAttachmentMapper;
@@ -69,19 +69,18 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskA
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordDefinitionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordVersionMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProEdhrDossierConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
-import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants;
@@ -187,6 +186,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private static final String WORK_TASK_TYPE_APPROVE = "APPROVE";
     private static final String WORK_TASK_TYPE_ARCHIVE = "ARCHIVE";
     private static final String WORK_TASK_TYPE_CLOSE = "CLOSE";
+    private static final String BATCH_RECORD_VERSION_STATUS_APPROVED = "APPROVED";
     private static final String PROCESS_RULE_TYPE_FILL = "FILL";
     private static final String PROCESS_RULE_TYPE_EQUIPMENT_FILL = "EQUIPMENT_FILL";
     private static final String PROCESS_RULE_TYPE_QUALITY_FILL = "QUALITY_FILL";
@@ -242,13 +242,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     @Resource
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
-    private MesProTaskMapper taskMapper;
-    @Resource
     private MesProRouteMapper routeMapper;
     @Resource
     private MesProRouteProductMapper routeProductMapper;
-    @Resource
-    private MesProScheduleOrderMapper scheduleOrderMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
     @Resource
@@ -257,6 +253,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
     @Resource
     private MesProProcessMapper processMapper;
+    @Resource
+    private MesProBatchRecordDefinitionMapper batchRecordDefinitionMapper;
+    @Resource
+    private MesProBatchRecordVersionMapper batchRecordVersionMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
     @Resource
@@ -430,22 +430,6 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (explicitRouteId != null) {
             return explicitRouteId;
         }
-        List<Long> routeIds = taskMapper.selectListByWorkOrderId(workOrder.getId()).stream()
-                .filter(task -> task.getRouteId() != null)
-                .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
-                .map(MesProTaskDO::getRouteId)
-                .distinct()
-                .toList();
-        if (routeIds.size() > 1) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
-        }
-        if (routeIds.size() == 1) {
-            return routeIds.get(0);
-        }
-        MesProScheduleOrderDO scheduleOrder = scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrder.getId());
-        if (scheduleOrder != null && scheduleOrder.getRouteId() != null) {
-            return scheduleOrder.getRouteId();
-        }
         if (workOrder.getProductId() == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
@@ -457,19 +441,111 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (productRouteIds.isEmpty()) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
         }
-        List<Long> enabledProductRouteIds = routeMapper.selectList(MesProRouteDO::getId, productRouteIds).stream()
+        Map<Long, MesProRouteDO> enabledRouteMap = routeMapper.selectList(MesProRouteDO::getId, productRouteIds).stream()
                 .filter(route -> CommonStatusEnum.isEnable(route.getStatus()))
-                .map(MesProRouteDO::getId)
+                .filter(route -> route.getId() != null)
+                .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (left, right) -> left,
+                        LinkedHashMap::new));
+        if (enabledRouteMap.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        BatchRecordRouteCandidates routeCandidates =
+                resolveBatchRecordRouteCandidates(new ArrayList<>(enabledRouteMap.keySet()));
+        Long workOrderNameMatchedRouteId = resolveSingleWorkOrderNameMatchedRouteId(
+                routeCandidates.executableRouteIds(), enabledRouteMap, workOrder);
+        if (workOrderNameMatchedRouteId != null) {
+            return workOrderNameMatchedRouteId;
+        }
+        List<Long> candidateRouteIds = routeCandidates.currentApprovedRouteIds().isEmpty()
+                ? routeCandidates.executableRouteIds()
+                : routeCandidates.currentApprovedRouteIds();
+        if (candidateRouteIds.isEmpty()) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        }
+        if (candidateRouteIds.size() == 1) {
+            return candidateRouteIds.get(0);
+        }
+        if (candidateRouteIds.size() > 1) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        }
+        return candidateRouteIds.get(0);
+    }
+
+    private BatchRecordRouteCandidates resolveBatchRecordRouteCandidates(List<Long> routeIds) {
+        String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
+        Map<Long, Set<Long>> enabledRouteProcessIdsByRoute = routeFlowProcessConfigMapper
+                .selectListByRouteIdsAndUseType(routeIds, batchUseType).stream()
+                .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
+                .filter(config -> config.getRouteId() != null && config.getRouteProcessId() != null)
+                .collect(Collectors.groupingBy(MesProRouteFlowProcessConfigDO::getRouteId, LinkedHashMap::new,
+                        Collectors.mapping(MesProRouteFlowProcessConfigDO::getRouteProcessId, Collectors.toSet())));
+        List<MesProRouteFlowProcessBatchRecordDO> executableRecords = routeFlowProcessBatchRecordMapper
+                .selectListByRouteIdsAndUseType(routeIds, batchUseType).stream()
+                .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
+                .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
+                .filter(record -> enabledRouteProcessIdsByRoute.getOrDefault(record.getRouteId(), Set.of())
+                        .contains(record.getRouteProcessId()))
+                .toList();
+        List<Long> executableRouteIds = executableRecords.stream()
+                .map(MesProRouteFlowProcessBatchRecordDO::getRouteId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
-        if (enabledProductRouteIds.isEmpty()) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
+        List<Long> currentApprovedRouteIds = resolveCurrentApprovedBatchRecordRouteIds(executableRecords);
+        return new BatchRecordRouteCandidates(executableRouteIds, currentApprovedRouteIds);
+    }
+
+    private List<Long> resolveCurrentApprovedBatchRecordRouteIds(
+            List<MesProRouteFlowProcessBatchRecordDO> executableRecords) {
+        Set<Long> routeIds = executableRecords.stream()
+                .map(MesProRouteFlowProcessBatchRecordDO::getRouteId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (routeIds.isEmpty()) {
+            return List.of();
         }
-        if (enabledProductRouteIds.size() > 1) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
+        Map<Long, MesProBatchRecordVersionDO> versionMap = batchRecordVersionMapper.selectListByRouteIds(routeIds)
+                .stream()
+                .filter(version -> version.getId() != null)
+                .collect(Collectors.toMap(MesProBatchRecordVersionDO::getId, item -> item, (left, right) -> left));
+        Set<Long> definitionIds = versionMap.values().stream()
+                .map(MesProBatchRecordVersionDO::getDefinitionId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, MesProBatchRecordDefinitionDO> definitionMap = definitionIds.isEmpty() ? Collections.emptyMap()
+                : batchRecordDefinitionMapper.selectBatchIds(definitionIds).stream()
+                        .filter(definition -> definition.getId() != null)
+                        .collect(Collectors.toMap(MesProBatchRecordDefinitionDO::getId, item -> item,
+                                (left, right) -> left));
+        return executableRecords.stream()
+                .map(record -> versionMap.get(record.getBatchRecordVersionId()))
+                .filter(Objects::nonNull)
+                .filter(version -> BATCH_RECORD_VERSION_STATUS_APPROVED.equals(version.getStatus()))
+                .filter(version -> {
+                    MesProBatchRecordDefinitionDO definition = definitionMap.get(version.getDefinitionId());
+                    return definition != null && Objects.equals(definition.getCurrentVersionId(), version.getId());
+                })
+                .map(MesProBatchRecordVersionDO::getRouteId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    private Long resolveSingleWorkOrderNameMatchedRouteId(List<Long> candidateRouteIds,
+                                                          Map<Long, MesProRouteDO> routeMap,
+                                                          MesProWorkOrderDO workOrder) {
+        String workOrderName = StrUtil.trim(workOrder.getName());
+        if (StrUtil.isBlank(workOrderName)) {
+            return null;
         }
-        return enabledProductRouteIds.get(0);
+        List<Long> matchedRouteIds = candidateRouteIds.stream()
+                .filter(routeId -> {
+                    MesProRouteDO route = routeMap.get(routeId);
+                    return route != null && Objects.equals(StrUtil.trim(route.getName()), workOrderName);
+                })
+                .distinct()
+                .toList();
+        return matchedRouteIds.size() == 1 ? matchedRouteIds.get(0) : null;
     }
 
     private List<String> collectScheduleCompletionMissingItems(EdhrScheduleCompletionCreateCommand command,
@@ -3257,6 +3333,10 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         private static BatchTaskConfig special(String nodeType, String nodeName, Integer sort) {
             return new BatchTaskConfig(null, null, null, null, EXECUTION_MODE_SEQUENTIAL, nodeType, nodeName, sort);
         }
+    }
+
+    private record BatchRecordRouteCandidates(List<Long> executableRouteIds,
+                                              List<Long> currentApprovedRouteIds) {
     }
 
     private record TaskGate(boolean available, String message) {

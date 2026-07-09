@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 @Mapper
@@ -17,6 +18,18 @@ public interface MesProRouteFlowProcessConfigMapper extends BaseMapperX<MesProRo
         return selectList(new LambdaQueryWrapperX<MesProRouteFlowProcessConfigDO>()
                 .eq(MesProRouteFlowProcessConfigDO::getRouteId, routeId)
                 .eq(MesProRouteFlowProcessConfigDO::getUseType, useType)
+                .orderByAsc(MesProRouteFlowProcessConfigDO::getRouteProcessId));
+    }
+
+    default List<MesProRouteFlowProcessConfigDO> selectListByRouteIdsAndUseType(
+            Collection<Long> routeIds, String useType) {
+        if (routeIds == null || routeIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProRouteFlowProcessConfigDO>()
+                .in(MesProRouteFlowProcessConfigDO::getRouteId, routeIds)
+                .eq(MesProRouteFlowProcessConfigDO::getUseType, useType)
+                .orderByAsc(MesProRouteFlowProcessConfigDO::getRouteId)
                 .orderByAsc(MesProRouteFlowProcessConfigDO::getRouteProcessId));
     }
 

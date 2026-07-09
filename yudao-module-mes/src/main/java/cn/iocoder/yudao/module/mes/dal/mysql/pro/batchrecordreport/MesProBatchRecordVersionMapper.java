@@ -7,6 +7,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 @Mapper
@@ -29,6 +31,15 @@ public interface MesProBatchRecordVersionMapper extends BaseMapperX<MesProBatchR
     default List<MesProBatchRecordVersionDO> selectListByDefinitionId(Long definitionId) {
         return selectList(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
                 .eq(MesProBatchRecordVersionDO::getDefinitionId, definitionId)
+                .orderByDesc(MesProBatchRecordVersionDO::getId));
+    }
+
+    default List<MesProBatchRecordVersionDO> selectListByRouteIds(Collection<Long> routeIds) {
+        if (routeIds == null || routeIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProBatchRecordVersionDO>()
+                .in(MesProBatchRecordVersionDO::getRouteId, routeIds)
                 .orderByDesc(MesProBatchRecordVersionDO::getId));
     }
 

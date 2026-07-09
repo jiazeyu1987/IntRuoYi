@@ -33,7 +33,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_BATCH_EXECUTION_ARCHIVE_REGENERATE_REQUIRED =
             new ErrorCode(1_040_750_418, "请先重新生成最终归档后再下载打印版 PDF");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED =
-            new ErrorCode(1_040_750_412, "eDHR 批次工序缺少唯一生产任务或工作站上下文");
+            new ErrorCode(1_040_750_412, "eDHR 批次缺少唯一批记录路线");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_SPECIAL_NODE_INVALID =
             new ErrorCode(1_040_750_414, "普通模板表单不允许跳过");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_STERILIZATION_BATCH_REQUIRED =
