@@ -1793,6 +1793,39 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getCellRules_whenLegacyLossReportJsonHasMergedBody_upgradesBodyFillableFields() {
+        MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
+                48L, "sample-legacy-loss-report", 1, "legacy-loss-report-1", "EBR_LOSS_LEGACY_T01",
+                "损耗单", PILOT_FILE_NAME);
+        report.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+        reportMapper.insert(report);
+        MesProBatchRecordReportJsonBuilder jsonBuilder = new MesProBatchRecordReportJsonBuilder();
+        AtomicReference<String> reportJson = new AtomicReference<>(sampleLegacyLossReportMergedBodyJson());
+        when(jimuReportGateway.getReportJson("legacy-loss-report-1")).thenAnswer(invocation -> reportJson.get());
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            reportJson.set(jsonBuilder.build(saveReq.parsedTable(), saveReq.reportCode()));
+            return TestBatchRecordFixtures.generatedReport(
+                    "legacy-loss-report-1", saveReq.reportCode(), saveReq.reportName());
+        });
+
+        BatchRecordReportCellRulesRespVO cellRules = reportService.getCellRules("legacy-loss-report-1");
+
+        assertEquals(29, cellRules.getSuggestions().size());
+        JSONObject layout = JSONObject.parseObject(cellRules.getSheetLayoutJson());
+        assertEquals(20, layout.getJSONObject("rows").keySet().stream()
+                .filter(StrUtil::isNumeric)
+                .count());
+        assertEquals("不合格日期", layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("0").getString("text"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("2").getJSONObject("cells").getJSONObject("3").containsKey("fillForm"));
+        assertTrue(layout.getJSONObject("rows")
+                .getJSONObject("10").getJSONObject("cells").getJSONObject("1").containsKey("fillForm"));
+        verify(jimuReportGateway).saveOrUpdateReport(any());
+    }
+
+    @Test
     void getCellRules_rejectsRowsWithoutRenderableCells() {
         MesProBatchRecordReportDO report = TestBatchRecordFixtures.metadataReport(
                 46L, "sample-empty-layout", 1, "empty-layout-report-1", "EBR_LAYOUT_T02",
@@ -2170,4 +2203,19 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 """;
     }
 
+    private String sampleLegacyLossReportMergedBodyJson() {
+        return """
+                {
+                  "name":"legacy-loss-report-demo",
+                  "rows":{
+                    "0":{"cells":{"0":{"text":"上海瑛泰医疗器械股份有限公司","merge":[0,7]}},"height":28},
+                    "1":{"cells":{
+                      "0":{"text":"产品名称"},
+                      "1":{"text":"","fillForm":{"field":"ebr_loss_r1_c1","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                      "2":{"text":"型号规格"},
+                      "3":{"text":"","fillForm":{"field":"ebr_loss_r1_c3","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                      "4":{"text":"批号"},
+                      "5":{"text":"","fillForm":{"field":"ebr_loss_r1_c5","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}},
+                      "6":{"text":"生产数量"},
+                      "7":{"text":"","fillForm":{"field":"ebr_loss_r1_c7","component":"Input","componentFlag":"input-text","required":false,"label":"","labelText":""}
 }
