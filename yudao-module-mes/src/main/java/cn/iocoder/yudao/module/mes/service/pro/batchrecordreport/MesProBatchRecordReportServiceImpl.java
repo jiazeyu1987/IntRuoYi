@@ -236,6 +236,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         if (migrationItemMapper.countBlockingItems(pendingVersion.getId()) > 0) {
             pendingVersion.setStatus("PRECHECK_FAILED");
             versionMapper.updateById(pendingVersion);
+        } else if (sourceVersion == null) {
+            activateInitialVersionWithoutApproval(pendingVersion);
         }
         return MesProBatchRecordImportResult.builder()
                 .importedCount(importResult.importedCount())
@@ -256,6 +258,17 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
                 .skippedProductNames(routeResult.skippedProductNames())
                 .reports(importResult.reports())
                 .build();
+    }
+
+    private void activateInitialVersionWithoutApproval(MesProBatchRecordVersionDO version) {
+        int updated = definitionMapper.updateCurrentVersionIfMatch(version.getDefinitionId(), null, version.getId());
+        if (updated != 1) {
+            throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_CURRENT_CHANGED,
+                    version.getDefinitionId());
+        }
+        version.setStatus("APPROVED");
+        version.setApprovedAt(LocalDateTime.now());
+        versionMapper.updateById(version);
     }
 
     private List<String> normalizeRouteProductNames(List<String> productNames) {

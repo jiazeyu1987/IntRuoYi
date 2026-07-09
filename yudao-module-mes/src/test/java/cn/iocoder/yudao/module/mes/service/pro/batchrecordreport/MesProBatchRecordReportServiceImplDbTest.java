@@ -1182,9 +1182,9 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertNotNull(result.batchRecordDefinitionId());
         assertNotNull(result.batchRecordVersionId());
         assertEquals("V1.0", result.versionNo());
-        assertEquals("PRECHECK_PASSED", result.versionStatus());
-        assertNull(definitionMapper.selectById(result.batchRecordDefinitionId()).getCurrentVersionId(),
-                "首次导入审批前不得成为当前版本");
+        assertEquals("APPROVED", result.versionStatus());
+        assertEquals(result.batchRecordVersionId(), definitionMapper.selectById(result.batchRecordDefinitionId()).getCurrentVersionId(),
+                "首次导入 V1.0 无需审批，必须直接成为当前可用版本");
         MesProBatchRecordReportDO oldSaved = reportMapper.selectByReportId("existing-report-1");
         assertEquals("旧批记录", oldSaved.getBatchRecordName());
         assertEquals("old.doc", oldSaved.getSourceFileName());
