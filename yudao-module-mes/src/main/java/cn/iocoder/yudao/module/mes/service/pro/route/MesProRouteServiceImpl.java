@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessFlowEdgeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductBomMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
@@ -82,6 +83,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteProductMapper routeProductMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteProcessFlowEdgeMapper routeProcessFlowEdgeMapper;
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
     @Resource
@@ -624,6 +627,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         Map<Long, String> keyProcessByRouteId = buildKeyProcessByRouteId(routeIds);
         Map<Long, String> lastProcessByRouteId = buildLastProcessByRouteId(routeIds);
         Map<Long, String> productCodesByRouteId = buildProductCodesByRouteId(routeIds);
+        Map<Long, Boolean> flowGraphConfiguredByRouteId = buildFlowGraphConfiguredByRouteId(routeIds);
         Map<Long, Map<String, Boolean>> routeUseEnabledByRouteId = buildRouteUseEnabledByRouteId(routeIds);
         Map<Long, MesProRouteVersionDO> activeVersionByRouteId = routeVersionMapper.selectListByRouteIds(routeIds).stream()
                 .filter(version -> Boolean.TRUE.equals(version.getActive()))
@@ -634,6 +638,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             route.setKeyProcessName(keyProcessByRouteId.get(route.getId()));
             route.setLastProcessName(lastProcessByRouteId.get(route.getId()));
             route.setProductCodes(productCodesByRouteId.get(route.getId()));
+            route.setFlowGraphConfigured(Boolean.TRUE.equals(flowGraphConfiguredByRouteId.get(route.getId())));
             Map<String, Boolean> routeUseEnabled = routeUseEnabledByRouteId.getOrDefault(route.getId(), Collections.emptyMap());
             route.setScheduleRouteEnabled(Boolean.TRUE.equals(routeUseEnabled.get(MesProRouteUseTypeEnum.SCHEDULE.getType())));
             route.setBatchRouteEnabled(Boolean.TRUE.equals(routeUseEnabled.get(MesProRouteUseTypeEnum.BATCH.getType())));
@@ -641,6 +646,16 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             route.setActiveRouteVersionId(activeVersion == null ? null : activeVersion.getId());
             route.setActiveRouteVersionNo(activeVersion == null ? null : activeVersion.getVersionNo());
         }
+    }
+
+    private Map<Long, Boolean> buildFlowGraphConfiguredByRouteId(Set<Long> routeIds) {
+        List<Long> configuredRouteIds = routeProcessFlowEdgeMapper.selectConfiguredRouteIdsByRouteIds(routeIds);
+        if (CollUtil.isEmpty(configuredRouteIds)) {
+            return Collections.emptyMap();
+        }
+        return configuredRouteIds.stream()
+                .collect(Collectors.toMap(routeId -> routeId, routeId -> true, (left, right) -> left,
+                        LinkedHashMap::new));
     }
 
     private Map<Long, Map<String, Boolean>> buildRouteUseEnabledByRouteId(Set<Long> routeIds) {

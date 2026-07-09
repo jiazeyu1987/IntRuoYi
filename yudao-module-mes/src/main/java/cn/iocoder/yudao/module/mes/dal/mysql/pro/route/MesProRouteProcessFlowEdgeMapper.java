@@ -8,7 +8,10 @@ import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -24,6 +27,13 @@ public interface MesProRouteProcessFlowEdgeMapper extends BaseMapperX<MesProRout
                 .orderByAsc(MesProRouteProcessFlowEdgeDO::getId));
     }
 
+    default List<Long> selectConfiguredRouteIdsByRouteIds(Collection<Long> routeIds) {
+        if (routeIds == null || routeIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return selectConfiguredRouteIdsByRouteIdsAndTenantId(routeIds, TenantContextHolder.getRequiredTenantId());
+    }
+
     default void deleteByRouteId(Long routeId) {
         deleteByRouteIdAndTenantId(routeId, TenantContextHolder.getRequiredTenantId());
     }
@@ -35,6 +45,21 @@ public interface MesProRouteProcessFlowEdgeMapper extends BaseMapperX<MesProRout
     @Delete("DELETE FROM mes_pro_route_process_flow_edge WHERE route_id = #{routeId} AND tenant_id = #{tenantId}")
     @InterceptorIgnore(tenantLine = "true")
     int deleteByRouteIdAndTenantId(@Param("routeId") Long routeId, @Param("tenantId") Long tenantId);
+
+    @Select("""
+            <script>
+            SELECT DISTINCT route_id
+            FROM mes_pro_route_process_flow_edge
+            WHERE tenant_id = #{tenantId}
+              AND route_id IN
+              <foreach collection="routeIds" item="routeId" open="(" separator="," close=")">
+                  #{routeId}
+              </foreach>
+            </script>
+            """)
+    @InterceptorIgnore(tenantLine = "true")
+    List<Long> selectConfiguredRouteIdsByRouteIdsAndTenantId(@Param("routeIds") Collection<Long> routeIds,
+                                                             @Param("tenantId") Long tenantId);
 
     @Delete("""
             DELETE FROM mes_pro_route_process_flow_edge

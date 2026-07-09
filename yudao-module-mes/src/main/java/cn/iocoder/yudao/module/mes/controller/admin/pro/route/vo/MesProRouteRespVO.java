@@ -48,6 +48,9 @@ public class MesProRouteRespVO {
     @Schema(description = "关联产品编号", example = "PRD-TAB-STD-001、PRD-TAB-PKG-002")
     private String productCodes;
 
+    @Schema(description = "关系图是否已设置", example = "true")
+    private Boolean flowGraphConfigured;
+
     @Schema(description = "当前激活路线版本编号", example = "100")
     private Long activeRouteVersionId;
 
