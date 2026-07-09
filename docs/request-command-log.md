@@ -377,3 +377,21 @@ ode tests\e2e\edhr-batch-role-permission-real-flow.e2e.js -> PASS，batch=900000
 - RED: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteProductBindFromWorkOrdersTest" test` -> FAIL，缺少批量补齐 VO、service method、controller endpoint。
 - 实现结果：新增 `POST /mes/pro/route-product/bind-from-work-orders`，按工艺路线名称精确匹配生产订单产品，去重插入 `mes_pro_route_product`，其它路线已绑定冲突 fail fast。
 - GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteProductBindFromWorkOrdersTest" test` -> PASS，4 tests。
+
+# 2026-07-09 工艺排产路线改为路线级共用配置
+
+## 用户需求
+
+- 工艺排产路线不再分产品，所有关联的产品都公用同一条工艺排产路线。
+
+## 执行命令
+
+- 读取 `docs/powershell-memory.md`、`docs/experience-index.md`、`docs/agent-memory/project-error-prevention.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`、backend/frontend/database delivery skills -> PASS。
+- 创建 `doc/tasks/20260709-route-schedule-shared-config/`，记录 BDD、经验门禁、设计约束、RED/GREEN 证据 -> PASS。
+- 实现结果：`/mes/pro/route-schedule-config/save` 改为按 `routeVersionId + routeProcessId` 保存路线级排产配置，`itemId` 仅保留为历史兼容字段且保存时清空；前端“工艺排产路线”配置弹窗移除产品选择器和保存 payload 中的 `itemId`。
+- SQL 迁移契约：`mes_pro_route_schedule_config` 改为 `tenant_id + route_version_id + route_process_id + deleted` 唯一索引；产品维度历史配置存在差异时 fail fast，无冲突时归并为路线级配置。
+- GREEN: `python -X utf8 -m pytest script/tests/test_mes_route_schedule_config_shared_sql.py script/tests/test_mes_route_schedule_config_item_capacity_sql.py -q` -> PASS，6 tests。
+- GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test` -> PASS，11 tests。
+- GREEN: `node tests/e2e/mes-schedule-route-shared-config-static.spec.js`、`node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
+- GREEN: backend/database/frontend evidence 校验 -> PASS。
+- GREEN: `task_closeout.py --task-id 20260709-route-schedule-shared-config --mode preview` -> PASS，blocked/warnings 均为 `<none>`。

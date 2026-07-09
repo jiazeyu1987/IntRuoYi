@@ -17,8 +17,7 @@ public class MesProRouteScheduleConfigSaveReqVO {
     @NotNull(message = "路线版本编号不能为空")
     private Long routeVersionId;
 
-    @Schema(description = "产品物料编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "300")
-    @NotNull(message = "产品物料编号不能为空")
+    @Schema(description = "历史产品物料编号，不再参与排产配置唯一性", example = "300")
     private Long itemId;
 
     @Schema(description = "路线工序编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "200")

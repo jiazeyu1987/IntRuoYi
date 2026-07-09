@@ -1,0 +1,29 @@
+# 20260709 工艺排产路线改为路线级共用配置执行日志
+
+BDD: 路线级排产配置保存 -> Given 一条工艺排产路线关联多个产品且存在激活路线版本 / When 用户保存某道路线工序的排产配置 / Then 后端按 `routeVersionId + routeProcessId` 创建或更新唯一配置，不要求 `itemId`，且不按产品新增多条配置。
+
+BDD: 历史产品维度配置冲突迁移 -> Given 同一路线版本同一工序存在多条产品维度排产配置 / When 执行迁移 SQL / Then 配置完全一致时归并为路线级配置，配置不一致时 fail fast 输出冲突，不自动选择默认值。
+
+BDD: 排产路线页面展示路线级工序配置 -> Given 用户打开“工艺排产路线”页面并进入排产配置 / When 页面加载路线配置 / Then 配置表按路线工序展示一行，不显示产品选择、产品列或按产品拆分保存 payload。
+
+GREEN: experience-preflight -> PASS，已读取 `docs/experience-index.md`、`docs/powershell-memory.md`、`docs/agent-memory/project-error-prevention.md`、`D:\ProjectPackage\Int\IntPP\FRONTEND_STYLE.md`，本任务不操作服务器、不执行真实 E2E 写入、不修改正式或测试环境数据。
+
+RED: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test` -> FAIL，旧测试和旧服务契约仍要求 `itemId`，并允许同一路线同工序按不同产品保存不同排产配置。
+
+GREEN: 后端实现 -> PASS，`MesProRouteScheduleConfigServiceImpl` 改为按 `routeVersionId + routeProcessId` 保存和更新配置，保存时清空历史 `itemId`，不再校验路线关联产品。
+
+GREEN: SQL 迁移契约 -> PASS，`mes_pro_route_schedule_config` 改为路线工序唯一索引；同路线版本同工序产品维度配置不一致时 `SIGNAL SQLSTATE '45000'`，无冲突时保留最小 id 行并软删重复行。
+
+GREEN: 前端契约 -> PASS，`RouteUsePage.vue` 移除排产配置产品选择器、按 `itemId` 过滤和保存 payload 中的 `itemId`，页面提示“所有关联产品共用当前路线排产配置”。
+
+GREEN: `python -X utf8 -m pytest script/tests/test_mes_route_schedule_config_shared_sql.py script/tests/test_mes_route_schedule_config_item_capacity_sql.py -q` -> PASS，6 tests。
+
+GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test` -> PASS，11 tests，0 failures。
+
+GREEN: `node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
+
+GREEN: `node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
+
+GREEN: evidence-validators -> PASS，backend/database/frontend evidence 均有效。
+
+GREEN: closeout-preview -> PASS，blocked/warnings 均为 `<none>`，仅预览删除临时 evidence 文件。

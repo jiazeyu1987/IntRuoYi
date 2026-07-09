@@ -290,7 +290,7 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_version` (
 CREATE TABLE IF NOT EXISTS `mes_pro_route_schedule_config` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'id',
   `route_version_id` bigint NOT NULL COMMENT '路线版本ID',
-  `item_id` bigint NOT NULL COMMENT '产品物料ID',
+  `item_id` bigint NULL DEFAULT NULL COMMENT '历史产品物料ID',
   `route_process_id` bigint NOT NULL COMMENT '路线工序ID',
   `capacity_mode` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '产能模式',
   `hourly_capacity` decimal(18,6) NULL DEFAULT NULL COMMENT '每小时产能',
@@ -308,12 +308,12 @@ CREATE TABLE IF NOT EXISTS `mes_pro_route_schedule_config` (
   `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
   `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uk_mes_pro_route_schedule_config_item_process` (`tenant_id` ASC, `route_version_id` ASC, `item_id` ASC, `route_process_id` ASC, `deleted` ASC) USING BTREE
+  UNIQUE INDEX `uk_mes_pro_route_schedule_config_process` (`tenant_id` ASC, `route_version_id` ASC, `route_process_id` ASC, `deleted` ASC) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'MES 路线排产侧配置';
 
 SET @sql := (
   SELECT IF(COUNT(*) = 0,
-    'ALTER TABLE `mes_pro_route_schedule_config` ADD COLUMN `item_id` bigint NULL COMMENT ''产品物料ID'' AFTER `route_version_id`',
+    'ALTER TABLE `mes_pro_route_schedule_config` ADD COLUMN `item_id` bigint NULL COMMENT ''历史产品物料ID'' AFTER `route_version_id`',
     'SELECT 1')
   FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND COLUMN_NAME = 'item_id'
@@ -324,21 +324,72 @@ DEALLOCATE PREPARE stmt;
 
 SET @sql := (
   SELECT IF(COUNT(*) > 0,
-    'ALTER TABLE `mes_pro_route_schedule_config` DROP INDEX `uk_mes_pro_route_schedule_config_process`',
+    'ALTER TABLE `mes_pro_route_schedule_config` DROP INDEX `uk_mes_pro_route_schedule_config_item_process`',
     'SELECT 1')
   FROM information_schema.STATISTICS
-  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND INDEX_NAME = 'uk_mes_pro_route_schedule_config_process'
+  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND INDEX_NAME = 'uk_mes_pro_route_schedule_config_item_process'
 );
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+SET @route_schedule_config_conflict_count := (
+  SELECT COUNT(*)
+  FROM (
+    SELECT
+      `tenant_id`,
+      `route_version_id`,
+      `route_process_id`
+    FROM `mes_pro_route_schedule_config`
+    WHERE `deleted` = b'0'
+    GROUP BY `tenant_id`, `route_version_id`, `route_process_id`
+    HAVING COUNT(DISTINCT CONCAT_WS('#',
+      COALESCE(`capacity_mode`, ''),
+      COALESCE(CAST(`hourly_capacity` AS CHAR), ''),
+      COALESCE(CAST(`infinite_duration_quantity_factor` AS CHAR), ''),
+      COALESCE(CAST(`infinite_duration_base_minutes` AS CHAR), ''),
+      COALESCE(CAST(`night_shift_enabled` AS CHAR), ''),
+      COALESCE(CAST(`calendar_rule_id` AS CHAR), ''),
+      COALESCE(`config_version`, ''),
+      COALESCE(`remark`, '')
+    )) > 1
+  ) conflicted
+);
+SET @sql := IF(@route_schedule_config_conflict_count > 0,
+  'SIGNAL SQLSTATE ''45000'' SET MESSAGE_TEXT = ''mes_pro_route_schedule_config has conflicting product-level configs''',
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+UPDATE `mes_pro_route_schedule_config` target
+JOIN (
+  SELECT MIN(`id`) AS keep_id
+  FROM `mes_pro_route_schedule_config`
+  WHERE `deleted` = b'0'
+  GROUP BY `tenant_id`, `route_version_id`, `route_process_id`
+) kept ON kept.keep_id = target.`id`
+SET target.`item_id` = NULL
+WHERE target.`item_id` IS NOT NULL;
+
+UPDATE `mes_pro_route_schedule_config` target
+JOIN (
+  SELECT `id`, ROW_NUMBER() OVER (
+    PARTITION BY `tenant_id`, `route_version_id`, `route_process_id`
+    ORDER BY `id`
+  ) AS row_no
+  FROM `mes_pro_route_schedule_config`
+  WHERE `deleted` = b'0'
+) ranked ON ranked.`id` = target.`id`
+SET target.`deleted` = b'1'
+WHERE ranked.row_no > 1;
+
 SET @sql := (
   SELECT IF(COUNT(*) = 0,
-    'ALTER TABLE `mes_pro_route_schedule_config` ADD UNIQUE INDEX `uk_mes_pro_route_schedule_config_item_process` (`tenant_id`, `route_version_id`, `item_id`, `route_process_id`, `deleted`) USING BTREE',
+    'ALTER TABLE `mes_pro_route_schedule_config` ADD UNIQUE INDEX `uk_mes_pro_route_schedule_config_process` (`tenant_id`, `route_version_id`, `route_process_id`, `deleted`) USING BTREE',
     'SELECT 1')
   FROM information_schema.STATISTICS
-  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND INDEX_NAME = 'uk_mes_pro_route_schedule_config_item_process'
+  WHERE TABLE_SCHEMA = @schema_name AND TABLE_NAME = 'mes_pro_route_schedule_config' AND INDEX_NAME = 'uk_mes_pro_route_schedule_config_process'
 );
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
