@@ -157,6 +157,7 @@ VALUES
 ('球囊扩张导管', 'ROUTE-BALLOON-CATHETER', '球囊扩张导管工艺路线', @balloon_route_process_count),
 ('棘突球囊扩张导管', 'ROUTE-SCORING-BALLOON-CATHETER', '棘突球囊扩张导管工艺路线', @scoring_balloon_route_process_count);
 
+DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_process_next_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_process_seed`;
 CREATE TEMPORARY TABLE `tmp_balloon_route_process_seed` (
     `product_name` varchar(128) NOT NULL,
@@ -202,6 +203,11 @@ SELECT seed.`product_name`,
        'Z2971', 'Z2976', 'Z2972', 'Z2973', 'Z2974', 'Z2975', 'Z2550', 'Z2570',
        'Z2600', 'Z2580', 'Z2490', 'Z2774', 'Z2773', 'Z3850', 'Z2560', 'Z2776',
        'Z5600', 'Z2620');
+
+DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_process_next_seed`;
+CREATE TEMPORARY TABLE `tmp_balloon_route_process_next_seed` LIKE `tmp_balloon_route_process_seed`;
+INSERT INTO `tmp_balloon_route_process_next_seed`
+SELECT * FROM `tmp_balloon_route_process_seed`;
 
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_machinery_seed`;
 CREATE TEMPORARY TABLE `tmp_balloon_machinery_seed` (
@@ -410,15 +416,13 @@ BEGIN
         b'0',
         @target_tenant_id
     FROM `tmp_balloon_process_seed` seed
-    WHERE NOT EXISTS (
-        SELECT 1
-          FROM `mes_pro_process` existing
-         WHERE existing.`tenant_id` = @target_tenant_id
-           AND existing.`deleted` = b'0'
-           AND existing.`product_name` = seed.`product_name`
-           AND existing.`code` = seed.`process_code`
-           AND existing.`name` = seed.`process_name`
-    );
+    LEFT JOIN `mes_pro_process` existing
+        ON existing.`tenant_id` = @target_tenant_id
+       AND existing.`deleted` = b'0'
+       AND existing.`product_name` = seed.`product_name`
+       AND existing.`code` = seed.`process_code`
+       AND existing.`name` = seed.`process_name`
+    WHERE existing.`id` IS NULL;
 
     UPDATE `mes_pro_process` process
     INNER JOIN `tmp_balloon_process_seed` seed
@@ -448,15 +452,13 @@ BEGIN
     IF EXISTS (
         SELECT 1
           FROM `tmp_balloon_route_process_seed` seed
-         WHERE NOT EXISTS (
-             SELECT 1
-               FROM `mes_pro_process` process
-              WHERE process.`tenant_id` = @target_tenant_id
-                AND process.`deleted` = b'0'
-                AND process.`product_name` = seed.`product_name`
-                AND process.`code` = seed.`process_code`
-                AND process.`name` = seed.`process_name`
-         )
+     LEFT JOIN `mes_pro_process` process
+            ON process.`tenant_id` = @target_tenant_id
+           AND process.`deleted` = b'0'
+           AND process.`product_name` = seed.`product_name`
+           AND process.`code` = seed.`process_code`
+           AND process.`name` = seed.`process_name`
+         WHERE process.`id` IS NULL
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Missing balloon route process master data';
     END IF;
@@ -502,25 +504,21 @@ BEGIN
         b'0',
         @target_tenant_id
       FROM `tmp_balloon_route_seed` route_seed
-     WHERE NOT EXISTS (
-         SELECT 1
-           FROM `mes_pro_route` existing
-          WHERE existing.`tenant_id` = @target_tenant_id
-            AND existing.`deleted` = b'0'
-            AND existing.`code` = route_seed.`route_code`
-     );
+ LEFT JOIN `mes_pro_route` existing
+        ON existing.`tenant_id` = @target_tenant_id
+       AND existing.`deleted` = b'0'
+       AND existing.`code` = route_seed.`route_code`
+     WHERE existing.`id` IS NULL;
 
     IF EXISTS (
         SELECT 1
           FROM `tmp_balloon_route_seed` route_seed
-         WHERE NOT EXISTS (
-             SELECT 1
-               FROM `mes_pro_route` route
-              WHERE route.`tenant_id` = @target_tenant_id
-                AND route.`deleted` = b'0'
-                AND route.`code` = route_seed.`route_code`
-                AND route.`name` = route_seed.`route_name`
-         )
+     LEFT JOIN `mes_pro_route` route
+            ON route.`tenant_id` = @target_tenant_id
+           AND route.`deleted` = b'0'
+           AND route.`code` = route_seed.`route_code`
+           AND route.`name` = route_seed.`route_name`
+         WHERE route.`id` IS NULL
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Balloon route code/name mismatch';
     END IF;
@@ -605,7 +603,7 @@ BEGIN
        AND process.`product_name` = seed.`product_name`
        AND process.`code` = seed.`process_code`
        AND process.`name` = seed.`process_name`
- LEFT JOIN `tmp_balloon_route_process_seed` next_seed
+ LEFT JOIN `tmp_balloon_route_process_next_seed` next_seed
         ON next_seed.`route_code` = seed.`route_code`
        AND next_seed.`sort` = seed.`sort` + 1
  LEFT JOIN `mes_pro_process` next_process
@@ -614,14 +612,12 @@ BEGIN
        AND next_process.`product_name` = next_seed.`product_name`
        AND next_process.`code` = next_seed.`process_code`
        AND next_process.`name` = next_seed.`process_name`
-     WHERE NOT EXISTS (
-         SELECT 1
-           FROM `mes_pro_route_process` existing
-          WHERE existing.`tenant_id` = @target_tenant_id
-            AND existing.`deleted` = b'0'
-            AND existing.`route_id` = route.`id`
-            AND existing.`process_id` = process.`id`
-     );
+ LEFT JOIN `mes_pro_route_process` existing
+        ON existing.`tenant_id` = @target_tenant_id
+       AND existing.`deleted` = b'0'
+       AND existing.`route_id` = route.`id`
+       AND existing.`process_id` = process.`id`
+     WHERE existing.`id` IS NULL;
 
     UPDATE `mes_pro_route_process` route_process
       JOIN `mes_pro_route` route
@@ -631,7 +627,7 @@ BEGIN
       JOIN `tmp_balloon_route_process_seed` seed
         ON seed.`route_code` = route.`code`
        AND seed.`sort` = route_process.`sort`
- LEFT JOIN `tmp_balloon_route_process_seed` next_seed
+ LEFT JOIN `tmp_balloon_route_process_next_seed` next_seed
         ON next_seed.`route_code` = seed.`route_code`
        AND next_seed.`sort` = seed.`sort` + 1
  LEFT JOIN `mes_pro_process` next_process
@@ -668,13 +664,11 @@ BEGIN
         b'0',
         @target_tenant_id
     FROM `tmp_balloon_machinery_seed` seed
-    WHERE NOT EXISTS (
-        SELECT 1
-          FROM `mes_dv_machinery` existing
-         WHERE existing.`tenant_id` = @target_tenant_id
-           AND existing.`deleted` = b'0'
-           AND existing.`code` = seed.`machinery_code`
-    );
+    LEFT JOIN `mes_dv_machinery` existing
+        ON existing.`tenant_id` = @target_tenant_id
+       AND existing.`deleted` = b'0'
+       AND existing.`code` = seed.`machinery_code`
+    WHERE existing.`id` IS NULL;
 
     UPDATE `mes_dv_machinery` machinery
     INNER JOIN `tmp_balloon_machinery_seed` seed
@@ -748,21 +742,20 @@ BEGIN
         ON machinery.`tenant_id` = @target_tenant_id
        AND machinery.`deleted` = b'0'
        AND machinery.`code` = seed.`machinery_code`
-    WHERE NOT EXISTS (
-        SELECT 1
-          FROM `mes_dv_machinery_process` existing
-         WHERE existing.`tenant_id` = @target_tenant_id
-           AND existing.`deleted` = b'0'
-           AND existing.`process_id` = process.`id`
-           AND existing.`machinery_code` = seed.`machinery_code`
-           AND existing.`source_row_no` = seed.`source_row_no`
-    );
+    LEFT JOIN `mes_dv_machinery_process` existing
+        ON existing.`tenant_id` = @target_tenant_id
+       AND existing.`deleted` = b'0'
+       AND existing.`process_id` = process.`id`
+       AND existing.`machinery_code` = seed.`machinery_code`
+       AND existing.`source_row_no` = seed.`source_row_no`
+    WHERE existing.`id` IS NULL;
 END$$
 DELIMITER ;
 
 CALL intruoyi_seed_balloon_process_device_capacity();
 DROP PROCEDURE IF EXISTS intruoyi_seed_balloon_process_device_capacity;
 
+DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_process_next_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_process_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_route_seed`;
 DROP TEMPORARY TABLE IF EXISTS `tmp_balloon_machinery_process_seed`;
