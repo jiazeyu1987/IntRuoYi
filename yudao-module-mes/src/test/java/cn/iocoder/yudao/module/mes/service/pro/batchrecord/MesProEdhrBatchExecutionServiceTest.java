@@ -45,6 +45,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseConfig
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteUseProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProductDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper;
@@ -70,8 +71,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseConfigMappe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
@@ -170,6 +173,8 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     @Resource
     private MesProRouteProductMapper routeProductMapper;
     @Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
     private MesProProcessMapper processMapper;
     @Resource
     private MesProBatchRecordReportMapper reportMapper;
@@ -266,6 +271,37 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
                 .setBatchCode("BATCH-ROUTE-PRODUCT-001"));
+
+        assertEquals(fixture.routeId(), created.getRouteId());
+        assertEquals(6, created.getTaskTotal());
+        assertEquals(2, routeTasks(created).size());
+    }
+
+    @Test
+    void openOrCreate_prefersEffectiveScheduleOrderRouteWhenProductHasMultipleRoutes() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(fixture.routeId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        MesProRouteDO anotherRoute = MesProRouteDO.builder()
+                .code("ROUTE-" + randomLongId())
+                .name("\u53e6\u4e00\u6761\u8def\u7ebf")
+                .status(0)
+                .build();
+        routeMapper.insert(anotherRoute);
+        routeProductMapper.insert(MesProRouteProductDO.builder()
+                .routeId(anotherRoute.getId())
+                .itemId(workOrder.getProductId())
+                .quantity(1)
+                .build());
+        insertEffectiveScheduleOrder(fixture.workOrderId(), workOrder.getProductId(), fixture.routeId());
+
+        EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setBatchCode("BATCH-SCHEDULE-ROUTE-001"));
 
         assertEquals(fixture.routeId(), created.getRouteId());
         assertEquals(6, created.getTaskTotal());
@@ -2482,6 +2518,19 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .build();
         taskMapper.insert(productionTask);
         return productionTask;
+    }
+
+    private MesProScheduleOrderDO insertEffectiveScheduleOrder(Long workOrderId, Long productId, Long routeId) {
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .code("SCH-" + randomLongId())
+                .workOrderId(workOrderId)
+                .productId(productId)
+                .routeId(routeId)
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .manualFinished(Boolean.FALSE)
+                .build();
+        scheduleOrderMapper.insert(scheduleOrder);
+        return scheduleOrder;
     }
 
     private void insertBatchUseConfig(Long routeId, Long routeProcessId, String executionMode, String... reportIds) {

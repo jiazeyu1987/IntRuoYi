@@ -49,6 +49,7 @@ DELETE FROM "mes_pro_batch_record_report";
 DELETE FROM "mes_pro_batch_record_version";
 DELETE FROM "mes_pro_batch_record_definition";
 DELETE FROM "mes_pro_task";
+DELETE FROM "mes_pro_schedule_order";
 DELETE FROM "mes_pro_route_use_process_batch_record";
 DELETE FROM "mes_pro_route_use_process_config";
 DELETE FROM "mes_pro_route_use_config";
