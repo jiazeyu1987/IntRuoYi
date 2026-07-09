@@ -24,12 +24,6 @@ public interface MesProRouteScheduleConfigMapper extends BaseMapperX<MesProRoute
                 .eq(MesProRouteScheduleConfigDO::getRouteProcessId, routeProcessId));
     }
 
-    default MesProRouteScheduleConfigDO selectByRouteVersionIdAndItemIdAndRouteProcessId(Long routeVersionId,
-                                                                                         Long itemId,
-                                                                                         Long routeProcessId) {
-        return selectByRouteVersionIdAndRouteProcessId(routeVersionId, routeProcessId);
-    }
-
     default int updateCopiedConfigVersion(Long id, String configVersion, BigDecimal hourlyCapacity) {
         return update(null, new LambdaUpdateWrapper<MesProRouteScheduleConfigDO>()
                 .eq(MesProRouteScheduleConfigDO::getId, id)

@@ -24,6 +24,7 @@
 - [completed] M3：SQL 迁移契约支持冲突 fail-fast 与路线级唯一索引。
 - [completed] M4：前端排产路线配置移除产品维度展示与保存 payload。
 - [completed] M5：运行目标测试、证据校验、closeout 预览和提交。
+- [completed] M7：影响面复查后移除旧 `itemId` mapper 兼容入口，并同步路线级 mapper 契约测试。
 
 ## 预期验证
 
@@ -46,14 +47,16 @@
 - GREEN：`mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test` -> PASS，11 tests。
 - GREEN：`node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
 - GREEN：`node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
+- GREEN：干净临时工作区复查旧 `selectByRouteVersionIdAndItemIdAndRouteProcessId` 调用无匹配；排产路线影响面 Maven 定向回归通过；SQL 契约 6 tests 通过。
 
 ## 影响面补修
 
 - [completed] M6：修复生产工单准入、准入差异和自动排产刷新中残留的产品维度过滤。
+- [completed] M7：复查影响面发现 `MesProRouteScheduleConfigMapper` 仍暴露历史 `selectByRouteVersionIdAndItemIdAndRouteProcessId` 方法，已删除该兼容入口并更新残留单测引用，避免后续代码继续按产品维度接入排产配置。
 
 ## 当前状态
 
-COMPLETED：影响面补修已完成并通过定向回归；更宽 MES 回归被当前工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，阻断点与本次路线级排产配置修复无关。本次不操作服务器或真实环境数据。
+COMPLETED：影响面补修已完成并通过定向回归；旧产品维度 mapper 入口已移除。更宽 MES 回归被当前工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，阻断点与本次路线级排产配置修复无关。本次不操作服务器或真实环境数据。
 
 ## Current Status
 

@@ -548,7 +548,7 @@ class MesProScheduleOrderServiceImplTest {
         when(scheduleOrderMapper.selectListForProcessWip()).thenReturn(List.of(firstOrder, secondOrder));
         when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(9003941L, 9003942L)))
                 .thenReturn(List.of(staleProcess, freshProcess));
-        when(routeScheduleConfigMapper.selectByRouteVersionIdAndItemIdAndRouteProcessId(910394L, 930394L, 922483L))
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(910394L, 922483L))
                 .thenReturn(staleConfig, freshConfig);
 
         try (MockedStatic<TenantContextHolder> mockedTenantContext = org.mockito.Mockito.mockStatic(TenantContextHolder.class)) {

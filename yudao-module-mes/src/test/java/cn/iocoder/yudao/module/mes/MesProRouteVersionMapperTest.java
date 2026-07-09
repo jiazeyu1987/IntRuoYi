@@ -32,14 +32,11 @@ class MesProRouteVersionMapperTest {
         Method selectByVersion = MesProRouteScheduleConfigMapper.class.getMethod("selectListByRouteVersionId", Long.class);
         Method selectByProcess = MesProRouteScheduleConfigMapper.class.getMethod("selectByRouteVersionIdAndRouteProcessId",
                 Long.class, Long.class);
-        Method legacySelectByItem = MesProRouteScheduleConfigMapper.class.getMethod("selectByRouteVersionIdAndItemIdAndRouteProcessId",
-                Long.class, Long.class, Long.class);
         Method updateCopied = MesProRouteScheduleConfigMapper.class.getMethod("updateCopiedConfigVersion",
                 Long.class, String.class, BigDecimal.class);
 
         assertNotNull(selectByVersion);
         assertNotNull(selectByProcess);
-        assertNotNull(legacySelectByItem);
         assertEquals(int.class, updateCopied.getReturnType());
     }
 }

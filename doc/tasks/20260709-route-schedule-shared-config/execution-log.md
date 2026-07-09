@@ -22,6 +22,12 @@ GREEN: `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTes
 
 GREEN: `node tests/e2e/mes-schedule-route-shared-config-static.spec.js` -> PASS。
 
+RED: route-schedule-impact-clean-check -> FAIL，干净工作区复查发现 `MesProScheduleOrderServiceImplTest` 仍 stub 旧的 `selectByRouteVersionIdAndItemIdAndRouteProcessId`，`MesProRouteVersionMapperTest` 仍反射要求旧 mapper 方法，旧产品维度入口仍可能被后续代码误用。
+
+GREEN: remove-legacy-item-schedule-config-mapper -> PASS，删除 `MesProRouteScheduleConfigMapper.selectByRouteVersionIdAndItemIdAndRouteProcessId`，将残留单测和 mapper 契约测试同步改为 `selectByRouteVersionIdAndRouteProcessId`。
+
+GREEN: clean-impact-regression -> PASS，干净临时工作区中 `rg "selectByRouteVersionIdAndItemIdAndRouteProcessId\(" yudao-module-mes/src/main yudao-module-mes/src/test` 无匹配；`mvn.cmd -pl yudao-module-mes "-Dtest=MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest,MesProScheduleOrderServiceImplTest,MesProAutoScheduleServiceImplTest,MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest" test -q` -> PASS；SQL 契约 `python -X utf8 -m pytest script/tests/test_mes_route_schedule_config_shared_sql.py script/tests/test_mes_route_schedule_config_item_capacity_sql.py -q` -> PASS，6 tests。
+
 BLOCKER: wider-route-schedule-regression -> `mvn.cmd -pl yudao-module-mes "-Dtest=MesProRouteScheduleConfigServiceTest,MesProRouteVersionMapperTest,MesProRouteProcessControllerTest,MesProRouteProcessControllerWorkstationViewTest,MesProScheduleOrderAdmissionTest,MesProScheduleOrderAdmissionDiffServiceTest,MesProAutoScheduleServiceImplTest,MesProSchedulerWorkbenchRouteConfigPackageServiceTest" test` 当前被工作区另一组未提交 `RouteUse -> RouteFlow` 迁移改动阻断，testCompile 报 `MesProRouteUseConfigDO`、`MesProRouteUseProcessConfigDO`、`MesProRouteUseProcessBatchRecordDO`、`MesProRouteUseTypeEnum` 等旧类型缺失；本任务定向影响面验证已通过，未把该无关迁移纳入本次提交范围。
 
 GREEN: `node tests/e2e/mes-schedule-route-production-factor-static.spec.js` -> PASS。
