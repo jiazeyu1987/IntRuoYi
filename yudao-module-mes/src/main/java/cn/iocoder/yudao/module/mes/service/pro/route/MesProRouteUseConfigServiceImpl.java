@@ -342,7 +342,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
         }
         List<MesProRouteUseBatchRecordSaveReqVO> reports = normalizeBatchRecordReports(saveConfig);
         Set<String> reportIds = new LinkedHashSet<>();
-        boolean hasMainSlot = false;
+        int mainSlotCount = 0;
         for (MesProRouteUseBatchRecordSaveReqVO report : reports) {
             String reportId = StrUtil.trim(report.getBatchRecordReportId());
             if (StrUtil.isBlank(reportId) || report.getReportSort() == null || report.getReportSort() <= 0) {
@@ -350,7 +350,7 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
             }
             String formSlotType = resolveConfiguredFormSlotType(report);
             if (SLOT_TYPE_MAIN.equals(formSlotType)) {
-                hasMainSlot = true;
+                mainSlotCount++;
             }
             validateSlotPolicy(report, formSlotType);
             validateRecordCategory(report.getRecordCategory());
@@ -359,8 +359,11 @@ public class MesProRouteUseConfigServiceImpl implements MesProRouteUseConfigServ
                 throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE);
             }
         }
-        if (!hasMainSlot) {
+        if (mainSlotCount == 0) {
             throw exception(PRO_ROUTE_USE_CONFIG_MAIN_FORM_SLOT_REQUIRED);
+        }
+        if (mainSlotCount > 1) {
+            throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE);
         }
         if (loadReportMap(reportIds).size() != reportIds.size()) {
             throw exception(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_NOT_EXISTS);

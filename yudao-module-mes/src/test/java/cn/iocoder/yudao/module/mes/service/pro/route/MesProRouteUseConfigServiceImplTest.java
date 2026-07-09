@@ -34,6 +34,7 @@ import java.util.List;
 import java.math.BigDecimal;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_TYPE_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_USE_CONFIG_ROUTE_DISABLED;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -438,6 +439,33 @@ class MesProRouteUseConfigServiceImplTest {
         assertEquals(1, savedReports.get(0).getReportSort());
         assertEquals("BATCH-REPORT-2", savedReports.get(1).getBatchRecordReportId());
         assertEquals(2, savedReports.get(1).getReportSort());
+    }
+
+    @Test
+    void saveRouteUseConfig_shouldRejectMultipleMainBatchRecordsForOneProcess() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(100L).routeId(10L).processId(1000L).sort(1).build();
+        MesProRouteUseConfigSaveReqVO reqVO = new MesProRouteUseConfigSaveReqVO();
+        reqVO.setRouteId(10L);
+        reqVO.setUseType(MesProRouteUseTypeEnum.BATCH.getType());
+        reqVO.setConfigVersion("ROUTE-1-BATCH-V2");
+        MesProRouteUseProcessConfigSaveReqVO processConfig = new MesProRouteUseProcessConfigSaveReqVO();
+        processConfig.setRouteProcessId(100L);
+        processConfig.setEnabled(Boolean.TRUE);
+        processConfig.setExecutionMode("SEQUENTIAL");
+        processConfig.setBatchRecordReports(List.of(
+                mainBatchRecord("BATCH-REPORT-1", 1),
+                mainBatchRecord("BATCH-REPORT-2", 2)));
+        reqVO.setProcessConfigs(List.of(processConfig));
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(10L)).thenReturn(List.of(routeProcess));
+        when(routeUseConfigMapper.selectByRouteIdAndUseType(10L, MesProRouteUseTypeEnum.BATCH.getType())).thenReturn(null);
+
+        ServiceException exception = assertThrows(ServiceException.class, () -> service.saveRouteUseConfig(reqVO));
+
+        assertEquals(PRO_ROUTE_USE_CONFIG_BATCH_REPORT_DUPLICATE.getCode(), exception.getCode());
+        verify(routeUseProcessBatchRecordMapper, never()).insert(any(MesProRouteUseProcessBatchRecordDO.class));
     }
 
     @Test

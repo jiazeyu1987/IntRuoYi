@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -247,6 +248,166 @@ class MesProProcessServiceImplTest {
         assertEquals("USER", row.getEquipmentFillers().get(0).getSourceType());
         assertEquals(2001L, row.getEquipmentFillers().get(0).getSourceId());
         assertEquals("压力泵设备员", row.getEquipmentFillers().get(0).getSourceName());
+    }
+
+    @Test
+    void getProcessPageWithCapacity_whenRouteFiltered_shouldAttachOnlyCurrentRouteBatchRecords() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        reqVO.setRouteId(922067L);
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(30L)
+                .code("ER130A41E19498")
+                .name("大包装工序生产记录")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(922051L).routeId(922051L).processId(30L).sort(1).build(),
+                MesProRouteProcessDO.builder().id(922784L).routeId(922067L).processId(30L).sort(14).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(922051L).code("RT000001").name("E2E-WORD-ROUTE-20260707174807").build(),
+                MesProRouteDO.builder().id(922067L).code("RT000006").name("球囊扩张压力泵").build()
+        ));
+        when(routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(
+                        MesProRouteUseProcessConfigDO.builder()
+                                .id(9001L)
+                                .routeId(922051L)
+                                .routeProcessId(922051L)
+                                .useType("BATCH")
+                                .enabled(true)
+                                .build(),
+                        MesProRouteUseProcessConfigDO.builder()
+                                .id(9002L)
+                                .routeId(922067L)
+                                .routeProcessId(922784L)
+                                .useType("BATCH")
+                                .enabled(true)
+                                .build()
+                ));
+        when(routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(
+                        MesProRouteUseProcessBatchRecordDO.builder()
+                                .routeUseProcessConfigId(9001L)
+                                .routeId(922051L)
+                                .routeProcessId(922051L)
+                                .useType("BATCH")
+                                .batchRecordReportId("report-e2e")
+                                .reportSort(1)
+                                .build(),
+                        MesProRouteUseProcessBatchRecordDO.builder()
+                                .routeUseProcessConfigId(9002L)
+                                .routeId(922067L)
+                                .routeProcessId(922784L)
+                                .useType("BATCH")
+                                .batchRecordReportId("report-pressure-pump")
+                                .reportSort(1)
+                                .build()
+                ));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection())).thenReturn(List.of(
+                report("report-e2e", "大包装工序生产记录"),
+                report("report-pressure-pump", "大包装工序生产记录")
+        ));
+        when(processFormPermissionRuleMapper.selectEnabledFillRules(922784L, "report-pressure-pump")).thenReturn(List.of(
+                new MesProEdhrProcessFormPermissionRuleDO()
+                        .setRuleType("FILL")
+                        .setCandidateSourceType("ROLE")
+                        .setCandidateSourceIds("910297")
+                        .setEnabled(true)
+        ));
+        when(roleApi.getRoleMap(anyCollection())).thenReturn(Map.of(
+                910297L, role(910297L, "压力泵生产填写员")
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("大包装工序生产记录", row.getBatchRecordFormNames());
+        assertEquals(1, row.getBatchRecordForms().size());
+        assertEquals("report-pressure-pump", row.getBatchRecordForms().get(0).getReportId());
+        assertEquals("压力泵生产填写员", row.getProductionFillerNames());
+        verify(processFormPermissionRuleMapper, never()).selectEnabledFillRules(922051L, "report-e2e");
+        verify(routeUseProcessBatchRecordMapper).selectListByRouteProcessIdsAndUseType(
+                argThat(ids -> ids.size() == 1 && ids.contains(922784L)), org.mockito.ArgumentMatchers.eq("BATCH"));
+    }
+
+    @Test
+    void getProcessPageWithCapacity_shouldReturnSingleMainBatchRecordPerProcess() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(30L)
+                .code("ER130A41E19498")
+                .name("大包装工序生产记录")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(922051L).routeId(922051L).processId(30L).sort(1).build(),
+                MesProRouteProcessDO.builder().id(922784L).routeId(922067L).processId(30L).sort(14).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(922051L).code("RT000001").name("E2E-WORD-ROUTE-20260707174807").build(),
+                MesProRouteDO.builder().id(922067L).code("RT000006").name("球囊扩张压力泵").build()
+        ));
+        when(routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(
+                        MesProRouteUseProcessConfigDO.builder()
+                                .id(9001L)
+                                .routeId(922051L)
+                                .routeProcessId(922051L)
+                                .useType("BATCH")
+                                .enabled(true)
+                                .build(),
+                        MesProRouteUseProcessConfigDO.builder()
+                                .id(9002L)
+                                .routeId(922067L)
+                                .routeProcessId(922784L)
+                                .useType("BATCH")
+                                .enabled(true)
+                                .build()
+                ));
+        when(routeUseProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(
+                        MesProRouteUseProcessBatchRecordDO.builder()
+                                .routeId(922051L)
+                                .routeProcessId(922051L)
+                                .useType("BATCH")
+                                .formSlotType("MAIN")
+                                .batchRecordReportId("report-e2e")
+                                .reportSort(1)
+                                .build(),
+                        MesProRouteUseProcessBatchRecordDO.builder()
+                                .routeId(922067L)
+                                .routeProcessId(922784L)
+                                .useType("BATCH")
+                                .formSlotType("MAIN")
+                                .batchRecordReportId("report-pressure-pump")
+                                .reportSort(1)
+                                .build(),
+                        MesProRouteUseProcessBatchRecordDO.builder()
+                                .routeId(922067L)
+                                .routeProcessId(922784L)
+                                .useType("BATCH")
+                                .formSlotType("LOSS_REPORT")
+                                .batchRecordReportId("loss-report")
+                                .reportSort(2)
+                                .build()
+                ));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection())).thenReturn(List.of(
+                report("report-e2e", "大包装工序生产记录"),
+                report("report-pressure-pump", "大包装工序生产记录"),
+                report("loss-report", "损耗单")
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("大包装工序生产记录", row.getBatchRecordFormNames());
+        assertEquals(1, row.getBatchRecordForms().size());
+        assertEquals("report-pressure-pump", row.getBatchRecordForms().get(0).getReportId());
     }
 
     private MesProProcessSaveReqVO baseReq(String productName, String code, String name) {

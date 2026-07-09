@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteUseProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.dv.MesDvRepairStatusEnum;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordFormSlotType;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
@@ -46,6 +47,7 @@ import org.springframework.validation.annotation.Validated;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -263,7 +265,8 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .collect(Collectors.toMap(MesProProcessRespVO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
         Map<Long, List<MesProProcessMachineryRespVO>> machineryMap = buildMachineryRespMap(respMap.keySet());
         Map<Long, List<MesProProcessRespVO.RouteSimpleRespVO>> routeMap = buildRouteRespMap(respMap.keySet());
-        Map<Long, BatchRecordSummary> batchRecordSummaryMap = buildBatchRecordSummaryMap(respMap.keySet());
+        Map<Long, BatchRecordSummary> batchRecordSummaryMap =
+                buildBatchRecordSummaryMap(respMap.keySet(), pageReqVO.getRouteId());
         for (MesProProcessRespVO respVO : respList) {
             respVO.setRouteList(routeMap.getOrDefault(respVO.getId(), Collections.emptyList()));
             BatchRecordSummary batchRecordSummary = batchRecordSummaryMap.get(respVO.getId());
@@ -339,7 +342,7 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         return result;
     }
 
-    private Map<Long, BatchRecordSummary> buildBatchRecordSummaryMap(Collection<Long> processIds) {
+    private Map<Long, BatchRecordSummary> buildBatchRecordSummaryMap(Collection<Long> processIds, Long routeId) {
         if (CollUtil.isEmpty(processIds)) {
             return Collections.emptyMap();
         }
@@ -347,9 +350,21 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         if (CollUtil.isEmpty(routeProcesses)) {
             return Collections.emptyMap();
         }
+        if (routeId != null) {
+            routeProcesses = routeProcesses.stream()
+                    .filter(routeProcess -> routeId.equals(routeProcess.getRouteId()))
+                    .toList();
+            if (CollUtil.isEmpty(routeProcesses)) {
+                return Collections.emptyMap();
+            }
+        }
         Map<Long, Long> processIdByRouteProcessId = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, MesProRouteProcessDO::getProcessId,
                         (a, b) -> a, LinkedHashMap::new));
+        Map<Long, Long> routeIdByRouteProcessId = routeProcesses.stream()
+                .collect(Collectors.toMap(MesProRouteProcessDO::getId, MesProRouteProcessDO::getRouteId,
+                        (a, b) -> a, LinkedHashMap::new));
+        Map<Long, MesProRouteDO> routeMap = buildRouteMap(routeProcesses);
         Set<Long> routeProcessIds = processIdByRouteProcessId.keySet();
         List<MesProRouteUseProcessConfigDO> configs =
                 routeUseProcessConfigMapper.selectListByRouteProcessIdsAndUseType(routeProcessIds, ROUTE_USE_TYPE_BATCH);
@@ -358,6 +373,8 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         }
         Set<Long> enabledRouteProcessIds = configs.stream()
                 .filter(item -> Boolean.TRUE.equals(item.getEnabled()))
+                .filter(item -> processIdByRouteProcessId.containsKey(item.getRouteProcessId()))
+                .filter(item -> routeId == null || routeId.equals(item.getRouteId()))
                 .map(MesProRouteUseProcessConfigDO::getRouteProcessId)
                 .filter(ObjUtil::isNotNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -381,7 +398,15 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                         (a, b) -> a, LinkedHashMap::new));
 
         Map<Long, MutableBatchRecordSummary> result = new LinkedHashMap<>();
-        for (MesProRouteUseProcessBatchRecordDO batchRecord : batchRecords) {
+        List<MesProRouteUseProcessBatchRecordDO> sortedBatchRecords = batchRecords.stream()
+                .sorted(Comparator
+                        .comparingInt((MesProRouteUseProcessBatchRecordDO batchRecord) ->
+                                routeDisplayPriority(routeMap.get(routeIdByRouteProcessId.get(batchRecord.getRouteProcessId()))))
+                        .thenComparing(batchRecord -> routeSortKey(routeIdByRouteProcessId.get(batchRecord.getRouteProcessId())))
+                        .thenComparing(batchRecord -> reportSortKey(batchRecord.getReportSort()))
+                        .thenComparing(batchRecord -> idSortKey(batchRecord.getId())))
+                .toList();
+        for (MesProRouteUseProcessBatchRecordDO batchRecord : sortedBatchRecords) {
             Long processId = processIdByRouteProcessId.get(batchRecord.getRouteProcessId());
             if (processId == null) {
                 continue;
@@ -395,9 +420,15 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 throw new IllegalStateException("Missing batch record report: routeProcessId="
                         + batchRecord.getRouteProcessId() + ", reportId=" + reportId);
             }
+            if (!isMainBatchRecord(batchRecord, report)) {
+                continue;
+            }
 
             MutableBatchRecordSummary summary =
                     result.computeIfAbsent(processId, key -> new MutableBatchRecordSummary());
+            if (summary.hasBatchRecordForm()) {
+                continue;
+            }
             summary.batchRecordFormNames.add(report.getReportName());
             summary.batchRecordForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
             List<MesProEdhrProcessFormPermissionRuleDO> rules =
@@ -407,6 +438,50 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         return result.entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, item -> item.getValue().toSummary(),
                         (a, b) -> a, LinkedHashMap::new));
+    }
+
+    private Map<Long, MesProRouteDO> buildRouteMap(List<MesProRouteProcessDO> routeProcesses) {
+        List<Long> routeIds = routeProcesses.stream()
+                .map(MesProRouteProcessDO::getRouteId)
+                .filter(ObjUtil::isNotNull)
+                .distinct()
+                .toList();
+        if (CollUtil.isEmpty(routeIds)) {
+            return Collections.emptyMap();
+        }
+        return routeMapper.selectBatchIds(routeIds).stream()
+                .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
+    }
+
+    private boolean isMainBatchRecord(MesProRouteUseProcessBatchRecordDO batchRecord, MesProBatchRecordReportDO report) {
+        String rawFormSlotType = StrUtil.trim(batchRecord.getFormSlotType());
+        String formSlotType = StrUtil.isBlank(rawFormSlotType)
+                ? MesProBatchRecordFormSlotType.normalize(report.getFormSlotType())
+                : MesProBatchRecordFormSlotType.normalize(rawFormSlotType);
+        return MesProBatchRecordFormSlotType.MAIN.getType().equals(formSlotType);
+    }
+
+    private int routeDisplayPriority(MesProRouteDO route) {
+        if (route == null) {
+            return 1;
+        }
+        String routeName = StrUtil.trim(route.getName());
+        if (StrUtil.startWith(routeName, "E2E-") || StrUtil.startWith(routeName, "ADMIN-")) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private Long routeSortKey(Long routeId) {
+        return routeId == null ? Long.MAX_VALUE : routeId;
+    }
+
+    private Integer reportSortKey(Integer reportSort) {
+        return reportSort == null ? Integer.MAX_VALUE : reportSort;
+    }
+
+    private Long idSortKey(Long id) {
+        return id == null ? Long.MAX_VALUE : id;
     }
 
     private void appendFillerNames(MutableBatchRecordSummary summary,
@@ -602,6 +677,10 @@ public class MesProProcessServiceImpl implements MesProProcessService {
         private final Set<FillerLink> qualityFillers = new LinkedHashSet<>();
         private final Set<String> equipmentFillerNames = new LinkedHashSet<>();
         private final Set<FillerLink> equipmentFillers = new LinkedHashSet<>();
+
+        private boolean hasBatchRecordForm() {
+            return CollUtil.isNotEmpty(batchRecordForms);
+        }
 
         private BatchRecordSummary toSummary() {
             return new BatchRecordSummary(joinNames(batchRecordFormNames), toBatchRecordFormRespVOs(batchRecordForms),
