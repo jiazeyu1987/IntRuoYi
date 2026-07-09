@@ -75,6 +75,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRe
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.process.MesProProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
@@ -247,6 +248,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesProRouteProductMapper routeProductMapper;
     @Resource
     private MesProRouteProcessMapper routeProcessMapper;
+    @Resource
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
     @Resource
     private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
@@ -473,14 +476,24 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
 
     private BatchRecordRouteCandidates resolveBatchRecordRouteCandidates(List<Long> routeIds) {
         String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
+        List<Long> enabledBatchFlowRouteIds = routeFlowConfigMapper.selectListByRouteIds(routeIds).stream()
+                .filter(config -> Objects.equals(batchUseType, config.getUseType()))
+                .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
+                .map(config -> config.getRouteId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (enabledBatchFlowRouteIds.isEmpty()) {
+            return new BatchRecordRouteCandidates(List.of(), List.of());
+        }
         Map<Long, Set<Long>> enabledRouteProcessIdsByRoute = routeFlowProcessConfigMapper
-                .selectListByRouteIdsAndUseType(routeIds, batchUseType).stream()
+                .selectListByRouteIdsAndUseType(enabledBatchFlowRouteIds, batchUseType).stream()
                 .filter(config -> Boolean.TRUE.equals(config.getEnabled()))
                 .filter(config -> config.getRouteId() != null && config.getRouteProcessId() != null)
                 .collect(Collectors.groupingBy(MesProRouteFlowProcessConfigDO::getRouteId, LinkedHashMap::new,
                         Collectors.mapping(MesProRouteFlowProcessConfigDO::getRouteProcessId, Collectors.toSet())));
         List<MesProRouteFlowProcessBatchRecordDO> executableRecords = routeFlowProcessBatchRecordMapper
-                .selectListByRouteIdsAndUseType(routeIds, batchUseType).stream()
+                .selectListByRouteIdsAndUseType(enabledBatchFlowRouteIds, batchUseType).stream()
                 .filter(record -> StrUtil.isNotBlank(record.getBatchRecordReportId()))
                 .filter(record -> record.getReportSort() != null && record.getReportSort() > 0)
                 .filter(record -> enabledRouteProcessIdsByRoute.getOrDefault(record.getRouteId(), Set.of())

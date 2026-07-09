@@ -278,7 +278,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void openOrCreate_resolvesRouteByWorkOrderNameWhenProductHasMultipleBatchRecordRoutes() {
+    void openOrCreate_ignoresNameMatchedRouteWhenBatchFlowConfigDisabled() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());
         MesProRouteDO route = routeMapper.selectById(fixture.routeId());
@@ -289,20 +289,24 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                 .itemId(workOrder.getProductId())
                 .quantity(1)
                 .build());
-        MesProRouteDO anotherRoute = insertExecutableRoute("另一条路线", "RPT-ALT");
+        MesProRouteFlowConfigDO disabledFlowConfig =
+                routeFlowConfigMapper.selectByRouteIdAndUseType(fixture.routeId(), "BATCH");
+        disabledFlowConfig.setEnabled(Boolean.FALSE);
+        routeFlowConfigMapper.updateById(disabledFlowConfig);
+        MesProRouteDO flowRoute = insertExecutableRoute("工艺流程路线", "RPT-FLOW");
         routeProductMapper.insert(MesProRouteProductDO.builder()
-                .routeId(anotherRoute.getId())
+                .routeId(flowRoute.getId())
                 .itemId(workOrder.getProductId())
                 .quantity(1)
                 .build());
 
         EdhrBatchExecutionRespVO created = batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
                 .setWorkOrderId(fixture.workOrderId())
-                .setBatchCode("BATCH-NAME-ROUTE-001"));
+                .setBatchCode("BATCH-FLOW-ROUTE-001"));
 
-        assertEquals(fixture.routeId(), created.getRouteId());
-        assertEquals(6, created.getTaskTotal());
-        assertEquals(2, routeTasks(created).size());
+        assertEquals(flowRoute.getId(), created.getRouteId());
+        assertEquals(5, created.getTaskTotal());
+        assertEquals(1, routeTasks(created).size());
     }
 
     @Test
@@ -2614,6 +2618,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
             useConfig = MesProRouteFlowConfigDO.builder()
                     .routeId(routeId)
                     .useType("BATCH")
+                    .enabled(Boolean.TRUE)
                     .configVersion("TEST-BATCH")
                     .build();
             routeFlowConfigMapper.insert(useConfig);
@@ -2651,6 +2656,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
             useConfig = MesProRouteFlowConfigDO.builder()
                     .routeId(routeId)
                     .useType("BATCH")
+                    .enabled(Boolean.TRUE)
                     .configVersion("TEST-BATCH")
                     .build();
             routeFlowConfigMapper.insert(useConfig);
