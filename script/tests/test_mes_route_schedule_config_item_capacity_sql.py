@@ -45,5 +45,7 @@ def test_route_schedule_config_existing_table_migration_is_idempotent() -> None:
 def test_route_schedule_config_item_migration_does_not_guess_legacy_item_mapping() -> None:
     sql = _read_sql().lower()
 
-    assert "signal sqlstate ''45000''" in sql
+    assert "tmp_mes_pro_route_schedule_config_conflict_guard" in sql
+    assert "mes_pro_route_schedule_config has conflicting product-level configs" in sql
+    assert "where @route_schedule_config_conflict_count > 0" in sql
     assert "row_number() over" in sql

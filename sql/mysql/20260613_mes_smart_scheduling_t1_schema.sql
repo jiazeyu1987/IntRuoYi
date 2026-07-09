@@ -355,12 +355,20 @@ SET @route_schedule_config_conflict_count := (
     )) > 1
   ) conflicted
 );
-SET @sql := IF(@route_schedule_config_conflict_count > 0,
-  'SIGNAL SQLSTATE ''45000'' SET MESSAGE_TEXT = ''mes_pro_route_schedule_config has conflicting product-level configs''',
-  'SELECT 1');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
+DROP TEMPORARY TABLE IF EXISTS `tmp_mes_pro_route_schedule_config_conflict_guard`;
+CREATE TEMPORARY TABLE `tmp_mes_pro_route_schedule_config_conflict_guard` (
+  `guard_id` tinyint NOT NULL PRIMARY KEY,
+  `message` varchar(128) NOT NULL
+);
+
+INSERT INTO `tmp_mes_pro_route_schedule_config_conflict_guard` (`guard_id`, `message`)
+VALUES (1, 'mes_pro_route_schedule_config conflict check passed');
+
+INSERT INTO `tmp_mes_pro_route_schedule_config_conflict_guard` (`guard_id`, `message`)
+SELECT 1, 'mes_pro_route_schedule_config has conflicting product-level configs'
+WHERE @route_schedule_config_conflict_count > 0;
+
+DROP TEMPORARY TABLE IF EXISTS `tmp_mes_pro_route_schedule_config_conflict_guard`;
 
 UPDATE `mes_pro_route_schedule_config` target
 JOIN (

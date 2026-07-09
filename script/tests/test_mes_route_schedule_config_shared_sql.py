@@ -41,7 +41,11 @@ def test_route_schedule_config_migration_fails_fast_on_product_level_conflicts()
         "COALESCE(CAST(`calendar_rule_id` AS CHAR), '')",
         "COALESCE(`config_version`, '')",
         "COALESCE(`remark`, '')",
-        "SIGNAL SQLSTATE ''45000'' SET MESSAGE_TEXT = ''mes_pro_route_schedule_config has conflicting product-level configs''",
+        "tmp_mes_pro_route_schedule_config_conflict_guard",
+        "`guard_id` tinyint NOT NULL PRIMARY KEY",
+        "VALUES (1, 'mes_pro_route_schedule_config conflict check passed')",
+        "SELECT 1, 'mes_pro_route_schedule_config has conflicting product-level configs'",
+        "WHERE @route_schedule_config_conflict_count > 0",
     ]
     for token in required_tokens:
         assert token in sql
