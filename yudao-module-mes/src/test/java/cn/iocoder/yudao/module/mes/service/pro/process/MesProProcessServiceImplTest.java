@@ -410,6 +410,86 @@ class MesProProcessServiceImplTest {
         assertEquals("report-pressure-pump", row.getBatchRecordForms().get(0).getReportId());
     }
 
+    @Test
+    void getProcessPageWithCapacity_shouldAttachExtraFormSlotColumns() {
+        MesProProcessPageReqVO reqVO = new MesProProcessPageReqVO();
+        MesProProcessDO process = MesProProcessDO.builder()
+                .id(40L)
+                .code("PROC-EXTRA-SLOT")
+                .name("附属表单工序")
+                .status(CommonStatusEnum.ENABLE.getStatus())
+                .build();
+        when(processMapper.selectPage(reqVO)).thenReturn(new PageResult<>(List.of(process), 1L));
+        when(machineryProcessMapper.selectListByProcessIds(anyCollection())).thenReturn(List.of());
+        when(routeProcessService.getRouteProcessListByProcessIds(anyCollection())).thenReturn(List.of(
+                MesProRouteProcessDO.builder().id(930001L).routeId(930000L).processId(40L).sort(1).build()
+        ));
+        when(routeMapper.selectBatchIds(anyCollection())).thenReturn(List.of(
+                MesProRouteDO.builder().id(930000L).code("RT-EXTRA").name("附属表单路线").build()
+        ));
+        when(routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder()
+                        .id(930010L)
+                        .routeId(930000L)
+                        .routeProcessId(930001L)
+                        .useType("BATCH")
+                        .enabled(true)
+                        .build()));
+        when(routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(anyCollection(), org.mockito.ArgumentMatchers.eq("BATCH")))
+                .thenReturn(List.of(
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(930000L)
+                                .routeProcessId(930001L)
+                                .useType("BATCH")
+                                .formSlotType("MAIN")
+                                .batchRecordReportId("main-report")
+                                .reportSort(1)
+                                .build(),
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(930000L)
+                                .routeProcessId(930001L)
+                                .useType("BATCH")
+                                .formSlotType("LOSS_REPORT")
+                                .batchRecordReportId("loss-report")
+                                .reportSort(2)
+                                .build(),
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(930000L)
+                                .routeProcessId(930001L)
+                                .useType("BATCH")
+                                .formSlotType("PROCESS_INSPECTION")
+                                .batchRecordReportId("inspection-report")
+                                .reportSort(3)
+                                .build(),
+                        MesProRouteFlowProcessBatchRecordDO.builder()
+                                .routeId(930000L)
+                                .routeProcessId(930001L)
+                                .useType("BATCH")
+                                .formSlotType("PARAMETER_RECORD")
+                                .batchRecordReportId("parameter-report")
+                                .reportSort(4)
+                                .build()
+                ));
+        when(batchRecordReportMapper.selectListByReportIds(anyCollection())).thenReturn(List.of(
+                report("main-report", "生产主表"),
+                report("loss-report", "损耗单"),
+                report("inspection-report", "过程检验单"),
+                report("parameter-report", "参数记录表")
+        ));
+
+        PageResult<MesProProcessRespVO> result = processService.getProcessPageWithCapacity(reqVO);
+
+        MesProProcessRespVO row = result.getList().get(0);
+        assertEquals("生产主表", row.getBatchRecordFormNames());
+        assertEquals("main-report", row.getBatchRecordForms().get(0).getReportId());
+        assertEquals("损耗单", row.getLossReportFormNames());
+        assertEquals("loss-report", row.getLossReportForms().get(0).getReportId());
+        assertEquals("过程检验单", row.getProcessInspectionFormNames());
+        assertEquals("inspection-report", row.getProcessInspectionForms().get(0).getReportId());
+        assertEquals("参数记录表", row.getParameterRecordFormNames());
+        assertEquals("parameter-report", row.getParameterRecordForms().get(0).getReportId());
+    }
+
     private MesProProcessSaveReqVO baseReq(String productName, String code, String name) {
         MesProProcessSaveReqVO reqVO = new MesProProcessSaveReqVO();
         reqVO.setProductName(productName);

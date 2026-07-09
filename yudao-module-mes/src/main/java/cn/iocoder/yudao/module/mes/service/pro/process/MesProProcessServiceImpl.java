@@ -273,6 +273,12 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             if (batchRecordSummary != null) {
                 respVO.setBatchRecordFormNames(batchRecordSummary.batchRecordFormNames());
                 respVO.setBatchRecordForms(batchRecordSummary.batchRecordForms());
+                respVO.setLossReportFormNames(batchRecordSummary.lossReportFormNames());
+                respVO.setLossReportForms(batchRecordSummary.lossReportForms());
+                respVO.setProcessInspectionFormNames(batchRecordSummary.processInspectionFormNames());
+                respVO.setProcessInspectionForms(batchRecordSummary.processInspectionForms());
+                respVO.setParameterRecordFormNames(batchRecordSummary.parameterRecordFormNames());
+                respVO.setParameterRecordForms(batchRecordSummary.parameterRecordForms());
                 respVO.setProductionFillerNames(batchRecordSummary.productionFillerNames());
                 respVO.setProductionFillers(batchRecordSummary.productionFillers());
                 respVO.setQualityFillerNames(batchRecordSummary.qualityFillerNames());
@@ -420,20 +426,28 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 throw new IllegalStateException("Missing batch record report: routeProcessId="
                         + batchRecord.getRouteProcessId() + ", reportId=" + reportId);
             }
-            if (!isMainBatchRecord(batchRecord, report)) {
-                continue;
-            }
-
             MutableBatchRecordSummary summary =
                     result.computeIfAbsent(processId, key -> new MutableBatchRecordSummary());
-            if (summary.hasBatchRecordForm()) {
-                continue;
+            String formSlotType = resolveFormSlotType(batchRecord, report);
+            if (MesProBatchRecordFormSlotType.MAIN.getType().equals(formSlotType)) {
+                if (summary.hasBatchRecordForm()) {
+                    continue;
+                }
+                summary.batchRecordFormNames.add(report.getReportName());
+                summary.batchRecordForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
+                List<MesProEdhrProcessFormPermissionRuleDO> rules =
+                        processFormPermissionRuleMapper.selectEnabledFillRules(batchRecord.getRouteProcessId(), reportId);
+                appendFillerNames(summary, rules);
+            } else if (MesProBatchRecordFormSlotType.LOSS_REPORT.getType().equals(formSlotType)) {
+                summary.lossReportFormNames.add(report.getReportName());
+                summary.lossReportForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
+            } else if (MesProBatchRecordFormSlotType.PROCESS_INSPECTION.getType().equals(formSlotType)) {
+                summary.processInspectionFormNames.add(report.getReportName());
+                summary.processInspectionForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
+            } else if (MesProBatchRecordFormSlotType.PARAMETER_RECORD.getType().equals(formSlotType)) {
+                summary.parameterRecordFormNames.add(report.getReportName());
+                summary.parameterRecordForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
             }
-            summary.batchRecordFormNames.add(report.getReportName());
-            summary.batchRecordForms.add(new BatchRecordFormLink(report.getReportId(), report.getReportName()));
-            List<MesProEdhrProcessFormPermissionRuleDO> rules =
-                    processFormPermissionRuleMapper.selectEnabledFillRules(batchRecord.getRouteProcessId(), reportId);
-            appendFillerNames(summary, rules);
         }
         return result.entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, item -> item.getValue().toSummary(),
@@ -453,12 +467,17 @@ public class MesProProcessServiceImpl implements MesProProcessService {
                 .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (a, b) -> a, LinkedHashMap::new));
     }
 
-    private boolean isMainBatchRecord(MesProRouteFlowProcessBatchRecordDO batchRecord, MesProBatchRecordReportDO report) {
+    private String resolveFormSlotType(MesProRouteFlowProcessBatchRecordDO batchRecord, MesProBatchRecordReportDO report) {
         String rawFormSlotType = StrUtil.trim(batchRecord.getFormSlotType());
         String formSlotType = StrUtil.isBlank(rawFormSlotType)
                 ? MesProBatchRecordFormSlotType.normalize(report.getFormSlotType())
                 : MesProBatchRecordFormSlotType.normalize(rawFormSlotType);
-        return MesProBatchRecordFormSlotType.MAIN.getType().equals(formSlotType);
+        if (formSlotType == null) {
+            throw new IllegalStateException("Invalid batch record form slot type: routeProcessId="
+                    + batchRecord.getRouteProcessId() + ", reportId=" + batchRecord.getBatchRecordReportId()
+                    + ", formSlotType=" + StrUtil.blankToDefault(rawFormSlotType, report.getFormSlotType()));
+        }
+        return formSlotType;
     }
 
     private int routeDisplayPriority(MesProRouteDO route) {
@@ -653,6 +672,12 @@ public class MesProProcessServiceImpl implements MesProProcessService {
 
     private record BatchRecordSummary(String batchRecordFormNames,
                                       List<MesProProcessRespVO.BatchRecordFormLinkRespVO> batchRecordForms,
+                                      String lossReportFormNames,
+                                      List<MesProProcessRespVO.BatchRecordFormLinkRespVO> lossReportForms,
+                                      String processInspectionFormNames,
+                                      List<MesProProcessRespVO.BatchRecordFormLinkRespVO> processInspectionForms,
+                                      String parameterRecordFormNames,
+                                      List<MesProProcessRespVO.BatchRecordFormLinkRespVO> parameterRecordForms,
                                       String productionFillerNames,
                                       List<MesProProcessRespVO.FillerLinkRespVO> productionFillers,
                                       String qualityFillerNames,
@@ -671,6 +696,12 @@ public class MesProProcessServiceImpl implements MesProProcessService {
 
         private final Set<String> batchRecordFormNames = new LinkedHashSet<>();
         private final Set<BatchRecordFormLink> batchRecordForms = new LinkedHashSet<>();
+        private final Set<String> lossReportFormNames = new LinkedHashSet<>();
+        private final Set<BatchRecordFormLink> lossReportForms = new LinkedHashSet<>();
+        private final Set<String> processInspectionFormNames = new LinkedHashSet<>();
+        private final Set<BatchRecordFormLink> processInspectionForms = new LinkedHashSet<>();
+        private final Set<String> parameterRecordFormNames = new LinkedHashSet<>();
+        private final Set<BatchRecordFormLink> parameterRecordForms = new LinkedHashSet<>();
         private final Set<String> productionFillerNames = new LinkedHashSet<>();
         private final Set<FillerLink> productionFillers = new LinkedHashSet<>();
         private final Set<String> qualityFillerNames = new LinkedHashSet<>();
@@ -684,6 +715,9 @@ public class MesProProcessServiceImpl implements MesProProcessService {
 
         private BatchRecordSummary toSummary() {
             return new BatchRecordSummary(joinNames(batchRecordFormNames), toBatchRecordFormRespVOs(batchRecordForms),
+                    joinNames(lossReportFormNames), toBatchRecordFormRespVOs(lossReportForms),
+                    joinNames(processInspectionFormNames), toBatchRecordFormRespVOs(processInspectionForms),
+                    joinNames(parameterRecordFormNames), toBatchRecordFormRespVOs(parameterRecordForms),
                     joinNames(productionFillerNames), toFillerRespVOs(productionFillers),
                     joinNames(qualityFillerNames), toFillerRespVOs(qualityFillers),
                     joinNames(equipmentFillerNames), toFillerRespVOs(equipmentFillers));

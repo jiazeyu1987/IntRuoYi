@@ -50,6 +50,24 @@ public class MesProProcessRespVO {
     @Schema(description = "批记录表单链接列表")
     private List<BatchRecordFormLinkRespVO> batchRecordForms;
 
+    @Schema(description = "损耗单名称，多个以顿号拼接", example = "损耗记录表")
+    private String lossReportFormNames;
+
+    @Schema(description = "损耗单链接列表")
+    private List<BatchRecordFormLinkRespVO> lossReportForms;
+
+    @Schema(description = "过程检验单名称，多个以顿号拼接", example = "过程检验记录表")
+    private String processInspectionFormNames;
+
+    @Schema(description = "过程检验单链接列表")
+    private List<BatchRecordFormLinkRespVO> processInspectionForms;
+
+    @Schema(description = "参数记录表名称，多个以顿号拼接", example = "设备参数记录表")
+    private String parameterRecordFormNames;
+
+    @Schema(description = "参数记录表链接列表")
+    private List<BatchRecordFormLinkRespVO> parameterRecordForms;
+
     @Schema(description = "生产填写人名称，多个以顿号拼接", example = "压力泵生产填写员")
     private String productionFillerNames;
 
