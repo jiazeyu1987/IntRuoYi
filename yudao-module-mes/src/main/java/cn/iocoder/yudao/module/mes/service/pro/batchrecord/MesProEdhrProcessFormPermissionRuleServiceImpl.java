@@ -6,9 +6,13 @@ import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrProcessFormPermissionRuleSaveReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
@@ -61,6 +65,10 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
     @Resource
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
+    @Resource
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Resource
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
     private MesProEdhrPermissionScopeService permissionScopeService;
     @Resource
@@ -165,14 +173,32 @@ public class MesProEdhrProcessFormPermissionRuleServiceImpl implements MesProEdh
     }
 
     private MesProRouteFlowProcessBatchRecordDO findRouteBatchRecord(Long routeProcessId, String batchRecordReportId) {
+        String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
         return routeFlowProcessBatchRecordMapper.selectListByRouteProcessIdsAndUseType(
-                        List.of(routeProcessId), MesProRouteFlowConfigTypeEnum.BATCH.getType())
+                        List.of(routeProcessId), batchUseType)
                 .stream()
                 .filter(record -> Objects.equals(routeProcessId, record.getRouteProcessId())
                         && Objects.equals(StrUtil.trim(batchRecordReportId),
                         StrUtil.trim(record.getBatchRecordReportId())))
+                .filter(record -> isEnabledBatchFlowRecord(record, batchUseType))
                 .findFirst()
                 .orElse(null);
+    }
+
+    private boolean isEnabledBatchFlowRecord(MesProRouteFlowProcessBatchRecordDO record, String batchUseType) {
+        MesProRouteFlowConfigDO flowConfig =
+                routeFlowConfigMapper.selectByRouteIdAndUseType(record.getRouteId(), batchUseType);
+        if (flowConfig == null || !Boolean.TRUE.equals(flowConfig.getEnabled())) {
+            return false;
+        }
+        List<MesProRouteFlowProcessConfigDO> processConfigs =
+                routeFlowProcessConfigMapper.selectListByRouteProcessIdsAndUseType(
+                        List.of(record.getRouteProcessId()), batchUseType);
+        return processConfigs.stream().anyMatch(config ->
+                Objects.equals(config.getId(), record.getRouteFlowProcessConfigId())
+                        && Objects.equals(config.getRouteId(), record.getRouteId())
+                        && Objects.equals(config.getRouteProcessId(), record.getRouteProcessId())
+                        && Boolean.TRUE.equals(config.getEnabled()));
     }
 
     private String buildScopeObjectId(Long routeProcessId, String batchRecordReportId) {

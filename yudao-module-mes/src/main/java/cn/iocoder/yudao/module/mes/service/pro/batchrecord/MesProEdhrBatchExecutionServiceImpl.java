@@ -46,6 +46,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBa
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
@@ -595,6 +596,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                                                                      List<MesProRouteProcessDO> routeProcesses,
                                                                      List<String> missingItems) {
         String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
+        if (!hasEnabledBatchFlowConfig(routeId, batchUseType)) {
+            missingItems.add("工艺流程批记录配置");
+            missingItems.add("工序与批记录绑定");
+            return null;
+        }
         Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> left));
         List<MesProRouteFlowProcessConfigDO> enabledConfigs =
@@ -1563,6 +1569,9 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
+        if (!hasEnabledBatchFlowConfig(route.getId(), batchUseType)) {
+            throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+        }
         Map<Long, MesProRouteProcessDO> routeProcessMap = routeProcesses.stream()
                 .collect(Collectors.toMap(MesProRouteProcessDO::getId, item -> item, (left, right) -> left,
                         LinkedHashMap::new));
@@ -1643,6 +1652,11 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
             throw exception(PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
         }
         return taskConfigs;
+    }
+
+    private boolean hasEnabledBatchFlowConfig(Long routeId, String batchUseType) {
+        MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, batchUseType);
+        return flowConfig != null && Boolean.TRUE.equals(flowConfig.getEnabled());
     }
 
     private String resolveBatchExecutionMode(String executionMode) {

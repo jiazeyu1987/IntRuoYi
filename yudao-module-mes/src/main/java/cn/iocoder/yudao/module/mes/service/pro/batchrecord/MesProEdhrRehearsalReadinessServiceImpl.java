@@ -13,11 +13,15 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordCellRuleSupport;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
@@ -85,6 +89,10 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
     private RoleMenuMapper roleMenuMapper;
     @Resource
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
+    @Resource
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Resource
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
@@ -275,8 +283,25 @@ public class MesProEdhrRehearsalReadinessServiceImpl implements MesProEdhrRehear
                                              Long routeId,
                                              Long executorUserId,
                                              Long approverUserId) {
+        String batchUseType = MesProRouteFlowConfigTypeEnum.BATCH.getType();
+        MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(routeId, batchUseType);
+        if (flowConfig == null || !Boolean.TRUE.equals(flowConfig.getEnabled())) {
+            addBlocker(result, "ROUTE_BATCH_FLOW_DISABLED", "route", routeId,
+                    "工艺路线未启用 eDHR 批记录工艺流程配置。",
+                    "在工艺流程中启用 BATCH 用途后再运行演练预检。");
+            return;
+        }
+        Set<Long> enabledRouteProcessIds = new HashSet<>();
+        for (MesProRouteFlowProcessConfigDO config :
+                routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(routeId, batchUseType)) {
+            if (Boolean.TRUE.equals(config.getEnabled()) && config.getRouteProcessId() != null) {
+                enabledRouteProcessIds.add(config.getRouteProcessId());
+            }
+        }
         List<MesProRouteFlowProcessBatchRecordDO> records =
-                routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType());
+                routeFlowProcessBatchRecordMapper.selectListByRouteIdAndUseType(routeId, batchUseType).stream()
+                        .filter(record -> enabledRouteProcessIds.contains(record.getRouteProcessId()))
+                        .toList();
         if (CollUtil.isEmpty(records)) {
             addBlocker(result, "ROUTE_BATCH_RECORD_MISSING", "route", routeId,
                     "工艺路线未配置 eDHR 批记录表单。",

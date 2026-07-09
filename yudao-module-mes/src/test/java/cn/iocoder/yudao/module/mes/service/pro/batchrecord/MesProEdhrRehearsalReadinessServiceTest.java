@@ -11,10 +11,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWork
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskAssignmentRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecordreport.MesProBatchRecordReportMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordJimuReportGateway;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.MenuDO;
 import cn.iocoder.yudao.module.system.dal.dataobject.notify.NotifyTemplateDO;
@@ -88,6 +92,10 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     private RoleMenuMapper roleMenuMapper;
     @Resource
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
+    @Resource
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Resource
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
@@ -369,6 +377,24 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
         assertHasBlocker(result, "BPM_NOTIFY_TEMPLATE_DISABLED", "bpm");
     }
 
+    @Test
+    void preflight_reportsDisabledBatchFlowBeforeUsingRouteBatchRecords() {
+        seedHappyPathMenusSignaturesAndTemplate();
+        MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(ROUTE_ID, "BATCH");
+        flowConfig.setEnabled(Boolean.FALSE);
+        routeFlowConfigMapper.updateById(flowConfig);
+        seedBpmStartAllowed();
+
+        MesProEdhrRehearsalReadinessResult result = readinessService.check(new MesProEdhrRehearsalReadinessCommand()
+                .setRouteId(ROUTE_ID)
+                .setExecutorUserId(EXECUTOR_ID)
+                .setApproverUserId(APPROVER_ID)
+                .setArchiverUserId(ARCHIVER_ID));
+
+        assertEquals(MesProEdhrRehearsalReadinessResult.STATUS_BLOCKED, result.getOverallStatus());
+        assertHasBlocker(result, "ROUTE_BATCH_FLOW_DISABLED", "route");
+    }
+
     private void assertHasBlocker(MesProEdhrRehearsalReadinessResult result, String code, String roleKey) {
         assertTrue(result.getItems().stream().anyMatch(item ->
                         code.equals(item.getCode())
@@ -455,9 +481,26 @@ class MesProEdhrRehearsalReadinessServiceTest extends BaseDbUnitTest {
     }
 
     private void insertRouteRecord(Long id, Long permissionScopeId) {
+        MesProRouteFlowConfigDO flowConfig = routeFlowConfigMapper.selectByRouteIdAndUseType(ROUTE_ID, "BATCH");
+        if (flowConfig == null) {
+            flowConfig = new MesProRouteFlowConfigDO()
+                    .setRouteId(ROUTE_ID)
+                    .setUseType("BATCH")
+                    .setEnabled(Boolean.TRUE)
+                    .setConfigVersion("TEST-BATCH");
+            routeFlowConfigMapper.insert(flowConfig);
+        }
+        MesProRouteFlowProcessConfigDO processConfig = new MesProRouteFlowProcessConfigDO()
+                .setRouteFlowConfigId(flowConfig.getId())
+                .setRouteId(ROUTE_ID)
+                .setRouteProcessId(9001L)
+                .setUseType("BATCH")
+                .setEnabled(Boolean.TRUE)
+                .setExecutionMode("SEQUENTIAL");
+        routeFlowProcessConfigMapper.insert(processConfig);
         routeFlowProcessBatchRecordMapper.insert(new MesProRouteFlowProcessBatchRecordDO()
                 .setId(id)
-                .setRouteFlowProcessConfigId(7001L)
+                .setRouteFlowProcessConfigId(processConfig.getId())
                 .setRouteId(ROUTE_ID)
                 .setRouteProcessId(9001L)
                 .setUseType("BATCH")

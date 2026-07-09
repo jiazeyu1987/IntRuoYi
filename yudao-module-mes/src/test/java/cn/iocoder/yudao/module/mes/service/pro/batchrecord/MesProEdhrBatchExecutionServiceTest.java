@@ -310,6 +310,21 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void openOrCreate_rejectsExplicitRouteWhenBatchFlowConfigDisabled() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProRouteFlowConfigDO disabledFlowConfig =
+                routeFlowConfigMapper.selectByRouteIdAndUseType(fixture.routeId(), "BATCH");
+        disabledFlowConfig.setEnabled(Boolean.FALSE);
+        routeFlowConfigMapper.updateById(disabledFlowConfig);
+
+        assertServiceException(() -> batchExecutionService.openOrCreate(new EdhrBatchExecutionOpenOrCreateReqVO()
+                .setWorkOrderId(fixture.workOrderId())
+                .setRouteId(fixture.routeId())
+                .setBatchCode("BATCH-EXPLICIT-DISABLED-FLOW")),
+                PRO_EDHR_BATCH_EXECUTION_DEFAULT_REPORT_REQUIRED);
+    }
+
+    @Test
     void openOrCreate_ignoresDisabledProductRouteWhenResolvingRouteFallback() {
         Fixture fixture = insertRouteFixture(true, true);
         MesProWorkOrderDO workOrder = workOrderMapper.selectById(fixture.workOrderId());

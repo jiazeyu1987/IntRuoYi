@@ -11,11 +11,15 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdh
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrProcessFormPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionRuleDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrPermissionScopeDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowConfigDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessBatchRecordDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteFlowProcessConfigDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrProcessFormPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionRuleMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrPermissionScopeMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessBatchRecordMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowProcessConfigMapper;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
@@ -34,6 +38,7 @@ import java.util.List;
 import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_CANDIDATE_EMPTY;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -52,6 +57,10 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     private MesProEdhrProcessFormPermissionRuleMapper processFormPermissionRuleMapper;
     @Resource
     private MesProRouteFlowProcessBatchRecordMapper routeFlowProcessBatchRecordMapper;
+    @Resource
+    private MesProRouteFlowConfigMapper routeFlowConfigMapper;
+    @Resource
+    private MesProRouteFlowProcessConfigMapper routeFlowProcessConfigMapper;
     @Resource
     private MesProEdhrPermissionScopeMapper permissionScopeMapper;
     @Resource
@@ -314,6 +323,29 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
         assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5102L, "REPORT-002").isEmpty());
     }
 
+    @Test
+    void saveRule_rejectsRouteBatchRecordWhenBatchFlowConfigDisabled() {
+        insertRouteBatchRecord(8806L, 5601L, "REPORT-050", null, false, true);
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(
+                adminUser(101L, "生产填写", CommonStatusEnum.ENABLE.getStatus())));
+
+        ServiceException exception;
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(113L);
+            security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("aoteman");
+            exception = assertThrows(ServiceException.class,
+                    () -> processFormPermissionRuleService.saveRule(
+                            new MesProEdhrProcessFormPermissionRuleSaveReqVO()
+                                    .setRouteProcessId(5601L)
+                                    .setBatchRecordReportId("REPORT-050")
+                                    .setFillRule(candidateRule("USER", List.of(101L), "ANY_ONE", 120,
+                                            true, "生产"))));
+        }
+
+        assertEquals(PRO_EDHR_PROCESS_FORM_PERMISSION_RULE_ROUTE_BINDING_MISSING.getCode(), exception.getCode());
+        assertTrue(processFormPermissionRuleMapper.selectListByRouteProcessAndReport(5601L, "REPORT-050").isEmpty());
+    }
+
     private MesProEdhrProcessFormPermissionRuleSaveReqVO.CandidateRule candidateRule(String sourceType,
                                                                                      List<Long> sourceIds,
                                                                                      String completionPolicy,
@@ -347,10 +379,31 @@ class MesProEdhrProcessFormPermissionRuleServiceImplTest extends BaseDbUnitTest 
     }
 
     private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId) {
+        insertRouteBatchRecord(id, routeProcessId, reportId, permissionScopeId, true, true);
+    }
+
+    private void insertRouteBatchRecord(Long id, Long routeProcessId, String reportId, Long permissionScopeId,
+                                        boolean flowEnabled, boolean processEnabled) {
+        MesProRouteFlowConfigDO flowConfig = MesProRouteFlowConfigDO.builder()
+                .routeId(id)
+                .useType("BATCH")
+                .enabled(flowEnabled)
+                .configVersion("TEST-BATCH-" + id)
+                .build();
+        routeFlowConfigMapper.insert(flowConfig);
+        MesProRouteFlowProcessConfigDO processConfig = MesProRouteFlowProcessConfigDO.builder()
+                .routeFlowConfigId(flowConfig.getId())
+                .routeId(id)
+                .routeProcessId(routeProcessId)
+                .useType("BATCH")
+                .enabled(processEnabled)
+                .executionMode("SEQUENTIAL")
+                .build();
+        routeFlowProcessConfigMapper.insert(processConfig);
         routeFlowProcessBatchRecordMapper.insert(MesProRouteFlowProcessBatchRecordDO.builder()
                 .id(id)
-                .routeFlowProcessConfigId(8701L)
-                .routeId(10L)
+                .routeFlowProcessConfigId(processConfig.getId())
+                .routeId(id)
                 .routeProcessId(routeProcessId)
                 .useType("BATCH")
                 .batchRecordReportId(reportId)
