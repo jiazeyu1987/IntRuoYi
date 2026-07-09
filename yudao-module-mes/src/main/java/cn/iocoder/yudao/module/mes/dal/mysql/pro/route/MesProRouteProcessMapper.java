@@ -88,6 +88,17 @@ public interface MesProRouteProcessMapper extends BaseMapperX<MesProRouteProcess
     })
     List<MesProRouteProcessDO> selectListByRouteIdsIgnoreDeleted(@Param("routeIds") Collection<Long> routeIds);
 
+    @Select({
+            "<script>",
+            "SELECT DISTINCT route_id FROM mes_pro_route_process ",
+            "WHERE deleted = FALSE ",
+            "AND next_process_id IS NOT NULL ",
+            "AND route_id IN ",
+            "<foreach collection='routeIds' item='routeId' open='(' separator=',' close=')'>#{routeId}</foreach>",
+            "</script>"
+    })
+    List<Long> selectRelationConfiguredRouteIdsByRouteIds(@Param("routeIds") Collection<Long> routeIds);
+
     @Update({
             "<script>",
             "UPDATE mes_pro_route_process ",

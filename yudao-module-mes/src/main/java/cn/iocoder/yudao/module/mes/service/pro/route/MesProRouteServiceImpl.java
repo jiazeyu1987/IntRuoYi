@@ -649,7 +649,9 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private Map<Long, Boolean> buildFlowGraphConfiguredByRouteId(Set<Long> routeIds) {
-        List<Long> configuredRouteIds = routeProcessFlowEdgeMapper.selectConfiguredRouteIdsByRouteIds(routeIds);
+        Set<Long> configuredRouteIds = new LinkedHashSet<>();
+        configuredRouteIds.addAll(routeProcessFlowEdgeMapper.selectConfiguredRouteIdsByRouteIds(routeIds));
+        configuredRouteIds.addAll(routeProcessMapper.selectRelationConfiguredRouteIdsByRouteIds(routeIds));
         if (CollUtil.isEmpty(configuredRouteIds)) {
             return Collections.emptyMap();
         }
