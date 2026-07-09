@@ -88,7 +88,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Import({MesProBatchRecordReportServiceImpl.class, MesProBatchRecordRouteGenerationServiceImpl.class,
-        MesProBatchRecordLossReportNormalizer.class})
+        MesProBatchRecordFormProfileRegistry.class, MesProBatchRecordLossReportNormalizer.class})
 class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     private static final String PILOT_FILE_NAME =
@@ -307,8 +307,11 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals("损耗描述：", parsedTable.getRows().get(1).get(0).getText());
         assertEquals(List.of("不合格日期", "工序名称", "不合格数量", "不合格原因", "处置方式", "生产人员/日期", "检验人员\n确认/日期"),
                 parsedTable.getRows().get(2).stream().map(MesProBatchRecordParsedCell::getText).toList());
-        assertEquals("□报废   □其他：______________", parsedTable.getRows().get(3).get(4).getText());
-        assertEquals(8, parsedTable.getRows().get(3).get(5).getRowSpan());
+        assertEquals(8, parsedTable.getRows().get(3).size());
+        assertEquals("□报废   □其他：", parsedTable.getRows().get(3).get(4).getText());
+        assertFalse(parsedTable.getRows().get(3).get(4).isFillable());
+        assertTrue(parsedTable.getRows().get(3).get(5).isFillable());
+        assertEquals(8, parsedTable.getRows().get(3).get(6).getRowSpan());
         long fillableCount = parsedTable.getRows().stream()
                 .flatMap(List::stream)
                 .filter(MesProBatchRecordParsedCell::isFillable)

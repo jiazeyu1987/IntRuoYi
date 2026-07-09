@@ -48,7 +48,7 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
 
     private final MesProBatchRecordDocParser docParser;
     private final MesProBatchRecordImageParser imageParser;
-    private final MesProBatchRecordLossReportNormalizer lossReportNormalizer;
+    private final MesProBatchRecordFormProfileRegistry formProfileRegistry;
 
     @Override
     public String routeKey() {
@@ -68,11 +68,11 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
         }
         log.info("Route E batch record recognition started, sourcePath={}, fileName={}, sourceTemplateCount={}",
                 sourcePath, originalFileName, sourceTables.size());
-        List<MesProBatchRecordParsedTable> lossReportSourceTables = recognizeLossReportSourceWordTables(sourceTables);
-        if (!lossReportSourceTables.isEmpty()) {
-            log.info("Route E loss report recognized from source Word, fileName={}, sourceTemplateCount={}",
-                    originalFileName, lossReportSourceTables.size());
-            return lossReportSourceTables;
+        List<MesProBatchRecordParsedTable> profileSourceTables = recognizeProfileSourceWordTables(sourceTables);
+        if (!profileSourceTables.isEmpty()) {
+            log.info("Route E form profile recognized from source Word, fileName={}, sourceTemplateCount={}",
+                    originalFileName, profileSourceTables.size());
+            return profileSourceTables;
         }
         List<MesProBatchRecordParsedTable> recognizedTables = new ArrayList<>();
         for (int batchStart = 0; batchStart < sourceTables.size(); batchStart += BATCH_TEMPLATE_COUNT) {
@@ -111,17 +111,18 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
         return recognizedTables;
     }
 
-    private List<MesProBatchRecordParsedTable> recognizeLossReportSourceWordTables(
+    private List<MesProBatchRecordParsedTable> recognizeProfileSourceWordTables(
             List<MesProBatchRecordParsedTable> sourceTables) {
+        MesProBatchRecordFormProfile profile = formProfileRegistry.findSourceProfile(sourceTables).orElse(null);
+        if (profile == null) {
+            return List.of();
+        }
         List<MesProBatchRecordParsedTable> recognizedTables = new ArrayList<>();
         for (int index = 0; index < sourceTables.size(); index++) {
             MesProBatchRecordParsedTable sourceTable = sourceTables.get(index);
-            if (!lossReportNormalizer.isLossReportSourceTable(sourceTable)) {
-                return List.of();
-            }
             int templateIndex = index + 1;
             MesProBatchRecordParsedTable recognizedTable =
-                    lossReportNormalizer.normalizeLossReportSourceTable(templateIndex, sourceTable);
+                    profile.normalizeSourceTable(templateIndex, sourceTable);
             validateRecognizedStructure(sourceTable, recognizedTable, templateIndex);
             recognizedTables.add(recognizedTable);
         }

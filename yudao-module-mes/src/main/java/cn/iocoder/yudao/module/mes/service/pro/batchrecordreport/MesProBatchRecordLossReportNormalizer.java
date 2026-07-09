@@ -1,5 +1,9 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
+import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecordreport.MesProBatchRecordReportDO;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -7,11 +11,26 @@ import java.util.List;
 import java.util.Objects;
 
 @Component
-public class MesProBatchRecordLossReportNormalizer {
+public class MesProBatchRecordLossReportNormalizer implements MesProBatchRecordFormProfile {
 
     private static final int MIN_COLUMN_WIDTH_PX = 72;
     private static final int LOSS_REPORT_COLUMN_COUNT = 8;
     private static final String LOSS_REPORT_DISPOSAL_LABEL_TEXT = "□报废   □其他：";
+
+    @Override
+    public String formSlotType() {
+        return MesProBatchRecordFormSlotType.LOSS_REPORT.getType();
+    }
+
+    @Override
+    public int priority() {
+        return 10;
+    }
+
+    @Override
+    public boolean supportsSourceTable(MesProBatchRecordParsedTable table) {
+        return isLossReportSourceTable(table);
+    }
 
     public boolean isLossReportSourceTable(MesProBatchRecordParsedTable table) {
         return table != null && table.getRows() != null && !table.getRows().isEmpty()
@@ -21,6 +40,12 @@ public class MesProBatchRecordLossReportNormalizer {
                 && tableContainsText(table, "生产数量")
                 && tableContainsText(table, "损耗描述")
                 && tableContainsText(table, "批准人");
+    }
+
+    @Override
+    public MesProBatchRecordParsedTable normalizeSourceTable(int templateIndex,
+                                                            MesProBatchRecordParsedTable sourceTable) {
+        return normalizeLossReportSourceTable(templateIndex, sourceTable);
     }
 
     public MesProBatchRecordParsedTable normalizeLossReportSourceTable(int templateIndex,
@@ -55,6 +80,27 @@ public class MesProBatchRecordLossReportNormalizer {
             normalizedTables.add(normalizeLossReportSourceTable(templateIndex, sourceTable));
         }
         return normalizedTables;
+    }
+
+    @Override
+    public boolean supportsLegacyLayout(MesProBatchRecordReportDO metadata, JSONObject root) {
+        if (metadata == null || !formSlotType().equals(metadata.getFormSlotType())) {
+            return false;
+        }
+        return isLegacyMergedLossReportLayout(root)
+                || isLegacyVerticalLossReportLayout(root)
+                || isLegacyWholeDisposalLossReportLayout(root);
+    }
+
+    @Override
+    public MesProBatchRecordParsedTable normalizeLegacyLayout(MesProBatchRecordReportDO metadata, JSONObject root) {
+        boolean legacyVerticalLayout = isLegacyVerticalLossReportLayout(root);
+        boolean legacyWholeDisposalLayout = isLegacyWholeDisposalLossReportLayout(root);
+        MesProBatchRecordParsedTable sourceTable = legacyVerticalLayout || legacyWholeDisposalLayout
+                ? toLegacyVerticalLossReportParsedTable(metadata, root)
+                : toLegacyLossReportParsedTable(metadata, root);
+        return normalizeLossReportSourceTable(
+                metadata.getSourceTableIndex() == null ? 1 : metadata.getSourceTableIndex(), sourceTable);
     }
 
     public List<List<MesProBatchRecordParsedCell>> cloneRows(List<List<MesProBatchRecordParsedCell>> sourceRows) {
@@ -231,8 +277,10 @@ public class MesProBatchRecordLossReportNormalizer {
                 MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
         row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32,
                 MesProBatchRecordReportShapeRules.INPUT_TYPE_TEXTAREA));
-        row.add(staticTextCell(LOSS_REPORT_DISPOSAL_LABEL_TEXT, 1, width / LOSS_REPORT_COLUMN_COUNT, 32));
-        row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32,
+        row.addAll(MesProBatchRecordFillablePatternSupport.splitTrailingUnderlineFillable(
+                LOSS_REPORT_DISPOSAL_LABEL_TEXT + "______________",
+                width * 2 / LOSS_REPORT_COLUMN_COUNT,
+                32,
                 MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT));
         if (detailIndex == 0) {
             row.add(fillableCell("", 1, width / LOSS_REPORT_COLUMN_COUNT, 32 * detailRowCount,
@@ -379,5 +427,395 @@ public class MesProBatchRecordLossReportNormalizer {
                 .filter(Objects::nonNull)
                 .mapToInt(cell -> Math.max(1, cell.getColSpan()))
                 .sum();
+    }
+
+    private boolean isLegacyMergedLossReportLayout(JSONObject root) {
+        JSONObject rows = root == null ? null : root.getJSONObject("rows");
+        if (rows == null || isHorizontalLossReportLayout(root)) {
+            return false;
+        }
+        for (String rowKey : rows.keySet()) {
+            if (!StrUtil.isNumeric(rowKey)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null) {
+                continue;
+            }
+            for (String columnKey : cells.keySet()) {
+                JSONObject cell = cells.getJSONObject(columnKey);
+                if (isLegacyMergedLossReportBodyCell(cell)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isLegacyVerticalLossReportLayout(JSONObject root) {
+        JSONObject rows = root == null ? null : root.getJSONObject("rows");
+        if (rows == null || isHorizontalLossReportLayout(root)) {
+            return false;
+        }
+        return hasLegacyVerticalLabelValueRow(rows, "不合格日期")
+                && hasLegacyVerticalLabelValueRow(rows, "工序名称")
+                && hasLegacyVerticalLabelValueRow(rows, "不合格数量")
+                && hasLegacyVerticalLabelValueRow(rows, "不合格原因")
+                && hasLegacyVerticalLabelValueRow(rows, "处置方式")
+                && hasLegacyVerticalLabelValueRow(rows, "生产人员/日期")
+                && hasLegacyVerticalLabelValueRow(rows, "检验人员")
+                && hasLegacyVerticalLabelValueRow(rows, "确认/日期")
+                && countLegacyVerticalDisposalRows(rows) >= 1
+                && rowTextContains(rows, "批准人/日期");
+    }
+
+    private boolean isHorizontalLossReportLayout(JSONObject root) {
+        JSONObject rows = root == null ? null : root.getJSONObject("rows");
+        if (rows == null) {
+            return false;
+        }
+        JSONObject descriptionCell = cellAt(rows, 1, 0);
+        JSONObject headerRow = rows.getJSONObject("2");
+        JSONObject headerCells = headerRow == null ? null : headerRow.getJSONObject("cells");
+        return cellText(descriptionCell).contains("损耗描述")
+                && headerCells != null
+                && "不合格日期".equals(cellText(headerCells.getJSONObject("0")))
+                && "工序名称".equals(cellText(headerCells.getJSONObject("1")))
+                && "不合格数量".equals(cellText(headerCells.getJSONObject("2")))
+                && "不合格原因".equals(cellText(headerCells.getJSONObject("3")))
+                && "处置方式".equals(cellText(headerCells.getJSONObject("4")))
+                && "生产人员/日期".equals(cellText(headerCells.getJSONObject("6")))
+                && cellText(headerCells.getJSONObject("7")).contains("检验人员");
+    }
+
+    private boolean isLegacyWholeDisposalLossReportLayout(JSONObject root) {
+        JSONObject rows = root == null ? null : root.getJSONObject("rows");
+        if (rows == null || !isHorizontalLossReportLayout(root)) {
+            return false;
+        }
+        JSONObject firstDetailCells = rows.getJSONObject("3") == null
+                ? null : rows.getJSONObject("3").getJSONObject("cells");
+        if (firstDetailCells == null) {
+            return false;
+        }
+        JSONObject disposalCell = firstDetailCells.getJSONObject("4");
+        return disposalCell != null
+                && cellText(disposalCell).contains("□报废")
+                && cellText(disposalCell).contains("□其他")
+                && cellText(disposalCell).contains("_")
+                && disposalCell.containsKey("fillForm");
+    }
+
+    private boolean hasLegacyVerticalLabelValueRow(JSONObject rows, String label) {
+        for (String rowKey : rows.keySet()) {
+            if (!StrUtil.isNumeric(rowKey)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells == null || cells.size() > 3) {
+                continue;
+            }
+            if (!label.equals(cellText(cells.getJSONObject("0")))) {
+                continue;
+            }
+            if (cells.keySet().stream()
+                    .filter(StrUtil::isNumeric)
+                    .map(cells::getJSONObject)
+                    .anyMatch(cell -> cell != null && cell.containsKey("fillForm"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int countLegacyVerticalDisposalRows(JSONObject rows) {
+        int count = 0;
+        for (String rowKey : rows.keySet()) {
+            if (!StrUtil.isNumeric(rowKey)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            String rowText = rowText(cells);
+            if (cells != null && rowText.contains("□报废") && rowText.contains("□其他")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private boolean rowTextContains(JSONObject rows, String expectedText) {
+        for (String rowKey : rows.keySet()) {
+            if (!StrUtil.isNumeric(rowKey)) {
+                continue;
+            }
+            JSONObject row = rows.getJSONObject(rowKey);
+            JSONObject cells = row == null ? null : row.getJSONObject("cells");
+            if (cells != null && rowText(cells).contains(expectedText)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isLegacyMergedLossReportBodyCell(JSONObject cell) {
+        if (cell == null) {
+            return false;
+        }
+        String text = StrUtil.blankToDefault(cell.getString("text"), "");
+        int colSpan = resolveJsonCellColSpan(cell);
+        return colSpan >= 4
+                && text.contains("损耗描述")
+                && text.contains("不合格日期")
+                && text.contains("工序名称")
+                && text.contains("不合格数量")
+                && text.contains("不合格原因")
+                && text.contains("处置方式")
+                && text.contains("生产人员/日期")
+                && text.contains("检验人员")
+                && text.contains("确认/日期")
+                && text.contains("□报废")
+                && text.contains("□其他");
+    }
+
+    private MesProBatchRecordParsedTable toLegacyLossReportParsedTable(MesProBatchRecordReportDO metadata,
+                                                                       JSONObject root) {
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        JSONObject rowsObject = root.getJSONObject("rows");
+        rowsObject.keySet().stream()
+                .filter(StrUtil::isNumeric)
+                .map(Integer::valueOf)
+                .sorted()
+                .forEach(rowIndex -> {
+                    JSONObject rowObject = rowsObject.getJSONObject(String.valueOf(rowIndex));
+                    List<MesProBatchRecordParsedCell> row = toLegacyLossReportParsedRow(rowObject);
+                    if (isLossReportSemanticSourceRow(row)) {
+                        rows.add(row);
+                    }
+                });
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(metadata.getSourceTableIndex())
+                .tableTitle(metadata.getReportName())
+                .rowCount(rows.size())
+                .columnCount(resolveLegacyParsedColumnCount(rows))
+                .columnWidths(readLegacyColumnWidths(root))
+                .preserveSourceGrid(Boolean.TRUE)
+                .rows(rows)
+                .build();
+    }
+
+    private MesProBatchRecordParsedTable toLegacyVerticalLossReportParsedTable(MesProBatchRecordReportDO metadata,
+                                                                               JSONObject root) {
+        JSONObject rowsObject = root.getJSONObject("rows");
+        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
+        List<MesProBatchRecordParsedCell> metadataRow = firstLegacyRowContaining(rowsObject, "产品名称");
+        if (metadataRow != null) {
+            rows.add(metadataRow);
+        }
+        int fullWidth = resolveLegacyFullWidth(root);
+        int disposalLineCount = Math.max(1, countLegacyVerticalDisposalRows(rowsObject));
+        rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                .text(buildLegacyVerticalLossReportBodyText(disposalLineCount))
+                .rowSpan(1)
+                .colSpan(8)
+                .widthPx(fullWidth)
+                .heightPx(220)
+                .build()));
+        rows.add(List.of(MesProBatchRecordParsedCell.builder()
+                .text("批准人/日期：")
+                .rowSpan(1)
+                .colSpan(8)
+                .widthPx(fullWidth)
+                .heightPx(48)
+                .build()));
+        List<MesProBatchRecordParsedCell> footerRow = firstLegacyRowStartingWith(rowsObject, "生效日期");
+        if (footerRow != null) {
+            rows.add(footerRow);
+        }
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(metadata.getSourceTableIndex())
+                .tableTitle(metadata.getReportName())
+                .rowCount(rows.size())
+                .columnCount(8)
+                .columnWidths(readLegacyColumnWidths(root))
+                .preserveSourceGrid(Boolean.TRUE)
+                .rows(rows)
+                .build();
+    }
+
+    private List<MesProBatchRecordParsedCell> firstLegacyRowContaining(JSONObject rowsObject, String expectedText) {
+        return firstLegacyRowMatching(rowsObject, expectedText, false);
+    }
+
+    private List<MesProBatchRecordParsedCell> firstLegacyRowStartingWith(JSONObject rowsObject, String expectedText) {
+        return firstLegacyRowMatching(rowsObject, expectedText, true);
+    }
+
+    private List<MesProBatchRecordParsedCell> firstLegacyRowMatching(JSONObject rowsObject, String expectedText,
+                                                                    boolean startsWith) {
+        if (rowsObject == null) {
+            return null;
+        }
+        return rowsObject.keySet().stream()
+                .filter(StrUtil::isNumeric)
+                .map(Integer::valueOf)
+                .sorted()
+                .map(rowIndex -> toLegacyLossReportParsedRow(rowsObject.getJSONObject(String.valueOf(rowIndex))))
+                .filter(row -> startsWith
+                        ? rowText(row).startsWith(expectedText)
+                        : rowText(row).contains(expectedText))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String buildLegacyVerticalLossReportBodyText(int disposalLineCount) {
+        StringBuilder text = new StringBuilder("""
+                损耗描述：
+                不合格日期
+                工序名称
+                不合格数量
+                不合格原因
+                处置方式
+                生产人员/日期
+                检验人员
+                确认/日期
+                """);
+        for (int index = 0; index < disposalLineCount; index++) {
+            text.append("\n□报废   □其他：______________");
+        }
+        return text.toString();
+    }
+
+    private List<MesProBatchRecordParsedCell> toLegacyLossReportParsedRow(JSONObject rowObject) {
+        JSONObject cells = rowObject == null ? null : rowObject.getJSONObject("cells");
+        if (cells == null) {
+            return List.of();
+        }
+        List<MesProBatchRecordParsedCell> row = new ArrayList<>();
+        cells.keySet().stream()
+                .filter(StrUtil::isNumeric)
+                .map(Integer::valueOf)
+                .sorted()
+                .forEach(columnIndex -> row.add(toLegacyLossReportParsedCell(
+                        cells.getJSONObject(String.valueOf(columnIndex)), columnIndex)));
+        return row;
+    }
+
+    private MesProBatchRecordParsedCell toLegacyLossReportParsedCell(JSONObject cell, int columnIndex) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(cell == null ? "" : StrUtil.blankToDefault(cell.getString("text"), ""))
+                .rowSpan(resolveJsonCellRowSpan(cell))
+                .colSpan(resolveJsonCellColSpan(cell))
+                .columnIndex(columnIndex)
+                .logicalColumnIndex(columnIndex)
+                .logicalColSpan(resolveJsonCellColSpan(cell))
+                .bold(cell != null && Boolean.TRUE.equals(cell.getBoolean("bold")))
+                .fontSize(resolveJsonCellFontSize(cell))
+                .horizontalAlign(cell == null ? "center" : StrUtil.blankToDefault(cell.getString("align"), "center"))
+                .verticalAlign(cell == null ? "middle" : StrUtil.blankToDefault(cell.getString("valign"), "middle"))
+                .widthPx(resolveJsonCellWidthPx(cell))
+                .heightPx(resolveJsonCellHeightPx(cell))
+                .fillable(cell != null && cell.containsKey("fillForm"))
+                .inputType(MesProBatchRecordReportShapeRules.INPUT_TYPE_INPUT)
+                .build();
+    }
+
+    private boolean isLossReportSemanticSourceRow(List<MesProBatchRecordParsedCell> row) {
+        String rowText = rowText(row);
+        return rowText.contains("产品名称")
+                || rowText.contains("损耗描述")
+                || rowText.contains("批准人")
+                || rowText.startsWith("生效日期")
+                || rowText.startsWith("打印日期");
+    }
+
+    private String rowText(List<MesProBatchRecordParsedCell> row) {
+        if (row == null || row.isEmpty()) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        for (MesProBatchRecordParsedCell cell : row) {
+            text.append(textOf(cell));
+        }
+        return text.toString();
+    }
+
+    private int resolveJsonCellRowSpan(JSONObject cell) {
+        JSONArray merge = cell == null ? null : cell.getJSONArray("merge");
+        return merge == null || merge.isEmpty() ? 1 : merge.getIntValue(0) + 1;
+    }
+
+    private int resolveJsonCellColSpan(JSONObject cell) {
+        JSONArray merge = cell == null ? null : cell.getJSONArray("merge");
+        return merge == null || merge.size() < 2 ? 1 : merge.getIntValue(1) + 1;
+    }
+
+    private int resolveJsonCellFontSize(JSONObject cell) {
+        Integer fontSize = cell == null ? null : cell.getInteger("fontSize");
+        return fontSize == null || fontSize <= 0 ? 10 : fontSize;
+    }
+
+    private int resolveJsonCellWidthPx(JSONObject cell) {
+        Integer width = cell == null ? null : cell.getInteger("width");
+        return width == null || width <= 0 ? 960 : width;
+    }
+
+    private int resolveJsonCellHeightPx(JSONObject cell) {
+        Integer height = cell == null ? null : cell.getInteger("height");
+        return height == null || height <= 0 ? 36 : height;
+    }
+
+    private int resolveLegacyParsedColumnCount(List<List<MesProBatchRecordParsedCell>> rows) {
+        return rows.stream()
+                .mapToInt(row -> row.stream().mapToInt(cell -> Math.max(1, cell.getColSpan())).sum())
+                .max()
+                .orElse(1);
+    }
+
+    private int resolveLegacyFullWidth(JSONObject root) {
+        return readLegacyColumnWidths(root).stream()
+                .filter(width -> width != null && width > 0)
+                .mapToInt(Integer::intValue)
+                .sum();
+    }
+
+    private List<Integer> readLegacyColumnWidths(JSONObject root) {
+        JSONObject cols = root.getJSONObject("cols");
+        if (cols == null) {
+            return List.of();
+        }
+        int len = cols.getIntValue("len");
+        List<Integer> widths = new ArrayList<>();
+        for (int columnIndex = 0; columnIndex < len; columnIndex++) {
+            JSONObject col = cols.getJSONObject(String.valueOf(columnIndex));
+            int width = col == null ? 120 : col.getIntValue("width");
+            widths.add(width <= 0 ? 120 : width);
+        }
+        return widths;
+    }
+
+    private JSONObject cellAt(JSONObject rows, int rowIndex, int columnIndex) {
+        JSONObject row = rows == null ? null : rows.getJSONObject(String.valueOf(rowIndex));
+        JSONObject cells = row == null ? null : row.getJSONObject("cells");
+        return cells == null ? null : cells.getJSONObject(String.valueOf(columnIndex));
+    }
+
+    private String cellText(JSONObject cell) {
+        return cell == null ? "" : StrUtil.blankToDefault(cell.getString("text"), "").trim();
+    }
+
+    private String rowText(JSONObject cells) {
+        if (cells == null) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        cells.keySet().stream()
+                .filter(StrUtil::isNumeric)
+                .map(Integer::valueOf)
+                .sorted()
+                .forEach(columnIndex -> text.append(cellText(cells.getJSONObject(String.valueOf(columnIndex)))));
+        return text.toString();
     }
 }

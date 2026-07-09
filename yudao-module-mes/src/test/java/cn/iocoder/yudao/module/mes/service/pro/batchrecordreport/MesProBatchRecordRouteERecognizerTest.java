@@ -49,6 +49,32 @@ class MesProBatchRecordRouteERecognizerTest {
     );
 
     @Test
+    void recognize_whenSourceWordProfileMatches_usesProfileBeforeImageRoute() {
+        RecordingImageParser imageParser = new RecordingImageParser();
+        MesProBatchRecordParsedTable sourceTable = MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("source-profile-table")
+                .rowCount(1)
+                .columnCount(1)
+                .rows(List.of(List.of(MesProBatchRecordParsedCell.builder()
+                        .text("PROFILE_SOURCE")
+                        .build())))
+                .build();
+        MesProBatchRecordRouteERecognizer recognizer = new MesProBatchRecordRouteERecognizer(
+                new StubDocParser(List.of(sourceTable)), imageParser,
+                new MesProBatchRecordFormProfileRegistry(List.of(new StubSourceWordProfile())));
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, SOURCE_DOC_FILE_NAME);
+
+        assertEquals(1, tables.size());
+        assertEquals("profile-normalized", tables.get(0).getTableTitle());
+        assertEquals("profile-fillable", tables.get(0).getRows().get(0).get(0).getText());
+        assertTrue(tables.get(0).getRows().get(0).get(0).isFillable());
+        assertTrue(imageParser.calls().isEmpty(), "profile-matched source Word tables must bypass image recognition");
+    }
+
+    @Test
     void recognize_batchesFifteenTemplatesThroughImageParser() {
         RecordingImageParser imageParser = new RecordingImageParser();
         MesProBatchRecordRouteERecognizer recognizer =
@@ -283,7 +309,37 @@ class MesProBatchRecordRouteERecognizerTest {
     private static MesProBatchRecordRouteERecognizer recognizer(MesProBatchRecordDocParser docParser,
                                                                 MesProBatchRecordImageParser imageParser) {
         return new MesProBatchRecordRouteERecognizer(docParser, imageParser,
-                new MesProBatchRecordLossReportNormalizer());
+                new MesProBatchRecordFormProfileRegistry(List.of(new MesProBatchRecordLossReportNormalizer())));
+    }
+
+    private static final class StubSourceWordProfile implements MesProBatchRecordFormProfile {
+
+        @Override
+        public String formSlotType() {
+            return "STUB_PROFILE";
+        }
+
+        @Override
+        public boolean supportsSourceTable(MesProBatchRecordParsedTable table) {
+            return table != null && table.getRows() != null && table.getRows().stream()
+                    .flatMap(List::stream)
+                    .anyMatch(cell -> "PROFILE_SOURCE".equals(cell.getText()));
+        }
+
+        @Override
+        public MesProBatchRecordParsedTable normalizeSourceTable(int templateIndex,
+                                                                 MesProBatchRecordParsedTable sourceTable) {
+            return MesProBatchRecordParsedTable.builder()
+                    .sourceTableIndex(templateIndex)
+                    .tableTitle("profile-normalized")
+                    .rowCount(1)
+                    .columnCount(1)
+                    .rows(List.of(List.of(MesProBatchRecordParsedCell.builder()
+                            .text("profile-fillable")
+                            .fillable(true)
+                            .build())))
+                    .build();
+        }
     }
 
     private static MesProBatchRecordParsedTable createLargeSourceTable() {
