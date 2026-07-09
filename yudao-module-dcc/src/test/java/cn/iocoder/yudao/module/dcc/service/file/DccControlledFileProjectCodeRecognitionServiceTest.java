@@ -841,6 +841,50 @@ class DccControlledFileProjectCodeRecognitionServiceTest extends BaseMockitoUnit
     }
 
     @Test
+    void recognizeProjectCode_candidateIdDriftResolvesUniqueProjectCodeMatch() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "血管指引导丝", "HGGW");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(9999L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_CODE, "HGGW"));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals("SUCCESS", result.getRecognitionStatus());
+        assertEquals(700L, result.getDccProjectCodeId());
+        assertEquals("血管指引导丝", result.getProjectName());
+        assertEquals("HGGW", result.getProjectCode());
+        DccControlledFileDO updated = captureUpdatedFile();
+        assertEquals(700L, updated.getDccProjectCodeId());
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("SUCCESS", record.getStatus());
+        assertEquals(700L, record.getMatchedProjectCodeId());
+        assertEquals("HGGW", record.getMatchText());
+    }
+
+    @Test
+    void recognizeProjectCode_candidateIdDriftResolvesUniqueProjectNameMatch() throws Exception {
+        DccProjectCodeDO candidate = projectCode(700L, "按压式球囊扩张压力泵", "PQB");
+        mockReadableFile(new byte[] {1}, List.of(candidate));
+        when(codexCliClient.recognizeProjectCode(any(DccProjectCodeRecognitionCommand.class)))
+                .thenReturn(new DccProjectCodeRecognitionResult(9999L,
+                        DccProjectCodeRecognitionMatchType.PROJECT_NAME, "按压式球囊扩张压力泵"));
+        when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
+
+        DccControlledFileProjectCodeRecognitionRespVO result = recognitionService.recognizeProjectCode(99L, 900L);
+
+        assertEquals("SUCCESS", result.getRecognitionStatus());
+        assertEquals(700L, result.getDccProjectCodeId());
+        assertEquals("按压式球囊扩张压力泵", result.getProjectName());
+        assertEquals("PQB", result.getProjectCode());
+        DccControlledFileRecognitionRecordDO record = captureRecognitionRecord();
+        assertEquals("SUCCESS", record.getStatus());
+        assertEquals(700L, record.getMatchedProjectCodeId());
+        assertEquals("按压式球囊扩张压力泵", record.getMatchText());
+    }
+
+    @Test
     void recognizeProjectCode_projectNameTextMismatchPersistsUnrecognizedProjectNameWithoutUpdatingFile() throws Exception {
         DccProjectCodeDO candidate = projectCode(700L, "按压式球囊扩张压力泵", "CODE-A");
         mockReadableFile(new byte[] {1}, List.of(candidate));

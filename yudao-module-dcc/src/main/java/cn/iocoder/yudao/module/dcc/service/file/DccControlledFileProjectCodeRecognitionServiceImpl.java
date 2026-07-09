@@ -699,7 +699,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
                 .collect(Collectors.toMap(DccProjectCodeDO::getId, Function.identity(), (left, right) -> left));
         DccProjectCodeDO matched = candidateById.get(result.projectCodeId());
         if (matched == null) {
-            throw invalidCandidateException(result, "candidate is not in enabled current-tenant DCC basic data");
+            matched = resolveMatchedCandidateByEvidence(result, candidates);
         }
         return switch (result.matchType()) {
             case PROJECT_NAME -> validateProjectNameMatch(result, matched, candidates);
@@ -714,10 +714,7 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         if (result.matchType() != DccProjectCodeRecognitionMatchType.PROJECT_NAME || result.hasAliasEvidence()) {
             return null;
         }
-        DccProjectCodeDO matched = candidates.stream()
-                .filter(candidate -> Objects.equals(candidate.getId(), result.projectCodeId()))
-                .findFirst()
-                .orElse(null);
+        DccProjectCodeDO matched = resolveProjectNameCandidateForNoMatchStatus(result, candidates);
         if (matched == null || isProjectNameMatchRecognized(result, matched)) {
             return null;
         }
@@ -759,6 +756,97 @@ public class DccControlledFileProjectCodeRecognitionServiceImpl
         String matchText = StrUtil.trimToNull(result.matchText());
         return projectName != null && Objects.equals(normalizeProjectNameAlias(projectName),
                 normalizeProjectNameAlias(matchText));
+    }
+
+    private DccProjectCodeDO resolveMatchedCandidateByEvidence(DccProjectCodeRecognitionResult result,
+                                                               List<DccProjectCodeDO> candidates) {
+        String matchText = StrUtil.trimToNull(result.matchText());
+        if (matchText == null) {
+            throw invalidCandidateException(result, "candidate is not in enabled current-tenant DCC basic data");
+        }
+        return switch (result.matchType()) {
+            case PROJECT_CODE -> resolveUniqueCandidateByProjectCode(result, candidates);
+            case PROJECT_NAME -> resolveUniqueCandidateByExactProjectName(result, candidates);
+        };
+    }
+
+    private DccProjectCodeDO resolveProjectNameCandidateForNoMatchStatus(DccProjectCodeRecognitionResult result,
+                                                                         List<DccProjectCodeDO> candidates) {
+        DccProjectCodeDO matchedById = candidates.stream()
+                .filter(candidate -> Objects.equals(candidate.getId(), result.projectCodeId()))
+                .findFirst()
+                .orElse(null);
+        if (matchedById != null) {
+            return matchedById;
+        }
+        return resolveUniqueCandidateByContainedProjectName(result, candidates);
+    }
+
+    private DccProjectCodeDO resolveUniqueCandidateByProjectCode(DccProjectCodeRecognitionResult result,
+                                                                 List<DccProjectCodeDO> candidates) {
+        String normalizedMatchText = normalizeProjectCodeKey(result.matchText());
+        if (normalizedMatchText == null) {
+            throw invalidCandidateException(result, "candidate is not in enabled current-tenant DCC basic data");
+        }
+        List<DccProjectCodeDO> matchedCandidates = candidates.stream()
+                .filter(candidate -> Objects.equals(normalizeProjectCodeKey(candidate.getProjectCode()),
+                        normalizedMatchText))
+                .toList();
+        if (CollUtil.isEmpty(matchedCandidates)) {
+            throw invalidCandidateException(result, "candidate is not in enabled current-tenant DCC basic data");
+        }
+        if (matchedCandidates.size() != 1) {
+            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS,
+                    "projectCode=" + StrUtil.trim(result.matchText()));
+        }
+        return matchedCandidates.get(0);
+    }
+
+    private DccProjectCodeDO resolveUniqueCandidateByExactProjectName(DccProjectCodeRecognitionResult result,
+                                                                      List<DccProjectCodeDO> candidates) {
+        String normalizedMatchText = normalizeProjectNameAlias(result.matchText());
+        if (normalizedMatchText == null) {
+            throw invalidCandidateException(result, "candidate is not in enabled current-tenant DCC basic data");
+        }
+        List<DccProjectCodeDO> matchedCandidates = candidates.stream()
+                .filter(candidate -> Objects.equals(normalizeProjectNameAlias(candidate.getProjectName()),
+                        normalizedMatchText))
+                .toList();
+        if (CollUtil.isEmpty(matchedCandidates)) {
+            throw invalidCandidateException(result, "candidate is not in enabled current-tenant DCC basic data");
+        }
+        if (matchedCandidates.size() != 1) {
+            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS,
+                    "projectName=" + StrUtil.trim(result.matchText()));
+        }
+        return matchedCandidates.get(0);
+    }
+
+    private DccProjectCodeDO resolveUniqueCandidateByContainedProjectName(DccProjectCodeRecognitionResult result,
+                                                                         List<DccProjectCodeDO> candidates) {
+        String normalizedMatchText = normalizeProjectNameAlias(result.matchText());
+        if (normalizedMatchText == null) {
+            return null;
+        }
+        List<ProjectNameRuleMatch> matchedCandidates = candidates.stream()
+                .map(candidate -> buildProjectNameRuleMatch(candidate, normalizedMatchText, result.matchText()))
+                .filter(Objects::nonNull)
+                .toList();
+        if (CollUtil.isEmpty(matchedCandidates)) {
+            return null;
+        }
+        int longestNameLength = matchedCandidates.stream()
+                .map(match -> match.normalizedProjectName().length())
+                .max(Integer::compareTo)
+                .orElse(0);
+        List<ProjectNameRuleMatch> longestMatches = matchedCandidates.stream()
+                .filter(match -> match.normalizedProjectName().length() == longestNameLength)
+                .toList();
+        if (longestMatches.size() != 1) {
+            throw exception(CONTROLLED_FILE_PROJECT_CODE_RECOGNITION_AMBIGUOUS,
+                    "projectName=" + StrUtil.trim(result.matchText()));
+        }
+        return longestMatches.get(0).projectCode();
     }
 
     private DccProjectCodeDO validateProjectNameMatch(DccProjectCodeRecognitionResult result,
