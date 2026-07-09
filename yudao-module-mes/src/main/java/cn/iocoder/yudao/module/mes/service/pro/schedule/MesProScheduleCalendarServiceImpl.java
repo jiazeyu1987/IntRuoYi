@@ -26,6 +26,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProCapacityPla
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleIssueDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProTaskScheduleExtDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
@@ -40,6 +41,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMap
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
@@ -85,6 +87,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
     private static final String DATE_SHIFT_DAY = "DAY";
     private static final String DATE_SHIFT_NIGHT = "NIGHT";
+    private static final String CAPACITY_SOURCE_ROUTE_PROCESS = "ROUTE_PROCESS";
     private static final String ISSUE_STATUS_OPEN = "OPEN";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
 
@@ -100,6 +103,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     private MesProTaskMapper taskMapper;
     @Resource
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Resource
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Resource
     private MesProFeedbackMapper feedbackMapper;
     @Resource
@@ -635,13 +640,17 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         MesMdItemDO product = itemService.getItemMap(Collections.singleton(workOrder.getProductId())).get(workOrder.getProductId());
         Set<Long> workstationIds = tasks.stream().map(MesProTaskDO::getWorkstationId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesMdWorkstationDO> workstationMap = workstationMapper.selectByIds(workstationIds).stream()
+        Map<Long, MesMdWorkstationDO> workstationMap = workstationIds.isEmpty()
+                ? Collections.emptyMap()
+                : ObjUtil.defaultIfNull(workstationMapper.selectByIds(workstationIds), Collections.<MesMdWorkstationDO>emptyList()).stream()
                 .collect(Collectors.toMap(MesMdWorkstationDO::getId, Function.identity()));
         validateIdsFound(workstationIds, workstationMap, MD_WORKSTATION_NOT_EXISTS);
 
         Set<Long> lineIds = workstationMap.values().stream().map(MesMdWorkstationDO::getProductionLineId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, MesMdProductionLineDO> lineMap = productionLineService.getProductionLineMap(lineIds);
+        Map<Long, MesMdProductionLineDO> lineMap = lineIds.isEmpty()
+                ? Collections.emptyMap()
+                : ObjUtil.defaultIfNull(productionLineService.getProductionLineMap(lineIds), Collections.emptyMap());
         validateIdsFound(lineIds, lineMap, MD_PRODUCTION_LINE_NOT_EXISTS);
         Set<Long> routeIds = tasks.stream().map(MesProTaskDO::getRouteId).filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -654,6 +663,23 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         List<MesMdWorkstationDO> lineWorkstations = workstationMapper.selectListByProcessIds(
                 processMap.keySet(), cn.iocoder.yudao.framework.common.enums.CommonStatusEnum.ENABLE.getStatus());
         Map<String, CalendarProcessResourcePool> resourcePoolMap = buildCalendarProcessResourcePools(lineWorkstations, processMap);
+        Map<Long, MesProTaskScheduleExtDO> extMap = ObjUtil.defaultIfNull(
+                        taskScheduleExtMapper.selectListByTaskIds(tasks.stream()
+                                .map(MesProTaskDO::getId)
+                                .filter(Objects::nonNull)
+                                .toList()),
+                        Collections.<MesProTaskScheduleExtDO>emptyList())
+                .stream()
+                .collect(Collectors.toMap(MesProTaskScheduleExtDO::getTaskId, item -> item, (left, right) -> left, LinkedHashMap::new));
+        Set<Long> scheduleOrderProcessIds = extMap.values().stream()
+                .map(MesProTaskScheduleExtDO::getScheduleOrderProcessId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap = scheduleOrderProcessIds.isEmpty()
+                ? Collections.emptyMap()
+                : ObjUtil.defaultIfNull(scheduleOrderProcessMapper.selectByIds(scheduleOrderProcessIds),
+                        Collections.<MesProScheduleOrderProcessDO>emptyList()).stream()
+                .collect(Collectors.toMap(MesProScheduleOrderProcessDO::getId, item -> item, (left, right) -> left, LinkedHashMap::new));
         Map<Long, List<MesProTaskDO>> tasksByProcess = tasks.stream()
                 .collect(Collectors.groupingBy(MesProTaskDO::getProcessId, LinkedHashMap::new, Collectors.toList()));
 
@@ -671,23 +697,25 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .filter(Objects::nonNull)
                     .collect(Collectors.toCollection(LinkedHashSet::new));
             CalendarProcessResourcePool pool = selectCalendarProcessPool(resourcePoolMap, processLineIds, processId);
+            MesProScheduleOrderProcessDO routeProcessSnapshot = resolveRouteProcessSnapshot(processTasks, extMap, scheduleOrderProcessMap);
+            BigDecimal effectiveHourlyCapacity = pool != null ? pool.effectiveHourlyCapacity : resolveRouteProcessEffectiveHourlyCapacity(routeProcessSnapshot);
             LocalDateTime startTime = processTasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null);
             LocalDateTime endTime = processTasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
             processItems.add(MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem.builder()
                     .processId(processId)
-                    .processName(process != null ? process.getName() : "")
+                    .processName(resolveCalendarProcessName(process, routeProcessSnapshot, processId))
                     .processSort(processSort++)
                     .scheduledQuantity(processTasks.stream().map(MesProTaskDO::getQuantity).filter(Objects::nonNull)
                             .max(BigDecimal::compareTo).orElse(workOrder.getQuantity()))
-                    .capacitySource(pool != null ? pool.capacitySource : "WORKER")
+                    .capacitySource(pool != null ? pool.capacitySource : routeProcessSnapshot != null ? CAPACITY_SOURCE_ROUTE_PROCESS : "WORKER")
                     .workstationCount(pool != null ? pool.workstationCount : 0)
                     .workstationNames(pool != null ? pool.workstationNames : Collections.emptyList())
                     .machineCount(pool != null ? pool.machineCount : 0)
                     .configuredWorkerCount(pool != null ? pool.configuredWorkerCount : 0)
                     .currentWorkerCount(pool != null ? pool.currentWorkerCount : 0)
-                    .effectiveHourlyCapacity(pool != null ? pool.effectiveHourlyCapacity : BigDecimal.ZERO)
-                    .plannedDurationMinutes(pool != null
-                            ? calculateCalendarProcessMinutes(workOrder.getQuantity(), pool.effectiveHourlyCapacity)
+                    .effectiveHourlyCapacity(effectiveHourlyCapacity)
+                    .plannedDurationMinutes(effectiveHourlyCapacity != null
+                            ? calculateCalendarProcessMinutes(workOrder.getQuantity(), effectiveHourlyCapacity)
                             : null)
                     .startTime(startTime)
                     .endTime(endTime)
@@ -734,6 +762,42 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 .max(Comparator.comparing((CalendarProcessResourcePool pool) -> pool.effectiveHourlyCapacity)
                         .thenComparing(pool -> ObjUtil.defaultIfNull(pool.lineId, Long.MAX_VALUE), Comparator.reverseOrder()))
                 .orElse(null);
+    }
+
+    private MesProScheduleOrderProcessDO resolveRouteProcessSnapshot(List<MesProTaskDO> processTasks,
+                                                                     Map<Long, MesProTaskScheduleExtDO> extMap,
+                                                                     Map<Long, MesProScheduleOrderProcessDO> scheduleOrderProcessMap) {
+        if (CollUtil.isEmpty(processTasks) || extMap.isEmpty() || scheduleOrderProcessMap.isEmpty()) {
+            return null;
+        }
+        return processTasks.stream()
+                .map(task -> extMap.get(task.getId()))
+                .filter(Objects::nonNull)
+                .map(MesProTaskScheduleExtDO::getScheduleOrderProcessId)
+                .filter(Objects::nonNull)
+                .map(scheduleOrderProcessMap::get)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private BigDecimal resolveRouteProcessEffectiveHourlyCapacity(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        if (scheduleOrderProcess == null || scheduleOrderProcess.getHourlyCapacityTotal() == null) {
+            return BigDecimal.ZERO;
+        }
+        return scheduleOrderProcess.getHourlyCapacityTotal();
+    }
+
+    private String resolveCalendarProcessName(MesProProcessDO process,
+                                              MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                              Long processId) {
+        if (process != null && StrUtil.isNotBlank(process.getName())) {
+            return process.getName();
+        }
+        if (scheduleOrderProcess != null && StrUtil.isNotBlank(scheduleOrderProcess.getProcessName())) {
+            return scheduleOrderProcess.getProcessName();
+        }
+        return processId != null ? "工序#" + processId : "";
     }
 
     private CalendarContext buildContext(LocalDate startDate, LocalDate endDate) {

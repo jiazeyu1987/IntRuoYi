@@ -145,6 +145,76 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    public void testCreateFeedback_shouldAllowRouteProcessTaskWithoutBoundWorkstation() {
+        Long workOrderId = randomLongId();
+        Long taskId = randomLongId();
+        Long routeId = randomLongId();
+        Long processId = randomLongId();
+        Long itemId = randomLongId();
+        Long workstationId = randomLongId();
+        MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
+                .id(randomLongId())
+                .code("SCH-FB-ROUTE-001")
+                .workOrderId(workOrderId)
+                .productId(itemId)
+                .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus())
+                .build();
+        MesProScheduleOrderProcessDO scheduleOrderProcess = MesProScheduleOrderProcessDO.builder()
+                .id(randomLongId())
+                .scheduleOrderId(scheduleOrder.getId())
+                .processId(processId)
+                .sort(1)
+                .enabled(Boolean.TRUE)
+                .plannedQuantity(new BigDecimal("100.000000"))
+                .reportedQuantity(BigDecimal.ZERO)
+                .remainingQuantity(new BigDecimal("100.000000"))
+                .build();
+        when(scheduleOrderMapper.selectEffectiveByWorkOrderId(workOrderId)).thenReturn(scheduleOrder);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()))
+                .thenReturn(ListUtil.of(scheduleOrderProcess));
+
+        MesProFeedbackSaveReqVO reqVO = new MesProFeedbackSaveReqVO();
+        reqVO.setCode("FB-ROUTE-TASK-001");
+        reqVO.setType(1);
+        reqVO.setWorkstationId(workstationId);
+        reqVO.setRouteId(routeId);
+        reqVO.setProcessId(processId);
+        reqVO.setWorkOrderId(workOrderId);
+        reqVO.setTaskId(taskId);
+        reqVO.setItemId(itemId);
+        reqVO.setFeedbackQuantity(new BigDecimal("10.000000"));
+        reqVO.setQualifiedQuantity(new BigDecimal("10.000000"));
+        reqVO.setUnqualifiedQuantity(BigDecimal.ZERO);
+        reqVO.setFeedbackUserId(randomLongId());
+        reqVO.setFeedbackTime(LocalDateTime.of(2026, 6, 14, 12, 0));
+        reqVO.setApproveUserId(randomLongId());
+
+        when(workstationService.validateWorkstationExists(workstationId))
+                .thenReturn(MesMdWorkstationDO.builder().id(workstationId).processId(processId).build());
+        when(routeProcessService.getRouteProcessByRouteIdAndProcessId(routeId, processId))
+                .thenReturn(MesProRouteProcessDO.builder().routeId(routeId).processId(processId)
+                        .checkFlag(Boolean.FALSE).build());
+        when(workOrderService.validateWorkOrderConfirmed(workOrderId))
+                .thenReturn(MesProWorkOrderDO.builder().id(workOrderId).productId(itemId).build());
+        when(taskService.validateTaskNotFinished(taskId)).thenReturn(MesProTaskDO.builder()
+                .id(taskId)
+                .workOrderId(workOrderId)
+                .workstationId(null)
+                .routeId(routeId)
+                .processId(processId)
+                .itemId(itemId)
+                .build());
+
+        Long feedbackId = feedbackService.createFeedback(reqVO);
+
+        MesProFeedbackDO feedback = feedbackMapper.selectById(feedbackId);
+        assertEquals(taskId, feedback.getTaskId());
+        assertEquals(workstationId, feedback.getWorkstationId());
+        assertEquals(scheduleOrder.getId(), feedback.getScheduleOrderId());
+        assertEquals(scheduleOrderProcess.getId(), feedback.getScheduleOrderProcessId());
+    }
+
+    @Test
     public void testCreateFeedback_shouldRejectWhenExceedScheduleOrderProcessRemainingQuantity() {
         Long workOrderId = randomLongId();
         Long taskId = randomLongId();
@@ -554,6 +624,7 @@ public class MesProFeedbackServiceImplTest extends BaseDbUnitTest {
         MesProFeedbackDO feedback = randomPojo(MesProFeedbackDO.class, o -> {
             o.setStatus(MesProFeedbackStatusEnum.PREPARE.getStatus());
             o.setScheduleOrderId(9001L);
+            o.setSourceImportRecordId(null);
         });
         feedbackMapper.insert(feedback);
 

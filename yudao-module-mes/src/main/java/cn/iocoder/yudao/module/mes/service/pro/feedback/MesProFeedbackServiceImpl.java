@@ -329,7 +329,7 @@ public class MesProFeedbackServiceImpl implements MesProFeedbackService {
         if (ObjUtil.notEqual(task.getWorkOrderId(), workOrder.getId())) {
             throw exception(PRO_TASK_WORK_ORDER_MISMATCH);
         }
-        if (ObjUtil.notEqual(task.getWorkstationId(), workstation.getId())) {
+        if (task.getWorkstationId() != null && ObjUtil.notEqual(task.getWorkstationId(), workstation.getId())) {
             throw exception(PRO_TASK_WORKSTATION_MISMATCH);
         }
         if (ObjUtil.notEqual(task.getRouteId(), reqVO.getRouteId())

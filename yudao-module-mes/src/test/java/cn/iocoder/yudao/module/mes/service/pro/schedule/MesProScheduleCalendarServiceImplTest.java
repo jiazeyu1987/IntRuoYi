@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.task.MesProTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
@@ -29,6 +30,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleIssueMap
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProTaskScheduleExtMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.task.MesProTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
@@ -89,6 +91,8 @@ class MesProScheduleCalendarServiceImplTest {
     private MesProTaskMapper taskMapper;
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock
+    private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
     private MesProFeedbackMapper feedbackMapper;
     @Mock
@@ -1380,6 +1384,70 @@ class MesProScheduleCalendarServiceImplTest {
         @SuppressWarnings("unchecked")
         List<Object> processes = readRequiredField(analysis, "processes", List.class);
         assertEquals(2, processes.size());
+    }
+
+    @Test
+    void getWorkOrderAnalysis_shouldUseRouteProcessSnapshotWhenTaskHasNoWorkstation() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(200L)
+                .code("WO-ROUTE")
+                .productId(500L)
+                .quantity(new BigDecimal("4"))
+                .build();
+        MesProTaskDO task = MesProTaskDO.builder()
+                .id(100L)
+                .code("PT-ROUTE")
+                .workOrderId(200L)
+                .routeId(20L)
+                .workstationId(null)
+                .processId(400L)
+                .itemId(500L)
+                .quantity(new BigDecimal("4"))
+                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
+                .endTime(LocalDateTime.of(2026, 5, 13, 10, 0))
+                .build();
+        MesMdItemDO product = new MesMdItemDO();
+        product.setId(500L);
+        product.setCode("ITEM-ROUTE");
+        product.setName("Route Item");
+        when(workOrderService.getWorkOrder(200L)).thenReturn(workOrder);
+        when(taskMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(task));
+        when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, product));
+        when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(Collections.emptyList());
+        when(routeService.getRouteMapIgnoreDeleted(anyCollection())).thenReturn(Map.of(20L,
+                MesProRouteDO.builder().id(20L).code("ROUTE-20").name("路线二十").build()));
+        when(processService.getProcessMap(anyCollection())).thenReturn(Collections.emptyMap());
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder()
+                        .taskId(100L)
+                        .scheduleOrderProcessId(601L)
+                        .scheduleSource("AUTO")
+                        .locked(false)
+                        .riskStatus("NONE")
+                        .build()));
+        when(scheduleOrderProcessMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder()
+                        .id(601L)
+                        .processId(400L)
+                        .processName("吹球囊成型")
+                        .hourlyCapacityTotal(new BigDecimal("2"))
+                        .build()));
+
+        var analysis = service.getWorkOrderAnalysis(200L);
+
+        assertFalse(readBooleanField(analysis, "conflict"));
+        assertEquals(20L, readLongField(analysis, "lineId"));
+        assertEquals("ROUTE-20", readRequiredField(analysis, "lineCode", String.class));
+        assertEquals("路线二十", readRequiredField(analysis, "lineName", String.class));
+        @SuppressWarnings("unchecked")
+        List<Object> processes = readRequiredField(analysis, "processes", List.class);
+        assertEquals(1, processes.size());
+        Object process = processes.get(0);
+        assertEquals("吹球囊成型", readRequiredField(process, "processName", String.class));
+        assertEquals("ROUTE_PROCESS", readRequiredField(process, "capacitySource", String.class));
+        assertEquals(0, readRequiredField(process, "workstationCount", Integer.class));
+        assertEquals(0, new BigDecimal("2").compareTo(readRequiredField(process, "effectiveHourlyCapacity", BigDecimal.class)));
+        assertEquals(120, readRequiredField(process, "plannedDurationMinutes", Integer.class));
     }
 
     @Test
