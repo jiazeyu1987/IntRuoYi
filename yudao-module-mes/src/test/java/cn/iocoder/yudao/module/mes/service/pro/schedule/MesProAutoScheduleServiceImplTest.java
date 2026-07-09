@@ -48,6 +48,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper
 import cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper;
 import cn.iocoder.yudao.module.mes.enums.MesBizTypeConstants;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleCapacityModeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteUseTypeEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum;
 import cn.iocoder.yudao.module.mes.enums.pro.MesTimeUnitTypeEnum;
@@ -446,8 +447,11 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void preview_shouldBlockWhenCandidateWorkstationHasNoProductionLine() {
+    void preview_shouldScheduleByRouteProcessWhenCandidateWorkstationHasNoProductionLine() {
         workstation.setProductionLineId(null);
+        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
+        scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
         when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
         when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
         when(productionLineService.getProductionLineMap(any())).thenReturn(Collections.emptyMap());
@@ -457,10 +461,16 @@ class MesProAutoScheduleServiceImplTest {
 
         MesProAutoSchedulePreviewRespVO preview = autoScheduleService.preview(buildReq());
 
-        assertEquals(1, preview.getSummary().getBlockingIssueCount());
-        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
-        assertEquals("LINE", preview.getIssues().get(0).getIssueType());
-        assertEquals("工序缺少可用工作站或产线绑定", preview.getIssues().get(0).getMessage());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount());
+        assertEquals(1, preview.getSummary().getGeneratedTaskCount());
+        assertEquals(2, preview.getTasks().size());
+        var generatedTask = preview.getTasks().stream()
+                .filter(task -> Objects.equals(MesBizTypeConstants.PRO_TASK,
+                        readRequiredField(task, "type", Integer.class)))
+                .findFirst()
+                .orElseThrow();
+        assertNull(generatedTask.getWorkstation());
+        assertEquals("球囊扩张导管", readRequiredStringField(generatedTask, "line"));
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
     }
 

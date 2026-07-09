@@ -131,6 +131,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String CALENDAR_CONTEXT_TIME_ZONE = ZoneId.systemDefault().getId();
     private static final String CAPACITY_SOURCE_MACHINE = "MACHINE";
     private static final String CAPACITY_SOURCE_WORKER = "WORKER";
+    private static final String CAPACITY_SOURCE_ROUTE_PROCESS = "ROUTE_PROCESS";
+    private static final int ROUTE_PROCESS_WINDOW_DAYS = 90;
     private static final String OPERATION_AUTO_APPLY = "AUTO_APPLY";
     private static final String OPERATION_REPLAN_APPLY = "REPLAN_APPLY";
 
@@ -1494,8 +1496,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .sorted()
                 .toList();
         if (candidateLineIds.isEmpty()) {
-            computation.issues.add(firstMissingLineIssue(computation, workOrder, List.of(routeProcess), requiredLineId));
-            return null;
+            ProcessLineCandidate routeProcessCandidate = simulateRouteProcessCandidate(computation, workOrder, routeProduct,
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity);
+            if (CollUtil.isNotEmpty(routeProcessCandidate.failureIssues)) {
+                computation.issues.addAll(routeProcessCandidate.failureIssues);
+                return null;
+            }
+            return routeProcessCandidate;
         }
 
         ProcessLineCandidate selected = null;
@@ -1519,6 +1526,49 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             computation.issues.addAll(firstFailure);
         }
         return selected;
+    }
+
+    private ProcessLineCandidate simulateRouteProcessCandidate(ScheduleComputation computation,
+                                                               MesProWorkOrderDO workOrder,
+                                                               MesProRouteProductDO routeProduct,
+                                                               MesProRouteProcessDO routeProcess,
+                                                               MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                               BigDecimal processScheduleQuantity) {
+        ProcessResourcePool pool = buildRouteProcessResourcePool(routeProcess, scheduleOrderProcess);
+        boolean infiniteCapacity = scheduleOrderProcess != null
+                && MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(scheduleOrderProcess.getCapacityMode());
+        if (!infiniteCapacity && (pool.effectiveHourlyCapacity == null
+                || pool.effectiveHourlyCapacity.compareTo(BigDecimal.ZERO) <= 0)) {
+            return ProcessLineCandidate.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(),
+                    routeProcess.getProcessId(), null, null, "路线工序缺少标准小时产能"));
+        }
+        int requiredMinutes = calculateRequiredProcessMinutes(processScheduleQuantity, routeProcess,
+                pool.effectiveHourlyCapacity, scheduleOrderProcess);
+        LocalDateTime availableFrom = computation.requestStartTime;
+        availableFrom = maxTime(availableFrom, scheduleOrderProcess == null ? null : scheduleOrderProcess.getPlannedStartTime());
+        availableFrom = maxTime(availableFrom,
+                computation.lineProcessAvailableFrom.get(lineProcessKey(null, routeProcess.getProcessId())));
+        List<ShiftWindow> processWindows = buildRouteProcessShiftWindows(computation, scheduleOrderProcess,
+                availableFrom, requiredMinutes);
+        if (CollUtil.isEmpty(processWindows)) {
+            return ProcessLineCandidate.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_CALENDAR, workOrder.getId(),
+                    routeProcess.getProcessId(), null, null, "路线工序缺少可用工作日历"));
+        }
+        String businessLineName = buildScheduleRouteLineLabel(computation, routeProduct.getRouteId());
+        String businessLineCode = buildScheduleRouteLineCode(computation, routeProduct.getRouteId());
+        List<PlannedTask> processPlans = infiniteCapacity
+                ? allocateInfiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct,
+                routeProcess, pool, null, businessLineName, scheduleOrderProcess, processScheduleQuantity)
+                : allocateFiniteProcessPlans(availableFrom, requiredMinutes, processWindows, workOrder, routeProduct,
+                routeProcess, pool, null, businessLineName, scheduleOrderProcess, processScheduleQuantity);
+        if (CollUtil.isEmpty(processPlans)) {
+            return ProcessLineCandidate.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, workOrder.getId(),
+                    routeProcess.getProcessId(), null, null,
+                    scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled())
+                            ? "夜班路线工序缺少可用夜班日历"
+                            : "路线工序可用日历产能不足"));
+        }
+        return ProcessLineCandidate.success(null, businessLineCode, businessLineName, pool, processPlans, requiredMinutes);
     }
 
     private ProcessLineCandidate simulateProcessLineCandidate(ScheduleComputation computation,
@@ -1681,6 +1731,75 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             return scheduleOrderProcess.getHourlyCapacityTotal();
         }
         return pool.effectiveHourlyCapacity;
+    }
+
+    private ProcessResourcePool buildRouteProcessResourcePool(MesProRouteProcessDO routeProcess,
+                                                              MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        ProcessResourcePool pool = new ProcessResourcePool(null, routeProcess.getProcessId(), null);
+        pool.capacitySource = CAPACITY_SOURCE_ROUTE_PROCESS;
+        pool.effectiveHourlyCapacity = scheduleOrderProcess != null
+                && scheduleOrderProcess.getHourlyCapacityTotal() != null
+                ? scheduleOrderProcess.getHourlyCapacityTotal()
+                : BigDecimal.ZERO;
+        return pool;
+    }
+
+    private List<ShiftWindow> buildRouteProcessShiftWindows(ScheduleComputation computation,
+                                                            MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                            LocalDateTime availableFrom,
+                                                            int requiredMinutes) {
+        if (availableFrom == null || requiredMinutes <= 0) {
+            return Collections.emptyList();
+        }
+        int windowMinutes = resolveRouteProcessDailyWindowMinutes(scheduleOrderProcess);
+        if (windowMinutes <= 0) {
+            return Collections.emptyList();
+        }
+        MesCalPlanShiftDO routeProcessShift = buildRouteProcessShift(scheduleOrderProcess, windowMinutes);
+        List<ShiftWindow> windows = new ArrayList<>();
+        LocalDate startDate = availableFrom.toLocalDate();
+        int remainingMinutes = requiredMinutes;
+        boolean nightShiftEnabled = scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
+        for (int dayOffset = 0; dayOffset < ROUTE_PROCESS_WINDOW_DAYS
+                && (remainingMinutes > 0 || windows.isEmpty()); dayOffset++) {
+            LocalDate date = startDate.plusDays(dayOffset);
+            if (!isWindowAllowedByCalendarMode(resolveCalendarShiftMode(computation, date, scheduleOrderProcess),
+                    routeProcessShift, nightShiftEnabled)) {
+                continue;
+            }
+            LocalDateTime windowStart = buildShiftDateTime(date, routeProcessShift.getStartTime());
+            LocalDateTime windowEnd = windowStart.plusMinutes(windowMinutes);
+            if (!windowEnd.isAfter(windowStart)) {
+                continue;
+            }
+            windows.add(new ShiftWindow(null, null, routeProcessShift, date, windowStart, windowEnd));
+            remainingMinutes -= windowMinutes;
+        }
+        windows.sort(shiftWindowComparator(false));
+        return windows;
+    }
+
+    private int resolveRouteProcessDailyWindowMinutes(MesProScheduleOrderProcessDO scheduleOrderProcess) {
+        if (scheduleOrderProcess != null && scheduleOrderProcess.getShiftHours() != null) {
+            return Math.max(scheduleOrderProcess.getShiftHours()
+                    .multiply(BigDecimal.valueOf(60))
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .intValue(), 0);
+        }
+        return 0;
+    }
+
+    private MesCalPlanShiftDO buildRouteProcessShift(MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                     int windowMinutes) {
+        boolean nightShiftEnabled = scheduleOrderProcess != null && Boolean.TRUE.equals(scheduleOrderProcess.getNightShiftEnabled());
+        LocalTime startTime = nightShiftEnabled ? LocalTime.of(20, 0) : LocalTime.of(8, 0);
+        LocalTime endTime = startTime.plusMinutes(windowMinutes);
+        return MesCalPlanShiftDO.builder()
+                .id(null)
+                .name(nightShiftEnabled ? "NIGHT" : "DAY")
+                .startTime(startTime.toString())
+                .endTime(endTime.toString())
+                .build();
     }
 
     private List<ShiftWindow> filterWindowsForScheduleProcess(ScheduleComputation computation, List<ShiftWindow> windows,
