@@ -73,6 +73,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBa
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_VERSION_MIGRATION_BLOCKED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -84,7 +85,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@Import({MesProBatchRecordReportServiceImpl.class, MesProBatchRecordRouteGenerationServiceImpl.class})
+@Import({MesProBatchRecordReportServiceImpl.class, MesProBatchRecordRouteGenerationServiceImpl.class,
+        MesProBatchRecordLossReportNormalizer.class})
 class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
 
     private static final String PILOT_FILE_NAME =
@@ -258,6 +260,58 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
         assertEquals(1L, reportMapper.selectCount());
         MesProBatchRecordReportDO saved = reportMapper.selectList().get(0);
         assertEquals("batch-record.png", saved.getSourceFileName());
+    }
+
+    @Test
+    void uploadExtraFormSlot_whenLossReportWordHasMergedBody_expandsAllFillableFieldsAndDoesNotReuseOldHashReport()
+            throws Exception {
+        TenantContextHolder.setTenantId(1L);
+        List<MesProBatchRecordParsedTable> lossReportTables = List.of(createLossReportSourceTable());
+        when(parser.parse(any())).thenReturn(lossReportTables);
+        when(jimuReportGateway.ensureElectronicBatchRecordCategoryId()).thenReturn("category-ebrr");
+        String uploadedSha = sha256("same-loss-report-bytes".getBytes(StandardCharsets.UTF_8));
+        String staleReportCode = "EBR_TN1_LOSS_REPORT_DOC_" + uploadedSha.substring(0, 8) + "_T01";
+        MesProBatchRecordReportDO staleHashReport = TestBatchRecordFixtures.metadataReport(
+                9001L, "STALE_LOSS_SLOT", 1, "stale-loss-report",
+                staleReportCode,
+                "历史损耗单", "loss.doc");
+        staleHashReport.setRouteKey(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+        staleHashReport.setFormSlotType(MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+        staleHashReport.setSourceFileSha256(uploadedSha);
+        reportMapper.insert(staleHashReport);
+        AtomicReference<MesProBatchRecordJimuReportSaveReq> saveReqRef = new AtomicReference<>();
+        when(jimuReportGateway.saveOrUpdateReport(any())).thenAnswer(invocation -> {
+            MesProBatchRecordJimuReportSaveReq saveReq = invocation.getArgument(0);
+            saveReqRef.set(saveReq);
+            return TestBatchRecordFixtures.generatedReport(
+                    "fresh-loss-report", saveReq.reportCode(), saveReq.reportName());
+        });
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "8.3-09（E 1）生产过程损耗报告单--2025.09.30生效(1).doc",
+                "application/msword", "same-loss-report-bytes".getBytes(StandardCharsets.UTF_8));
+
+        MesProBatchRecordImportResult result = reportService.uploadExtraFormSlot(
+                file, "ADMIN-LOSS-BODY-REGRESSION", MesProBatchRecordFormSlotType.LOSS_REPORT.getType());
+
+        assertEquals(1, result.importedCount());
+        assertEquals(1, result.createdCount());
+        assertEquals(0, result.updatedCount());
+        assertNull(saveReqRef.get().existingReportId(), "extra form slot upload must not reuse stale same-hash report");
+        assertNotEquals(staleReportCode, saveReqRef.get().reportCode(),
+                "extra form slot upload must not create a Jimu report with the stale same-hash code");
+        assertTrue(saveReqRef.get().reportCode().matches("EBR_TN1_LOSS_REPORT_DOC_[0-9a-f]{8}_T01"));
+        MesProBatchRecordParsedTable parsedTable = saveReqRef.get().parsedTable();
+        assertEquals(19, parsedTable.getRows().size());
+        long fillableCount = parsedTable.getRows().stream()
+                .flatMap(List::stream)
+                .filter(MesProBatchRecordParsedCell::isFillable)
+                .count();
+        assertEquals(29, fillableCount);
+        assertEquals(2L, reportMapper.selectCount());
+        MesProBatchRecordReportDO saved = reportMapper.selectByReportId("fresh-loss-report");
+        assertNotNull(saved);
+        assertEquals("ADMIN-LOSS-BODY-REGRESSION", saved.getBatchRecordName());
+        assertEquals(MesProBatchRecordFormSlotType.LOSS_REPORT.getType(), saved.getFormSlotType());
     }
 
     @Test
@@ -1850,6 +1904,71 @@ class MesProBatchRecordReportServiceImplDbTest extends BaseDbUnitTest {
                 .mapToObj(index -> TestBatchRecordFixtures.parsedTable(index,
                         index == 1 ? "产品信息" : processNamePrefix + index))
                 .toList();
+    }
+
+    private MesProBatchRecordParsedTable createLossReportSourceTable() {
+        return MesProBatchRecordParsedTable.builder()
+                .sourceTableIndex(1)
+                .tableTitle("生产过程损耗报告单")
+                .rowCount(3)
+                .columnCount(8)
+                .rows(List.of(
+                        List.of(
+                                lossReportCell("产品名称"), lossReportCell(""),
+                                lossReportCell("型号规格"), lossReportCell(""),
+                                lossReportCell("批号"), lossReportCell(""),
+                                lossReportCell("生产数量"), lossReportCell("")),
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("""
+                                        损耗描述：
+                                        不合格日期
+                                        工序名称
+                                        不合格数量
+                                        不合格原因
+                                        处置方式
+                                        生产人员/日期
+                                        检验人员
+                                        确认/日期
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________""")
+                                .colSpan(8)
+                                .rowSpan(1)
+                                .widthPx(960)
+                                .heightPx(220)
+                                .build()),
+                        List.of(MesProBatchRecordParsedCell.builder()
+                                .text("批准人/日期：")
+                                .colSpan(8)
+                                .rowSpan(1)
+                                .widthPx(960)
+                                .heightPx(48)
+                                .build())
+                ))
+                .build();
+    }
+
+    private MesProBatchRecordParsedCell lossReportCell(String text) {
+        return MesProBatchRecordParsedCell.builder()
+                .text(text)
+                .rowSpan(1)
+                .colSpan(1)
+                .widthPx(120)
+                .heightPx(29)
+                .build();
     }
 
     private void assertNoGeneratedRouteData() {

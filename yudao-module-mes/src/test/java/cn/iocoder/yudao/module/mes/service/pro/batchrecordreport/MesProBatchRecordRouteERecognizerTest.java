@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecordreport;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecordreport.vo.BatchRecordReportCellRuleVO;
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 import javax.imageio.ImageIO;
@@ -23,6 +27,8 @@ class MesProBatchRecordRouteERecognizerTest {
 
     private static final Path PILOT_SAMPLE = Path.of(
             "C:\\Users\\BJB110\\Desktop\\2\\2\\RE-PP-ID-01\uFF08A 1\uFF09\u7403\u56CA\u6269\u5F20\u538B\u529B\u6CF5\u751F\u4EA7\u8BB0\u5F55(1).doc");
+    private static final Path LOSS_REPORT_SAMPLE = Path.of(
+            "C:\\Users\\BJB110\\Desktop\\文档\\INT∕RE∕8.3-09（E 1）生产过程损耗报告单--2025.09.30生效(1).doc");
     private static final List<String> EXPECTED_TITLES = List.of(
             "template-01",
             "template-02",
@@ -45,8 +51,7 @@ class MesProBatchRecordRouteERecognizerTest {
     void recognize_batchesFifteenTemplatesThroughImageParser() {
         RecordingImageParser imageParser = new RecordingImageParser();
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(
-                        new StubDocParser(createSourceTables(15, 12, 6)), imageParser);
+                recognizer(new StubDocParser(createSourceTables(15, 12, 6)), imageParser);
 
         List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
                 Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, SOURCE_DOC_FILE_NAME);
@@ -65,8 +70,7 @@ class MesProBatchRecordRouteERecognizerTest {
     void recognize_whenImageParserBatchCountDoesNotMatch_failFast() throws Exception {
         MesProBatchRecordImageParser imageParser = new MismatchBatchImageParser();
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(
-                        new StubDocParser(createSourceTables(15, 12, 6)), imageParser);
+                recognizer(new StubDocParser(createSourceTables(15, 12, 6)), imageParser);
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> recognizer.recognize(Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, SOURCE_DOC_FILE_NAME));
@@ -77,8 +81,7 @@ class MesProBatchRecordRouteERecognizerTest {
     @Test
     void recognize_whenWordBytesAreEmpty_failFast() {
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(),
-                        (originalFileName, imageBytes) -> List.of());
+                recognizer(new MesProBatchRecordDocParser(), (originalFileName, imageBytes) -> List.of());
 
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> recognizer.recognize(PILOT_SAMPLE, new byte[0], SOURCE_DOC_FILE_NAME));
@@ -89,8 +92,7 @@ class MesProBatchRecordRouteERecognizerTest {
     @Test
     void recognize_whenImageParserCollapsesSourceStructure_failFast() {
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(
-                        new StubDocParser(createSourceTables(15, 12, 6)),
+                recognizer(new StubDocParser(createSourceTables(15, 12, 6)),
                         new CollapsedStructureImageParser());
 
         ServiceException exception = assertThrows(ServiceException.class,
@@ -102,8 +104,7 @@ class MesProBatchRecordRouteERecognizerTest {
     @Test
     void recognize_whenImageParserMergesLossReportEntryCells_restoresSourceFillableBlanks() {
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(
-                        new StubDocParser(List.of(createLossReportSourceTable())),
+                recognizer(new StubDocParser(List.of(createLossReportSourceTable())),
                         new LossReportMergedEntryImageParser());
 
         List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
@@ -121,9 +122,7 @@ class MesProBatchRecordRouteERecognizerTest {
     void recognize_whenSourceWordIsLossReport_usesSourceStructureWithoutImageParser() {
         FailingImageParser imageParser = new FailingImageParser();
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(
-                        new StubDocParser(List.of(createLossReportSourceTable())),
-                        imageParser);
+                recognizer(new StubDocParser(List.of(createLossReportSourceTable())), imageParser);
 
         List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
                 Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, "8.3-09（E 1）生产过程损耗报告单.doc");
@@ -143,10 +142,77 @@ class MesProBatchRecordRouteERecognizerTest {
     }
 
     @Test
+    void recognize_whenSourceWordIsLossReport_expandsMergedBodyFillableFields() {
+        MesProBatchRecordRouteERecognizer recognizer =
+                recognizer(new StubDocParser(List.of(createLossReportSourceTable())),
+                        new FailingImageParser());
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                Path.of(SOURCE_DOC_FILE_NAME), new byte[]{1}, "8.3-09（E 1）生产过程损耗报告单.doc");
+
+        MesProBatchRecordParsedTable table = tables.get(0);
+        assertTrue(table.getRows().size() > 12, "loss report merged body must be expanded into structured rows");
+        assertEquals(List.of(
+                        "损耗描述", "不合格日期", "工序名称", "不合格数量", "不合格原因", "处置方式",
+                        "生产人员/日期", "检验人员", "确认/日期", "批准人/日期"),
+                table.getRows().stream()
+                        .flatMap(List::stream)
+                        .map(MesProBatchRecordParsedCell::getText)
+                        .filter(text -> text != null && !text.isBlank())
+                        .filter(text -> !text.startsWith("□"))
+                        .filter(text -> !"产品名称".equals(text))
+                        .filter(text -> !"型号规格".equals(text))
+                        .filter(text -> !"批号".equals(text))
+                        .filter(text -> !"生产数量".equals(text))
+                        .toList());
+        long fillableCount = table.getRows().stream()
+                .flatMap(List::stream)
+                .filter(MesProBatchRecordParsedCell::isFillable)
+                .count();
+        assertEquals(29, fillableCount, "top fields, body fields, disposal check rows and approver must be fillable");
+
+        JSONObject root = JSON.parseObject(new MesProBatchRecordReportJsonBuilder().build(table, "EBR_TEST_LOSS"));
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+        assertEquals(29, suggestions.size(), "expanded loss report fields must become JSON fillForm suggestions");
+        assertTrue(suggestions.stream().anyMatch(rule -> "不合格日期".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "不合格原因".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "□报废".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "□其他：".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "批准人/日期".equals(rule.getLabel())));
+    }
+
+    @Test
+    void recognize_whenRealLossReportDoc_expandsMergedBodyFillableFields() throws Exception {
+        Assumptions.assumeTrue(Files.exists(LOSS_REPORT_SAMPLE), "real loss report sample is required");
+        FailingImageParser imageParser = new FailingImageParser();
+        MesProBatchRecordRouteERecognizer recognizer =
+                recognizer(new MesProBatchRecordDocParser(), imageParser);
+
+        List<MesProBatchRecordParsedTable> tables = recognizer.recognize(
+                LOSS_REPORT_SAMPLE, Files.readAllBytes(LOSS_REPORT_SAMPLE), LOSS_REPORT_SAMPLE.getFileName().toString());
+
+        assertEquals(1, tables.size());
+        assertEquals(0, imageParser.callCount());
+        MesProBatchRecordParsedTable table = tables.get(0);
+        assertEquals(19, table.getRows().size(), "real loss report must expand header, body, eight disposal rows and approval");
+        JSONObject root = JSON.parseObject(new MesProBatchRecordReportJsonBuilder().build(table, "EBR_REAL_LOSS"));
+        List<BatchRecordReportCellRuleVO> suggestions = MesProBatchRecordCellRuleSupport.buildSuggestions(root);
+        assertEquals(29, suggestions.size(), "real loss report JSON must expose every fillable field");
+        assertTrue(suggestions.stream().anyMatch(rule -> "产品名称".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "不合格日期".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "工序名称".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "不合格数量".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "不合格原因".equals(rule.getLabel())));
+        assertTrue(suggestions.stream().anyMatch(rule -> "处置方式".equals(rule.getLabel())));
+        assertEquals(8, suggestions.stream().filter(rule -> "□报废".equals(rule.getLabel())).count());
+        assertEquals(8, suggestions.stream().filter(rule -> "□其他：".equals(rule.getLabel())).count());
+        assertTrue(suggestions.stream().anyMatch(rule -> "批准人/日期".equals(rule.getLabel())));
+    }
+
+    @Test
     void renderTemplatePng_whenTemplateHasManyRows_preservesSourceRowHeight() throws Exception {
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(),
-                        (originalFileName, imageBytes) -> List.of());
+                recognizer(new MesProBatchRecordDocParser(), (originalFileName, imageBytes) -> List.of());
 
         byte[] pngBytes = recognizer.renderTemplatePng(createLargeSourceTable(), 1);
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(pngBytes));
@@ -159,8 +225,7 @@ class MesProBatchRecordRouteERecognizerTest {
     @Test
     void renderTemplatePng_whenTemplateHasMultipleColumns_preservesSourceColumnWidth() throws Exception {
         MesProBatchRecordRouteERecognizer recognizer =
-                new MesProBatchRecordRouteERecognizer(new MesProBatchRecordDocParser(),
-                        (originalFileName, imageBytes) -> List.of());
+                recognizer(new MesProBatchRecordDocParser(), (originalFileName, imageBytes) -> List.of());
 
         byte[] pngBytes = recognizer.renderTemplatePng(createWideSourceTable(), 1);
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(pngBytes));
@@ -179,6 +244,12 @@ class MesProBatchRecordRouteERecognizerTest {
                 && bytes[5] == 0x0A
                 && bytes[6] == 0x1A
                 && bytes[7] == 0x0A;
+    }
+
+    private static MesProBatchRecordRouteERecognizer recognizer(MesProBatchRecordDocParser docParser,
+                                                                MesProBatchRecordImageParser imageParser) {
+        return new MesProBatchRecordRouteERecognizer(docParser, imageParser,
+                new MesProBatchRecordLossReportNormalizer());
     }
 
     private static MesProBatchRecordParsedTable createLargeSourceTable() {
@@ -228,7 +299,32 @@ class MesProBatchRecordRouteERecognizerTest {
                                 lossReportCell("批号"), lossReportCell(""),
                                 lossReportCell("生产数量"), lossReportCell("")),
                         List.of(MesProBatchRecordParsedCell.builder()
-                                .text("损耗描述：")
+                                .text("""
+                                        损耗描述：
+                                        不合格日期
+                                        工序名称
+                                        不合格数量
+                                        不合格原因
+                                        处置方式
+                                        生产人员/日期
+                                        检验人员
+                                        确认/日期
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________
+
+                                        □报废   □其他：______________""")
                                 .colSpan(8)
                                 .rowSpan(1)
                                 .widthPx(960)

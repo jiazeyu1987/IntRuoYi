@@ -48,6 +48,7 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
 
     private final MesProBatchRecordDocParser docParser;
     private final MesProBatchRecordImageParser imageParser;
+    private final MesProBatchRecordLossReportNormalizer lossReportNormalizer;
 
     @Override
     public String routeKey() {
@@ -115,60 +116,16 @@ public class MesProBatchRecordRouteERecognizer implements MesProBatchRecordRoute
         List<MesProBatchRecordParsedTable> recognizedTables = new ArrayList<>();
         for (int index = 0; index < sourceTables.size(); index++) {
             MesProBatchRecordParsedTable sourceTable = sourceTables.get(index);
-            if (!isLossReportSourceTable(sourceTable)) {
+            if (!lossReportNormalizer.isLossReportSourceTable(sourceTable)) {
                 return List.of();
             }
             int templateIndex = index + 1;
-            MesProBatchRecordParsedTable recognizedTable = copySourceWordRecognizedTable(templateIndex, sourceTable);
+            MesProBatchRecordParsedTable recognizedTable =
+                    lossReportNormalizer.normalizeLossReportSourceTable(templateIndex, sourceTable);
             validateRecognizedStructure(sourceTable, recognizedTable, templateIndex);
             recognizedTables.add(recognizedTable);
         }
         return recognizedTables;
-    }
-
-    private boolean isLossReportSourceTable(MesProBatchRecordParsedTable table) {
-        return table != null && table.getRows() != null && !table.getRows().isEmpty()
-                && tableContainsText(table, "产品名称")
-                && tableContainsText(table, "型号规格")
-                && tableContainsText(table, "批号")
-                && tableContainsText(table, "生产数量")
-                && tableContainsText(table, "损耗描述")
-                && tableContainsText(table, "批准人");
-    }
-
-    private boolean tableContainsText(MesProBatchRecordParsedTable table, String expectedText) {
-        for (List<MesProBatchRecordParsedCell> row : table.getRows()) {
-            if (row == null) {
-                continue;
-            }
-            for (MesProBatchRecordParsedCell cell : row) {
-                if (textOf(cell).contains(expectedText)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private MesProBatchRecordParsedTable copySourceWordRecognizedTable(int templateIndex,
-            MesProBatchRecordParsedTable sourceTable) {
-        List<List<MesProBatchRecordParsedCell>> rows = new ArrayList<>();
-        for (List<MesProBatchRecordParsedCell> row : sourceTable.getRows()) {
-            rows.add(row == null ? List.of() : cloneRow(row));
-        }
-        return MesProBatchRecordParsedTable.builder()
-                .sourceTableIndex(templateIndex)
-                .sourceTopLevelTableIndex(sourceTable.getSourceTopLevelTableIndex())
-                .sourceSplitIndex(sourceTable.getSourceSplitIndex())
-                .tableTitle(sourceTable.getTableTitle())
-                .rowCount(rows.size())
-                .columnCount(resolveColumnCount(rows))
-                .columnWidths(sourceTable.getColumnWidths())
-                .preserveSourceGrid(Boolean.TRUE)
-                .routeBSource(sourceTable.getRouteBSource())
-                .documentFrame(sourceTable.getDocumentFrame())
-                .rows(rows)
-                .build();
     }
 
     protected byte[] renderTemplatePng(MesProBatchRecordParsedTable sourceTable, int templateIndex) {

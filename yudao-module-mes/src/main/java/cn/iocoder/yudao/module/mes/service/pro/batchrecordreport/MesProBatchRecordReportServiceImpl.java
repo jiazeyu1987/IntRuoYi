@@ -97,6 +97,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private MesProBatchRecordRouteGenerationService routeGenerationService;
     @Resource
     private MesProBatchRecordJimuReportGateway jimuReportGateway;
+    @Resource
+    private MesProBatchRecordLossReportNormalizer lossReportNormalizer;
     @Autowired(required = false)
     private List<MesProBatchRecordRouteRecognizer> routeRecognizers = List.of();
 
@@ -385,7 +387,8 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         validateExtraSlotWordFile(file);
         byte[] bytes = getBytes(file);
         String sourceFileName = normalizeFileName(file.getOriginalFilename());
-        List<MesProBatchRecordParsedTable> parsedTables = parseWordByFileName(bytes, sourceFileName);
+        List<MesProBatchRecordParsedTable> parsedTables = lossReportNormalizer.normalizeLossReportTables(
+                parseWordByFileName(bytes, sourceFileName));
         if (parsedTables.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TABLE_COUNT_INVALID,
                     parsedTables.size());
@@ -394,7 +397,7 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         return saveGeneratedReports(parsedTables, sourceFileName, sha256,
                 scopeSampleKeyByTenant(buildExtraFormSlotSampleKey(normalizedBatchRecordName, normalizedFormSlotType)),
                 normalizedFormSlotType, normalizedBatchRecordName, GeneratedReportSource.UPLOADED_DOC, false,
-                normalizedFormSlotType);
+                normalizedFormSlotType, null, null, true);
     }
 
     @Override
@@ -694,8 +697,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         int updatedCount = 0;
         List<MesProBatchRecordReportView> reports = new ArrayList<>();
 
+        String reportCodeHash = forceCreateSnapshot ? sha256((sha256 + "|" + sampleKey).getBytes(StandardCharsets.UTF_8)) : sha256;
         for (MesProBatchRecordParsedTable parsedTable : parsedTables) {
-            String reportCode = buildReportCode(source, sha256, normalizedRouteKey, parsedTable.getSourceTableIndex(),
+            String reportCode = buildReportCode(source, reportCodeHash, normalizedRouteKey, parsedTable.getSourceTableIndex(),
                     batchRecordVersionId);
             String reportName = buildReportName(source, normalizedRouteKey, sourceFileName, parsedTable,
                     batchRecordName);
